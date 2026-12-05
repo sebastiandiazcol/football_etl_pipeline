@@ -1,0 +1,35 @@
+# Tema de la app. Colores validados para claro y oscuro (ver ui/theme.py).
+[theme]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap, sans-serif"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap, sans-serif"
+baseRadius = "0.5rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+headingFontWeights = [800, 700, 650, 600]
+
+[theme.light]
+primaryColor = "#2563EB"
+backgroundColor = "#FAFAF9"
+secondaryBackgroundColor = "#F4F4F5"
+textColor = "#1C1917"
+borderColor = "#E7E5E4"
+linkColor = "#2563EB"
+chartCategoricalColors = ["#2563EB", "#EA580C", "#047857", "#7C3AED", "#A1A1AA"]
+
+[theme.dark]
+primaryColor = "#3B82F6"
+backgroundColor = "#0F1115"
+secondaryBackgroundColor = "#171A21"
+textColor = "#E7E5E4"
+borderColor = "#2A2E37"
+linkColor = "#60A5FA"
+chartCategoricalColors = ["#3B82F6", "#EA580C", "#059669", "#8B5CF6", "#71717A"]
+
+[theme.sidebar]
+showWidgetBorder = true
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
