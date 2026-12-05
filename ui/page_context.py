@@ -14,13 +14,12 @@ def _lineup_block(block: dict) -> None:
     if block.get("starting"):
         tag = "probable" if block.get("is_probable") else "confirmada"
         st.caption(f"Alineación {tag} ({block.get('formation') or 'sin formación'}): " + ", ".join(block["starting"]))
-    for title, rows in (("Bajas", block.get("missing", [])), ("Dudas", block.get("doubtful", []))):
-        st.markdown(f"*{title}*")
-        if not rows:
-            st.caption("Ninguna reportada.")
-        else:
-            df = pd.DataFrame(rows).rename(columns={"name": "Jugador", "position": "Posición", "reason": "Motivo", "expected_return": "Retorno esperado"})
-            components.names_table(df[["Jugador", "Posición", "Motivo", "Retorno esperado"]].fillna("—"))
+    rows = [{**r, "Estado": "Baja"} for r in block.get("missing", [])] + [{**r, "Estado": "Duda"} for r in block.get("doubtful", [])]
+    if not rows:
+        st.caption("Sin bajas ni dudas reportadas.")
+        return
+    df = pd.DataFrame(rows).rename(columns={"name": "Jugador", "position": "Posición", "reason": "Motivo", "expected_return": "Retorno esperado"})
+    components.names_table(df[["Estado", "Jugador", "Posición", "Motivo", "Retorno esperado"]].fillna("—"))
 
 
 def _rivals_table(sample: pd.DataFrame, strengths: pd.DataFrame) -> pd.DataFrame:
@@ -43,10 +42,13 @@ def _rivals_table(sample: pd.DataFrame, strengths: pd.DataFrame) -> pd.DataFrame
 
 
 def render_context(result) -> None:
-    st.markdown("#### Bajas, dudas y alineación probable")
+    mode = theme.current_mode()
+    t = theme.tokens(mode)
     info = result.match_info
+
+    components.section("Bajas, dudas y alineación probable", help="Tal como las reporta la API antes del partido. En ligas grandes aparecen entre 1 y 3 días antes.")
     if not info or not info.get("has_lineups"):
-        st.info("La API no trae todavía bajas ni alineación para este partido. Suele aparecer entre 1 y 3 días antes en ligas grandes.")
+        st.info("La API todavía no trae bajas ni alineación para este partido.")
     else:
         c1, c2 = st.columns(2)
         with c1:
@@ -54,7 +56,7 @@ def render_context(result) -> None:
         with c2:
             _lineup_block(info["away"])
 
-    st.markdown("#### Árbitro")
+    components.section("Árbitro")
     ref = (info or {}).get("referee")
     if not ref:
         st.caption("Sin árbitro asignado en la API.")
@@ -64,29 +66,23 @@ def render_context(result) -> None:
     else:
         st.write(f"**{ref}** · sin historial en la base todavía.")
 
-    st.markdown("#### Rivales y su fuerza")
-    if result.strength_used:
-        st.caption(f"Ajuste por fuerza del rival aplicado al modelo titular (cobertura {result.strength_coverage:.0%}).")
-    elif result.settings.adjust_strength:
-        st.caption(f"Ajuste por fuerza del rival NO aplicado: cobertura {result.strength_coverage:.0%}, se exige 70%.")
-    else:
-        st.caption("Ajuste por fuerza del rival desactivado en la barra lateral.")
-    st.plotly_chart(charts.fig_opponent_scatter(result.home.sample, result.away.sample, result.strengths, result.home.name, result.away.name), width="stretch")
+    status = (f"Ajuste por fuerza del rival aplicado al modelo (cobertura {result.strength_coverage:.0%})." if result.strength_used
+              else (f"Ajuste por fuerza del rival no aplicado: cobertura {result.strength_coverage:.0%}, se exige 70%." if result.settings.adjust_strength
+                    else "Ajuste por fuerza del rival desactivado en la barra lateral."))
+    components.section("Rivales y su fuerza", help="Fuerza = diferencia de goles por partido del rival en sus últimos 15. A la derecha, los partidos contra rivales fuertes; arriba, los que se ganaron por más. " + status)
+    st.plotly_chart(charts.fig_opponent_scatter(result.home.sample, result.away.sample, result.strengths, result.home.name, result.away.name, mode), width="stretch")
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown(f"**{result.home.name}**")
+        st.caption(result.home.name)
         components.names_table(_rivals_table(result.home.sample, result.strengths))
     with c2:
-        st.markdown(f"**{result.away.name}**")
+        st.caption(result.away.name)
         components.names_table(_rivals_table(result.away.sample, result.strengths))
 
-    st.markdown("#### Descanso")
-    if result.days_to_fixture:
-        parts = [f"{n}: {d} días desde su último partido" for n, d in result.days_to_fixture.items() if d is not None]
-        if parts:
-            st.caption(" · ".join(parts))
+    parts = [f"{n}: {d} días desde su último partido" for n, d in (result.days_to_fixture or {}).items() if d is not None]
+    components.section("Descanso entre partidos", help="Días entre partidos consecutivos de la muestra. Tres días o menos se marca en rojo (congestión). " + (" · ".join(parts) if parts else ""))
     c1, c2 = st.columns(2)
     with c1:
-        st.plotly_chart(charts.fig_rest_days(result.home.sample, result.home.name, theme.HOME), width="stretch")
+        st.plotly_chart(charts.fig_rest_days(result.home.sample, result.home.name, t["home"], mode), width="stretch")
     with c2:
-        st.plotly_chart(charts.fig_rest_days(result.away.sample, result.away.name, theme.AWAY), width="stretch")
+        st.plotly_chart(charts.fig_rest_days(result.away.sample, result.away.name, t["away"], mode), width="stretch")

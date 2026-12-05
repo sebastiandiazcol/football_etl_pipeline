@@ -1,5 +1,5 @@
 # ui/page_overview.py
-"""Resumen: tiles honestos, ranking de señales con intervalo y advertencias."""
+"""Resumen: tile héroe con la señal más firme, cuatro tiles secundarios, ranking de señales con intervalo."""
 from __future__ import annotations
 
 import pandas as pd
@@ -11,6 +11,11 @@ FAMILY_LABEL = {
     "resultado": "Resultado", "goles": "Goles", "equipo": "Goles por equipo", "mitades": "Mitades",
     "tiros": "Tiros", "corners": "Córners", "faltas": "Faltas", "tarjetas": "Tarjetas",
 }
+SIGNALS_HELP = (
+    "Solo mercados con probabilidad entre 55% y 92%: lo demás es trivial, no señal. La barra es la probabilidad del "
+    "modelo; la línea negra, el intervalo del 90% por bootstrap; el color, el nivel de confianza (Alta, Media, Baja). "
+    "Orden: límite inferior del intervalo. No hay cuotas de casas: esto mide certeza estadística, no valor."
+)
 
 
 def _market(result, key: str):
@@ -19,66 +24,63 @@ def _market(result, key: str):
     return None if row.empty else row.iloc[0]
 
 
-def _tiles(result) -> list:
+def _tiles(result, mode: str) -> None:
+    t = theme.tokens(mode)
     sig = result.signals
-    tiles = []
     if sig is not None and not sig.empty:
         top = sig.iloc[0]
-        tiles.append(components.kpi_tile("Señal más firme", theme.fmt_pct(top.prob),
-                                         f"{top.label} · IC {theme.fmt_band(top.p05, top.p95)} · {components.tier_badge(top.tier)}",
-                                         theme.TIER_COLORS.get(top.tier, theme.NEUTRAL)))
+        hero = components.hero_tile(
+            "Señal más firme", theme.fmt_pct(top.prob),
+            f"{top.label} · {top.period} · intervalo {theme.fmt_band(top.p05, top.p95)} · {components.tier_badge(top.tier, mode)}",
+            accent=t["tier"].get(top.tier, t["home"]),
+        )
     else:
-        tiles.append(components.kpi_tile("Señal más firme", None, "Ningún mercado entre 55% y 92%"))
+        hero = components.hero_tile("Señal más firme", None, "Ningún mercado entre 55% y 92% con esta muestra")
 
     lam = result.aux["lambdas"]["ft"]["mezcla"]
-    tiles.append(components.kpi_tile("Goles esperados (FT)", theme.fmt_num(lam["lam_home"] + lam["lam_away"]),
-                                     f"{result.home.name} {theme.fmt_num(lam['lam_home'])} · {result.away.name} {theme.fmt_num(lam['lam_away'])}", theme.HOME))
-
+    minis = [components.mini_tile("Goles esperados", theme.fmt_num(lam["lam_home"] + lam["lam_away"]),
+                                  f"{result.home.name} {theme.fmt_num(lam['lam_home'])} · {result.away.name} {theme.fmt_num(lam['lam_away'])}")]
     btts = _market(result, "ft.btts.yes")
-    if btts is not None:
-        tiles.append(components.kpi_tile("Ambos marcan", theme.fmt_pct(btts.prob), f"IC {theme.fmt_band(btts.p05, btts.p95)} · {components.tier_badge(btts.tier)}", theme.AWAY))
-    else:
-        tiles.append(components.kpi_tile("Ambos marcan", None))
-
+    minis.append(components.mini_tile("Ambos marcan", theme.fmt_pct(btts.prob) if btts is not None else None,
+                                      f"{theme.fmt_band(btts.p05, btts.p95)} · {components.tier_badge(btts.tier, mode)}" if btts is not None else ""))
     ranked = result.markets[(result.markets["variant"] == "mezcla") & (result.markets["ranked"])]
     if ranked.empty:
-        tiles.append(components.kpi_tile("Confianza general", None))
+        minis.append(components.mini_tile("Confianza", None))
     else:
         counts = ranked["tier"].value_counts()
         order = ["Alta", "Media", "Baja"]
-        dominant = max(order, key=lambda t: counts.get(t, 0))
-        tiles.append(components.kpi_tile("Confianza general", dominant,
-                                         " · ".join(f"{t}: {int(counts.get(t, 0))}" for t in order), theme.TIER_COLORS[dominant]))
-
-    tiles.append(components.kpi_tile("Muestra", f"{result.home.n_available} y {result.away.n_available} partidos",
-                                     f"Peso efectivo {theme.fmt_num(result.home.n_eff, 1)} y {theme.fmt_num(result.away.n_eff, 1)} · modo atípicos: {result.settings.outlier_mode}", theme.NEUTRAL))
-    return tiles
+        dominant = max(order, key=lambda k: counts.get(k, 0))
+        minis.append(components.mini_tile("Confianza típica", dominant, " · ".join(f"{k} {int(counts.get(k, 0))}" for k in order)))
+    minis.append(components.mini_tile("Muestra", f"{result.home.n_available} y {result.away.n_available}",
+                                      f"partidos · n efectivo {theme.fmt_num(result.home.n_kish, 1)} y {theme.fmt_num(result.away.n_kish, 1)}"))
+    components.tiles_row(hero, minis)
 
 
 def render_overview(result) -> None:
-    components.kpi_grid(_tiles(result))
+    mode = theme.current_mode()
+    _tiles(result, mode)
     components.warning_list(result.warnings)
 
-    st.markdown("#### Señales: dónde hay probabilidad firme")
-    st.caption("Solo mercados entre 55% y 92%. Barra = probabilidad del modelo; línea = intervalo del 90% (bootstrap). Color = nivel de confianza. Sin cuotas de casas: aquí no hay 'valor', hay certeza estadística.")
+    components.section("Señales: dónde hay probabilidad firme", help=SIGNALS_HELP)
     sig = result.signals
     if sig is None or sig.empty:
-        st.info("Con esta muestra ningún mercado entra en la ventana de utilidad. Revisa las tablas completas en 'Goles y resultado'.")
+        st.info("Con esta muestra ningún mercado entra en la ventana de utilidad. Las tablas completas están en 'Goles y resultado'.")
         return
-    c1, c2 = st.columns([1, 1])
+    c1, c2 = st.columns([1, 2])
     with c1:
-        tiers = st.multiselect("Nivel", ["Alta", "Media", "Baja"], default=["Alta", "Media", "Baja"], key="ov_tiers")
+        tiers = st.pills("Nivel", ["Alta", "Media", "Baja"], selection_mode="multi", default=["Alta", "Media", "Baja"], key="ov_tiers")
     with c2:
         fams = sorted(sig["family"].unique().tolist())
-        fam_sel = st.multiselect("Familia", fams, default=fams, format_func=lambda f: FAMILY_LABEL.get(f, f), key="ov_fams")
-    view = sig[sig["tier"].isin(tiers) & sig["family"].isin(fam_sel)]
-    st.plotly_chart(charts.fig_market_bars(view), width="stretch")
+        fam_sel = st.multiselect("Familia de mercado", fams, default=fams, format_func=lambda f: FAMILY_LABEL.get(f, f), key="ov_fams")
+    view = sig[sig["tier"].isin(tiers or []) & sig["family"].isin(fam_sel)]
+    st.plotly_chart(charts.fig_market_bars(view, mode), width="stretch")
 
-    table = view.assign(
-        Probabilidad=view["prob"].map(theme.fmt_pct),
-        **{"IC 90%": [theme.fmt_band(a, b) for a, b in zip(view["p05"], view["p95"])]},
-        **{"Cuota justa": view["prob"].map(theme.fmt_odd)},
-        Familia=view["family"].map(lambda f: FAMILY_LABEL.get(f, f)),
-    )
-    components.names_table(table, {"label": "Mercado", "period": "Período", "Probabilidad": "Probabilidad", "IC 90%": "IC 90%",
-                                   "Cuota justa": "Cuota justa", "tier": "Nivel", "Familia": "Familia"})
+    with st.expander("Ver como tabla"):
+        table = view.assign(
+            Probabilidad=view["prob"].map(theme.fmt_pct),
+            **{"Intervalo 90%": [theme.fmt_band(a, b) for a, b in zip(view["p05"], view["p95"])]},
+            **{"Cuota justa": view["prob"].map(theme.fmt_odd)},
+            Familia=view["family"].map(lambda f: FAMILY_LABEL.get(f, f)),
+        )
+        components.names_table(table, {"label": "Mercado", "period": "Período", "Probabilidad": "Probabilidad", "Intervalo 90%": "Intervalo 90%",
+                                       "Cuota justa": "Cuota justa", "tier": "Nivel", "Familia": "Familia"})

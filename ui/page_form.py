@@ -1,5 +1,5 @@
 # ui/page_form.py
-"""Rendimiento: timelines por equipo, distribuciones, radar y atípicos detectados."""
+"""Rendimiento: timelines por equipo, minuto de goles, distribuciones, radar y atípicos detectados."""
 from __future__ import annotations
 
 import numpy as np
@@ -18,6 +18,11 @@ RADAR_AXES = [
     ("Disciplina (menos faltas)", "fouls_for", True),
     ("Posesión", "possession_for", False),
 ]
+TIMELINE_HELP = (
+    "Barras: goles a favor hacia arriba y en contra hacia abajo. Líneas punteadas: xG. Línea continua: media móvil de "
+    "3 partidos ponderada por el peso de contexto. Círculo rojo: partido atípico (roja temprana, goleada, tiempo "
+    "extra o competición menor). Símbolo del punto: liga (círculo), copa (rombo), internacional (cuadrado), menor (equis)."
+)
 
 
 def _team_means(sample: pd.DataFrame) -> dict:
@@ -46,7 +51,7 @@ def radar_stats(home: pd.DataFrame, away: pd.DataFrame) -> tuple:
             hs[label], as_[label] = 0.0, 0.0
             continue
         if col == "_finish":
-            vh, va = vh + 1.0, va + 1.0  # desplazar para que no haya negativos
+            vh, va = vh + 1.0, va + 1.0
         if invert:
             lo = min(vh, va)
             hs[label] = 100.0 * lo / vh if vh > 0 else 100.0
@@ -59,30 +64,37 @@ def radar_stats(home: pd.DataFrame, away: pd.DataFrame) -> tuple:
 
 
 def render_form(result) -> None:
-    st.caption(f"Modo de atípicos actual: **{result.settings.outlier_mode}**. Los partidos atípicos siempre se marcan en rojo; según el modo pesan 1.0 (marcar), 0.3 (atenuar) o 0 (excluir).")
-    st.plotly_chart(charts.fig_timeline(result.home.sample, result.home.name, theme.HOME), width="stretch")
-    st.plotly_chart(charts.fig_timeline(result.away.sample, result.away.name, theme.AWAY), width="stretch")
+    mode = theme.current_mode()
+    t = theme.tokens(mode)
+    components.section(f"{result.home.name}: goles y xG por partido", help=TIMELINE_HELP)
+    st.plotly_chart(charts.fig_timeline(result.home.sample, result.home.name, t["home"], mode), width="stretch")
+    components.section(f"{result.away.name}: goles y xG por partido", help=TIMELINE_HELP)
+    st.plotly_chart(charts.fig_timeline(result.away.sample, result.away.name, t["away"], mode), width="stretch")
 
-    st.markdown("#### Minuto de los goles")
+    components.section("Minuto de los goles", help="Goles marcados y recibidos por tramo de 15 minutos en los partidos de la muestra.")
     c_m1, c_m2 = st.columns(2)
     with c_m1:
+        st.caption(result.home.name)
         st.plotly_chart(charts.fig_goal_minutes(result.events, result.home.team_id, result.home.name,
-                                                match_ids=result.home.sample["match_id"].tolist()), width="stretch")
+                                                match_ids=result.home.sample["match_id"].tolist(), color=t["home"], mode=mode), width="stretch")
     with c_m2:
+        st.caption(result.away.name)
         st.plotly_chart(charts.fig_goal_minutes(result.events, result.away.team_id, result.away.name,
-                                                match_ids=result.away.sample["match_id"].tolist()), width="stretch")
+                                                match_ids=result.away.sample["match_id"].tolist(), color=t["away"], mode=mode), width="stretch")
 
-    st.markdown("#### Distribución de métricas por partido")
-    st.plotly_chart(charts.fig_distributions(result.home.sample, result.away.sample, result.home.name, result.away.name), width="stretch")
+    components.section("Distribución por partido", help="Cada punto es un partido. Caja: cuartiles. Círculo rojo hueco: valor o partido atípico.")
+    st.plotly_chart(charts.fig_distributions(result.home.sample, result.away.sample, result.home.name, result.away.name, mode), width="stretch")
 
     c1, c2 = st.columns([1, 1])
     with c1:
+        components.section("Perfil comparado", help="Escala 0 a 100 relativa entre los dos equipos: 100 es el mejor de los dos en ese eje.")
         hs, as_ = radar_stats(result.home.sample, result.away.sample)
-        st.plotly_chart(charts.fig_radar(hs, as_, result.home.name, result.away.name), width="stretch")
+        st.plotly_chart(charts.fig_radar(hs, as_, result.home.name, result.away.name, mode), width="stretch")
     with c2:
-        st.markdown("#### Partidos atípicos detectados")
+        components.section("Partidos atípicos detectados",
+                           help=f"Modo actual: {result.settings.outlier_mode}. Marcar: pesan 1.0. Atenuar: 0.3. Excluir: 0. Siempre se señalan en rojo en los gráficos.")
         for name, table in ((result.home.name, result.outliers_home), (result.away.name, result.outliers_away)):
-            st.markdown(f"**{name}**")
+            st.caption(name)
             if table.empty:
                 st.caption("Sin partidos atípicos.")
             else:

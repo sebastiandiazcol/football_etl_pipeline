@@ -26,7 +26,8 @@ st.set_page_config(page_title="Football Analytics", page_icon="⚽", layout="wid
 
 from ui import components, theme  # noqa: E402
 
-components.inject_css()
+UI_MODE = theme.current_mode()
+components.inject_css(UI_MODE)
 
 from analysis.loaders import existing_match_ids  # noqa: E402
 from analysis.match_info import fetch_game_detail, parse_fixtures  # noqa: E402
@@ -96,17 +97,17 @@ def check_authentication() -> bool:
     if st.session_state.get("authenticated", False):
         return True
     valid_user, valid_pass, is_default = get_credentials()
-    _, col, _ = st.columns([1, 1.25, 1])
-    with col:
-        st.markdown("<div class='match-card' style='text-align:center'><div style='font-size:2.6rem'>🔒</div>"
-                    "<h3 style='margin:0'>Acceso restringido</h3><p style='color:#64748B'>Ingresa tus credenciales.</p></div>",
+    _, col, _ = st.columns([1, 1.1, 1])
+    with col, st.container(key="login_card"):
+        st.markdown("<div class='login'><div class='brand'><b>Football Analytics</b></div>"
+                    "<h3>Acceso restringido</h3><p>Ingresa tus credenciales para abrir el analizador.</p></div>",
                     unsafe_allow_html=True)
         if is_default:
             st.warning("Credenciales por defecto activas. Configura AUTH_USER y AUTH_PASSWORD en secrets o variables de entorno.")
-        with st.form("login_form"):
+        with st.form("login_form", border=False):
             user_in = st.text_input("Usuario")
             pass_in = st.text_input("Contraseña", type="password")
-            if st.form_submit_button("Iniciar sesión", width="stretch"):
+            if st.form_submit_button("Iniciar sesión", width="stretch", type="primary"):
                 if hmac.compare_digest(user_in.strip(), str(valid_user).strip()) and hmac.compare_digest(pass_in.strip(), str(valid_pass).strip()):
                     st.session_state["authenticated"] = True
                     st.session_state["current_user"] = user_in.strip()
@@ -201,12 +202,10 @@ apply_deep_link()
 # ==============================================================================
 # ENCABEZADO
 # ==============================================================================
-h1, h2 = st.columns([2.7, 1.3])
+h1, h2 = st.columns([3, 1.4])
 with h1:
-    st.markdown("<div class='team-title' style='font-size:1.9rem'>⚽ Football Analytics</div>", unsafe_allow_html=True)
-    st.caption("Probabilidades con intervalo de confianza · atípicos marcados · contexto de equipos · dossier para IA. Sin cuotas de casas.")
+    st.markdown("<div class='brand'><b>Football Analytics</b> · probabilidades con intervalo, atípicos marcados, contexto de equipos, dossier para IA</div>", unsafe_allow_html=True)
 with h2:
-    st.caption(f"Sesión: {st.session_state.get('current_user', 'admin')}")
     b1, b2 = st.columns(2)
     with b1:
         if st.session_state.selected_match and st.button("Volver a la cartelera", width="stretch"):
@@ -379,7 +378,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
             st.stop()
         st.session_state["analysis_cache"] = {"key": cache_key, "result": result}
 
-    st.markdown(f"### {result.home.name} vs {result.away.name}")
+    components.match_header(result, UI_MODE)
     tabs = st.tabs(["Resumen", "Rendimiento", "Contexto", "Goles y resultado", "Tiros, córners, faltas y tarjetas", "Jugadores", "Combinadas", "Exportar"])
     with tabs[0]:
         render_overview(result)

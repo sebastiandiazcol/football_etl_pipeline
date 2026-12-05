@@ -1,5 +1,9 @@
 # ui/components.py
-"""Componentes Streamlit reutilizables: tiles honestos, badges de nivel, tablas con nombres."""
+"""Componentes Streamlit: CSS por modo, tiles con jerarquía, cabecera de partido, secciones, tablas con nombres.
+
+Reglas de acabado: sin degradados ni brillos, neutros afinados, espaciado en múltiplos de 4 px, bordes finos para
+estructura, 4 tamaños tipográficos, números tabulares solo en columnas.
+"""
 from __future__ import annotations
 
 import re
@@ -12,49 +16,198 @@ from ui import theme
 
 _ID_PATTERN = re.compile(r"(_id$|^id$|^date_key$)")
 
-CSS = """
-<style>
-.block-container { padding-top: 1.2rem; padding-bottom: 3rem; }
-.kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 8px 0 18px 0; }
-.kpi-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 12px 14px; border-top: 3px solid var(--accent, #94A3B8); }
-.kpi-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: #64748B; letter-spacing: 0.05em; margin-bottom: 4px; }
-.kpi-value { font-size: 1.45rem; font-weight: 800; color: #0F172A; line-height: 1.1; }
-.kpi-value.empty { font-size: 0.95rem; font-weight: 600; color: #94A3B8; }
-.kpi-sub { font-size: 0.8rem; color: #475569; margin-top: 4px; }
-.tier { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 700; color: white; }
-.match-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px; margin: 10px 0 18px 0; }
-.team-title { font-size: 1.35rem; font-weight: 800; color: #0F172A; }
-</style>
-"""
+
+# ----------------------------------------------------------------------------
+# CSS
+# ----------------------------------------------------------------------------
+def css(mode: Optional[str] = None) -> str:
+    t = theme.tokens(mode or theme.current_mode())
+    return f"""<style>
+:root {{
+  --bg: {t['bg']}; --bg2: {t['bg2']}; --ink: {t['ink']}; --ink2: {t['ink2']}; --border: {t['border']};
+  --home: {t['home']}; --away: {t['away']}; --neutral: {t['neutral']}; --outlier: {t['outlier']};
+  --alta: {t['tier']['Alta']}; --media: {t['tier']['Media']}; --baja: {t['tier']['Baja']};
+}}
+.block-container {{ padding-top: 3.25rem; padding-bottom: 4rem; max-width: 1320px; }}
+.brand {{ font-size: 0.875rem; font-weight: 700; color: var(--ink2); letter-spacing: 0.02em; margin-top: 8px; }}
+.brand b {{ color: var(--ink); }}
+
+/* Tiles: un héroe + cuatro secundarios */
+.tiles {{ display: grid; grid-template-columns: 2fr repeat(4, minmax(0, 1fr)); gap: 12px; margin: 4px 0 20px 0; }}
+.tile {{ background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; min-height: 116px; min-width: 0; }}
+.tile.hero {{ padding: 20px 22px; border-left: 4px solid var(--accent, var(--home)); }}
+.tile .label {{ font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2); margin-bottom: 6px; }}
+.tile .value {{ font-size: 1.5rem; font-weight: 700; color: var(--ink); line-height: 1.1; overflow-wrap: anywhere; }}
+.tile.hero .value {{ font-size: 2.5rem; font-weight: 800; letter-spacing: -0.02em; }}
+.tile .value.empty {{ font-size: 1rem; font-weight: 600; color: var(--ink2); }}
+.tile .sub {{ font-size: 0.85rem; color: var(--ink2); margin-top: 8px; line-height: 1.45; }}
+.tile.hero .sub {{ font-size: 0.95rem; color: var(--ink); }}
+.tier {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; color: #FFFFFF; vertical-align: middle; }}
+
+/* Cabecera de partido */
+.mh {{ display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center;
+       background: var(--bg2); border: 1px solid var(--border); border-radius: 14px; padding: 18px 22px; margin: 4px 0 16px 0; }}
+.mh .team {{ display: flex; align-items: center; gap: 14px; min-width: 0; }}
+.mh .team.away {{ flex-direction: row-reverse; text-align: right; }}
+.mh .crest {{ width: 44px; height: 44px; border-radius: 12px; flex: 0 0 44px; display: flex; align-items: center; justify-content: center;
+             color: #FFFFFF; font-weight: 800; font-size: 1rem; letter-spacing: 0.02em; }}
+.mh .name {{ font-size: 1.35rem; font-weight: 800; color: var(--ink); line-height: 1.15; overflow-wrap: anywhere; }}
+.mh .role {{ font-size: 0.72rem; color: var(--ink2); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }}
+.mh .center {{ text-align: center; color: var(--ink2); font-size: 0.85rem; line-height: 1.5; padding: 0 12px; }}
+.mh .center .vs {{ font-size: 1rem; font-weight: 800; color: var(--ink); }}
+.mh .foot {{ grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 10px; font-size: 0.85rem; color: var(--ink2);
+            display: flex; gap: 20px; flex-wrap: wrap; }}
+.mh .foot b {{ color: var(--ink); font-weight: 600; }}
+
+/* Login */
+.login {{ background: var(--bg2); border: 1px solid var(--border); border-radius: 14px; padding: 24px 24px 4px; text-align: center; margin-top: 48px; }}
+.login h3 {{ margin: 4px 0 0 0; font-size: 1.25rem; }}
+.login p {{ color: var(--ink2); font-size: 0.9rem; margin: 4px 0 12px 0; }}
+
+/* Números alineados en tablas HTML propias */
+.num {{ font-variant-numeric: tabular-nums; }}
+</style>"""
 
 
-def inject_css() -> None:
-    st.markdown(CSS, unsafe_allow_html=True)
+def inject_css(mode: Optional[str] = None) -> None:
+    st.markdown(css(mode), unsafe_allow_html=True)
 
 
-def kpi_tile(label: str, value: Optional[str], sub: str = "", accent: str = theme.NEUTRAL) -> str:
-    """Devuelve el HTML de un tile. `value=None` → 'Sin datos suficientes' (nunca un valor inventado)."""
+# ----------------------------------------------------------------------------
+# Tiles
+# ----------------------------------------------------------------------------
+def tier_badge(tier: Optional[str], mode: Optional[str] = None) -> str:
+    t = theme.tokens(mode or theme.current_mode())
+    label = tier if tier in t["tier"] else "—"
+    color = t["tier"].get(label, t["neutral"])
+    return f"<span class='tier' style='background:{color}'>{label}</span>"
+
+
+def hero_tile(label: str, value: Optional[str], sub: str = "", accent: Optional[str] = None) -> str:
+    accent_css = f" style='--accent:{accent}'" if accent else ""
     if value is None:
-        return (f"<div class='kpi-card' style='--accent:{theme.NEUTRAL}'><div class='kpi-label'>{label}</div>"
-                f"<div class='kpi-value empty'>Sin datos suficientes</div><div class='kpi-sub'>{sub}</div></div>")
-    return (f"<div class='kpi-card' style='--accent:{accent}'><div class='kpi-label'>{label}</div>"
-            f"<div class='kpi-value'>{value}</div><div class='kpi-sub'>{sub}</div></div>")
+        return f"<div class='tile hero'{accent_css}><div class='label'>{label}</div><div class='value empty'>Sin datos suficientes</div><div class='sub'>{sub}</div></div>"
+    return f"<div class='tile hero'{accent_css}><div class='label'>{label}</div><div class='value'>{value}</div><div class='sub'>{sub}</div></div>"
+
+
+def mini_tile(label: str, value: Optional[str], sub: str = "") -> str:
+    if value is None:
+        return f"<div class='tile'><div class='label'>{label}</div><div class='value empty'>Sin datos suficientes</div><div class='sub'>{sub}</div></div>"
+    return f"<div class='tile'><div class='label'>{label}</div><div class='value'>{value}</div><div class='sub'>{sub}</div></div>"
+
+
+def tiles_row(hero_html: str, minis: List[str]) -> None:
+    st.markdown("<div class='tiles'>" + hero_html + "".join(minis) + "</div>", unsafe_allow_html=True)
+
+
+# Compatibilidad con código previo
+def kpi_tile(label: str, value: Optional[str], sub: str = "", accent: str = theme.NEUTRAL) -> str:
+    return mini_tile(label, value, sub)
 
 
 def kpi_grid(tiles: List[str]) -> None:
-    st.markdown("<div class='kpi-grid'>" + "".join(tiles) + "</div>", unsafe_allow_html=True)
+    st.markdown("<div class='tiles' style='grid-template-columns: repeat(5, minmax(0, 1fr))'>" + "".join(tiles) + "</div>", unsafe_allow_html=True)
 
 
-def tier_badge(tier: Optional[str]) -> str:
-    tier = tier if tier in theme.TIER_COLORS else "—"
-    color = theme.TIER_COLORS.get(tier, theme.NEUTRAL)
-    return f"<span class='tier' style='background:{color}'>{tier}</span>"
+# ----------------------------------------------------------------------------
+# Secciones y textos
+# ----------------------------------------------------------------------------
+def section(title: str, help: Optional[str] = None) -> None:
+    """Título de sección (h4 del tema) con la explicación en un tooltip, no en pantalla."""
+    st.markdown(f"#### {title}", help=help)
 
 
+def warning_list(warnings: List[str]) -> None:
+    if not warnings:
+        return
+    with st.expander(f"Advertencias de la muestra ({len(warnings)})", expanded=False):
+        st.markdown("\n".join(f"- {w}" for w in warnings))
+
+
+def section_note(text: str) -> None:
+    st.caption(text)
+
+
+# ----------------------------------------------------------------------------
+# Cabecera de partido
+# ----------------------------------------------------------------------------
+def _initials(name: str) -> str:
+    words = [w for w in re.split(r"\s+", (name or "").strip()) if w]
+    if not words:
+        return "?"
+    if len(words) == 1:
+        return words[0][:3].upper()
+    return (words[0][0] + words[-1][0]).upper()
+
+
+def _fmt_start(start_time: Optional[str]) -> str:
+    if not start_time:
+        return "Fecha por confirmar"
+    try:
+        ts = pd.Timestamp(start_time)
+        return ts.strftime("%d %b %Y · %H:%M")
+    except Exception:
+        return str(start_time)
+
+
+def match_header(result, mode: Optional[str] = None) -> None:
+    """Tarjeta tipo marcador: equipos con color, competición, fecha, estadio, árbitro y bajas resumidas."""
+    t = theme.tokens(mode or theme.current_mode())
+    info = result.match_info or {}
+    home, away = result.home.name, result.away.name
+    competition = info.get("competition") or ""
+    try:
+        from analysis.context import short_competition_name
+
+        competition = short_competition_name(competition) if competition else ""
+    except Exception:
+        pass
+    referee = info.get("referee")
+    ref_txt = f"Árbitro <b>{referee}</b>" if referee else "Árbitro sin confirmar"
+    if referee and result.referee_history:
+        h = result.referee_history
+        ref_txt += f" · {h['matches_refereed']} partidos en la base, {theme.fmt_num(h['avg_yellow_cards'], 1)} amarillas por equipo"
+
+    def _bajas(side: str) -> str:
+        block = info.get(side) or {}
+        n_m, n_d = len(block.get("missing", [])), len(block.get("doubtful", []))
+        if not info.get("has_lineups"):
+            return "sin información de bajas"
+        return f"{n_m} bajas · {n_d} dudas"
+
+    foot = [
+        f"<span><b>{home}</b>: {_bajas('home')}</span>",
+        f"<span><b>{away}</b>: {_bajas('away')}</span>",
+        f"<span>Muestra <b>{result.home.n_available}</b> y <b>{result.away.n_available}</b> partidos · atípicos: <b>{result.settings.outlier_mode}</b></span>",
+    ]
+    html = f"""
+<div class='mh'>
+  <div class='team home'>
+    <div class='crest' style='background:{t['home']}'>{_initials(home)}</div>
+    <div><div class='name'>{home}</div><div class='role'>Local</div></div>
+  </div>
+  <div class='center'>
+    <div class='vs'>{competition or 'Partido'}</div>
+    <div>{_fmt_start(info.get('start_time'))}</div>
+    <div>{info.get('venue') or ''}</div>
+    <div>{ref_txt}</div>
+  </div>
+  <div class='team away'>
+    <div class='crest' style='background:{t['away']}'>{_initials(away)}</div>
+    <div><div class='name'>{away}</div><div class='role'>Visitante</div></div>
+  </div>
+  <div class='foot'>{''.join(foot)}</div>
+</div>"""
+    st.markdown(html, unsafe_allow_html=True)
+
+
+# ----------------------------------------------------------------------------
+# Tablas
+# ----------------------------------------------------------------------------
 def names_table(df: pd.DataFrame, columns: Optional[Dict[str, str]] = None, height: Optional[int] = None) -> None:
     """Muestra un DataFrame ocultando columnas de IDs y renombrando las que se indiquen."""
     if df is None or df.empty:
-        st.info("Sin datos para mostrar.")
+        st.caption("Sin datos para mostrar.")
         return
     view = df[[c for c in df.columns if not _ID_PATTERN.search(str(c)) and not str(c).startswith("_")]].copy()
     if columns:
@@ -64,13 +217,3 @@ def names_table(df: pd.DataFrame, columns: Optional[Dict[str, str]] = None, heig
             view[col] = view[col].map(lambda v: "; ".join(map(str, v)) if isinstance(v, (list, tuple, set)) else v)
     kwargs = {"height": int(height)} if height else {}
     st.dataframe(view, hide_index=True, width="stretch", **kwargs)
-
-
-def warning_list(warnings: List[str]) -> None:
-    if not warnings:
-        return
-    st.warning("**Advertencias de la muestra**\n\n" + "\n".join(f"- {w}" for w in warnings))
-
-
-def section_note(text: str) -> None:
-    st.caption(text)

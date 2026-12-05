@@ -33,7 +33,8 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     assert "analysis_cache" in at.session_state
-    assert any("Real Sociedad vs Real Madrid" in h.value for h in at.markdown) or any("Real Sociedad" in h.value for h in at.header)
+    html = " ".join(m.value for m in at.markdown)
+    assert "class='mh'" in html and "Real Sociedad" in html and "Real Madrid" in html  # cabecera de partido
 
 
 def test_app_finished_match_excludes_itself_and_fails_honestly(fixture_json, fresh_dbs, monkeypatch):
