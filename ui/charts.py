@@ -37,8 +37,8 @@ def _labels(sample: pd.DataFrame) -> list:
     out = []
     for d, opp, home in zip(dates, sample.get("opponent_name", ""), sample.get("is_home", 1)):
         day = "s/f" if pd.isna(d) else f"{d.day:02d} {MONTHS[d.month]}"
-        prefix = "vs" if int(home or 0) == 1 else "en casa de"
-        out.append(f"{day}<br>{prefix} {_short(opp)}")
+        prefix = "vs" if int(home or 0) == 1 else "@"  # @ = de visita (el hover lo dice con palabras)
+        out.append(f"{day}<br>{prefix} {_short(opp, 13)}")
     return out
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from analysis.parlays import parse_key
 from ui import components, theme
 
 FAMILY_ORDER = ["sot", "shots", "corners", "fouls", "cards"]
@@ -27,8 +28,9 @@ def _family_rows(result, family: str, period: str, home: str, away: str) -> pd.D
         for r in over.itertuples(index=False):
             base = r.market_key.replace(".over", "")
             u = under.loc[base] if base in under.index else None
+            line = parse_key(r.market_key)["line"]
             rows.append({
-                "Ámbito": who, "Línea": base.split(".")[-1],
+                "Ámbito": who, "Línea": f"{line:g}" if line is not None else "—",
                 "Más de": theme.fmt_pct(r.prob), "Intervalo 90%": theme.fmt_band(r.p05, r.p95),
                 "Cuota más de": theme.fmt_odd(r.prob),
                 "Menos de": theme.fmt_pct(u["prob"]) if u is not None else "—",

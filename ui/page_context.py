@@ -14,12 +14,16 @@ def _lineup_block(block: dict) -> None:
     if block.get("starting"):
         tag = "probable" if block.get("is_probable") else "confirmada"
         st.caption(f"Alineación {tag} ({block.get('formation') or 'sin formación'}): " + ", ".join(block["starting"]))
-    rows = [{**r, "Estado": "Baja"} for r in block.get("missing", [])] + [{**r, "Estado": "Duda"} for r in block.get("doubtful", [])]
+    rows = [("Baja", r) for r in block.get("missing", [])] + [("Duda", r) for r in block.get("doubtful", [])]
     if not rows:
         st.caption("Sin bajas ni dudas reportadas.")
         return
-    df = pd.DataFrame(rows).rename(columns={"name": "Jugador", "position": "Posición", "reason": "Motivo", "expected_return": "Retorno esperado"})
-    components.names_table(df[["Estado", "Jugador", "Posición", "Motivo", "Retorno esperado"]].fillna("—"))
+    lines = []
+    for estado, r in rows:
+        detail = " · ".join(x for x in (r.get("reason"), r.get("expected_return")) if x)
+        pos = f" ({r['position']})" if r.get("position") else ""
+        lines.append(f"- **{estado}** · {r['name']}{pos}" + (f" — {detail}" if detail else ""))
+    st.markdown("\n".join(lines))
 
 
 def _rivals_table(sample: pd.DataFrame, strengths: pd.DataFrame) -> pd.DataFrame:

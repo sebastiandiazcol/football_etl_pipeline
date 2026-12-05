@@ -140,12 +140,16 @@ def _initials(name: str) -> str:
     return (words[0][0] + words[-1][0]).upper()
 
 
+_MONTHS = {1: "ene", 2: "feb", 3: "mar", 4: "abr", 5: "may", 6: "jun", 7: "jul", 8: "ago", 9: "sep", 10: "oct", 11: "nov", 12: "dic"}
+_DAYS = {0: "lunes", 1: "martes", 2: "miércoles", 3: "jueves", 4: "viernes", 5: "sábado", 6: "domingo"}
+
+
 def _fmt_start(start_time: Optional[str]) -> str:
     if not start_time:
         return "Fecha por confirmar"
     try:
         ts = pd.Timestamp(start_time)
-        return ts.strftime("%d %b %Y · %H:%M")
+        return f"{_DAYS[ts.dayofweek].capitalize()} {ts.day} de {_MONTHS[ts.month]} de {ts.year} · {ts.strftime('%H:%M')}"
     except Exception:
         return str(start_time)
 

@@ -70,3 +70,14 @@ def test_match_header_renders_long_names(fixture_json, fresh_dbs):
     assert not at.exception, [e.value for e in at.exception]
     html = " ".join(m.value for m in at.markdown)
     assert "Universidad Católica" in html and "Palmeiras" in html and "Mario Di Loreto" in html
+
+
+def test_props_table_shows_decimal_lines(fixture_json, fresh_dbs):
+    from tests.test_pages_apptest import _result
+    from ui.page_props import _family_rows
+
+    res = _result(fixture_json, fresh_dbs)
+    rows = _family_rows(res, "sot", "ft", res.home.name, res.away.name)
+    assert not rows.empty
+    assert all("." in str(v) for v in rows["Línea"]), rows["Línea"].tolist()
+    assert len(set(rows["Línea"])) >= 2
