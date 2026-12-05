@@ -152,6 +152,53 @@ def cached_team_results(team_id: int) -> list:
 
 
 # ==============================================================================
+# ENLACE DIRECTO  ?home=<id>&away=<id>&game=<id>&n=<N>
+# ==============================================================================
+def _category_from_group(group) -> str:
+    return "Finalizado" if group == 4 else ("Programado" if group == 2 else "En Vivo")
+
+
+def apply_deep_link() -> None:
+    """Si la URL trae un partido y no hay uno elegido, lo selecciona y confirma el análisis."""
+    qp = st.query_params
+    if st.session_state.get("selected_match") or not all(k in qp for k in ("home", "away", "game")):
+        return
+    try:
+        home_id, away_id, game_id = int(qp["home"]), int(qp["away"]), int(qp["game"])
+        n = int(qp.get("n", st.session_state.get("n_history", 10)))
+    except (TypeError, ValueError):
+        st.warning("El enlace directo trae parámetros inválidos. Elige un partido en la cartelera.")
+        return
+    detail = cached_game_detail(game_id) if game_id > 0 else None
+    game = (detail or {}).get("game") or {}
+    home, away = game.get("homeCompetitor") or {}, game.get("awayCompetitor") or {}
+    if not home.get("name") or not away.get("name"):
+        st.error("No se encontró el partido del enlace directo. Elige uno en la cartelera.")
+        return
+    start_raw = game.get("startTime") or ""
+    st.session_state.selected_match = {
+        "game_id": game_id, "home_id": home_id, "away_id": away_id,
+        "home_name": home.get("name"), "away_name": away.get("name"),
+        "competition": game.get("competitionDisplayName") or "", "Torneo": game.get("competitionDisplayName") or "",
+        "Hora": start_raw.split("T")[1][:5] if "T" in start_raw else "--:--",
+        "Estado": game.get("statusText") or "", "Categoría": _category_from_group(game.get("statusGroup")),
+        "start_time": start_raw,
+    }
+    st.session_state.n_history = max(3, min(25, n))
+    st.session_state.analysis_confirmed = True
+
+
+def write_deep_link(m: dict, n: int) -> None:
+    try:
+        st.query_params.update({"home": str(m["home_id"]), "away": str(m["away_id"]), "game": str(m.get("game_id") or ""), "n": str(n)})
+    except Exception:
+        pass
+
+
+apply_deep_link()
+
+
+# ==============================================================================
 # ENCABEZADO
 # ==============================================================================
 h1, h2 = st.columns([2.7, 1.3])
@@ -165,6 +212,7 @@ with h2:
         if st.session_state.selected_match and st.button("Volver a la cartelera", width="stretch"):
             st.session_state.selected_match = None
             st.session_state.analysis_confirmed = False
+            st.query_params.clear()
             st.rerun()
     with b2:
         if st.button("Salir", width="stretch"):
@@ -242,6 +290,7 @@ if st.session_state.selected_match and not st.session_state.analysis_confirmed:
         st.session_state.n_history = n_hist
         st.session_state.force_redownload = force
         st.session_state.analysis_confirmed = True
+        write_deep_link(m, n_hist)
         st.rerun()
 
 

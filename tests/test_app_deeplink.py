@@ -1,0 +1,49 @@
+"""Enlace directo: ?home=&away=&game=&n= abre el análisis; ids inválidos dan mensaje, no traza."""
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+from tests.test_silver_to_gold import _gold
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _patch_network(monkeypatch, fixture_json, detail):
+    import main
+    from analysis import match_info, strength
+
+    games = fixture_json("results_team_131.json")["games"]
+    monkeypatch.setattr(strength, "fetch_team_results", lambda team_id, timeout=8.0: games)
+    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
+    monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: detail)
+
+
+def test_deeplink_opens_analysis(fixture_json, fresh_dbs, monkeypatch):
+    _gold(fixture_json, fresh_dbs)
+    _patch_network(monkeypatch, fixture_json, fixture_json("game_4732607_scheduled.json"))
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
+    at.session_state["authenticated"] = True
+    at.session_state["reprocess_checked"] = True
+    at.query_params["home"] = "154"
+    at.query_params["away"] = "131"
+    at.query_params["game"] = "4732607"
+    at.query_params["n"] = "10"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert "analysis_cache" in at.session_state
+    assert at.session_state["selected_match"]["home_name"] == "Genoa"  # nombres salen del detalle del partido
+
+
+def test_deeplink_invalid_game_shows_message(fixture_json, fresh_dbs, monkeypatch):
+    _gold(fixture_json, fresh_dbs)
+    _patch_network(monkeypatch, fixture_json, None)
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
+    at.session_state["authenticated"] = True
+    at.session_state["reprocess_checked"] = True
+    at.query_params["home"] = "1"
+    at.query_params["away"] = "2"
+    at.query_params["game"] = "0"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    messages = [e.value.lower() for e in list(at.error) + list(at.warning)]
+    assert any("enlace" in m or "partido" in m for m in messages)

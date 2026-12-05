@@ -12,3 +12,4 @@ data/*.sqlite
 .venv/
 tests/_tmp/
 .superpowers/
+tests/_shots/
