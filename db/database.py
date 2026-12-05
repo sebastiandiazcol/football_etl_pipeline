@@ -1,12 +1,12 @@
 # db/database.py
 import os
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, scoped_session
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker, scoped_session, declarative_base
 
-# 1. Rutas absolutas para que funcione desde cualquier directorio o Web App
+# 1. Rutas absolutas para que funcione desde cualquier directorio o Web App.
+#    FOOTBALL_DATA_DIR permite apuntar a otro directorio (pruebas, despliegues).
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+DATA_DIR = os.environ.get("FOOTBALL_DATA_DIR") or os.path.join(BASE_DIR, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 
 # 2. URLs de las tres bases de datos (SQLite locales)
@@ -34,11 +34,7 @@ BaseSilver = declarative_base()
 BaseGold   = declarative_base()
 
 def init_db():
-    """Inicializa las tablas en todas las capas si no existen."""
-    import db.models.bronze_models
-    import db.models.silver_models
-    import db.models.gold_models
-    
-    BaseBronze.metadata.create_all(bind=engine_bronze)
-    BaseSilver.metadata.create_all(bind=engine_silver)
-    BaseGold.metadata.create_all(bind=engine_gold)
+    """Inicializa las tablas en todas las capas y agrega columnas faltantes."""
+    from db.migrations import ensure_schema
+
+    ensure_schema()

@@ -8,3 +8,7 @@ data/*.sqlite
 .streamlit/secrets.toml
 .env
 
+
+.venv/
+tests/_tmp/
+.superpowers/

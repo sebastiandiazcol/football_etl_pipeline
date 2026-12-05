@@ -9,7 +9,63 @@ from db.database import SessionSilver
 from db.models.silver_models import MatchSilver, MatchStatSilver, MatchEventSilver, MatchLineupSilver, MatchShotSilver
 
 logger = logging.getLogger("BronzeToSilver")
-#logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+
+# Tipos numéricos de stats de jugador en la API de 365scores (langId=14) -> columna Silver
+PLAYER_STAT_TYPES = {
+    30: "minutes_played",
+    27: "goals",
+    26: "assists",
+    3: "total_shots",
+    4: "shots_on_target",
+    5: "shots_off_target",
+    6: "shots_blocked",
+    76: "xg",
+    79: "xgot",
+    42: "fouls_committed",
+    37: "fouls_received",
+    19: "passes_completed",
+    46: "key_passes",
+    78: "xa",
+    41: "interceptions",
+    40: "clearances",
+}
+# Respaldo por nombre (por si la API cambia los tipos)
+PLAYER_STAT_NAMES = {
+    "Minutes": "minutes_played",
+    "Goles": "goals",
+    "Asistencias": "assists",
+    "Total Remates": "total_shots",
+    "Remates a Puerta": "shots_on_target",
+    "Remates Fuera": "shots_off_target",
+    "Remates bloqueados": "shots_blocked",
+    "Goles esperados": "xg",
+    "Goles esperados de remates al arco": "xgot",
+    "Faltas cometidas": "fouls_committed",
+    "Faltas recibidas": "fouls_received",
+    "Pases completados": "passes_completed",
+    "Pases claves": "key_passes",
+    "Asistencias esperadas": "xa",
+    "Intercepciones": "interceptions",
+    "Despejes": "clearances",
+}
+PLAYER_FLOAT_STATS = {"xg", "xgot", "xa"}
+
+
+def _parse_stat_number(raw, as_float: bool = False):
+    """Convierte valores como "90'", "36/46 (78%)", "0,23" o "7" a número. None si no se puede."""
+    if raw is None:
+        return None
+    text = str(raw).strip().replace("'", "").replace("%", "")
+    if "/" in text:
+        text = text.split("/")[0]
+    text = text.split("(")[0].strip().replace(",", ".")
+    if not text or text == "-":
+        return None
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    return number if as_float else int(round(number))
 
 class BronzeToSilverETL:
     """
@@ -101,78 +157,40 @@ class BronzeToSilverETL:
             player_info = player_lookup.get(player_id, {})
             
             # Extraer coordenadas en el campo (yardFormation)
-            yard = player.get('yardFormation', {})
-            
-            # Extraer minutos jugados ('type': 30 or 'name': 'Minutes')
-            minutes_played = None
-            fouls_committed = None
-            fouls_received = None
-            passes_completed = None
-            key_passes = None
-            xa = None
-            interceptions = None
-            clearances = None
-            
-            if 'stats' in player:
-                for stat in player['stats']:
-                    stype = stat.get('type')
-                    sname = stat.get('name')
-                    raw_val = str(stat.get('value', '')).strip()
-                    
-                    if stype == 30 or sname == 'Minutes':
-                        val = raw_val.replace("'", "")
-                        try:
-                            if val: minutes_played = int(val)
-                        except ValueError: pass
-                    elif stype == 42 or sname == 'Faltas cometidas':
-                        try:
-                            if raw_val: fouls_committed = int(raw_val)
-                        except ValueError: pass
-                    elif stype == 37 or sname == 'Faltas recibidas':
-                        try:
-                            if raw_val: fouls_received = int(raw_val)
-                        except ValueError: pass
-                    elif stype == 19 or sname == 'Pases completados':
-                        # Formato: "36/46 (78%)" -> nos quedamos solo con "36"
-                        val = raw_val.split('/')[0] if '/' in raw_val else raw_val
-                        try:
-                            if val: passes_completed = int(val)
-                        except ValueError: pass
-                    elif stype == 46 or sname == 'Pases claves':
-                        try:
-                            if raw_val: key_passes = int(raw_val)
-                        except ValueError: pass
-                    elif stype == 78 or sname == 'Asistencias esperadas':
-                        try:
-                            if raw_val: xa = float(raw_val.replace(',', '.'))
-                        except ValueError: pass
-                    elif stype == 41 or sname == 'Intercepciones':
-                        try:
-                            if raw_val: interceptions = int(raw_val)
-                        except ValueError: pass
-                    elif stype == 40 or sname == 'Despejes':
-                        try:
-                            if raw_val: clearances = int(raw_val)
-                        except ValueError: pass
-                        
+            yard = player.get('yardFormation') or {}
+
+            # Stats individuales: se resuelven por 'type' numérico y, como respaldo, por nombre.
+            parsed = {key: None for key in PLAYER_STAT_TYPES.values()}
+            for stat in player.get('stats') or []:
+                key = PLAYER_STAT_TYPES.get(stat.get('type')) or PLAYER_STAT_NAMES.get(stat.get('name'))
+                if not key:
+                    continue
+                value = _parse_stat_number(stat.get('value'), as_float=key in PLAYER_FLOAT_STATS)
+                if value is not None:
+                    parsed[key] = value
+
+            position = player.get('position') or {}
+            formation = player.get('formation') or {}
+            rating = player.get('ranking')
+            try:
+                rating = float(rating) if rating is not None else None
+            except (TypeError, ValueError):
+                rating = None
+
             lineup_entry = {
                 "match_id": match_id,
                 "team_id": team_id,
                 "player_id": player_id,
                 "player_name": player_info.get('name', 'Unknown'),
                 "jersey_number": player_info.get('jersey_number'),
-                "status_text": player.get('statusText'), # "Starting", "Substitute", etc.
+                "status_text": player.get('statusText'), # "Starting", "Substitute", "Missing", "Doubtful"
                 "formation_line": yard.get('line'),      # 1=Portero, 2=Defensa, 3=Medio, 4=Delantero
                 "field_line": yard.get('fieldLine'),     # Eje Y (0-100)
                 "field_side": yard.get('fieldSide'),      # Eje X (0-100)
-                "minutes_played": minutes_played,
-                "fouls_committed": fouls_committed,
-                "fouls_received": fouls_received,
-                "passes_completed": passes_completed,
-                "key_passes": key_passes,
-                "xa": xa,
-                "interceptions": interceptions,
-                "clearances": clearances
+                "position_name": position.get('name'),
+                "formation_name": formation.get('name'),
+                "rating": rating,
+                **parsed,
             }
             lineups_list.append(lineup_entry)
             

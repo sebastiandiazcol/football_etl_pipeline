@@ -1,0 +1,52 @@
+"""Pytest configuration.
+
+Sets FOOTBALL_DATA_DIR to a fresh temporary directory *before* any import of
+``db.database`` so the SQLite engines point at throwaway files.
+"""
+import json
+import os
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+_TMP_ROOT = ROOT / "tests" / "_tmp"
+_TMP_ROOT.mkdir(parents=True, exist_ok=True)
+_SESSION_DIR = _TMP_ROOT / uuid.uuid4().hex
+_SESSION_DIR.mkdir()
+os.environ["FOOTBALL_DATA_DIR"] = str(_SESSION_DIR)
+
+FIXTURES = ROOT / "tests" / "fixtures"
+
+
+@pytest.fixture
+def fresh_dbs():
+    """Bronze/Silver/Gold empty, with all tables created."""
+    from db import database
+
+    database.init_db()
+    for base, engine in (
+        (database.BaseBronze, database.engine_bronze),
+        (database.BaseSilver, database.engine_silver),
+        (database.BaseGold, database.engine_gold),
+    ):
+        base.metadata.drop_all(bind=engine)
+        base.metadata.create_all(bind=engine)
+    yield database
+    database.SessionBronze.remove()
+    database.SessionSilver.remove()
+    database.SessionGold.remove()
+
+
+@pytest.fixture
+def fixture_json():
+    def _load(name: str) -> dict:
+        with open(FIXTURES / name, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    return _load

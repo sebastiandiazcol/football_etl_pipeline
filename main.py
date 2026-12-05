@@ -100,53 +100,50 @@ def run_full_pipeline(match_id: int):
         db_silver.close()
         db_gold.close()
 
-def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=None):
-    """Busca los ultimos N partidos finalizados de un equipo y los procesa en el pipeline."""
+def finished_match_ids(games: list, max_matches: int) -> list:
+    """IDs de los `max_matches` partidos finalizados más recientes (orden descendente por fecha)."""
+    finished = [g for g in games if g.get('statusGroup') == 4 and g.get('id')]
+    finished.sort(key=lambda g: g.get('startTime') or '', reverse=True)
+    return [int(g['id']) for g in finished[:max_matches]]
+
+
+def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=None,
+                         skip_match_ids=None, games=None) -> int:
+    """
+    Descarga y procesa los últimos N partidos finalizados de un equipo.
+    - `games`: lista ya obtenida de la API (evita una segunda llamada).
+    - `skip_match_ids`: partidos que ya están en Gold y no deben re-descargarse.
+    Devuelve cuántos partidos se procesaron.
+    """
+    from analysis.strength import fetch_team_results
+
     logger.info(f"Buscando los ultimos {max_matches} partidos del equipo {team_id}...")
-    url = "https://webws.365scores.com/web/games/results/"
-    params = {
-        'appTypeId': 5,
-        'langId': 14,
-        'timezoneName': 'America/Bogota',
-        'competitors': team_id,
-        'showOdds': 'true'
-    }
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-    
-    try:
-        response = requests.get(url, params=params, headers=headers, timeout=15)
-        response.raise_for_status()
-        data = response.json()
-        games = data.get('games', [])
-        
-        if not games:
-            logger.warning(f"No se encontraron partidos para el equipo {team_id}")
-            return 0
-            
-        finished_games = [g for g in games if g.get('statusGroup') == 4]
-        logger.info(f"Se encontraron {len(finished_games)} partidos finalizados en el historial reciente.")
-        
-        games_to_process = finished_games[:max_matches]
-        
-        for i, game in enumerate(games_to_process, 1):
-            match_id = game.get('id')
-            home = game.get('homeCompetitor', {}).get('name', 'Local')
-            away = game.get('awayCompetitor', {}).get('name', 'Visitante')
-            
-            if progress_callback:
-                progress_callback(i, len(games_to_process), f"{home} vs {away}")
-                
-            logger.info(f"\n[{i}/{len(games_to_process)}] Iniciando pipeline para: {home} vs {away} (ID: {match_id})")
-            run_full_pipeline(match_id)
-            
-        logger.info(f"\nPROCESAMIENTO MASIVO COMPLETADO PARA EL EQUIPO {team_id}.")
-        return len(games_to_process)
-        
-    except Exception as e:
-        logger.error(f"Error buscando partidos del equipo {team_id}: {e}")
-        import traceback
-        logger.error(traceback.format_exc())
+    if games is None:
+        games = fetch_team_results(team_id, timeout=15)
+    if not games:
+        logger.warning(f"No se encontraron partidos para el equipo {team_id}")
         return 0
+
+    wanted = finished_match_ids(games, max_matches)
+    skip = set(skip_match_ids or ())
+    to_process = [mid for mid in wanted if mid not in skip]
+    by_id = {int(g['id']): g for g in games if g.get('id')}
+    logger.info(f"{len(wanted)} partidos finalizados recientes; {len(to_process)} por descargar.")
+
+    for i, match_id in enumerate(to_process, 1):
+        game = by_id.get(match_id, {})
+        home = (game.get('homeCompetitor') or {}).get('name', 'Local')
+        away = (game.get('awayCompetitor') or {}).get('name', 'Visitante')
+        if progress_callback:
+            progress_callback(i, len(to_process), f"{home} vs {away}")
+        logger.info(f"[{i}/{len(to_process)}] Pipeline para: {home} vs {away} (ID: {match_id})")
+        try:
+            run_full_pipeline(match_id)
+        except Exception as e:
+            logger.error(f"Error procesando partido {match_id}: {e}")
+
+    logger.info(f"PROCESAMIENTO COMPLETADO PARA EL EQUIPO {team_id}.")
+    return len(to_process)
 
 def main():
     parser = argparse.ArgumentParser(description="Football Data Medallion ETL Pipeline")

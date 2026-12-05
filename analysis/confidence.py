@@ -1,0 +1,404 @@
+# analysis/confidence.py
+"""Tabla larga de mercados, bootstrap para intervalos, niveles de confianza y ranking de señales.
+
+Toda probabilidad en [0, 1]. El valor mostrado es siempre el estimador puntual (variante
+`mezcla`); el bootstrap aporta la banda P05–P95 alrededor de él.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+
+from analysis import models as m
+from analysis.parlays import parse_key
+
+WEIGHT_COLUMNS = ["w", "w_counts", "w_goals", "w_xg", "w_sot", "w_shots", "w_corners", "w_fouls", "w_cards"]
+PERIOD_LABEL = {"ft": "FT", "ht": "1T", "2h": "2T"}
+PERIOD_PREFIX = {"ft": "", "ht": "1T: ", "2h": "2T: "}
+RANKED_FAMILIES = {"resultado", "goles", "equipo", "mitades", "tiros", "corners", "faltas", "tarjetas"}
+RANKED_GOAL_LINES = (1.5, 2.5, 3.5)
+RANKED_TEAM_LINES = (0.5, 1.5)
+COUNT_FAMILY_TO_UI = {"sot": "tiros", "shots": "tiros", "corners": "corners", "fouls": "faltas", "cards": "tarjetas"}
+TIER_ALTA = {"n_eff": 8.0, "width": 0.12, "gap": 0.10}
+TIER_MEDIA = {"n_eff": 5.0, "width": 0.20}
+COMPLEMENT_SIDES = {"over", "under", "yes", "no"}
+
+
+@dataclass
+class MarketSettings:
+    rho: float = -0.10
+    adjusted: bool = False
+    half_life: float = 6.0
+    outlier_mode: str = "atenuar"
+
+
+# ----------------------------------------------------------------------------
+# Utilidades
+# ----------------------------------------------------------------------------
+def _weights_dict(weights: pd.DataFrame, n: int) -> Dict[str, np.ndarray]:
+    base = np.asarray(weights["w"], dtype=float) if "w" in weights.columns else np.ones(n)
+    counts = np.asarray(weights["w_counts"], dtype=float) if "w_counts" in weights.columns else base
+    out = {"w": base, "w_counts": counts}
+    for col in WEIGHT_COLUMNS[2:]:
+        fallback = counts if col in ("w_sot", "w_shots", "w_corners", "w_fouls", "w_cards") else base
+        out[col] = np.asarray(weights[col], dtype=float) if col in weights.columns else fallback
+    return out
+
+
+def kish_n(w) -> float:
+    """n efectivo de Kish: (Σw)² / Σw². Mide cuántos partidos 'plenos' aporta una muestra ponderada."""
+    wv = np.asarray(w, dtype=float)
+    wv = wv[np.isfinite(wv) & (wv > 0)]
+    if wv.size == 0:
+        return 0.0
+    return float(wv.sum() ** 2 / np.sum(wv ** 2))
+
+
+def count_lines_from_aux(aux: dict) -> Dict[str, Dict[str, Dict[str, list]]]:
+    """Líneas del estimador puntual por período y familia, para fijarlas en el bootstrap."""
+    out = {}
+    for period, fams in (aux.get("counts") or {}).items():
+        out[period] = {fam: {"total": d["lines_total"], "home": d["lines_home"], "away": d["lines_away"]} for fam, d in fams.items()}
+    return out
+
+
+def fair_odd(prob: float) -> Optional[float]:
+    if prob is None or not np.isfinite(prob) or prob <= 0:
+        return None
+    return float(min(1.0 / prob, 100.0))
+
+
+def _row(key: str, family: str, period: str, label: str, prob: float, variant: str) -> dict:
+    return {"market_key": key, "family": family, "period": PERIOD_LABEL.get(period, period), "label": label,
+            "prob": float(prob), "fair_odd": fair_odd(prob), "variant": variant}
+
+
+def _fmt_line(line: float) -> str:
+    return f"{line:g}"
+
+
+# ----------------------------------------------------------------------------
+# Lambdas por variante con pesos por métrica
+# ----------------------------------------------------------------------------
+def _variants(home_df, away_df, wh: Dict[str, np.ndarray], wa: Dict[str, np.ndarray], period: str, adjusted: bool) -> Dict[str, dict]:
+    goles = m.estimate_lambdas(home_df, away_df, wh["w_goals"], wa["w_goals"], period, "goals", adjusted)
+    out = {"goles": goles}
+    if period == "ft":
+        xg = m.estimate_lambdas(home_df, away_df, wh["w_xg"], wa["w_xg"], period, "xg", adjusted)
+        if xg["available"]:
+            out["xg"] = xg
+    mezcla = dict(goles)
+    if "xg" in out:
+        mezcla.update({"kind": "mezcla",
+                       "lam_home": (goles["lam_home"] + out["xg"]["lam_home"]) / 2.0,
+                       "lam_away": (goles["lam_away"] + out["xg"]["lam_away"]) / 2.0})
+    out["mezcla"] = mezcla
+    return out
+
+
+def _matrices(lams: Dict[str, dict], rho: float) -> Dict[str, np.ndarray]:
+    return {
+        "ft": m.dixon_coles_matrix(lams["ft"]["lam_home"], lams["ft"]["lam_away"], rho),
+        "ht": m.dixon_coles_matrix(lams["ht"]["lam_home"], lams["ht"]["lam_away"], rho),
+        "2h": m.poisson_matrix(lams["2h"]["lam_home"], lams["2h"]["lam_away"]),
+    }
+
+
+# ----------------------------------------------------------------------------
+# Filas de mercados
+# ----------------------------------------------------------------------------
+def _goal_rows(period: str, mk: dict, home: str, away: str, variant: str) -> List[dict]:
+    p = PERIOD_PREFIX[period]
+    fam_res = "resultado" if period == "ft" else "mitades"
+    fam_goals = "goles" if period == "ft" else "mitades"
+    fam_team = "equipo" if period == "ft" else "mitades"
+    rows = []
+    rows += [
+        _row(f"{period}.1x2.1", fam_res, period, f"{p}Gana {home}", mk["1x2"]["1"], variant),
+        _row(f"{period}.1x2.X", fam_res, period, f"{p}Empate", mk["1x2"]["X"], variant),
+        _row(f"{period}.1x2.2", fam_res, period, f"{p}Gana {away}", mk["1x2"]["2"], variant),
+        _row(f"{period}.dc.1X", fam_res, period, f"{p}{home} o empate", mk["double_chance"]["1X"], variant),
+        _row(f"{period}.dc.12", fam_res, period, f"{p}No hay empate", mk["double_chance"]["12"], variant),
+        _row(f"{period}.dc.X2", fam_res, period, f"{p}Empate o {away}", mk["double_chance"]["X2"], variant),
+        _row(f"{period}.dnb.1", fam_res, period, f"{p}{home} (empate anula)", mk["dnb"]["1"], variant),
+        _row(f"{period}.dnb.2", fam_res, period, f"{p}{away} (empate anula)", mk["dnb"]["2"], variant),
+        _row(f"{period}.btts.yes", fam_goals, period, f"{p}Ambos marcan: sí", mk["btts"]["yes"], variant),
+        _row(f"{period}.btts.no", fam_goals, period, f"{p}Ambos marcan: no", mk["btts"]["no"], variant),
+    ]
+    for line, d in mk["ou"].items():
+        rows.append(_row(f"{period}.ou.{_fmt_line(line)}.over", fam_goals, period, f"{p}Más de {_fmt_line(line)} goles", d["over"], variant))
+        rows.append(_row(f"{period}.ou.{_fmt_line(line)}.under", fam_goals, period, f"{p}Menos de {_fmt_line(line)} goles", d["under"], variant))
+    for side, name, table in (("home_totals", home, mk["home_totals"]), ("away_totals", away, mk["away_totals"])):
+        for line, d in table.items():
+            rows.append(_row(f"{period}.{side}.{_fmt_line(line)}.over", fam_team, period, f"{p}{name} más de {_fmt_line(line)} goles", d["over"], variant))
+            rows.append(_row(f"{period}.{side}.{_fmt_line(line)}.under", fam_team, period, f"{p}{name} menos de {_fmt_line(line)} goles", d["under"], variant))
+    rows += [
+        _row(f"{period}.clean_sheet.home", fam_team, period, f"{p}{home} sin recibir gol", mk["clean_sheet"]["home"], variant),
+        _row(f"{period}.clean_sheet.away", fam_team, period, f"{p}{away} sin recibir gol", mk["clean_sheet"]["away"], variant),
+        _row(f"{period}.win_to_nil.home", fam_team, period, f"{p}{home} gana sin recibir gol", mk["win_to_nil"]["home"], variant),
+        _row(f"{period}.win_to_nil.away", fam_team, period, f"{p}{away} gana sin recibir gol", mk["win_to_nil"]["away"], variant),
+    ]
+    return rows
+
+
+def _count_rows(counts: dict, home: str, away: str, period: str) -> List[dict]:
+    rows = []
+    p = PERIOD_PREFIX[period]
+    suffix = "" if period == "ft" else "_ht"
+    for family, d in counts.items():
+        ui_fam = COUNT_FAMILY_TO_UI[family]
+        label = d["label"]
+        for scope, name, ou in (("total", None, d["ou_total"]), ("home", home, d["ou_home"]), ("away", away, d["ou_away"])):
+            who = f"{label} totales" if name is None else f"{label} de {name}"
+            for line, pr in ou.items():
+                base = f"count.{family}_{scope}{suffix}.{_fmt_line(line)}"
+                rows.append(_row(f"{base}.over", ui_fam, period, f"{p}{who} más de {_fmt_line(line)}", pr["over"], "mezcla"))
+                rows.append(_row(f"{base}.under", ui_fam, period, f"{p}{who} menos de {_fmt_line(line)}", pr["under"], "mezcla"))
+    return rows
+
+
+def _empirical_rows(emp_home: dict, emp_away: dict, home: str, away: str) -> List[dict]:
+    def avg(key):
+        vals = [e.get(key) for e in (emp_home, emp_away) if e.get(key) is not None and np.isfinite(e.get(key))]
+        return float(np.mean(vals)) if vals else None
+
+    rows = []
+    pairs = [
+        ("ft.btts.yes", "goles", "Ambos marcan: sí", avg("btts")),
+        ("ft.btts.no", "goles", "Ambos marcan: no", None if avg("btts") is None else 1 - avg("btts")),
+        ("ft.ou.1.5.over", "goles", "Más de 1.5 goles", avg("over_1_5")),
+        ("ft.ou.1.5.under", "goles", "Menos de 1.5 goles", None if avg("over_1_5") is None else 1 - avg("over_1_5")),
+        ("ft.ou.2.5.over", "goles", "Más de 2.5 goles", avg("over_2_5")),
+        ("ft.ou.2.5.under", "goles", "Menos de 2.5 goles", None if avg("over_2_5") is None else 1 - avg("over_2_5")),
+        ("ft.ou.3.5.over", "goles", "Más de 3.5 goles", avg("over_3_5")),
+        ("ft.ou.3.5.under", "goles", "Menos de 3.5 goles", None if avg("over_3_5") is None else 1 - avg("over_3_5")),
+        ("ft.home_totals.0.5.over", "equipo", f"{home} más de 0.5 goles", emp_home.get("scored")),
+        ("ft.away_totals.0.5.over", "equipo", f"{away} más de 0.5 goles", emp_away.get("scored")),
+        ("ft.clean_sheet.home", "equipo", f"{home} sin recibir gol", emp_home.get("clean_sheet")),
+        ("ft.clean_sheet.away", "equipo", f"{away} sin recibir gol", emp_away.get("clean_sheet")),
+        ("ht.ou.0.5.over", "mitades", "1T: Más de 0.5 goles", avg("over_0_5_ht")),
+    ]
+    for key, fam, label, prob in pairs:
+        if prob is not None and np.isfinite(prob):
+            rows.append(_row(key, fam, key.split(".")[0], label, prob, "empirico"))
+    return rows
+
+
+def _htft_rows(j: dict, home: str, away: str) -> List[dict]:
+    names = {"1": home, "X": "Empate", "2": away}
+    rows = []
+    for code, prob in j["ht_ft"].items():
+        h, f = code.split("/")
+        rows.append(_row(f"htft.ht_ft.{code}", "mitades", "ft", f"Descanso {names[h]} / Final {names[f]}", prob, "mezcla"))
+    rows.append(_row("htft.both_halves.home", "mitades", "ft", f"{home} gana ambas mitades", j["home_wins_both_halves"], "mezcla"))
+    rows.append(_row("htft.both_halves.away", "mitades", "ft", f"{away} gana ambas mitades", j["away_wins_both_halves"], "mezcla"))
+    rows.append(_row("htft.goal_both_halves.yes", "mitades", "ft", "Gol en ambas mitades", j["goal_in_both_halves"], "mezcla"))
+    return rows
+
+
+# ----------------------------------------------------------------------------
+# Cálculo completo
+# ----------------------------------------------------------------------------
+def compute_all_markets(
+    home_df: pd.DataFrame,
+    away_df: pd.DataFrame,
+    weights_home: pd.DataFrame,
+    weights_away: pd.DataFrame,
+    settings: MarketSettings,
+    *,
+    home_name: str,
+    away_name: str,
+    include_counts: bool = True,
+    include_variants: bool = True,
+    count_lines: Optional[Dict[str, Dict[str, Dict[str, list]]]] = None,
+) -> Tuple[pd.DataFrame, dict]:
+    wh = _weights_dict(weights_home, len(home_df))
+    wa = _weights_dict(weights_away, len(away_df))
+
+    lambdas: Dict[str, Dict[str, dict]] = {}
+    for period in ("ft", "ht", "2h"):
+        lambdas[period] = _variants(home_df, away_df, wh, wa, period, settings.adjusted)
+
+    # reescalar 1T + 2T = FT por variante presente en los tres períodos
+    for variant in ("goles", "mezcla"):
+        ft, ht, h2 = lambdas["ft"][variant], lambdas["ht"][variant], lambdas["2h"][variant]
+        (ht_h, ht_a), (h2_h, h2_a) = m.rescale_halves(
+            (ft["lam_home"], ft["lam_away"]), (ht["lam_home"], ht["lam_away"]), (h2["lam_home"], h2["lam_away"])
+        )
+        ht["lam_home"], ht["lam_away"], h2["lam_home"], h2["lam_away"] = ht_h, ht_a, h2_h, h2_a
+
+    rows: List[dict] = []
+    mats_by_variant: Dict[str, Dict[str, np.ndarray]] = {}
+    variants = ["mezcla"] + (["goles"] + (["xg"] if "xg" in lambdas["ft"] else []) if include_variants else [])
+    for variant in variants:
+        lams = {p: lambdas[p].get(variant, lambdas[p]["goles"]) for p in ("ft", "ht", "2h")}
+        mats = _matrices(lams, settings.rho)
+        mats_by_variant[variant] = mats
+        for period in ("ft", "ht", "2h"):
+            if variant == "xg" and period != "ft":
+                continue
+            rows += _goal_rows(period, m.goal_markets_from_matrix(mats[period]), home_name, away_name, variant)
+
+    emp_home = m.empirical_rates(home_df, wh["w_goals"]) if include_variants else {}
+    emp_away = m.empirical_rates(away_df, wa["w_goals"]) if include_variants else {}
+    if include_variants:
+        rows += _empirical_rows(emp_home, emp_away, home_name, away_name)
+
+    counts = {"ft": {}, "ht": {}}
+    if include_counts:
+        wh_counts = {"sot": wh["w_sot"], "shots": wh["w_shots"], "corners": wh["w_corners"], "fouls": wh["w_fouls"], "cards": wh["w_cards"], "w_counts": wh["w_counts"]}
+        wa_counts = {"sot": wa["w_sot"], "shots": wa["w_shots"], "corners": wa["w_corners"], "fouls": wa["w_fouls"], "cards": wa["w_cards"], "w_counts": wa["w_counts"]}
+        fixed = count_lines or {}
+        counts["ft"] = m.count_markets(home_df, away_df, wh_counts, wa_counts, "ft", lines_override=fixed.get("ft"))
+        counts["ht"] = m.count_markets(home_df, away_df, wh_counts, wa_counts, "ht", lines_override=fixed.get("ht"))
+        rows += _count_rows(counts["ft"], home_name, away_name, "ft")
+        rows += _count_rows(counts["ht"], home_name, away_name, "ht")
+
+    ht_ft = m.ht_ft_joint(mats_by_variant["mezcla"]["ht"], mats_by_variant["mezcla"]["2h"])
+    rows += _htft_rows(ht_ft, home_name, away_name)
+
+    red = m.red_card_probability(home_df, away_df, wh["w_cards"], wa["w_cards"])
+    rows.append(_row("count.red_card.yes", "tarjetas", "ft", "Habrá expulsión", red, "mezcla"))
+    rows.append(_row("count.red_card.no", "tarjetas", "ft", "No habrá expulsión", 1.0 - red, "mezcla"))
+
+    df = pd.DataFrame(rows, columns=["market_key", "family", "period", "label", "prob", "fair_odd", "variant"])
+    aux = {
+        "lambdas": lambdas,
+        "mats": mats_by_variant["mezcla"],
+        "mats_by_variant": mats_by_variant,
+        "counts": counts,
+        "ht_ft": ht_ft,
+        "red_card": red,
+        "empirical": {"home": emp_home, "away": emp_away},
+    }
+    return df, aux
+
+
+# ----------------------------------------------------------------------------
+# Qué entra al ranking
+# ----------------------------------------------------------------------------
+def is_ranked(market_key: str, aux: Optional[dict] = None) -> bool:
+    k = parse_key(market_key)
+    period, fam, line = k["period"], k["family"], k["line"]
+    if period == "ft":
+        if fam in ("1x2", "dc", "dnb", "btts"):
+            return True
+        if fam == "ou":
+            return line in RANKED_GOAL_LINES
+        if fam in ("home_totals", "away_totals"):
+            return line in RANKED_TEAM_LINES
+        return False
+    if period == "ht":
+        return fam == "ou" and line == 0.5 and k["side"] == "over"
+    if period == "count":
+        return not fam.endswith("_ht") and fam != "red_card"
+    return False
+
+
+# ----------------------------------------------------------------------------
+# Bootstrap
+# ----------------------------------------------------------------------------
+def bootstrap_markets(
+    home_df: pd.DataFrame, away_df: pd.DataFrame, weights_home: pd.DataFrame, weights_away: pd.DataFrame,
+    settings: MarketSettings, B: int = 400, seed: int = 42, **names,
+) -> pd.DataFrame:
+    """Remuestreo uniforme con reemplazo (los pesos viajan con la fila). Devuelve market_key, p05, p95, n_samples.
+
+    Las líneas de los mercados de conteo se fijan con el estimador puntual sobre la muestra completa, así cada
+    remuestreo evalúa exactamente las mismas líneas y cada clave recibe B muestras.
+    """
+    home_name, away_name = names.get("home_name", "Local"), names.get("away_name", "Visitante")
+    n_h, n_a = len(home_df), len(away_df)
+    if n_h == 0 or n_a == 0 or B <= 0:
+        return pd.DataFrame(columns=["market_key", "p05", "p95", "n_samples"])
+    rng = np.random.default_rng(seed)
+    home_df, away_df = home_df.reset_index(drop=True), away_df.reset_index(drop=True)
+    weights_home, weights_away = weights_home.reset_index(drop=True), weights_away.reset_index(drop=True)
+    _point, point_aux = compute_all_markets(home_df, away_df, weights_home, weights_away, settings,
+                                            home_name=home_name, away_name=away_name, include_variants=False)
+    fixed_lines = count_lines_from_aux(point_aux)
+    samples: Dict[str, List[float]] = {}
+    for _ in range(int(B)):
+        ih = rng.integers(0, n_h, n_h)
+        ia = rng.integers(0, n_a, n_a)
+        df, _aux = compute_all_markets(
+            home_df.iloc[ih], away_df.iloc[ia], weights_home.iloc[ih], weights_away.iloc[ia], settings,
+            home_name=home_name, away_name=away_name, include_variants=False, count_lines=fixed_lines,
+        )
+        sub = df[(df["variant"] == "mezcla") & df["market_key"].map(is_ranked)]
+        for key, prob in zip(sub["market_key"], sub["prob"]):
+            samples.setdefault(key, []).append(prob)
+    rows = [{"market_key": k, "p05": float(np.percentile(v, 5)), "p95": float(np.percentile(v, 95)), "n_samples": len(v)}
+            for k, v in samples.items()]
+    return pd.DataFrame(rows, columns=["market_key", "p05", "p95", "n_samples"])
+
+
+# ----------------------------------------------------------------------------
+# Niveles y ranking
+# ----------------------------------------------------------------------------
+def confidence_tier(n_eff_min: float, width: float, agreement_gap: float) -> str:
+    if n_eff_min >= TIER_ALTA["n_eff"] and width <= TIER_ALTA["width"] and agreement_gap <= TIER_ALTA["gap"]:
+        return "Alta"
+    if n_eff_min >= TIER_MEDIA["n_eff"] and width <= TIER_MEDIA["width"]:
+        return "Media"
+    return "Baja"
+
+
+def attach_confidence(markets: pd.DataFrame, boot: pd.DataFrame, n_eff_home: float, n_eff_away: float) -> pd.DataFrame:
+    """Filas mezcla con p05/p95 (banda que incluye al puntual), ancho, acuerdo entre variantes, n_eff y nivel.
+
+    `n_eff_*` es el n efectivo de Kish de cada equipo (ver `kish_n`): con pesos de recencia la suma simple de pesos
+    nunca alcanza 8 y el nivel Alta sería inalcanzable.
+    """
+    mez = markets[markets["variant"] == "mezcla"].copy()
+    others = markets[markets["variant"] != "mezcla"]
+    gap = {}
+    if not others.empty:
+        merged = others.merge(mez[["market_key", "prob"]].rename(columns={"prob": "prob_mezcla"}), on="market_key", how="inner")
+        merged["gap"] = (merged["prob"] - merged["prob_mezcla"]).abs()
+        gap = merged.groupby("market_key")["gap"].max().to_dict()
+    mez["agreement_gap"] = mez["market_key"].map(gap).fillna(0.0)
+
+    if boot is not None and not boot.empty:
+        mez = mez.merge(boot[["market_key", "p05", "p95"]], on="market_key", how="left")
+    else:
+        mez["p05"] = np.nan
+        mez["p95"] = np.nan
+    mez["ranked"] = mez["market_key"].map(is_ranked)
+    has_band = mez["p05"].notna()
+    mez.loc[has_band, "p05"] = np.minimum(mez.loc[has_band, "p05"], mez.loc[has_band, "prob"])
+    mez.loc[has_band, "p95"] = np.maximum(mez.loc[has_band, "p95"], mez.loc[has_band, "prob"])
+    mez["width"] = mez["p95"] - mez["p05"]
+    mez["n_eff_min"] = float(min(n_eff_home, n_eff_away))
+    mez["tier"] = [
+        confidence_tier(n, w, g) if np.isfinite(w) else "Baja"
+        for n, w, g in zip(mez["n_eff_min"], mez["width"].fillna(np.inf), mez["agreement_gap"])
+    ]
+    return mez.reset_index(drop=True)
+
+
+def _base_key(market_key: str) -> str:
+    k = parse_key(market_key)
+    if k["family"] in ("1x2", "dc", "dnb"):
+        return f"{k['period']}.{k['family']}"
+    if k["side"] in COMPLEMENT_SIDES:
+        line = f".{_fmt_line(k['line'])}" if k["line"] is not None else ""
+        return f"{k['period']}.{k['family']}{line}"
+    return market_key
+
+
+def rank_signals(markets: pd.DataFrame, lower: float = 0.55, upper: float = 0.92, top: int = 15) -> pd.DataFrame:
+    """Un lado por mercado, ventana de utilidad y orden por P05 descendente."""
+    cols = list(markets.columns)
+    if markets.empty or "ranked" not in markets.columns:
+        return pd.DataFrame(columns=cols)
+    df = markets[(markets["ranked"]) & (markets["variant"] == "mezcla")].copy()
+    df["_base"] = df["market_key"].map(_base_key)
+    df = df.sort_values("prob", ascending=False).drop_duplicates("_base", keep="first")
+    df = df[(df["prob"] >= lower) & (df["prob"] <= upper)]
+    sort_col = "p05" if df["p05"].notna().any() else "prob"
+    df = df.sort_values(sort_col, ascending=False, na_position="last").head(int(top))
+    return df.drop(columns=["_base"]).reset_index(drop=True)

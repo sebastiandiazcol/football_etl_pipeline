@@ -1,0 +1,163 @@
+# analysis/match_info.py
+"""Información del partido a analizar: árbitro, estadio, bajas, dudas y alineación probable.
+
+Fuente: JSON de `game/?gameId=` (1 llamada). En ligas grandes está disponible antes del partido.
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Set
+
+import requests
+
+GAME_URL = "https://webws.365scores.com/web/game/"
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+BASE_PARAMS = {"appTypeId": 5, "langId": 14, "timezoneName": "America/Bogota"}
+
+STATUS_STARTING = "starting"
+STATUS_MISSING = "missing"
+STATUS_DOUBTFUL = "doubtful"
+
+
+def fetch_game_detail(game_id: int, timeout: float = 12.0) -> Optional[dict]:
+    try:
+        response = requests.get(GAME_URL, params=dict(BASE_PARAMS, gameId=int(game_id)), headers=HEADERS, timeout=timeout)
+        response.raise_for_status()
+        return response.json()
+    except (requests.RequestException, ValueError):
+        return None
+
+
+def _names(game: dict) -> Dict[int, str]:
+    return {m.get("id"): m.get("name") for m in (game.get("members") or []) if m.get("id") is not None}
+
+
+def _player_entry(member: dict, names: Dict[int, str]) -> dict:
+    pid = member.get("id")
+    injury = member.get("injury") or {}
+    return {
+        "name": names.get(pid) or member.get("name") or "Desconocido",
+        "position": (member.get("position") or {}).get("name"),
+        "reason": injury.get("reason"),
+        "expected_return": injury.get("expectedReturn"),
+        "_id": pid,
+    }
+
+
+def _side(competitor: dict, names: Dict[int, str]) -> dict:
+    lineups = competitor.get("lineups") or {}
+    members = lineups.get("members") or []
+    out = {
+        "team_id": competitor.get("id"),
+        "name": competitor.get("name"),
+        "is_probable": bool(lineups.get("isProbable", False)),
+        "formation": lineups.get("formation"),
+        "starting": [],
+        "missing": [],
+        "doubtful": [],
+        "_ids": {"starting": [], "missing": [], "doubtful": []},
+    }
+    for m in members:
+        status = str(m.get("statusText") or "").strip().lower()
+        if status == STATUS_STARTING:
+            out["starting"].append(names.get(m.get("id")) or "Desconocido")
+            out["_ids"]["starting"].append(m.get("id"))
+        elif status == STATUS_MISSING:
+            entry = _player_entry(m, names)
+            out["_ids"]["missing"].append(entry.pop("_id"))
+            out["missing"].append(entry)
+        elif status == STATUS_DOUBTFUL:
+            entry = _player_entry(m, names)
+            out["_ids"]["doubtful"].append(entry.pop("_id"))
+            out["doubtful"].append(entry)
+    return out
+
+
+def parse_match_info(game_json: Optional[dict]) -> dict:
+    game = (game_json or {}).get("game") or {}
+    names = _names(game)
+    officials = game.get("officials") or []
+    referee = next((o.get("name") for o in officials if o.get("name")), None)
+    home = _side(game.get("homeCompetitor") or {}, names)
+    away = _side(game.get("awayCompetitor") or {}, names)
+    has_lineups = bool((game.get("homeCompetitor") or {}).get("lineups", {}).get("members")) or bool(
+        (game.get("awayCompetitor") or {}).get("lineups", {}).get("members")
+    )
+    return {
+        "game_id": game.get("id"),
+        "competition": game.get("competitionDisplayName"),
+        "start_time": game.get("startTime"),
+        "venue": (game.get("venue") or {}).get("name"),
+        "referee": referee,
+        "home": home,
+        "away": away,
+        "has_lineups": has_lineups,
+    }
+
+
+STATUS_GROUP_SCHEDULED = 2
+STATUS_GROUP_LIVE = 3
+STATUS_GROUP_FINISHED = 4
+
+
+def parse_fixtures(data: Optional[dict]) -> List[dict]:
+    """Cartelera del día a partir del JSON de `games/`. La categoría se decide por `statusGroup`, no por texto."""
+    data = data or {}
+    competitions = {c.get("id"): c.get("name") for c in data.get("competitions", []) or []}
+    games: List[dict] = []
+    for g in data.get("games", []) or []:
+        if g.get("sportId") != 1:
+            continue
+        home, away = g.get("homeCompetitor") or {}, g.get("awayCompetitor") or {}
+        if not home.get("id") or not away.get("id"):
+            continue
+        group = g.get("statusGroup")
+        status_text = g.get("statusText") or "Prog."
+        if group == STATUS_GROUP_FINISHED:
+            cat = "Finalizado"
+        elif group == STATUS_GROUP_SCHEDULED or (group is None and status_text == "Prog."):
+            cat = "Programado"
+        else:
+            cat = "En Vivo"
+        hs, as_ = home.get("score"), away.get("score")
+        score = f"{int(hs)} - {int(as_)}" if (hs is not None and as_ is not None and cat != "Programado") else "vs"
+        start_raw = g.get("startTime") or ""
+        comp = competitions.get(g.get("competitionId")) or g.get("competitionDisplayName") or "Torneo Internacional"
+        games.append({
+            "game_id": g.get("id"),
+            "Hora": start_raw.split("T")[1][:5] if "T" in start_raw else "--:--",
+            "Torneo": comp,
+            "Equipo Local": home.get("name", "Local"),
+            "Marcador": score,
+            "Equipo Visitante": away.get("name", "Visitante"),
+            "Estado": status_text,
+            "Categoría": cat,
+            "status_group": group,
+            "home_id": home.get("id"),
+            "away_id": away.get("id"),
+            "home_name": home.get("name", "Local"),
+            "away_name": away.get("name", "Visitante"),
+            "competition": comp,
+            "start_time": start_raw,
+        })
+    return games
+
+
+def unavailable_player_ids(info: dict) -> Set[int]:
+    ids: Set[int] = set()
+    for side in ("home", "away"):
+        for pid in (info.get(side) or {}).get("_ids", {}).get("missing", []):
+            if pid is not None:
+                ids.add(int(pid))
+    return ids
+
+
+def probable_starter_ids(info: dict) -> Set[int]:
+    ids: Set[int] = set()
+    for side in ("home", "away"):
+        block = info.get(side) or {}
+        if not block.get("is_probable") and not block.get("starting"):
+            continue
+        for pid in block.get("_ids", {}).get("starting", []):
+            if pid is not None:
+                ids.add(int(pid))
+    return ids

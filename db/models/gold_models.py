@@ -2,7 +2,7 @@
 # Modelo Copo de Nieve (Snowflake Schema) para Power BI + Análisis de Apuestas
 # 7 tablas: 2 hechos + 5 dimensiones
 
-from sqlalchemy import Column, Integer, String, Float, Date, Index
+from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Index
 from db.database import BaseGold
 
 
@@ -26,6 +26,28 @@ class DimCompetition(BaseGold):
     __tablename__ = "dim_competition"
     competition_id = Column(Integer, primary_key=True)
     competition_name = Column(String, nullable=False)
+    tier = Column(Integer, nullable=True)  # 1 liga, 2 copa, 3 internacional, 4 amistoso/juvenil
+
+
+class DimTeamStrength(BaseGold):
+    """Fuerza reciente de un equipo (rival) calculada solo con marcadores de la API."""
+    __tablename__ = "dim_team_strength"
+    team_id = Column(Integer, primary_key=True)
+    team_name = Column(String)
+    matches_n = Column(Integer)
+    ppg = Column(Float)
+    gf_pg = Column(Float)
+    ga_pg = Column(Float)
+    gd_pg = Column(Float)
+    fetched_at = Column(DateTime)
+    source = Column(String, default="api_results")
+
+
+class MetaInfo(BaseGold):
+    """Pares clave/valor de control (p. ej. schema_version)."""
+    __tablename__ = "meta_info"
+    key = Column("meta_key", String, primary_key=True)
+    value = Column("meta_value", String)
 
 
 class DimReferee(BaseGold):
@@ -77,15 +99,69 @@ class FactTeamMatch(BaseGold):
     goals_against = Column(Integer, default=0)
     total_goals = Column(Integer, default=0)
 
-    # --- Goles: Primer Tiempo (HT) ---
-    goals_ht_for = Column(Integer, default=0)
-    goals_ht_against = Column(Integer, default=0)
-    total_goals_ht = Column(Integer, default=0)
+    # --- Goles: Primer Tiempo (HT) --- NULL cuando no se pueden conocer
+    goals_ht_for = Column(Integer, nullable=True)
+    goals_ht_against = Column(Integer, nullable=True)
+    total_goals_ht = Column(Integer, nullable=True)
+    ht_available = Column(Integer, default=0)  # 1 si los goles por mitad son confiables
 
     # --- Goles: Segundo Tiempo (2H) ---
-    goals_2h_for = Column(Integer, default=0)
-    goals_2h_against = Column(Integer, default=0)
-    total_goals_2h = Column(Integer, default=0)
+    goals_2h_for = Column(Integer, nullable=True)
+    goals_2h_against = Column(Integer, nullable=True)
+    total_goals_2h = Column(Integer, nullable=True)
+
+    # --- Calidad del dato ---
+    stats_missing = Column(Integer, default=0)      # 1 si la API no entregó stats FT
+    stats_missing_ht = Column(Integer, default=0)
+    stats_missing_2h = Column(Integer, default=0)
+    xg_source = Column(String, nullable=True)        # 'stats' | 'shotmap' | NULL
+    total_shots_source = Column(String, nullable=True)  # 'stats' | 'sum' | NULL
+
+    # --- Rojas (minuto de la primera) ---
+    first_red_for_minute = Column(Float, nullable=True)
+    first_red_against_minute = Column(Float, nullable=True)
+
+    # --- Stats ampliadas FT ---
+    shots_blocked_for = Column(Integer, default=0)
+    shots_blocked_against = Column(Integer, default=0)
+    shots_inside_box_for = Column(Integer, default=0)
+    shots_inside_box_against = Column(Integer, default=0)
+    big_chances_for = Column(Integer, default=0)
+    big_chances_against = Column(Integer, default=0)
+    woodwork_for = Column(Integer, default=0)
+    woodwork_against = Column(Integer, default=0)
+    passes_completed_for = Column(Integer, default=0)
+    passes_completed_against = Column(Integer, default=0)
+    passes_total_for = Column(Integer, default=0)
+    passes_total_against = Column(Integer, default=0)
+
+    # --- Stats ampliadas HT ---
+    shots_blocked_ht_for = Column(Integer, default=0)
+    shots_blocked_ht_against = Column(Integer, default=0)
+    shots_inside_box_ht_for = Column(Integer, default=0)
+    shots_inside_box_ht_against = Column(Integer, default=0)
+    big_chances_ht_for = Column(Integer, default=0)
+    big_chances_ht_against = Column(Integer, default=0)
+    woodwork_ht_for = Column(Integer, default=0)
+    woodwork_ht_against = Column(Integer, default=0)
+    passes_completed_ht_for = Column(Integer, default=0)
+    passes_completed_ht_against = Column(Integer, default=0)
+    passes_total_ht_for = Column(Integer, default=0)
+    passes_total_ht_against = Column(Integer, default=0)
+
+    # --- Stats ampliadas 2H ---
+    shots_blocked_2h_for = Column(Integer, default=0)
+    shots_blocked_2h_against = Column(Integer, default=0)
+    shots_inside_box_2h_for = Column(Integer, default=0)
+    shots_inside_box_2h_against = Column(Integer, default=0)
+    big_chances_2h_for = Column(Integer, default=0)
+    big_chances_2h_against = Column(Integer, default=0)
+    woodwork_2h_for = Column(Integer, default=0)
+    woodwork_2h_against = Column(Integer, default=0)
+    passes_completed_2h_for = Column(Integer, default=0)
+    passes_completed_2h_against = Column(Integer, default=0)
+    passes_total_2h_for = Column(Integer, default=0)
+    passes_total_2h_against = Column(Integer, default=0)
 
     # --- Stats: Partido Completo (FT) — A Favor / En Contra ---
     shots_on_target_for = Column(Integer, default=0)
@@ -138,10 +214,11 @@ class FactTeamMatch(BaseGold):
     red_cards_2h_against = Column(Integer, default=0)
     possession_2h_for = Column(Float, default=0.0)
 
-    # --- xG (Expected Goals) ---
-    xg_for = Column(Float, default=0.0)
-    xg_against = Column(Float, default=0.0)
-    overperformance = Column(Float, default=0.0)  # goals_for - xg_for
+    # --- xG (Expected Goals) --- NULL cuando no hay fuente (sin default: el ORM
+    #     aplicaría el default al recibir None)
+    xg_for = Column(Float, nullable=True)
+    xg_against = Column(Float, nullable=True)
+    overperformance = Column(Float, nullable=True)  # goals_for - xg_for
 
     # --- Mercados de Apuestas: Partido Completo (FT) ---
     match_result = Column(String)   # W / D / L
@@ -161,11 +238,11 @@ class FactTeamMatch(BaseGold):
     first_goal_minute = Column(Float, nullable=True)
 
     # --- Mercados de Apuestas: Primer Tiempo (HT) ---
-    result_ht = Column(String, nullable=True)   # W / D / L del HT
-    is_btts_ht = Column(Integer, default=0)
-    is_over_0_5_ht = Column(Integer, default=0)
-    is_over_1_5_ht = Column(Integer, default=0)
-    clean_sheet_ht = Column(Integer, default=0)
+    result_ht = Column(String, nullable=True)   # W / D / L del HT (NULL si no se conoce el 1T)
+    is_btts_ht = Column(Integer, nullable=True)
+    is_over_0_5_ht = Column(Integer, nullable=True)
+    is_over_1_5_ht = Column(Integer, nullable=True)
+    clean_sheet_ht = Column(Integer, nullable=True)
 
     # --- Rolling Averages (Tendencias) ---
     goals_for_roll3 = Column(Float, default=0.0)
@@ -218,6 +295,17 @@ class FactPlayerMatch(BaseGold):
     interceptions = Column(Integer, default=0)
     clearances = Column(Integer, default=0)
 
+    # --- Ampliación: disciplina, aporte, posición, fuente ---
+    yellow_cards = Column(Integer, default=0)
+    red_cards = Column(Integer, default=0)
+    assists = Column(Integer, default=0)
+    shots_blocked = Column(Integer, default=0)
+    rating = Column(Float, nullable=True)
+    xgot = Column(Float, nullable=True)
+    position_name = Column(String, nullable=True)   # Portero / Defensor / Mediocampista / Delantero
+    formation_line = Column(Integer, nullable=True)  # 1..4
+    stats_source = Column(String, nullable=True)     # 'lineup' | 'shotmap' | NULL
+
     # --- Rolling Averages (Tendencias) ---
     goals_roll3 = Column(Float, default=0.0)
     goals_roll5 = Column(Float, default=0.0)
@@ -234,3 +322,49 @@ class FactPlayerMatch(BaseGold):
         Index('idx_fpm_match_player', 'match_id', 'player_id', unique=True),
         Index('idx_fpm_player_date', 'player_id', 'date_key'),
     )
+
+
+# ============================================================
+# HECHOS - TIROS (grano: 1 tiro)
+# ============================================================
+
+class FactShot(BaseGold):
+    __tablename__ = "fact_shot"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    match_id = Column(Integer, nullable=False, index=True)
+    date_key = Column(Integer, index=True)
+    team_id = Column(Integer, index=True)
+    opponent_id = Column(Integer)
+    player_id = Column(Integer, index=True)
+    minute = Column(Float)
+    xg = Column(Float)
+    xgot = Column(Float)
+    body_part = Column(String)
+    outcome_name = Column(String)
+    is_goal = Column(Integer, default=0)
+    is_on_target = Column(Integer, default=0)
+    position_x = Column(Float)  # profundidad 0-100 ('line' en la API)
+    position_y = Column(Float)  # lateral 0-100 ('side' en la API)
+
+
+# ============================================================
+# HECHOS - EVENTOS (grano: 1 evento)
+# ============================================================
+
+class FactEvent(BaseGold):
+    __tablename__ = "fact_event"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    match_id = Column(Integer, nullable=False, index=True)
+    date_key = Column(Integer, index=True)
+    team_id = Column(Integer, index=True)
+    minute = Column(Float)
+    event_type_name = Column(String)
+    event_sub_type = Column(String)
+    primary_player_id = Column(Integer)
+    secondary_player_id = Column(Integer)
+    is_goal = Column(Integer, default=0)
+    is_yellow = Column(Integer, default=0)
+    is_red = Column(Integer, default=0)
+    is_sub = Column(Integer, default=0)

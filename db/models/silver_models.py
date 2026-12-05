@@ -1,8 +1,12 @@
 # db/models/silver_models.py
 from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from datetime import datetime, timezone
 from db.database import BaseSilver
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 class MatchSilver(BaseSilver):
     __tablename__ = "silver_matches"
@@ -24,7 +28,7 @@ class MatchSilver(BaseSilver):
     status_text = Column(String)
     venue_name = Column(String, nullable=True)
     referee_name = Column(String, nullable=True)
-    date_scraped = Column(DateTime, default=datetime.utcnow)
+    date_scraped = Column(DateTime, default=_utcnow)
 
     # RELACIONES DE BORRADO EN CASCADA
     stats = relationship("MatchStatSilver", back_populates="match", cascade="all, delete-orphan")
@@ -88,7 +92,20 @@ class MatchLineupSilver(BaseSilver):
     xa = Column(Float, nullable=True)
     interceptions = Column(Integer, nullable=True)
     clearances = Column(Integer, nullable=True)
-    
+
+    # Ampliación: stats individuales de la API (NULL si el jugador no tiene 'stats')
+    goals = Column(Integer, nullable=True)
+    assists = Column(Integer, nullable=True)
+    total_shots = Column(Integer, nullable=True)
+    shots_on_target = Column(Integer, nullable=True)
+    shots_off_target = Column(Integer, nullable=True)
+    shots_blocked = Column(Integer, nullable=True)
+    xg = Column(Float, nullable=True)
+    xgot = Column(Float, nullable=True)
+    rating = Column(Float, nullable=True)
+    position_name = Column(String, nullable=True)
+    formation_name = Column(String, nullable=True)
+
     match = relationship("MatchSilver", back_populates="lineups")
 
 class MatchShotSilver(BaseSilver):

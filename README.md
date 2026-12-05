@@ -1,143 +1,136 @@
-# Football Data Analytics & Pure Probability Pipeline ⚽
+# Football Analytics ⚽ — ETL Medallion + probabilidades honestas
 
-Motor analítico de alto rendimiento para extracción de datos deportivos, modelado bajo **Arquitectura Medallion** (Bronze, Silver, Gold) y **Motor Web de Probabilidades Estadísticas Puras** (Distribución de Poisson, Mercados 1X2, Over/Under, BTTS, Player Props y Cuotas Justas).
+Motor de datos de fútbol (API pública de 365scores) con arquitectura **Bronze → Silver → Gold** en SQLite y una
+**app Streamlit** que convierte los últimos N partidos de dos equipos en probabilidades **con intervalo de confianza**,
+atípicos marcados, contexto del partido y un **dossier listo para una IA**.
 
----
-
-## 🌐 Aplicación Web Interactiva (`app.py`)
-
-Ahora incluye una aplicación web moderna basada en **Streamlit** que elimina la necesidad de usar comandos de consola o bases de datos complejas.
-
-### Características de la Web App:
-1. **Buscador Inteligente de Equipos:** Encuentra cualquier club del mundo en tiempo real con su país y torneo.
-2. **Descarga Automatizada en 1 Clic:** Extrae los últimos $N$ partidos de ambos equipos directo de la API a SQLite.
-3. **Motor Estadístico Puro (Poisson Bivariado):**
-   - Matriz de marcadores exactos ($0-0$, $1-0$, $2-1$, etc.).
-   - Probabilidades de victoria local, empate y victoria visitante (1X2) con **Cuotas Justas**.
-   - Líneas de goles Over / Under ($0.5, 1.5, 2.5, 3.5, 4.5$) y Ambos Marcan (BTTS).
-   - Doble Oportunidad ($1X, 12, X2$).
-4. **Análisis Descriptivo & Player Props:** Medias y desviaciones estándar de tiros al arco, faltas y tarjetas por jugador y equipo.
-5. **Exportación Inmediata:** Descarga tablas de partidos, jugadores y probabilidades directamente en **Excel (.xlsx)** y **CSV**.
-
-### 💻 Cómo ejecutarla en tu PC:
-* **Opción rápida:** Haz doble clic en el archivo `iniciar_app.bat`.
-* **Vía terminal:**
-  ```powershell
-  uv run streamlit run app.py
-  ```
+La app no consulta cuotas de casas de apuestas. Muestra probabilidad y certeza estadística; la comparación con una
+cuota real queda como utilidad manual en la pestaña **Exportar**.
 
 ---
 
-## ☁️ Despliegue Gratuito en la Nube (Streamlit Community Cloud)
+## Cómo se usa
 
-Puedes alojar esta aplicación web **100% gratis** accesible desde tu celular o cualquier navegador:
-1. Sube este repositorio a tu cuenta de GitHub (`football_etl_pipeline`).
-2. Entra en [share.streamlit.io](https://share.streamlit.io) e inicia sesión con tu GitHub (gratis para siempre).
-3. Haz clic en **"New app"** y selecciona:
-   - **Repository:** `sebastiandiazcol/football_etl_pipeline`
-   - **Branch:** `main`
-   - **Main file path:** `app.py`
-4. Haz clic en **"Deploy"**. En 2 minutos tendrás tu app online en una URL pública (ejemplo: `https://football-probabilities.streamlit.app`).
+1. **Cartelera**: elige fecha, filtra por estado o torneo y haz clic en un partido.
+2. **Validación**: define cuántos partidos históricos por equipo (3 a 25) y confirma.
+3. **Análisis**: la app descarga solo los partidos que faltan, calcula todo y muestra ocho pestañas.
+
+### Barra lateral (ajustes del análisis)
+
+| Ajuste | Qué hace |
+|---|---|
+| Últimos N partidos | Tamaño de la muestra por equipo (las N filas más recientes por fecha) |
+| Vida media de recencia | Cada N partidos hacia atrás, el peso se reduce a la mitad (por defecto 6) |
+| Partidos atípicos | `Marcar` (peso 1.0), `Atenuar` (peso 0.3, recomendado) o `Excluir` (peso 0) |
+| Ajustar por fuerza del rival | Escala goles y xG según la fuerza reciente del rival (si hay datos para ≥ 70% de la muestra) |
+| Forzar re-descarga | Vuelve a bajar los N partidos de la API |
+| Reprocesar desde Bronze | Reconstruye Silver y Gold desde el JSON crudo guardado (sin llamadas a la API) |
+
+### Pestañas
+
+| Pestaña | Contenido |
+|---|---|
+| **Resumen** | Tiles honestos ("Sin datos suficientes" cuando falta), ranking de **señales** (mercados entre 55% y 92%) con barra de intervalo 90% y nivel Alta/Media/Baja, advertencias de la muestra |
+| **Rendimiento** | Timeline de goles y xG por partido con atípicos en rojo y media móvil ponderada, distribuciones, radar comparado, lista de atípicos con motivo |
+| **Contexto** | Bajas, dudas y alineación probable (nombres), árbitro con historial, rivales y su fuerza, descanso entre partidos |
+| **Goles y resultado** | 1X2, doble oportunidad, empate anula, ambos marcan, más/menos, goles por equipo, mitades, matriz de marcadores, **Descanso/Final correcto**, acuerdo entre modelos |
+| **Tiros, córners, faltas y tarjetas** | Binomial Negativa o Poisson por equipo y total (convolución), cuantiles, 1T cuando hay datos, probabilidad de expulsión |
+| **Jugadores** | Tasas por 90 minutos ponderadas, props con minutos esperados, disponibilidad según bajas, mapa de tiros con xG, goles vs xG |
+| **Combinadas** | Presets con **probabilidad conjunta exacta** (misma matriz de marcadores) y constructor manual |
+| **Exportar** | Dossier en Markdown + JSON + ZIP de CSV, todo con nombres; vista para copiar; utilidad para comparar con una cuota |
 
 ---
 
-## 📋 Arquitectura del Proyecto
+## Qué hay detrás (metodología corta)
 
-El proyecto divide estrictamente el procesamiento de datos en capas progresivas de calidad:
+- **Pesos por partido**: recencia × sede (1.0 misma sede, 0.6 la otra) × tier de competición (liga 1.0, copa 0.85, internacional 0.9, amistoso/juvenil 0.5) × atípico.
+- **Atípicos**: roja antes del minuto 60, goleada (≥ 4 de diferencia), tiempo extra, competición menor; además z robusto (MAD) por métrica. Los partidos sin estadísticas de la API pesan 0 en tiros, córners, faltas y tarjetas.
+- **Goles**: lambda = media de ataque propio y defensa rival ponderada, con shrinkage hacia el promedio de liga (k = 3). Variantes: solo goles, solo xG oficial, mezcla (titular). 1T + 2T reescaladas a FT.
+- **Marcadores**: Dixon-Coles (rho = −0.10). HT/FT desde la distribución conjunta 1T × 2T.
+- **Conteos**: Binomial Negativa cuando varianza > 1.1 × media, si no Poisson; total = convolución.
+- **Intervalos**: bootstrap de 400 remuestreos con las líneas de conteo fijadas por el estimador puntual; el valor mostrado es siempre el puntual y la banda P05–P95 lo rodea. Nivel **Alta** (n efectivo de Kish ≥ 8, ancho ≤ 12 puntos, acuerdo entre variantes ≤ 10), **Media** (n ≥ 5, ancho ≤ 20), **Baja**.
+- **Partido ya jugado**: se excluye de la muestra y solo se usan partidos anteriores a su fecha (análisis "como se veía antes").
+- **Fuerza del rival**: últimos 15 resultados de cada rival (solo marcadores), caché 7 días, ajuste acotado a [0.6, 1.6].
 
-1. **Capa BRONZE (`01_bronze.db`):** Almacenamiento inmutable de la data cruda (JSON) extraída de la API. Garantiza que nunca se pierda el dato original.
-2. **Capa SILVER (`02_silver.db`):** Base de datos relacional de áreas temáticas. Limpia inconsistencias y organiza métricas puras por jugador y equipo antes de agregaciones complejas.
-3. **Capa GOLD (`03_gold.db`):** Data Warehouse modelado en Esquema Relacional de Estrella (Star Schema). Lleno de ingeniería de variables (xG, promedios móviles, historial) listo para ser consumido por analistas.
+Todo esto vive en `analysis/` sin Streamlit y tiene pruebas en `tests/`.
 
-## 📂 Estructura del Repositorio
+---
+
+## Arquitectura
 
 ```text
-football_etl_pipeline/
-│
-├── db/
-│   ├── database.py               # Motores SQLAlchemy y configuracion de sesiones
-│   └── models/
-│       ├── bronze_models.py      # Esquema inmutable JSON
-│       ├── silver_models.py      # Tablas relacionales intermedias
-│       └── gold_models.py        # Esquema Estrella final con ingeniería de variables
-│
-├── transform/
-│   ├── bronze_to_silver.py       # ETL: Desanidado JSON y limpieza
-│   ├── silver_to_gold.py         # ETL: Carga de Hechos, Upserts de Dimensiones y Promedios Moviles
-│   └── sqlite_to_sqlserver.py    # Integración y migración fluida hacia SQL Server (Docker)
-│
-├── tools/
-│   └── prepare_match.py          # Asistente CLI principal para extracción manual
-│
-├── data/                         # Bases de datos SQLite (Generadas automáticamente)
-│   ├── 01_bronze.db
-│   ├── 02_silver.db
-│   └── 03_gold.db
-│
-├── main.py                       # Orquestador del pipeline completo
-├── README.md
-└── DATA_DICTIONARY.md            # Diccionario semántico de tablas en Gold
+app.py                      # orquestador delgado: login, cartelera, validación, barra lateral, pestañas
+ui/                         # Plotly + Streamlit: theme, components, charts, page_*.py
+analysis/
+  loaders.py                # lectura de Gold con nombres (equipo, rival, jugador, competición, árbitro)
+  context.py                # tier, recencia, sede, descanso, w_ctx
+  robust.py                 # flags de atípicos, z robusto, pesos por modo
+  strength.py               # fuerza de rivales (API results, caché en Gold, ajuste)
+  models.py                 # lambdas, Dixon-Coles, mercados, HT/FT conjunto, conteos NB
+  confidence.py             # tabla larga de mercados, bootstrap, niveles, ranking de señales
+  parlays.py                # probabilidad conjunta de combinadas
+  players.py                # tasas por 90, minutos esperados, props
+  match_info.py             # árbitro, bajas, dudas, alineación probable
+  pipeline.py               # run_analysis(...) -> AnalysisResult
+  dossier.py                # Markdown, JSON, ZIP
+db/
+  database.py               # engines SQLite (FOOTBALL_DATA_DIR permite otro directorio)
+  migrations.py             # ensure_schema() aditivo + schema_version
+  models/                   # Bronze (JSON crudo), Silver (relacional), Gold (estrella)
+transform/
+  bronze_to_silver.py       # parseo defensivo del JSON (stats de jugador, posición, rating)
+  silver_to_gold.py         # fact_team_match, fact_player_match, fact_shot, fact_event, post-proceso
+  reprocess.py              # reprocesar todo desde Bronze cuando cambia el esquema
+  sqlite_to_sqlserver.py    # volcado a SQL Server para Power BI (sin cambios)
+main.py                     # descarga de partidos (incremental) y pipeline por partido
+tools/prepare_match.py      # asistente CLI
+tests/                      # pytest + fixtures reales de la API + humo de Streamlit
 ```
 
-## 🚀 Requisitos e Instalación
+Capas de datos: **Bronze** guarda el JSON crudo de cada partido (permite reprocesar sin red); **Silver** lo normaliza;
+**Gold** es el esquema estrella que consume la app y Power BI. Ver `DATA_DICTIONARY.md`.
 
-Este proyecto utiliza `uv` como gestor de paquetes de alto rendimiento.
+Al abrir la app con una base anterior, `schema_version` detecta el esquema viejo y reprocesa todo desde Bronze una
+sola vez (con barra de progreso).
 
-1. Clonar el repositorio.
-2. Instalar las dependencias en el entorno virtual:
+---
+
+## Ejecutar en local
 
 ```powershell
-uv pip install sqlalchemy requests pandas pyodbc
+uv venv --python 3.12 .venv
+uv pip install --python .venv -r requirements.txt -r requirements-dev.txt
+.venv\Scripts\streamlit run app.py
 ```
 
-## ⚙️ Uso del Pipeline ETL (CLI)
+O doble clic en `iniciar_app.bat`.
 
-La forma principal y más sencilla de interactuar con el pipeline es a través del **Preparador de Partidos** (`tools/prepare_match.py`), un asistente interactivo que te permite buscar equipos por nombre (conectándose a la API para encontrar su ID), para luego descargar y procesar automáticamente sus partidos.
+Credenciales: `AUTH_USER` y `AUTH_PASSWORD` en `.streamlit/secrets.toml` (ver `secrets.toml.example`) o variables de
+entorno. Sin ellas la app usa un usuario por defecto y lo advierte en pantalla.
+
+### Pruebas
 
 ```powershell
-uv run python tools/prepare_match.py
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\python tests\smoke_streamlit.py
 ```
 
-El script te guiará paso a paso:
-1. Buscará a tu equipo.
-2. Determinará sus últimos partidos.
-3. Disparará la descarga (Bronze).
-4. Modelará el relacional (Silver).
-5. Calculará Promedios Móviles y Mapeos Avanzados (Gold).
-6. Volcará automáticamente todo hacia una instancia de Microsoft SQL Server utilizando integración nativa ODBC.
+Las fixtures en `tests/fixtures/` son respuestas reales de la API (un partido de LaLiga con stats, tiros y
+alineaciones; un amistoso sin cobertura; un partido programado con bajas y árbitro; resultados de un equipo).
 
-*(Alternativamente, puedes usar tu instalación global de Python ejecutando `python tools/prepare_match.py`).*
+---
 
-## 📊 Modelo de Datos y Apuestas Deportivas (Capa GOLD)
+## Despliegue en Streamlit Community Cloud
 
-El core del sistema. Además de extraer, el proceso `silver_to_gold` enriquece la base de datos transformándola en un poderoso motor analítico de apuestas.
+1. Sube el repo a GitHub.
+2. En [share.streamlit.io](https://share.streamlit.io) crea la app apuntando a `app.py`.
+3. En *Settings → Secrets* define `AUTH_USER` y `AUTH_PASSWORD`.
 
-**Dimensiones:**
-* `dim_team`, `dim_player`, `dim_competition`, `dim_referee` (Con actualización inteligente UPSERT).
-* `dim_date`: Dimensión calendario generada automáticamente entre 2020 y 2030.
+El disco de Streamlit Cloud es efímero: la primera vez que analices un partido se descargan sus datos.
 
-**Hechos (Bases Desnormalizadas listas para BI):**
-* `fact_team_match`: Todas las estadísticas a nivel equipo (puntos en juego, tiros, goles por tiempo). Identifica banderas de `BTTS` (Ambos Marcan), `Over 2.5` y calcula promedios móviles automáticos (rendimiento del equipo en sus últimos 3 o 5 juegos). 
-* `fact_player_match`: Rendimiento atómico del jugador (Player Props). Faltas, tarjetas, precisión en pases, y su propio historial móvil (`roll3` y `roll5`) de tiros para predecir si un jugador disparará al arco en el próximo encuentro.
+---
 
-*(Para revisar cada columna específica, consulta [DATA_DICTIONARY.md](DATA_DICTIONARY.md)).*
+## Power BI / SQL Server
 
-## 📈 Integracion con Power BI (SQL Server Local/Docker)
-
-Para evitar las limitaciones y bloqueos comunes de SQLite, el pipeline integra un volcador masivo hacia **Microsoft SQL Server**.
-
-### 1. Levantar contenedor Docker
-```powershell
-docker run -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=SuperSecret123!" -p 1433:1433 -d --name sql_futbol mcr.microsoft.com/mssql/server:2022-latest
-```
-
-### 2. Sincronización Transparente
-No debes hacer nada. Tras cada ejecución interactiva, el script lee `03_gold.db` y envía un `UPSERT` masivo de nuevas filas hacia `localhost:1433`.
-
-### 3. Conexión desde Power BI
-Haz clic en "Obtener Datos -> SQL Server":
-* **Servidor**: `localhost`
-* **Base de Datos**: `FootballGold`
-* Usuario: `sa` / Contraseña: `SuperSecret123!`
-
-Disfruta de análisis instantáneo sin escribir una línea de código ni sufrir de relaciones rotas.
+`transform/sqlite_to_sqlserver.py` migra todas las tablas de Gold (incluidas `fact_shot`, `fact_event`,
+`dim_team_strength` y `meta_info`) a una instancia local de SQL Server. Ver el script para la cadena de conexión.

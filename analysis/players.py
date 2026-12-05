@@ -1,0 +1,149 @@
+# analysis/players.py
+"""Tasas por 90 minutos, minutos esperados, disponibilidad y props de jugador."""
+from __future__ import annotations
+
+from typing import Iterable, Optional, Set
+
+import numpy as np
+import pandas as pd
+
+PER90 = ["total_shots", "shots_on_target", "goals", "xg", "key_passes", "fouls_committed", "yellow_cards"]
+MIN_APPS_FOR_PROPS = 2
+RECENT_MATCHES_FOR_ABSENCE = 2
+RECENT_APPS_FOR_MINUTES = 5
+POSITION_LABELS = (("portero", "POR"), ("goalkeeper", "POR"), ("defens", "DEF"), ("mediocamp", "MED"),
+                   ("medio", "MED"), ("midfield", "MED"), ("delanter", "DEL"), ("forward", "DEL"), ("ataca", "DEL"))
+SHOT_CATEGORIES = (("gol", "Gol"), ("goal", "Gol"), ("atajad", "Atajado"), ("parad", "Atajado"), ("saved", "Atajado"),
+                   ("bloquead", "Bloqueado"), ("blocked", "Bloqueado"), ("poste", "Poste"), ("post", "Poste"),
+                   ("fallad", "Fallado"), ("fuera", "Fallado"), ("missed", "Fallado"), ("off target", "Fallado"))
+
+OUTPUT_COLUMNS = [
+    "player_id", "player_name", "team_id", "team_name", "position", "apps", "starts", "minutes",
+    *[f"{m}_p90" for m in PER90], "expected_minutes", "recent_absent", "available", "probable_starter",
+    "rating_mean", "p_sot_1", "p_sot_2", "p_goal", "p_foul_1", "p_foul_2", "p_card",
+]
+
+
+def position_label(position_name: Optional[str]) -> str:
+    if not isinstance(position_name, str) or not position_name.strip():
+        return "—"
+    low = position_name.lower()
+    for key, label in POSITION_LABELS:
+        if key in low:
+            return label
+    return "—"
+
+
+def _poisson_at_least(lam: float, k: int) -> float:
+    if lam is None or not np.isfinite(lam):
+        return float("nan")
+    if lam <= 0:
+        return 0.0
+    if k == 1:
+        return 1.0 - np.exp(-lam)
+    return 1.0 - np.exp(-lam) * (1.0 + lam)
+
+
+def player_rates(
+    df: pd.DataFrame,
+    half_life: float = 6.0,
+    unavailable_ids: Optional[Set[int]] = None,
+    probable_ids: Optional[Set[int]] = None,
+) -> pd.DataFrame:
+    """Una fila por jugador con tasas por 90, minutos esperados, disponibilidad y props."""
+    if df is None or df.empty:
+        return pd.DataFrame(columns=OUTPUT_COLUMNS)
+    unavailable_ids = set(unavailable_ids or ())
+    probable_ids = set(probable_ids or ())
+
+    d = df.copy()
+    d["match_date"] = pd.to_datetime(d["match_date"], errors="coerce")
+    for col in PER90 + ["minutes_played", "is_starter", "rating"]:
+        if col not in d.columns:
+            d[col] = np.nan
+        d[col] = pd.to_numeric(d[col], errors="coerce")
+    d["minutes_played"] = d["minutes_played"].fillna(0)
+
+    # Orden de recencia por equipo (0 = partido más reciente del equipo)
+    team_matches = (
+        d.groupby(["team_id", "match_id"], as_index=False)["match_date"].max()
+        .sort_values(["team_id", "match_date", "match_id"], ascending=[True, False, False])
+    )
+    team_matches["rank_recent"] = team_matches.groupby("team_id").cumcount()
+    d = d.merge(team_matches[["team_id", "match_id", "rank_recent"]], on=["team_id", "match_id"], how="left")
+    d["w"] = np.power(0.5, d["rank_recent"].fillna(0) / float(half_life))
+    recent_ids = team_matches[team_matches["rank_recent"] < RECENT_MATCHES_FOR_ABSENCE].groupby("team_id")["match_id"].apply(set).to_dict()
+
+    rows = []
+    for (pid, pname, tid), g in d.groupby(["player_id", "player_name", "team_id"], sort=False):
+        g = g.sort_values("rank_recent")
+        w = g["w"].to_numpy(dtype=float)
+        minutes = g["minutes_played"].to_numpy(dtype=float)
+        weighted_minutes = float(np.sum(w * minutes))
+        row = {
+            "player_id": int(pid), "player_name": pname, "team_id": int(tid),
+            "team_name": g["team_name"].iloc[0] if "team_name" in g.columns else "",
+            "position": position_label(next((p for p in g.get("position_name", pd.Series(dtype=object)) if isinstance(p, str)), None)),
+            "apps": int(len(g)), "starts": int(g["is_starter"].fillna(0).sum()), "minutes": int(minutes.sum()),
+        }
+        for metric in PER90:
+            vals = g[metric].fillna(0).to_numpy(dtype=float)
+            row[f"{metric}_p90"] = float(np.sum(w * vals) / weighted_minutes * 90.0) if weighted_minutes > 0 else float("nan")
+        recent = g.head(RECENT_APPS_FOR_MINUTES)
+        rw = recent["w"].to_numpy(dtype=float)
+        row["expected_minutes"] = float(np.sum(rw * recent["minutes_played"].to_numpy(dtype=float)) / rw.sum()) if rw.sum() > 0 else 0.0
+        team_recent = recent_ids.get(tid, set())
+        played_recent = g[(g["match_id"].isin(team_recent)) & (g["minutes_played"] > 0)]
+        row["recent_absent"] = bool(len(team_recent) > 0 and played_recent.empty)
+        row["available"] = int(pid) not in unavailable_ids
+        row["probable_starter"] = int(pid) in probable_ids
+        rating = g["rating"].dropna()
+        row["rating_mean"] = float(rating.mean()) if not rating.empty else float("nan")
+
+        if row["apps"] >= MIN_APPS_FOR_PROPS and row["expected_minutes"] > 0:
+            scale = row["expected_minutes"] / 90.0
+            lam_sot = row["shots_on_target_p90"] * scale
+            lam_goal = row["goals_p90"] * scale
+            lam_foul = row["fouls_committed_p90"] * scale
+            lam_card = row["yellow_cards_p90"] * scale
+            row.update({
+                "p_sot_1": _poisson_at_least(lam_sot, 1), "p_sot_2": _poisson_at_least(lam_sot, 2),
+                "p_goal": _poisson_at_least(lam_goal, 1),
+                "p_foul_1": _poisson_at_least(lam_foul, 1), "p_foul_2": _poisson_at_least(lam_foul, 2),
+                "p_card": _poisson_at_least(lam_card, 1),
+            })
+        else:
+            row.update({k: float("nan") for k in ("p_sot_1", "p_sot_2", "p_goal", "p_foul_1", "p_foul_2", "p_card")})
+        rows.append(row)
+
+    out = pd.DataFrame(rows, columns=OUTPUT_COLUMNS)
+    out["available"] = out["available"].astype(bool)
+    out["probable_starter"] = out["probable_starter"].astype(bool)
+    out["recent_absent"] = out["recent_absent"].astype(bool)
+    out = out.sort_values(["available", "shots_on_target_p90"], ascending=[False, False], na_position="last")
+    return out.reset_index(drop=True)
+
+
+def shot_category(outcome_name: Optional[str]) -> str:
+    if not isinstance(outcome_name, str):
+        return "Otro"
+    low = outcome_name.lower()
+    for key, label in SHOT_CATEGORIES:
+        if key in low:
+            return label
+    return "Otro"
+
+
+def shots_for_map(shots: pd.DataFrame, team_id: Optional[int] = None, player_id: Optional[int] = None) -> pd.DataFrame:
+    if shots is None or shots.empty:
+        return pd.DataFrame(columns=list(shots.columns) + ["size", "category"] if shots is not None else ["size", "category"])
+    out = shots.copy()
+    if team_id is not None:
+        out = out[out["team_id"] == team_id]
+    if player_id is not None:
+        out = out[out["player_id"] == player_id]
+    out = out.copy()
+    xg = pd.to_numeric(out["xg"], errors="coerce").fillna(0.05)
+    out["size"] = 6.0 + 40.0 * xg
+    out["category"] = out["outcome_name"].map(shot_category)
+    return out.reset_index(drop=True)
