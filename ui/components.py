@@ -149,7 +149,7 @@ def _fmt_start(start_time: Optional[str]) -> str:
         return "Fecha por confirmar"
     try:
         ts = pd.Timestamp(start_time)
-        return f"{_DAYS[ts.dayofweek].capitalize()} {ts.day} de {_MONTHS[ts.month]} de {ts.year} · {ts.strftime('%H:%M')}"
+        return f"{_DAYS[ts.day_of_week].capitalize()} {ts.day} de {_MONTHS[ts.month]} de {ts.year} · {ts.strftime('%H:%M')}"
     except Exception:
         return str(start_time)
 
@@ -221,3 +221,12 @@ def names_table(df: pd.DataFrame, columns: Optional[Dict[str, str]] = None, heig
             view[col] = view[col].map(lambda v: "; ".join(map(str, v)) if isinstance(v, (list, tuple, set)) else v)
     kwargs = {"height": int(height)} if height else {}
     st.dataframe(view, hide_index=True, width="stretch", **kwargs)
+
+
+# ----------------------------------------------------------------------------
+# Gráficos
+# ----------------------------------------------------------------------------
+def plot(fig, height: Optional[int] = None) -> None:
+    """Dibuja una figura con nuestro layout como autoridad (theme=None) y sin barra de herramientas."""
+    kwargs = {"height": int(height)} if height else {}
+    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True}, **kwargs)

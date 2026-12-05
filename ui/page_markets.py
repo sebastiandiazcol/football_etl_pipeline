@@ -92,7 +92,7 @@ def render_markets(result) -> None:
     c5, c6 = st.columns([1.2, 1])
     with c5:
         components.section("Marcadores más probables", help="Probabilidad (%) de cada marcador exacto según Dixon-Coles.")
-        st.plotly_chart(charts.fig_score_matrix(result.aux["mats"]["ft"], home, away, mode=mode), width="stretch")
+        components.plot(charts.fig_score_matrix(result.aux["mats"]["ft"], home, away, mode=mode))
     with c6:
         j = result.aux["ht_ft"]
         components.section("Descanso / Final", help=(

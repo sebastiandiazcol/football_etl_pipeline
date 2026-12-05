@@ -68,17 +68,19 @@ def base_layout(fig: go.Figure, height: int = 340, mode: Optional[str] = None) -
     t = tokens(mode or current_mode())
     fig.update_layout(
         height=height,
-        margin=dict(l=16, r=16, t=40, b=16),
+        margin=dict(l=24, r=16, t=24, b=24),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family=FONT_FAMILY, size=12, color=t["ink"]),
         title=dict(font=dict(size=14, color=t["ink2"]), x=0, xanchor="left"),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, font=dict(size=11, color=t["ink2"]), bgcolor="rgba(0,0,0,0)"),
+        # Leyenda debajo del área de datos (dentro de Streamlit la posición "arriba" cae sobre los datos)
+        legend=dict(orientation="h", yanchor="top", y=-0.18, xanchor="left", x=0,
+                    font=dict(size=11, color=t["ink2"]), bgcolor="rgba(0,0,0,0)", itemsizing="constant"),
         hoverlabel=dict(bgcolor=t["bg2"], bordercolor=t["border"], font=dict(size=12, color=t["ink"], family=FONT_FAMILY)),
         hovermode="closest",
     )
-    fig.update_xaxes(showgrid=False, zeroline=False, linecolor=t["border"], tickfont=dict(color=t["ink2"]), title_font=dict(color=t["ink2"]))
-    fig.update_yaxes(gridcolor=t["grid"], gridwidth=1, zeroline=False, tickfont=dict(color=t["ink2"]), title_font=dict(color=t["ink2"]))
+    fig.update_xaxes(showgrid=False, zeroline=False, linecolor=t["border"], tickfont=dict(color=t["ink2"]), title_font=dict(color=t["ink2"]), automargin=True)
+    fig.update_yaxes(gridcolor=t["grid"], gridwidth=1, zeroline=False, tickfont=dict(color=t["ink2"]), title_font=dict(color=t["ink2"]), automargin=True)
     return fig
 
 

@@ -67,29 +67,29 @@ def render_form(result) -> None:
     mode = theme.current_mode()
     t = theme.tokens(mode)
     components.section(f"{result.home.name}: goles y xG por partido", help=TIMELINE_HELP)
-    st.plotly_chart(charts.fig_timeline(result.home.sample, result.home.name, t["home"], mode), width="stretch")
+    components.plot(charts.fig_timeline(result.home.sample, result.home.name, t["home"], mode))
     components.section(f"{result.away.name}: goles y xG por partido", help=TIMELINE_HELP)
-    st.plotly_chart(charts.fig_timeline(result.away.sample, result.away.name, t["away"], mode), width="stretch")
+    components.plot(charts.fig_timeline(result.away.sample, result.away.name, t["away"], mode))
 
     components.section("Minuto de los goles", help="Goles marcados y recibidos por tramo de 15 minutos en los partidos de la muestra.")
     c_m1, c_m2 = st.columns(2)
     with c_m1:
         st.caption(result.home.name)
-        st.plotly_chart(charts.fig_goal_minutes(result.events, result.home.team_id, result.home.name,
-                                                match_ids=result.home.sample["match_id"].tolist(), color=t["home"], mode=mode), width="stretch")
+        components.plot(charts.fig_goal_minutes(result.events, result.home.team_id, result.home.name,
+                                                match_ids=result.home.sample["match_id"].tolist(), color=t["home"], mode=mode))
     with c_m2:
         st.caption(result.away.name)
-        st.plotly_chart(charts.fig_goal_minutes(result.events, result.away.team_id, result.away.name,
-                                                match_ids=result.away.sample["match_id"].tolist(), color=t["away"], mode=mode), width="stretch")
+        components.plot(charts.fig_goal_minutes(result.events, result.away.team_id, result.away.name,
+                                                match_ids=result.away.sample["match_id"].tolist(), color=t["away"], mode=mode))
 
     components.section("Distribución por partido", help="Cada punto es un partido. Caja: cuartiles. Círculo rojo hueco: valor o partido atípico.")
-    st.plotly_chart(charts.fig_distributions(result.home.sample, result.away.sample, result.home.name, result.away.name, mode), width="stretch")
+    components.plot(charts.fig_distributions(result.home.sample, result.away.sample, result.home.name, result.away.name, mode))
 
     c1, c2 = st.columns([1, 1])
     with c1:
         components.section("Perfil comparado", help="Escala 0 a 100 relativa entre los dos equipos: 100 es el mejor de los dos en ese eje.")
         hs, as_ = radar_stats(result.home.sample, result.away.sample)
-        st.plotly_chart(charts.fig_radar(hs, as_, result.home.name, result.away.name, mode), width="stretch")
+        components.plot(charts.fig_radar(hs, as_, result.home.name, result.away.name, mode))
     with c2:
         components.section("Partidos atípicos detectados",
                            help=f"Modo actual: {result.settings.outlier_mode}. Marcar: pesan 1.0. Atenuar: 0.3. Excluir: 0. Siempre se señalan en rojo en los gráficos.")

@@ -74,7 +74,7 @@ def render_context(result) -> None:
               else (f"Ajuste por fuerza del rival no aplicado: cobertura {result.strength_coverage:.0%}, se exige 70%." if result.settings.adjust_strength
                     else "Ajuste por fuerza del rival desactivado en la barra lateral."))
     components.section("Rivales y su fuerza", help="Fuerza = diferencia de goles por partido del rival en sus últimos 15. A la derecha, los partidos contra rivales fuertes; arriba, los que se ganaron por más. " + status)
-    st.plotly_chart(charts.fig_opponent_scatter(result.home.sample, result.away.sample, result.strengths, result.home.name, result.away.name, mode), width="stretch")
+    components.plot(charts.fig_opponent_scatter(result.home.sample, result.away.sample, result.strengths, result.home.name, result.away.name, mode))
     c1, c2 = st.columns(2)
     with c1:
         st.caption(result.home.name)
@@ -87,6 +87,6 @@ def render_context(result) -> None:
     components.section("Descanso entre partidos", help="Días entre partidos consecutivos de la muestra. Tres días o menos se marca en rojo (congestión). " + (" · ".join(parts) if parts else ""))
     c1, c2 = st.columns(2)
     with c1:
-        st.plotly_chart(charts.fig_rest_days(result.home.sample, result.home.name, t["home"], mode), width="stretch")
+        components.plot(charts.fig_rest_days(result.home.sample, result.home.name, t["home"], mode))
     with c2:
-        st.plotly_chart(charts.fig_rest_days(result.away.sample, result.away.name, t["away"], mode), width="stretch")
+        components.plot(charts.fig_rest_days(result.away.sample, result.away.name, t["away"], mode))

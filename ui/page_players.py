@@ -59,14 +59,14 @@ def render_players(result) -> None:
     c1, c2 = st.columns(2)
     with c1:
         components.section(f"{result.home.name}: quién remata", help="Top 8 por tiros a puerta cada 90 minutos (mínimo 2 apariciones).")
-        st.plotly_chart(charts.fig_player_rates(p, result.home.name, t["home"], mode), width="stretch")
+        components.plot(charts.fig_player_rates(p, result.home.name, t["home"], mode))
         components.section(f"{result.home.name}: goles frente a xG", help="Goles reales contra xG acumulado en la muestra: quién sobre o sub rinde.")
-        st.plotly_chart(charts.fig_player_goals_xg(p, result.home.name, t["home"], mode), width="stretch")
+        components.plot(charts.fig_player_goals_xg(p, result.home.name, t["home"], mode))
     with c2:
         components.section(f"{result.away.name}: quién remata", help="Top 8 por tiros a puerta cada 90 minutos (mínimo 2 apariciones).")
-        st.plotly_chart(charts.fig_player_rates(p, result.away.name, t["away"], mode), width="stretch")
+        components.plot(charts.fig_player_rates(p, result.away.name, t["away"], mode))
         components.section(f"{result.away.name}: goles frente a xG", help="Goles reales contra xG acumulado en la muestra: quién sobre o sub rinde.")
-        st.plotly_chart(charts.fig_player_goals_xg(p, result.away.name, t["away"], mode), width="stretch")
+        components.plot(charts.fig_player_goals_xg(p, result.away.name, t["away"], mode))
 
     components.section("Mapa de tiros", help="Media cancha de ataque. Tamaño = xG. Símbolo y color = resultado del tiro: estrella gol, círculo atajado, equis fallado, rombo poste, cuadrado bloqueado.")
     shots = result.shots
@@ -82,5 +82,5 @@ def render_players(result) -> None:
         player = st.selectbox("Jugador", players, key="shot_player")
     if player != "Todos":
         sub = sub[sub["player_name"] == player]
-    st.plotly_chart(charts.fig_shot_map(sub, mode), width="stretch")
+    components.plot(charts.fig_shot_map(sub, mode))
     st.caption(f"{len(sub)} tiros · goles {int(sub['is_goal'].sum()) if 'is_goal' in sub.columns else '—'} · xG total {theme.fmt_num(pd.to_numeric(sub['xg'], errors='coerce').sum())}")

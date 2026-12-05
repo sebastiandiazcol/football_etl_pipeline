@@ -73,7 +73,7 @@ def render_overview(result) -> None:
         fams = sorted(sig["family"].unique().tolist())
         fam_sel = st.multiselect("Familia de mercado", fams, default=fams, format_func=lambda f: FAMILY_LABEL.get(f, f), key="ov_fams")
     view = sig[sig["tier"].isin(tiers or []) & sig["family"].isin(fam_sel)]
-    st.plotly_chart(charts.fig_market_bars(view, mode), width="stretch")
+    components.plot(charts.fig_market_bars(view, mode))
 
     with st.expander("Ver como tabla"):
         table = view.assign(

@@ -9,6 +9,19 @@ cuota real queda como utilidad manual en la pestaña **Exportar**.
 
 ---
 
+## Vista rápida
+
+| Resumen (claro) | Resumen (oscuro) |
+|---|---|
+| ![Resumen claro](docs/screenshots/resumen_claro.png) | ![Resumen oscuro](docs/screenshots/resumen_oscuro.png) |
+
+| Rendimiento (claro) | Goles y resultado (oscuro) |
+|---|---|
+| ![Rendimiento](docs/screenshots/rendimiento_claro.png) | ![Goles](docs/screenshots/goles_oscuro.png) |
+
+Enlace directo a un análisis: `?home=<id local>&away=<id visitante>&game=<id partido>&n=10`. La app lo escribe en la URL
+al confirmar un partido, así que basta con copiar la dirección del navegador para compartirlo.
+
 ## Cómo se usa
 
 1. **Cartelera**: elige fecha, filtra por estado o torneo y haz clic en un partido.

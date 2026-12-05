@@ -96,8 +96,19 @@ def fig_timeline(sample: pd.DataFrame, team_name: str, color: str, mode: Optiona
     fig.update_layout(barmode="relative", bargap=0.32)
     fig.add_hline(y=0, line_color=t["border"], line_width=1)
     fig.update_xaxes(tickangle=0, tickfont=dict(size=11))
-    fig.update_yaxes(title_text="Goles (abajo: en contra)")
-    return theme.base_layout(fig, 380, mode)
+    # aire arriba y abajo para que los datos no toquen la leyenda ni el borde
+    top_vals = [pd.to_numeric(s["goals_for"], errors="coerce").max(), np.nanmax(roll) if np.isfinite(roll).any() else 0]
+    bottom_vals = [pd.to_numeric(s["goals_against"], errors="coerce").max()]
+    if "xg_for" in s.columns:
+        top_vals.append(pd.to_numeric(s["xg_for"], errors="coerce").max())
+    if "xg_against" in s.columns:
+        bottom_vals.append(pd.to_numeric(s["xg_against"], errors="coerce").max())
+    top = float(np.nanmax([v for v in top_vals if pd.notna(v)] or [1.0]))
+    bottom = float(np.nanmax([v for v in bottom_vals if pd.notna(v)] or [1.0]))
+    fig.update_yaxes(title_text="Goles (abajo: en contra)", range=[-(bottom * 1.15 + 0.4), top * 1.15 + 0.4])
+    fig = theme.base_layout(fig, 440, mode)
+    fig.update_layout(legend=dict(y=-0.34), margin=dict(b=32))  # las etiquetas del eje x ocupan dos líneas
+    return fig
 
 
 def fig_distributions(home: pd.DataFrame, away: pd.DataFrame, home_name: str, away_name: str, mode: Optional[str] = None) -> go.Figure:
