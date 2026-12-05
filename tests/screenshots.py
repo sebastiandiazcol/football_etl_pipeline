@@ -39,14 +39,16 @@ def _slug(s: str) -> str:
 
 def capture(page, out: Path, mode: str, url: str) -> None:
     page.goto(url, wait_until="domcontentloaded")
-    page.wait_for_timeout(2500)
-    # login si aparece el formulario
-    if page.get_by_label("Usuario").count():
-        page.get_by_label("Usuario").fill(os.environ.get("AUTH_USER", "admin"))
-        page.get_by_label("Contraseña").fill(os.environ.get("AUTH_PASSWORD", "futbol2026"))
+    password = page.locator("input[type='password']")
+    tabs = page.get_by_role("tab", name="Resumen")
+    # la app tarda unos segundos en arrancar: esperar al login o directamente a las pestañas
+    password.or_(tabs).first.wait_for(timeout=120_000)
+    if password.count():
+        page.locator("input[type='text']").first.fill(os.environ.get("AUTH_USER", "admin"))
+        password.first.fill(os.environ.get("AUTH_PASSWORD", "futbol2026"))
         page.get_by_role("button", name="Iniciar sesión").click()
     # esperar a que aparezcan las pestañas del análisis (descarga + bootstrap pueden tardar)
-    page.get_by_role("tab", name="Resumen").wait_for(timeout=420_000)
+    tabs.wait_for(timeout=420_000)
     page.wait_for_timeout(1500)
     for tab in TABS:
         page.get_by_role("tab", name=tab).click()
