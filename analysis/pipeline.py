@@ -183,7 +183,13 @@ def run_analysis(
     boot = conf.bootstrap_markets(home_sample, away_sample, w_home, w_away, msettings, B=settings.bootstrap_b, home_name=home_name, away_name=away_name)
     n_eff_home, n_eff_away = float(w_home["w"].sum()), float(w_away["w"].sum())
     kish_home, kish_away = conf.kish_n(w_home["w"]), conf.kish_n(w_away["w"])
-    markets = conf.attach_confidence(markets, boot, kish_home, kish_away)
+    markets_all = markets
+    markets = conf.attach_confidence(markets_all, boot, kish_home, kish_away)
+    # Conservar las otras variantes (goles, xG, observado) para el "acuerdo entre modelos" en app y dossier.
+    others = markets_all[markets_all["variant"] != "mezcla"].copy()
+    if not others.empty:
+        others["ranked"] = False
+        markets = pd.concat([markets, others], ignore_index=True, sort=False)
     signals = conf.rank_signals(markets)
 
     step(5, "Armando combinadas")
