@@ -17,6 +17,7 @@ _TOKENS: Dict[str, dict] = {
     "light": {
         "bg": "#FAFAF9", "bg2": "#F4F4F5", "ink": "#1C1917", "ink2": "#57534E", "border": "#E7E5E4", "grid": "#ECEAE8",
         "home": "#2563EB", "away": "#EA580C", "neutral": "#A1A1AA", "outlier": "#DC2626",
+        "badge_ink": "#FFFFFF",
         "tier": {"Alta": "#15803D", "Media": "#B45309", "Baja": "#71717A"},
         "shots": {"Gol": "#047857", "Atajado": "#2563EB", "Fallado": "#EA580C", "Poste": "#7C3AED", "Bloqueado": "#A1A1AA", "Otro": "#78716C"},
         "heat": "Blues",
@@ -24,6 +25,7 @@ _TOKENS: Dict[str, dict] = {
     "dark": {
         "bg": "#0F1115", "bg2": "#171A21", "ink": "#E7E5E4", "ink2": "#A8A29E", "border": "#2A2E37", "grid": "#23262E",
         "home": "#3B82F6", "away": "#EA580C", "neutral": "#71717A", "outlier": "#F87171",
+        "badge_ink": "#0F1115",
         "tier": {"Alta": "#4ADE80", "Media": "#FBBF24", "Baja": "#A1A1AA"},
         "shots": {"Gol": "#059669", "Atajado": "#3B82F6", "Fallado": "#EA580C", "Poste": "#8B5CF6", "Bloqueado": "#71717A", "Otro": "#A8A29E"},
         "heat": "Blues",

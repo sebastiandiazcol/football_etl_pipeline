@@ -79,7 +79,7 @@ Promedios móviles: `goals_roll3/5`, `total_shots_roll3/5`, `sot_roll3/5`, `key_
 ### `fact_shot` (nueva)
 Grano: un tiro. `match_id`, `date_key`, `team_id`, `opponent_id`, `player_id`, `minute`, `xg`, `xgot`, `body_part`,
 `outcome_name` (Gol / Atajado / Bloqueado / Fallado / Poste), `is_goal`, `is_on_target` (Gol + Atajado),
-`position_x` (profundidad 0–100, `line` en la API), `position_y` (lateral 0–100, `side` en la API).
+`position_x` (posición lateral 0–100, `line` en la API), `position_y` (profundidad hacia el arco 0–100, `side` en la API; verificado con datos reales: goles cerca de 100).
 
 ### `fact_event` (nueva)
 Grano: un evento. `match_id`, `date_key`, `team_id`, `minute` (sin descuento; la API trae `addedTime` aparte),

@@ -26,12 +26,13 @@ def _market(result, key: str):
 
 def _tiles(result, mode: str) -> None:
     t = theme.tokens(mode)
+    e = components.esc
     sig = result.signals
     if sig is not None and not sig.empty:
         top = sig.iloc[0]
         hero = components.hero_tile(
             "Señal más firme", theme.fmt_pct(top.prob),
-            f"{top.label} · {top.period} · intervalo {theme.fmt_band(top.p05, top.p95)} · {components.tier_badge(top.tier, mode)}",
+            f"{e(top.label)} · {e(top.period)} · intervalo {theme.fmt_band(top.p05, top.p95)} · {components.tier_badge(top.tier, mode)}",
             accent=t["tier"].get(top.tier, t["home"]),
         )
     else:
@@ -39,7 +40,7 @@ def _tiles(result, mode: str) -> None:
 
     lam = result.aux["lambdas"]["ft"]["mezcla"]
     minis = [components.mini_tile("Goles esperados", theme.fmt_num(lam["lam_home"] + lam["lam_away"]),
-                                  f"{result.home.name} {theme.fmt_num(lam['lam_home'])} · {result.away.name} {theme.fmt_num(lam['lam_away'])}")]
+                                  f"{e(result.home.name)} {theme.fmt_num(lam['lam_home'])} · {e(result.away.name)} {theme.fmt_num(lam['lam_away'])}")]
     btts = _market(result, "ft.btts.yes")
     minis.append(components.mini_tile("Ambos marcan", theme.fmt_pct(btts.prob) if btts is not None else None,
                                       f"{theme.fmt_band(btts.p05, btts.p95)} · {components.tier_badge(btts.tier, mode)}" if btts is not None else ""))

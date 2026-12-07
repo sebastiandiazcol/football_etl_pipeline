@@ -11,6 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monkeypatch):
     _gold(fixture_json, fresh_dbs)
+    import streamlit as st
+
+    st.cache_data.clear()
     import main
     from analysis import match_info, strength
 
@@ -40,6 +43,9 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
 def test_app_finished_match_excludes_itself_and_fails_honestly(fixture_json, fresh_dbs, monkeypatch):
     """Review Focus 1 + 2: partido ya jugado → se excluye de la muestra; sin otros partidos → mensaje honesto."""
     _gold(fixture_json, fresh_dbs)
+    import streamlit as st
+
+    st.cache_data.clear()
     import main
     from analysis import match_info, strength
 

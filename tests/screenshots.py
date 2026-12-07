@@ -86,7 +86,8 @@ def main() -> int:
         with sync_playwright() as p:
             browser = p.chromium.launch()
             for mode in args.modes.split(","):
-                context = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme=mode)
+                # viewport alto: el contenedor de Streamlit hace scroll interno y full_page no lo captura
+                context = browser.new_context(viewport={"width": 1440, "height": int(os.environ.get("SHOT_HEIGHT", "2600"))}, color_scheme=mode)
                 page = context.new_page()
                 embed = "&embed_options=dark_theme" if mode == "dark" else "&embed_options=light_theme"
                 url = f"http://localhost:{PORT}/?home={args.home}&away={args.away}&game={args.game}&n={args.n}{embed}"

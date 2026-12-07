@@ -20,7 +20,12 @@ cuota real queda como utilidad manual en la pestaña **Exportar**.
 | ![Rendimiento](docs/screenshots/rendimiento_claro.png) | ![Goles](docs/screenshots/goles_oscuro.png) |
 
 Enlace directo a un análisis: `?home=<id local>&away=<id visitante>&game=<id partido>&n=10`. La app lo escribe en la URL
-al confirmar un partido, así que basta con copiar la dirección del navegador para compartirlo.
+al confirmar un partido, así que basta con copiar la dirección del navegador para compartirlo. Los ids de equipo se
+validan contra el partido; si no coinciden, mandan los del partido.
+
+Modo claro y oscuro: tiles y tarjetas siguen el tema activo al instante; los gráficos toman el modo al ejecutar el
+análisis, así que tras cambiar el tema en el menú de Streamlit conviene tocar cualquier control para que se
+redibujen con los colores correctos.
 
 ## Cómo se usa
 

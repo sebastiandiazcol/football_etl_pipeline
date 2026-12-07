@@ -203,12 +203,12 @@ def fig_market_bars(signals: pd.DataFrame, mode: Optional[str] = None) -> go.Fig
         x=prob, y=s["label"], orientation="h", marker_color=colors, marker_line_width=0, width=0.62,
         error_x=dict(type="data", symmetric=False, array=(p95 - prob).clip(lower=0), arrayminus=(prob - p05).clip(lower=0), color=t["ink"], thickness=1.5, width=4),
         customdata=np.stack([p05, p95, tiers, s.get("family", pd.Series("", index=s.index))], axis=1),
-        hovertemplate="<b>%{y}</b><br>Probabilidad %{x:.1%}<br>IC 90%%: %{customdata[0]:.1%} a %{customdata[1]:.1%}<br>Nivel %{customdata[2]}<extra></extra>",
+        hovertemplate="<b>%{y}</b><br>Probabilidad %{x:.1%}<br>Intervalo 90%: %{customdata[0]:.1%} a %{customdata[1]:.1%}<br>Nivel %{customdata[2]}<extra></extra>",
     ))
-    for label, p, hi in zip(s["label"], prob, p95):
-        fig.add_annotation(x=max(hi, p) + 0.015, y=label, text=f"{p * 100:.1f}%", showarrow=False, xanchor="left",
+    for label, p, hi, tier in zip(s["label"], prob, p95, tiers):
+        fig.add_annotation(x=max(hi, p) + 0.015, y=label, text=f"{p * 100:.1f}% · {tier}", showarrow=False, xanchor="left",
                            font=dict(size=12, color=t["ink"]), align="left")
-    fig.update_xaxes(range=[0, 1.14], tickformat=".0%", title_text="Probabilidad del modelo (línea: intervalo del 90%)", tickvals=[0, 0.25, 0.5, 0.75, 1.0])
+    fig.update_xaxes(range=[0, 1.22], tickformat=".0%", title_text="Probabilidad del modelo (línea: intervalo del 90%; texto: probabilidad y nivel)", tickvals=[0, 0.25, 0.5, 0.75, 1.0])
     fig.update_yaxes(tickfont=dict(size=12, color=t["ink"]), automargin=True)
     fig.update_layout(showlegend=False)
     return theme.base_layout(fig, max(240, 34 * len(s) + 70), mode)
@@ -253,7 +253,9 @@ def fig_shot_map(shots: pd.DataFrame, mode: Optional[str] = None) -> go.Figure:
             f"{cat} · xG {theme.fmt_num(r.xg)} · xGOT {theme.fmt_num(getattr(r, 'xgot', np.nan))} · {getattr(r, 'body_part', '') or ''}"
             for r in sub.itertuples(index=False)
         ]
-        fig.add_scatter(x=sub["position_y"], y=sub["position_x"], mode="markers", name=cat,
+        # Verificado con datos reales: `side` (position_y) es la profundidad hacia el arco (goles ~80-100, correlaciona
+        # con xG) y `line` (position_x) la posición lateral (centrada en ~50). Eje y = profundidad, eje x = lateral.
+        fig.add_scatter(x=sub["position_x"], y=sub["position_y"], mode="markers", name=cat,
                         marker=dict(size=sub["size"], color=color, symbol=theme.SHOT_SYMBOLS.get(cat, "circle"), opacity=0.9, line=dict(width=1.5, color=t["bg"])),
                         hovertext=hover, hoverinfo="text")
     fig.update_layout(shapes=_pitch_shapes(t))
@@ -262,16 +264,22 @@ def fig_shot_map(shots: pd.DataFrame, mode: Optional[str] = None) -> go.Figure:
     return theme.base_layout(fig, 520, mode)
 
 
+def _hbars(sub: pd.DataFrame, a_col: str, a_name: str, b_col: str, b_name: str, color: str, t: dict, x_title: str, mode: Optional[str]) -> go.Figure:
+    """Barras horizontales agrupadas (nombres en el eje y: nunca se pisan)."""
+    names = sub["player_name"].map(lambda n: _short(n, 22))[::-1]
+    fig = go.Figure()
+    fig.add_bar(y=names, x=sub[b_col][::-1], name=b_name, orientation="h", marker_color=t["neutral"], marker_line_width=0)
+    fig.add_bar(y=names, x=sub[a_col][::-1], name=a_name, orientation="h", marker_color=color, marker_line_width=0)
+    fig.update_layout(barmode="group", bargap=0.28, bargroupgap=0.06, legend=dict(traceorder="reversed"))
+    fig.update_xaxes(title_text=x_title)
+    fig.update_yaxes(tickfont=dict(size=11), automargin=True)
+    return theme.base_layout(fig, 40 * max(len(sub), 1) + 90, mode)
+
+
 def fig_player_rates(p: pd.DataFrame, team_name: str, color: str, mode: Optional[str] = None) -> go.Figure:
     t = _t(mode)
     sub = p[(p["team_name"] == team_name) & (p["apps"] >= 2)].sort_values("shots_on_target_p90", ascending=False).head(8)
-    fig = go.Figure()
-    fig.add_bar(x=sub["player_name"].map(lambda n: _short(n, 18)), y=sub["shots_on_target_p90"], name="Tiros a puerta / 90", marker_color=color, marker_line_width=0)
-    fig.add_bar(x=sub["player_name"].map(lambda n: _short(n, 18)), y=sub["total_shots_p90"], name="Remates / 90", marker_color=t["neutral"], marker_line_width=0)
-    fig.update_layout(barmode="group", bargap=0.3, bargroupgap=0.08)
-    fig.update_xaxes(tickangle=0, tickfont=dict(size=10))
-    fig.update_yaxes(title_text="Cada 90 minutos")
-    return theme.base_layout(fig, 300, mode)
+    return _hbars(sub, "shots_on_target_p90", "Tiros a puerta / 90", "total_shots_p90", "Remates / 90", color, t, "Cada 90 minutos", mode)
 
 
 def fig_player_goals_xg(p: pd.DataFrame, team_name: str, color: str, mode: Optional[str] = None) -> go.Figure:
@@ -280,13 +288,7 @@ def fig_player_goals_xg(p: pd.DataFrame, team_name: str, color: str, mode: Optio
     sub["goals_total"] = sub["goals_p90"] * sub["minutes"] / 90.0
     sub["xg_total"] = sub["xg_p90"] * sub["minutes"] / 90.0
     sub = sub.sort_values("xg_total", ascending=False).head(8)
-    fig = go.Figure()
-    fig.add_bar(x=sub["player_name"].map(lambda n: _short(n, 18)), y=sub["goals_total"], name="Goles", marker_color=color, marker_line_width=0)
-    fig.add_bar(x=sub["player_name"].map(lambda n: _short(n, 18)), y=sub["xg_total"], name="xG acumulado", marker_color=t["neutral"], marker_line_width=0)
-    fig.update_layout(barmode="group", bargap=0.3, bargroupgap=0.08)
-    fig.update_xaxes(tickangle=0, tickfont=dict(size=10))
-    fig.update_yaxes(title_text="En la muestra")
-    return theme.base_layout(fig, 300, mode)
+    return _hbars(sub, "goals_total", "Goles", "xg_total", "xG acumulado", color, t, "En la muestra", mode)
 
 
 # ----------------------------------------------------------------------------

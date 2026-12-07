@@ -159,23 +159,45 @@ def _category_from_group(group) -> str:
     return "Finalizado" if group == 4 else ("Programado" if group == 2 else "En Vivo")
 
 
+def _discard_deep_link(message: str, kind: str = "error") -> None:
+    """Muestra el problema una sola vez y limpia la URL para que no se repita en cada rerun."""
+    (st.error if kind == "error" else st.warning)(message)
+    st.session_state["deep_link_done"] = True
+    try:
+        for key in ("home", "away", "game", "n"):
+            st.query_params.pop(key, None)
+    except Exception:
+        pass
+
+
 def apply_deep_link() -> None:
-    """Si la URL trae un partido y no hay uno elegido, lo selecciona y confirma el análisis."""
+    """Si la URL trae un partido y no hay uno elegido, lo selecciona y confirma el análisis.
+
+    Los ids de los equipos se toman del detalle del partido (fuente de verdad); los de la URL solo sirven de
+    respaldo y, si difieren, se avisa.
+    """
     qp = st.query_params
-    if st.session_state.get("selected_match") or not all(k in qp for k in ("home", "away", "game")):
+    if st.session_state.get("selected_match") or st.session_state.get("deep_link_done"):
+        return
+    if not all(k in qp for k in ("home", "away", "game")):
         return
     try:
-        home_id, away_id, game_id = int(qp["home"]), int(qp["away"]), int(qp["game"])
+        url_home, url_away, game_id = int(qp["home"]), int(qp["away"]), int(qp["game"])
         n = int(qp.get("n", st.session_state.get("n_history", 10)))
     except (TypeError, ValueError):
-        st.warning("El enlace directo trae parámetros inválidos. Elige un partido en la cartelera.")
+        _discard_deep_link("El enlace directo trae parámetros inválidos. Elige un partido en la cartelera.", "warning")
         return
     detail = cached_game_detail(game_id) if game_id > 0 else None
     game = (detail or {}).get("game") or {}
     home, away = game.get("homeCompetitor") or {}, game.get("awayCompetitor") or {}
     if not home.get("name") or not away.get("name"):
-        st.error("No se encontró el partido del enlace directo. Elige uno en la cartelera.")
+        _discard_deep_link("No se encontró el partido del enlace directo. Elige uno en la cartelera.")
         return
+    home_id = int(home.get("id") or url_home)
+    away_id = int(away.get("id") or url_away)
+    if (home_id, away_id) != (url_home, url_away):
+        st.warning("Los ids de equipo del enlace no coinciden con el partido; se usan los identificadores del partido.")
+    st.session_state["deep_link_done"] = True
     start_raw = game.get("startTime") or ""
     st.session_state.selected_match = {
         "game_id": game_id, "home_id": home_id, "away_id": away_id,
@@ -267,11 +289,12 @@ if not (st.session_state.selected_match and st.session_state.analysis_confirmed)
 if st.session_state.selected_match and not st.session_state.analysis_confirmed:
     m = st.session_state.selected_match
     st.markdown("---")
+    e = components.esc
     st.markdown(
-        f"<div class='match-card'><div style='display:flex;justify-content:space-between;color:#475569'>"
-        f"<span>🏆 {m.get('competition', '')}</span><span>⏰ {m.get('Hora', '--:--')} · {m.get('Estado', '')}</span></div>"
-        f"<div style='text-align:center;margin-top:10px'><span class='team-title'>{m['home_name']}</span>"
-        f"<span style='margin:0 18px;color:{theme.HOME};font-weight:800'>vs</span><span class='team-title'>{m['away_name']}</span></div></div>",
+        f"<div class='match-card'><div class='meta'>"
+        f"<span>{e(m.get('competition', ''))}</span><span>{e(m.get('Hora', '--:--'))} · {e(m.get('Estado', ''))}</span></div>"
+        f"<div class='vs'><span class='team-title'>{e(m['home_name'])}</span>"
+        f"<span style='margin:0 18px;color:var(--home);font-weight:800'>vs</span><span class='team-title'>{e(m['away_name'])}</span></div></div>",
         unsafe_allow_html=True,
     )
     v1, v2, v3 = st.columns([2, 1.5, 1.5])

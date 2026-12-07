@@ -6,6 +6,7 @@ estructura, 4 tamaños tipográficos, números tabulares solo en columnas.
 """
 from __future__ import annotations
 
+import html as html_lib
 import re
 from typing import Dict, List, Optional
 
@@ -22,11 +23,17 @@ _ID_PATTERN = re.compile(r"(_id$|^id$|^date_key$)")
 # ----------------------------------------------------------------------------
 def css(mode: Optional[str] = None) -> str:
     t = theme.tokens(mode or theme.current_mode())
+    # Fondos y tinta siguen las variables que Streamlit expone para el tema activo (cambian al vuelo si el usuario
+    # alterna claro/oscuro sin rerun); los tokens del modo detectado quedan como respaldo.
     return f"""<style>
 :root {{
-  --bg: {t['bg']}; --bg2: {t['bg2']}; --ink: {t['ink']}; --ink2: {t['ink2']}; --border: {t['border']};
+  --bg: var(--background-color, {t['bg']});
+  --bg2: var(--secondary-background-color, {t['bg2']});
+  --ink: var(--text-color, {t['ink']});
+  --ink2: color-mix(in srgb, var(--text-color, {t['ink']}) 62%, var(--background-color, {t['bg']}));
+  --border: color-mix(in srgb, var(--text-color, {t['ink']}) 14%, var(--background-color, {t['bg']}));
   --home: {t['home']}; --away: {t['away']}; --neutral: {t['neutral']}; --outlier: {t['outlier']};
-  --alta: {t['tier']['Alta']}; --media: {t['tier']['Media']}; --baja: {t['tier']['Baja']};
+  --alta: {t['tier']['Alta']}; --media: {t['tier']['Media']}; --baja: {t['tier']['Baja']}; --badge-ink: {t['badge_ink']};
 }}
 .block-container {{ padding-top: 3.25rem; padding-bottom: 4rem; max-width: 1320px; }}
 .brand {{ font-size: 0.875rem; font-weight: 700; color: var(--ink2); letter-spacing: 0.02em; margin-top: 8px; }}
@@ -42,7 +49,13 @@ def css(mode: Optional[str] = None) -> str:
 .tile .value.empty {{ font-size: 1rem; font-weight: 600; color: var(--ink2); }}
 .tile .sub {{ font-size: 0.85rem; color: var(--ink2); margin-top: 8px; line-height: 1.45; }}
 .tile.hero .sub {{ font-size: 0.95rem; color: var(--ink); }}
-.tier {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; color: #FFFFFF; vertical-align: middle; }}
+.tier {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; color: var(--badge-ink); vertical-align: middle; }}
+
+/* Tarjeta de validación (paso 2) */
+.match-card {{ background: var(--bg2); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; margin: 8px 0 16px 0; }}
+.match-card .meta {{ display: flex; justify-content: space-between; color: var(--ink2); font-size: 0.85rem; }}
+.match-card .vs {{ text-align: center; margin-top: 12px; }}
+.team-title {{ font-size: 1.35rem; font-weight: 800; color: var(--ink); }}
 
 /* Cabecera de partido */
 .mh {{ display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center;
@@ -154,11 +167,16 @@ def _fmt_start(start_time: Optional[str]) -> str:
         return str(start_time)
 
 
-def match_header(result, mode: Optional[str] = None) -> None:
-    """Tarjeta tipo marcador: equipos con color, competición, fecha, estadio, árbitro y bajas resumidas."""
+def esc(value) -> str:
+    """Escapa texto externo (nombres de la API) antes de interpolarlo en HTML."""
+    return html_lib.escape(str(value if value is not None else ""), quote=True)
+
+
+def match_header_html(result, mode: Optional[str] = None) -> str:
+    """HTML de la tarjeta tipo marcador: equipos con color, competición, fecha, estadio, árbitro y bajas resumidas."""
     t = theme.tokens(mode or theme.current_mode())
     info = result.match_info or {}
-    home, away = result.home.name, result.away.name
+    home, away = esc(result.home.name), esc(result.away.name)
     competition = info.get("competition") or ""
     try:
         from analysis.context import short_competition_name
@@ -166,7 +184,8 @@ def match_header(result, mode: Optional[str] = None) -> None:
         competition = short_competition_name(competition) if competition else ""
     except Exception:
         pass
-    referee = info.get("referee")
+    competition = esc(competition)
+    referee = esc(info.get("referee")) if info.get("referee") else ""
     ref_txt = f"Árbitro <b>{referee}</b>" if referee else "Árbitro sin confirmar"
     if referee and result.referee_history:
         h = result.referee_history
@@ -187,22 +206,26 @@ def match_header(result, mode: Optional[str] = None) -> None:
     html = f"""
 <div class='mh'>
   <div class='team home'>
-    <div class='crest' style='background:{t['home']}'>{_initials(home)}</div>
+    <div class='crest' style='background:{t['home']}'>{esc(_initials(result.home.name))}</div>
     <div><div class='name'>{home}</div><div class='role'>Local</div></div>
   </div>
   <div class='center'>
     <div class='vs'>{competition or 'Partido'}</div>
     <div>{_fmt_start(info.get('start_time'))}</div>
-    <div>{info.get('venue') or ''}</div>
+    <div>{esc(info.get('venue') or '')}</div>
     <div>{ref_txt}</div>
   </div>
   <div class='team away'>
-    <div class='crest' style='background:{t['away']}'>{_initials(away)}</div>
+    <div class='crest' style='background:{t['away']}'>{esc(_initials(result.away.name))}</div>
     <div><div class='name'>{away}</div><div class='role'>Visitante</div></div>
   </div>
   <div class='foot'>{''.join(foot)}</div>
 </div>"""
-    st.markdown(html, unsafe_allow_html=True)
+    return html
+
+
+def match_header(result, mode: Optional[str] = None) -> None:
+    st.markdown(match_header_html(result, mode), unsafe_allow_html=True)
 
 
 # ----------------------------------------------------------------------------

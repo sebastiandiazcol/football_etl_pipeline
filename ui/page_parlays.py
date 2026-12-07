@@ -27,7 +27,7 @@ def _ticket_card(title: str, ticket: dict | None, mode: str) -> None:
             st.caption("No hay suficientes señales de familias distintas para armarla.")
             return
         for leg in ticket["legs"]:
-            st.markdown(f"- {leg['label']} ({leg['period']}) · {theme.fmt_pct(leg['prob'])} · {components.tier_badge(leg['tier'], mode)}", unsafe_allow_html=True)
+            st.markdown(f"- {components.esc(leg['label'])} ({components.esc(leg['period'])}) · {theme.fmt_pct(leg['prob'])} · {components.tier_badge(leg['tier'], mode)}", unsafe_allow_html=True)
         exact_txt = "conjunta exacta" if ticket["exact"] else "independencia asumida entre patas"
         st.markdown(
             f"<div class='tile' style='margin-top:8px'><div class='label'>Probabilidad conjunta</div><div class='value'>{theme.fmt_pct(ticket['prob'])}</div>"
