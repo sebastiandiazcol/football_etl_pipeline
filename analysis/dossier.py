@@ -1,8 +1,8 @@
 # analysis/dossier.py
-"""Dossier para una IA externa: Markdown legible, JSON estructurado y ZIP con CSVs.
+"""Paquete IA: Markdown completo y legible por una IA, JSON estructurado y ZIP con CSVs.
 
 Reglas: nombres, nunca IDs, en el Markdown y en los CSV; porcentajes con 1 decimal; lambdas con 2.
-En el JSON los IDs solo viven dentro de `_ids`.
+En el JSON los IDs solo viven dentro de `_ids`. El Markdown trae resumen ejecutivo e índice al inicio.
 """
 from __future__ import annotations
 
@@ -12,12 +12,13 @@ import re
 import unicodedata
 import zipfile
 from dataclasses import asdict
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List
 
 import numpy as np
 import pandas as pd
 
 from analysis import models as m
+from analysis import summaries as sm
 
 SUGGESTED_PROMPT = (
     "Actúa como analista cuantitativo de fútbol. Usa solo los datos de este documento. "
@@ -29,7 +30,8 @@ FAMILY_LABEL = {
     "tiros": "Tiros y remates", "corners": "Córners", "faltas": "Faltas", "tarjetas": "Tarjetas",
 }
 ID_COLUMN_PATTERN = re.compile(r"(_id$|^id$|^date_key$)")
-MAX_PLAYERS_IN_MD = 14
+MAX_PLAYERS_IN_MD = 60
+TOKENS_PER_CHAR = 0.27  # estimación conservadora para español con tablas
 
 
 # ----------------------------------------------------------------------------
@@ -56,13 +58,19 @@ def _odd(p) -> str:
 def _num(x, nd: int = 2) -> str:
     if x is None or (isinstance(x, float) and not np.isfinite(x)):
         return "—"
-    return f"{float(x):.{nd}f}"
+    try:
+        return f"{float(x):.{nd}f}"
+    except (TypeError, ValueError):
+        return "—"
 
 
 def _int(x) -> str:
     if x is None or (isinstance(x, float) and not np.isfinite(x)):
         return "—"
-    return str(int(round(float(x))))
+    try:
+        return str(int(round(float(x))))
+    except (TypeError, ValueError):
+        return "—"
 
 
 def _date(x) -> str:
@@ -87,6 +95,12 @@ def _md_table(headers: List[str], rows: Iterable[Iterable]) -> str:
     return "\n".join(out) + "\n"
 
 
+def _df_table(df: pd.DataFrame) -> str:
+    if df is None or df.empty:
+        return "_Sin datos._\n"
+    return _md_table(list(df.columns), df.itertuples(index=False))
+
+
 def _drop_ids(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or df.empty:
         return pd.DataFrame() if df is None else df.copy()
@@ -102,6 +116,11 @@ def _records(df: pd.DataFrame) -> list:
     if df is None or df.empty:
         return []
     return json.loads(df.to_json(orient="records", date_format="iso", force_ascii=False))
+
+
+def package_stats(md: str) -> Dict[str, float]:
+    """Tamaño del paquete para que el usuario sepa si cabe en el contexto de su IA."""
+    return {"kb": round(len(md.encode("utf-8")) / 1024, 1), "tokens": int(len(md) * TOKENS_PER_CHAR)}
 
 
 # ----------------------------------------------------------------------------
@@ -126,6 +145,28 @@ def dossier_filenames(result) -> Dict[str, str]:
 # ----------------------------------------------------------------------------
 # Secciones Markdown
 # ----------------------------------------------------------------------------
+def _exec_summary_section(result) -> str:
+    e = sm.executive_summary(result)
+    home, away = result.home.name, result.away.name
+    lines = [
+        f"- **Goles esperados (modelo mezcla, tiempo completo):** {home} {_num(e['lam_home'])} · {away} {_num(e['lam_away'])} · total {_num(e['lam_home'] + e['lam_away'])}.",
+    ]
+    if e["top_signals"]:
+        parts = [f"{s['label']} ({s['period']}) {_pct(s['prob'])}, intervalo {_pct(s['p05'])} a {_pct(s['p95'])}, nivel {s['tier']}" for s in e["top_signals"]]
+        lines.append("- **Señales más firmes:** " + " · ".join(parts) + ".")
+    else:
+        lines.append("- **Señales más firmes:** ningún mercado entre 55% y 92% con esta muestra.")
+    lines.append(f"- **Bajas y dudas:** {home}: {e['bajas_home']} · {away}: {e['bajas_away']}.")
+    lines.append(f"- **Muestra:** {e['n_home']} y {e['n_away']} partidos (n efectivo {_num(e['kish_home'], 1)} y {_num(e['kish_away'], 1)}); atípicos en modo {e['outlier_mode']}; "
+                 f"ajuste por fuerza del rival {'aplicado' if e['strength_used'] else 'no aplicado'}.")
+    lines.append(f"- **Advertencias:** {e['n_warnings']} (ver sección al final).")
+    return "\n".join(lines) + "\n"
+
+
+def _index_section(titles: List[str]) -> str:
+    return "\n".join(f"{i}. {t}" for i, t in enumerate(titles, 1)) + "\n"
+
+
 def _match_section(result) -> str:
     info = result.match_info or {}
     lines = [
@@ -139,10 +180,8 @@ def _match_section(result) -> str:
     if ref:
         hist = result.referee_history
         if hist:
-            lines.append(
-                f"- **Árbitro:** {ref} (historial en la base: {hist['matches_refereed']} partidos, "
-                f"{_num(hist['avg_yellow_cards'])} amarillas y {_num(hist['avg_red_cards'])} rojas por partido)"
-            )
+            lines.append(f"- **Árbitro:** {ref} (historial en la base: {hist['matches_refereed']} partidos, "
+                         f"{_num(hist['avg_yellow_cards'])} amarillas y {_num(hist['avg_red_cards'])} rojas por equipo y partido)")
         else:
             lines.append(f"- **Árbitro:** {ref} (sin historial en la base)")
     else:
@@ -151,6 +190,9 @@ def _match_section(result) -> str:
         for name, d in result.days_to_fixture.items():
             if d is not None:
                 lines.append(f"- **Descanso de {name} hasta el partido:** {d} días")
+    s = result.settings
+    lines.append(f"- **Ajustes del análisis:** últimos {s.n_matches} partidos, vida media de recencia {s.half_life:g}, atípicos en modo {s.outlier_mode}, "
+                 f"ajuste por rival {'activado' if s.adjust_strength else 'desactivado'}, bootstrap de {s.bootstrap_b} remuestreos, rho {s.rho:g}.")
     return "\n".join(lines) + "\n"
 
 
@@ -179,25 +221,44 @@ def _signals_section(result) -> str:
     if sig is None or sig.empty:
         return "_Ningún mercado entra en la ventana de utilidad (55% a 92%) con la muestra actual._\n"
     rows = [[r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}", _odd(r.prob), r.tier, FAMILY_LABEL.get(r.family, r.family)]
-            for r in sig.head(10).itertuples(index=False)]
-    return _md_table(["Mercado", "Período", "Probabilidad", "IC 90%", "Cuota justa", "Nivel", "Familia"], rows)
+            for r in sig.itertuples(index=False)]
+    return ("Ordenadas por el límite inferior del intervalo. Solo mercados entre 55% y 92%.\n\n"
+            + _md_table(["Mercado", "Período", "Probabilidad", "Intervalo 90%", "Cuota justa", "Nivel", "Familia"], rows))
 
 
 def _team_context_section(block) -> str:
     s = block.sample.sort_values("match_date", na_position="last")
     rows = []
     for r in s.itertuples(index=False):
-        atipico = getattr(r, "flag_reasons", "") or "—"
+        g = lambda name, default=np.nan: getattr(r, name, default)  # noqa: E731
+        fc = lambda a, b: f"{_int(g(a))} / {_int(g(b))}"  # noqa: E731
         rows.append([
-            _date(getattr(r, "match_date", None)), getattr(r, "opponent_name", "—") or "—",
-            getattr(r, "competition_short", "—") or "—", "Local" if int(getattr(r, "is_home", 0) or 0) == 1 else "Visitante",
-            f"{_int(r.goals_for)} - {_int(r.goals_against)}", _num(getattr(r, "xg_for", np.nan)), _num(getattr(r, "xg_against", np.nan)),
-            atipico, _num(getattr(r, "w", np.nan)),
+            _date(g("match_date", None)), g("opponent_name", "—") or "—", g("competition_short", "—") or "—",
+            "Local" if int(g("is_home", 0) or 0) == 1 else "Visitante",
+            f"{_int(r.goals_for)} - {_int(r.goals_against)}", _num(g("xg_for")), _num(g("xg_against")),
+            fc("shots_on_target_for", "shots_on_target_against"), fc("total_shots_for", "total_shots_against"),
+            fc("corners_for", "corners_against"), fc("fouls_for", "fouls_against"), fc("yellow_cards_for", "yellow_cards_against"),
+            _num(g("possession_for"), 0) + "%" if np.isfinite(float(g("possession_for", np.nan) or np.nan)) else "—",
+            _int(g("rest_days")), (g("flag_reasons", "") or "—"), _num(g("w")),
         ])
-    head = (f"Partidos usados: {block.n_available}. Peso efectivo: {_num(block.n_eff, 1)}. "
-            f"Frecuencias observadas (ponderadas): ambos marcan {_pct(block.empirical.get('btts'))}, "
-            f"más de 2.5 goles {_pct(block.empirical.get('over_2_5'))}, portería a cero {_pct(block.empirical.get('clean_sheet'))}.\n\n")
-    return head + _md_table(["Fecha", "Rival", "Competición", "Sede", "Resultado", "xG a favor", "xG en contra", "Atípico", "Peso"], rows)
+    emp = block.empirical or {}
+    head = (f"Partidos usados: {block.n_available}. Peso efectivo: {_num(block.n_eff, 1)} (n efectivo de Kish {_num(block.n_kish, 1)}). "
+            f"Frecuencias observadas ponderadas: ambos marcan {_pct(emp.get('btts'))}, más de 1.5 goles {_pct(emp.get('over_1_5'))}, "
+            f"más de 2.5 goles {_pct(emp.get('over_2_5'))}, portería a cero {_pct(emp.get('clean_sheet'))}, marcó {_pct(emp.get('scored'))}, "
+            f"gol en el primer tiempo {_pct(emp.get('over_0_5_ht'))}.\n\n"
+            "Columnas F / C = a favor / en contra. Peso = recencia × sede × competición × atípico.\n\n")
+    return head + _md_table(
+        ["Fecha", "Rival", "Competición", "Sede", "Resultado", "xG F", "xG C", "Tiros a puerta F / C", "Remates F / C", "Córners F / C",
+         "Faltas F / C", "Amarillas F / C", "Posesión", "Descanso (días)", "Atípico", "Peso"], rows)
+
+
+def _goal_minutes_section(result) -> str:
+    parts = []
+    for block in (result.home, result.away):
+        t = sm.goal_minutes(result.events, block.team_id, block.sample["match_id"].tolist())
+        parts.append(f"**{block.name}**")
+        parts.append(_df_table(t))
+    return "\n".join(parts)
 
 
 def _strength_section(result) -> str:
@@ -208,7 +269,8 @@ def _strength_section(result) -> str:
         return status + "\n\n_Sin datos de fuerza de rivales._\n"
     rows = [[r.team_name or "—", _int(r.matches_n), _num(r.ppg), _num(r.gf_pg), _num(r.ga_pg), _num(r.gd_pg)]
             for r in st.sort_values("gd_pg", ascending=False).itertuples(index=False)]
-    return status + "\n\n" + _md_table(["Rival", "Partidos", "Puntos/partido", "Goles a favor/partido", "Goles en contra/partido", "Diferencia/partido"], rows)
+    return status + " Fuerza = últimos 15 resultados de cada rival.\n\n" + _md_table(
+        ["Rival", "Partidos", "Puntos/partido", "Goles a favor/partido", "Goles en contra/partido", "Diferencia/partido"], rows)
 
 
 def _outliers_section(result) -> str:
@@ -225,7 +287,6 @@ def _outliers_section(result) -> str:
 def _methodology_section(result) -> str:
     s = result.settings
     lam = result.aux["lambdas"]
-    ft = lam["ft"]["mezcla"]
     variants = ", ".join(k for k in lam["ft"].keys())
     return (
         f"- Muestra: últimos {s.n_matches} partidos por equipo (disponibles: {result.home.n_available} y {result.away.n_available}).\n"
@@ -233,10 +294,8 @@ def _methodology_section(result) -> str:
         f"tier de competición (liga 1.0, copa 0.85, internacional 0.9, menor 0.5) × atípico (modo {s.outlier_mode}).\n"
         f"- Goles esperados (lambda): media de ataque propio y defensa rival ponderada, con shrinkage hacia el promedio de liga "
         f"({m.PRIORS['ft'][0]:.2f} local, {m.PRIORS['ft'][1]:.2f} visitante) con k = {m.SHRINK_K:g} partidos ficticios. "
-        f"Variantes disponibles: {variants}. Titular: mezcla.\n"
-        f"- Lambdas FT (mezcla): {result.home.name} {_num(ft['lam_home'])}, {result.away.name} {_num(ft['lam_away'])}. "
-        f"1T y 2T reescaladas para sumar FT.\n"
-        f"- Marcadores: Dixon-Coles con rho = {s.rho:g} (FT y 1T); Poisson independiente para el 2T; HT/FT desde la conjunta 1T × 2T.\n"
+        f"Variantes disponibles: {variants}. Titular: mezcla (50% goles, 50% xG cuando hay xG). 1T y 2T reescaladas para sumar FT.\n"
+        f"- Marcadores: Dixon-Coles con rho = {s.rho:g} (FT y 1T); Poisson independiente para el 2T; Descanso/Final desde la conjunta 1T × 2T.\n"
         f"- Conteos (tiros, córners, faltas, tarjetas): Binomial Negativa cuando la varianza supera 1.1 × media, si no Poisson; "
         f"el total del partido es la convolución de ambos equipos.\n"
         f"- Intervalos: bootstrap de {s.bootstrap_b} remuestreos de partidos (los pesos viajan con la fila; las líneas de "
@@ -249,6 +308,10 @@ def _methodology_section(result) -> str:
     )
 
 
+def _lambdas_section(result) -> str:
+    return _df_table(sm.lambda_table(result.aux, result.home.name, result.away.name))
+
+
 def _markets_section(result) -> str:
     mk = result.markets
     if mk is None or mk.empty:
@@ -256,7 +319,7 @@ def _markets_section(result) -> str:
     mez = mk[mk["variant"] == "mezcla"].copy()
     others = mk[mk["variant"] != "mezcla"]
     pivot = others.pivot_table(index="market_key", columns="variant", values="prob", aggfunc="first") if not others.empty else pd.DataFrame()
-    parts = []
+    parts = ["Probabilidad = modelo mezcla. Intervalo y nivel solo en los mercados principales. Columnas de variantes: solo goles, solo xG y frecuencia observada en la muestra.\n"]
     for fam in FAMILY_ORDER:
         sub = mez[mez["family"] == fam]
         if sub.empty:
@@ -272,11 +335,31 @@ def _markets_section(result) -> str:
                 _pct(extra.get("xg")) if hasattr(extra, "get") else "—",
                 _pct(extra.get("empirico")) if hasattr(extra, "get") else "—",
             ])
-        parts.append(_md_table(["Mercado", "Período", "Probabilidad", "IC 90%", "Cuota justa", "Nivel", "Solo goles", "Solo xG", "Empírico"], rows))
+        parts.append(_md_table(["Mercado", "Período", "Probabilidad", "Intervalo 90%", "Cuota justa", "Nivel", "Solo goles", "Solo xG", "Observado"], rows))
     red = result.aux.get("red_card")
     if red is not None:
         parts.append(f"Probabilidad de al menos una expulsión en el partido: {_pct(red)}.\n")
     return "\n".join(parts)
+
+
+def _scores_section(result) -> str:
+    mat = result.aux["mats"]["ft"]
+    home, away = result.home.name, result.away.name
+    top = sm.top_scores(mat, home, away, n=8)
+    top["Probabilidad"] = top["Probabilidad"].map(_pct)
+    top["Cuota justa"] = top["Cuota justa"].map(lambda v: _num(v) if v is not None else "—")
+    grid = sm.score_matrix_table(mat, home, away, max_goals=4)
+    j = result.aux["ht_ft"]
+    return ("**Marcadores más probables (tiempo completo)**\n\n" + _df_table(top)
+            + f"\n**Matriz de marcadores (filas: goles de {home}; columnas: goles de {away})**\n\n" + _df_table(grid)
+            + f"\n{home} gana ambas mitades {_pct(j['home_wins_both_halves'])} · {away} gana ambas mitades {_pct(j['away_wins_both_halves'])} · "
+            f"gol en ambas mitades {_pct(j['goal_in_both_halves'])}.\n")
+
+
+def _counts_section(result) -> str:
+    t = sm.count_summary(result.aux, result.home.name, result.away.name)
+    return ("Media y cuantiles del total del partido por métrica, y distribución elegida para cada equipo "
+            "(Binomial Negativa cuando la varianza supera 1.1 × media). Las líneas más/menos están en Mercados.\n\n" + _df_table(t))
 
 
 def _players_section(result) -> str:
@@ -288,13 +371,29 @@ def _players_section(result) -> str:
         show = p.head(MAX_PLAYERS_IN_MD)
     rows = []
     for r in show.itertuples(index=False):
-        estado = "No disponible" if not r.available else ("Probable titular" if r.probable_starter else ("Ausente reciente" if r.recent_absent else "Disponible"))
+        estado = "No disponible (baja)" if not r.available else ("Probable titular" if r.probable_starter else ("Ausente reciente" if r.recent_absent else "Disponible"))
         rows.append([
-            r.player_name, r.team_name, r.position, _int(r.apps), _int(r.minutes), _num(r.total_shots_p90), _num(r.shots_on_target_p90),
-            _num(r.goals_p90), _num(r.xg_p90), _num(r.fouls_committed_p90), _pct(r.p_sot_1), _pct(r.p_goal), _pct(r.p_card), estado,
+            r.player_name, r.team_name, r.position, _int(r.apps), _int(r.starts), _int(r.minutes), _num(r.expected_minutes, 0),
+            _num(r.total_shots_p90), _num(r.shots_on_target_p90), _num(r.goals_p90), _num(r.xg_p90), _num(r.key_passes_p90),
+            _num(r.fouls_committed_p90), _num(r.yellow_cards_p90), _num(r.rating_mean, 1),
+            _pct(r.p_sot_1), _pct(r.p_sot_2), _pct(r.p_goal), _pct(r.p_foul_1), _pct(r.p_card), estado,
         ])
-    return _md_table(["Jugador", "Equipo", "Pos.", "PJ", "Min", "Remates/90", "Tiros a puerta/90", "Goles/90", "xG/90", "Faltas/90",
-                      "P(≥1 tiro a puerta)", "P(gol)", "P(amarilla)", "Estado"], rows)
+    return ("Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
+            "(mínimo 2 apariciones).\n\n" + _md_table(
+        ["Jugador", "Equipo", "Pos.", "PJ", "Titular", "Min", "Min esperados", "Remates/90", "Tiros a puerta/90", "Goles/90", "xG/90",
+         "Pases clave/90", "Faltas/90", "Amarillas/90", "Valoración", "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)", "P(gol)",
+         "P(≥1 falta)", "P(amarilla)", "Estado"], rows))
+
+
+def _shots_section(result) -> str:
+    t = sm.shots_by_player(result.shots, min_shots=3)
+    if t.empty:
+        return "_Sin tiros con coordenadas en la muestra._\n"
+    t = t.copy()
+    t["xG"] = t["xG"].map(_num)
+    t["xG por tiro"] = t["xG por tiro"].map(lambda v: _num(v, 3))
+    t["Dentro del área (%)"] = t["Dentro del área (%)"].map(lambda v: _num(v, 1))
+    return "Jugadores con al menos 3 tiros en la muestra. Dentro del área = profundidad del tiro en el último 17% del campo.\n\n" + _df_table(t)
 
 
 def _warnings_section(result) -> str:
@@ -310,31 +409,51 @@ GLOSSARY = (
     "- **Ambos marcan**: los dos equipos anotan al menos un gol.\n"
     "- **Más de / Menos de**: total de goles, tiros, córners, faltas o tarjetas por encima o por debajo de la línea.\n"
     "- **Cuota justa**: 1 / probabilidad, sin margen de casa.\n"
-    "- **IC 90%**: intervalo donde cae la probabilidad en el 90% de los remuestreos de la muestra.\n"
+    "- **Intervalo 90%**: rango donde cae la probabilidad en el 90% de los remuestreos de la muestra.\n"
     "- **Nivel**: Alta / Media / Baja según tamaño de muestra, ancho del intervalo y acuerdo entre modelos.\n"
     "- **xG**: goles esperados según la calidad de las ocasiones.\n"
     "- **Atípico**: partido con roja temprana, goleada, tiempo extra o competición menor; se marca y, según el modo, se atenúa o excluye.\n"
+    "- **n efectivo (Kish)**: cuántos partidos 'plenos' aporta la muestra una vez ponderada.\n"
 )
 
 
-def build_markdown(result) -> str:
-    parts = [
-        f"# Dossier: {result.home.name} vs {result.away.name}",
-        f"> {SUGGESTED_PROMPT}",
-        f"_Generado {pd.Timestamp(result.generated_at).strftime('%Y-%m-%d %H:%M')}. Todas las probabilidades son del modelo; no hay cuotas de casas._\n",
-        "## Partido", _match_section(result),
-        "## Bajas, dudas y alineación probable", _lineups_section(result),
-        "## Resumen de señales", _signals_section(result),
-        f"## Contexto de {result.home.name}", _team_context_section(result.home),
-        f"## Contexto de {result.away.name}", _team_context_section(result.away),
-        "## Fuerza de rivales", _strength_section(result),
-        "## Atípicos detectados", _outliers_section(result),
-        "## Metodología y supuestos", _methodology_section(result),
-        "## Mercados", _markets_section(result),
-        "## Jugadores destacados", _players_section(result),
-        "## Advertencias", _warnings_section(result),
-        "## Glosario", GLOSSARY,
+def build_markdown(result, include_json: bool = False) -> str:
+    """Paquete IA completo. `include_json=True` añade un apéndice con el JSON del análisis."""
+    home, away = result.home.name, result.away.name
+    sections = [
+        ("Resumen ejecutivo", _exec_summary_section(result)),
+        ("Partido y ajustes", _match_section(result)),
+        ("Bajas, dudas y alineación probable", _lineups_section(result)),
+        ("Resumen de señales", _signals_section(result)),
+        (f"Contexto de {home}", _team_context_section(result.home)),
+        (f"Contexto de {away}", _team_context_section(result.away)),
+        ("Minuto de los goles", _goal_minutes_section(result)),
+        ("Fuerza de rivales", _strength_section(result)),
+        ("Atípicos detectados", _outliers_section(result)),
+        ("Metodología y supuestos", _methodology_section(result)),
+        ("Lambdas por período y variante", _lambdas_section(result)),
+        ("Mercados", _markets_section(result)),
+        ("Marcadores más probables", _scores_section(result)),
+        ("Conteos: medias, cuantiles y distribución", _counts_section(result)),
+        ("Jugadores", _players_section(result)),
+        ("Tiros por jugador", _shots_section(result)),
+        ("Advertencias", _warnings_section(result)),
+        ("Glosario", GLOSSARY),
     ]
+    if include_json:
+        payload = json.dumps(build_json(result), ensure_ascii=False, default=str)
+        sections.append(("Apéndice: datos en JSON", "Mismo análisis en formato estructurado (claves en inglés; los identificadores solo bajo `_ids`).\n\n```json\n" + payload + "\n```\n"))
+
+    parts = [
+        f"# Paquete IA: {home} vs {away}",
+        f"> {SUGGESTED_PROMPT}",
+        f"_Generado {pd.Timestamp(result.generated_at).strftime('%Y-%m-%d %H:%M')}. Todas las probabilidades son del modelo; no hay cuotas de casas. "
+        f"Nombres reales, sin identificadores. {len(sections)} secciones._\n",
+    ]
+    exec_title, exec_body = sections[0]
+    parts += [f"## {exec_title}", exec_body, "## Índice", _index_section([t for t, _ in sections[1:]])]
+    for title, body in sections[1:]:
+        parts += [f"## {title}", body]
     return "\n".join(parts)
 
 
@@ -347,6 +466,7 @@ def _team_json(block, outliers: pd.DataFrame) -> dict:
         "name": block.name,
         "n_available": int(block.n_available),
         "n_effective": float(block.n_eff),
+        "n_kish": float(block.n_kish),
         "empirical_rates": {k: (None if v is None or not np.isfinite(v) else float(v)) for k, v in (block.empirical or {}).items()},
         "matches": _records(sample),
         "outliers": _records(outliers),
@@ -367,7 +487,7 @@ def _lineups_json(result) -> dict:
 
 
 def _settings_json(settings) -> dict:
-    return {k: v for k, v in asdict(settings).items()}
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in asdict(settings).items()}
 
 
 def build_json(result) -> dict:
@@ -375,17 +495,21 @@ def build_json(result) -> dict:
 
     info = result.match_info or {}
     lam = result.aux["lambdas"]
+    home, away = result.home.name, result.away.name
     return {
         "match": {
-            "home": result.home.name, "away": result.away.name,
+            "home": home, "away": away,
             "competition": info.get("competition"), "start_time": info.get("start_time"), "venue": info.get("venue"),
             "referee": info.get("referee"), "referee_history": result.referee_history,
             "days_to_fixture": result.days_to_fixture,
+            "executive_summary": sm.executive_summary(result),
             "_ids": {"home_team_id": int(result.home.team_id), "away_team_id": int(result.away.team_id), "game_id": info.get("game_id")},
         },
         "lineups": _lineups_json(result),
         "signals": _records(_drop_ids(result.signals)),
         "teams": {"home": _team_json(result.home, result.outliers_home), "away": _team_json(result.away, result.outliers_away)},
+        "goal_minutes": {home: _records(sm.goal_minutes(result.events, result.home.team_id, result.home.sample["match_id"].tolist())),
+                         away: _records(sm.goal_minutes(result.events, result.away.team_id, result.away.sample["match_id"].tolist()))},
         "opponent_strength": {
             "used_in_model": bool(result.strength_used),
             "coverage": float(result.strength_coverage),
@@ -394,12 +518,20 @@ def build_json(result) -> dict:
         "outliers": {"mode": result.settings.outlier_mode, "home": _records(result.outliers_home), "away": _records(result.outliers_away)},
         "methodology": {
             "text": _methodology_section(result),
-            "lambdas": {p: {v: {"lam_home": d["lam_home"], "lam_away": d["lam_away"], "n_eff_home": d["n_eff_home"], "n_eff_away": d["n_eff_away"]}
+            "lambdas": {p: {v: {"lam_home": d["lam_home"], "lam_away": d["lam_away"], "n_eff_home": d["n_eff_home"], "n_eff_away": d["n_eff_away"], "available": d.get("available", True)}
                             for v, d in lam[p].items()} for p in lam},
             "rho": result.settings.rho, "priors": m.PRIORS, "shrink_k": m.SHRINK_K, "red_card_probability": result.aux.get("red_card"),
         },
         "markets": _records(_drop_ids(result.markets)),
+        "scores": {"top": _records(sm.top_scores(result.aux["mats"]["ft"], home, away, n=10)),
+                   "matrix_pct": (np.round(result.aux["mats"]["ft"][:6, :6] * 100, 2)).tolist(),
+                   "ht_ft": result.aux["ht_ft"]["ht_ft"],
+                   "home_wins_both_halves": result.aux["ht_ft"]["home_wins_both_halves"],
+                   "away_wins_both_halves": result.aux["ht_ft"]["away_wins_both_halves"],
+                   "goal_in_both_halves": result.aux["ht_ft"]["goal_in_both_halves"]},
+        "counts": _records(sm.count_summary(result.aux, home, away)),
         "players": _records(_drop_ids(result.players)),
+        "shots_by_player": _records(sm.shots_by_player(result.shots, min_shots=1)),
         "warnings": list(result.warnings),
         "_meta": {
             "generated_at": pd.Timestamp(result.generated_at).isoformat(),

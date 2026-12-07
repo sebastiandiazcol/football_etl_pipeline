@@ -1,31 +1,43 @@
 # ui/page_export.py
-"""Exportación: dossier IA (Markdown, JSON, ZIP) y utilidad manual para comparar con una cuota."""
+"""Exportación: paquete IA (Markdown completo), JSON, ZIP con CSV y utilidad manual para comparar con una cuota."""
 from __future__ import annotations
 
 import json
 
 import streamlit as st
 
-from analysis.dossier import build_json, build_markdown, build_zip, dossier_filenames
+from analysis.dossier import build_json, build_markdown, build_zip, dossier_filenames, package_stats
 from analysis.probabilities import calculate_fair_odd
 from ui import components
 
 
 def render_export(result) -> None:
     names = dossier_filenames(result)
-    md = build_markdown(result)
-    payload = json.dumps(build_json(result), ensure_ascii=False, indent=2, default=str)
-    components.section("Dossier para una IA", help="Todo con nombres, sin códigos. El Markdown trae un prompt sugerido al inicio para pegarlo directo en una IA. El ZIP incluye los CSV, el Markdown y el JSON.")
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.download_button("Markdown", md.encode("utf-8"), file_name=names["md"], mime="text/markdown", width="stretch", icon=":material/description:")
-    with c2:
-        st.download_button("JSON", payload.encode("utf-8"), file_name=names["json"], mime="application/json", width="stretch", icon=":material/data_object:")
-    with c3:
-        st.download_button("ZIP con CSV", build_zip(result), file_name=names["zip"], mime="application/zip", width="stretch", icon=":material/folder_zip:")
+    components.section(
+        "Paquete IA",
+        help="Un solo archivo Markdown con todo el contexto: resumen ejecutivo, índice, partido y ajustes, bajas, señales, "
+             "últimos partidos con estadísticas, minuto de goles, rivales, atípicos, metodología, lambdas, los 300 mercados "
+             "con intervalo, marcadores, conteos, jugadores completos, tiros por jugador, advertencias y glosario. "
+             "Nombres reales, sin identificadores. Pégalo directo en una IA: el prompt sugerido va al inicio.",
+    )
+    include_json = st.checkbox("Incluir apéndice con los datos en JSON dentro del Markdown (más pesado, más exacto)", value=False, key="pkg_json")
+    md = build_markdown(result, include_json=include_json)
+    stats = package_stats(md)
+    st.download_button("Descargar paquete IA (Markdown)", md.encode("utf-8"), file_name=names["md"], mime="text/markdown",
+                       width="stretch", type="primary", icon=":material/smart_toy:")
+    st.caption(f"{stats['kb']} KB · unos {stats['tokens']:,} tokens. Cabe en el contexto de los modelos actuales. "
+               f"Abajo puedes copiarlo con un clic (botón en la esquina del bloque).".replace(",", "."))
 
-    with st.expander("Ver el Markdown para copiar y pegar"):
+    with st.expander("Ver y copiar el paquete", expanded=False):
         st.code(md, language="markdown")
+
+    components.section("Otros formatos", help="JSON estructurado para programas; ZIP con los CSV (partidos, jugadores, tiros, eventos, mercados, señales, rivales) más el Markdown y el JSON.")
+    payload = json.dumps(build_json(result), ensure_ascii=False, indent=2, default=str)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.download_button("JSON", payload.encode("utf-8"), file_name=names["json"], mime="application/json", width="stretch", icon=":material/data_object:")
+    with c2:
+        st.download_button("ZIP con CSV", build_zip(result), file_name=names["zip"], mime="application/zip", width="stretch", icon=":material/folder_zip:")
 
     components.section("Comparar con una cuota que tengas", help="Esta app no obtiene cuotas de casas. Si tienes una, ingrésala para ver si paga más que la cuota justa del modelo.")
     default_prob = float(result.signals["prob"].iloc[0]) if result.signals is not None and not result.signals.empty else 0.6

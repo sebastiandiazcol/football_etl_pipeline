@@ -55,7 +55,7 @@ redibujen con los colores correctos.
 | **Tiros, córners, faltas y tarjetas** | Binomial Negativa o Poisson por equipo y total (convolución), cuantiles, 1T cuando hay datos, probabilidad de expulsión |
 | **Jugadores** | Tasas por 90 minutos ponderadas, props con minutos esperados, disponibilidad según bajas, mapa de tiros con xG, goles vs xG |
 | **Combinadas** | Presets con **probabilidad conjunta exacta** (misma matriz de marcadores) y constructor manual |
-| **Exportar** | Dossier en Markdown + JSON + ZIP de CSV, todo con nombres; vista para copiar; utilidad para comparar con una cuota |
+| **Exportar** | **Paquete IA**: un Markdown con resumen ejecutivo, índice y 17 secciones (partido y ajustes, bajas, señales, últimos partidos con tiros/córners/faltas/tarjetas/posesión/descanso, minuto de goles, rivales, atípicos, metodología, lambdas por variante, todos los mercados con intervalo y acuerdo entre modelos, marcadores, conteos con cuantiles, jugadores, tiros por jugador, advertencias, glosario); ~55 KB (~15 mil tokens), sin identificadores, con prompt sugerido y apéndice JSON opcional. Además JSON, ZIP de CSV, vista para copiar y utilidad para comparar con una cuota |
 
 ---
 
@@ -90,7 +90,8 @@ analysis/
   players.py                # tasas por 90, minutos esperados, props
   match_info.py             # árbitro, bajas, dudas, alineación probable
   pipeline.py               # run_analysis(...) -> AnalysisResult
-  dossier.py                # Markdown, JSON, ZIP
+  summaries.py              # tablas puras: minuto de goles, tiros por jugador, marcadores, conteos, lambdas
+  dossier.py                # paquete IA (Markdown), JSON, ZIP
 db/
   database.py               # engines SQLite (FOOTBALL_DATA_DIR permite otro directorio)
   migrations.py             # ensure_schema() aditivo + schema_version
