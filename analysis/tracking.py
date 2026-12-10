@@ -186,7 +186,7 @@ def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_
     mez = markets[markets["variant"] == "mezcla"].drop_duplicates("market_key")
     has_value = value is not None and not value.empty
     priced = set(value["market_key"]) if has_value else set()
-    ranked = mez["ranked"].fillna(False).astype(bool) if "ranked" in mez.columns else pd.Series(False, index=mez.index)
+    ranked = mez["ranked"].eq(True) if "ranked" in mez.columns else pd.Series(False, index=mez.index)
     mez = mez[ranked | mez["market_key"].isin(priced)]
     if mez.empty:
         return 0
@@ -222,7 +222,13 @@ def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> 
 
     if match_id is None or odds is None or odds.empty:
         return 0
-    od = odds[odds["mapped"].fillna(False).astype(bool) & odds["market_key"].notna() & odds["odd"].notna()]
+    od = odds[odds["mapped"].eq(True) & odds["market_key"].notna() & odds["odd"].notna()]
+    if od.empty:
+        return 0
+    last = pd.read_sql(text("SELECT house, market_key, odd FROM odds_snapshot WHERE match_id = :m ORDER BY fetched_at, id"),
+                       engine_gold, params={"m": int(match_id)})
+    latest = {(r.house, r.market_key): r.odd for r in last.itertuples(index=False)}
+    od = od[[latest.get((r.house, r.market_key)) != float(r.odd) for r in od.itertuples(index=False)]]
     if od.empty:
         return 0
     now = _now()
@@ -262,7 +268,8 @@ def settle_pending() -> int:
     stmt = text("SELECT * FROM fact_team_match WHERE is_home = 1 AND match_id IN :ids").bindparams(
         bindparam("ids", expanding=True))
     homes = pd.read_sql(stmt, engine_gold, params={"ids": [int(m) for m in pending]})
-    homes = homes.drop_duplicates("match_id").set_index("match_id")
+    homes = homes.drop_duplicates("match_id")
+    homes = homes[homes["goals_for"].notna() & homes["goals_against"].notna()].set_index("match_id")
     if homes.empty:
         return 0
     ids = [int(m) for m in homes.index]

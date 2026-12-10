@@ -47,6 +47,27 @@ def test_value_flags():
     assert (t["kelly_quarter"] >= 0).all()
 
 
+def test_nan_p05_never_firm_and_missing_columns_tolerated():
+    markets = _markets([{"market_key": "ft.1x2.1", "prob": .60, "p05": np.nan}])
+    odds = _odds([{"market_key": "ft.1x2.1", "odd": 2.0, "fair_market": .55}])
+    assert V.value_table(markets, odds).iloc[0]["flag"] != "Valor firme"
+    bare = markets.drop(columns=["p05", "tier"])
+    r = V.value_table(bare, odds).iloc[0]
+    assert r["flag"] == "Sin valor" and np.isnan(r["p05"]) and r["tier"] == "Baja"
+
+
+def test_tied_best_odd_deterministic_and_duplicates_collapse():
+    markets = _markets([{"market_key": "ft.1x2.1", "prob": .55, "p05": .5}])
+    rows = [{"market_key": "ft.1x2.1", "odd": 2.0, "house": "Rushbet"},
+            {"market_key": "ft.1x2.1", "odd": 2.0, "house": "BetPlay", "offer_id": 2}]
+    for order in (rows, rows[::-1]):
+        assert V.value_table(markets, _odds(order)).iloc[0]["house"] == "BetPlay"
+    dup = _odds([{"market_key": "ft.1x2.1", "odd": 1.8, "house": "Rushbet"},
+                 {"market_key": "ft.1x2.1", "odd": 1.95, "house": "Rushbet", "offer_id": 3}])
+    t = V.value_table(markets, dup)
+    assert len(t) == 1 and t.iloc[0]["odd"] == 1.95 and t.iloc[0]["odd_rushbet"] == 1.95
+
+
 def test_blend_uses_implied_when_no_fair_market():
     markets = _markets([{"market_key": "ft.1x2.1", "prob": .60, "p05": .45}])
     odds = _odds([{"market_key": "ft.1x2.1", "odd": 2.0}])

@@ -98,9 +98,20 @@ def test_settle_pending_sets_outcome(fresh_dbs):
     assert T.settle_pending() == 0
 
 
+def test_settle_skips_unplayed_home_row(fresh_dbs):
+    markets, value = _mk()
+    T.log_predictions(12, "2026-12-22", "E", "F", markets, value, True)
+    with fresh_dbs.engine_gold.begin() as c:
+        c.execute(text("INSERT INTO fact_team_match (match_id, team_id, opponent_id, is_home, goals_for, goals_against) "
+                       "VALUES (12, 1, 2, 1, NULL, NULL)"))
+    assert T.settle_pending() == 0
+    assert T.load_log()["settled_at"].isna().all()
+
+
 def test_odds_movement(fresh_dbs):
     first = _odds([{"market_key": "ft.1x2.1", "odd": 2.0}, {"market_key": None, "odd": 5.0, "mapped": False}])
     assert T.log_odds_snapshot(10, first) == 1
+    assert T.log_odds_snapshot(10, first) == 0  # misma cuota que la última: no se repite
     assert T.log_odds_snapshot(None, first) == 0
     assert T.log_odds_snapshot(10, None) == 0
     T.log_odds_snapshot(10, _odds([{"market_key": "ft.1x2.1", "odd": 2.2}]))
