@@ -39,7 +39,8 @@ def _ticket_card(title: str, ticket: dict | None, mode: str) -> None:
 def render_parlays(result) -> None:
     mode = theme.current_mode()
     components.section("Combinadas sugeridas", help=HELP)
-    c1, c2 = st.columns(2)
+    with components.pair("tickets"):
+        c1, c2 = st.columns(2)
     with c1:
         _ticket_card("Conservadora · 2 patas de familias distintas", result.parlays.get("conservadora"), mode)
     with c2:

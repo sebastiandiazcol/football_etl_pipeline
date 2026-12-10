@@ -56,7 +56,8 @@ def render_players(result) -> None:
     view = p if team in (None, "Ambos") else p[p["team_name"] == team]
     components.names_table(_format_players(view), PROP_COLUMNS, height=420)
 
-    c1, c2 = st.columns(2)
+    with components.pair("players"):
+        c1, c2 = st.columns(2)
     with c1:
         components.section(f"{result.home.name}: quién remata", help="Top 8 por tiros a puerta cada 90 minutos (mínimo 2 apariciones).")
         components.plot(charts.fig_player_rates(p, result.home.name, t["home"], mode))

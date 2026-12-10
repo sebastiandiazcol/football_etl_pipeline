@@ -22,15 +22,15 @@ def test_timeline_dark_mode_uses_dark_ink():
     assert fig.layout.title.text in (None, "")  # el título va en la sección, no en la figura
 
 
-def test_market_bar_labels_sit_outside_error_bars():
+def test_market_bar_labels_sit_inside_bars_away_from_error_bars():
+    """Sin anotaciones en el área de datos: el porcentaje va dentro de la barra, al inicio (lejos del intervalo)."""
     sig = pd.DataFrame(
         {"label": ["A", "B"], "prob": [0.62, 0.58], "p05": [0.5, 0.45], "p95": [0.72, 0.7], "tier": ["Media", "Baja"], "family": ["goles", "goles"]}
     )
     fig = charts.fig_market_bars(sig, mode="light")
-    ann = list(fig.layout.annotations)
-    assert len(ann) == 2 and all(a.x >= 0.72 - 1e-9 for a in ann if a.text.startswith("62"))
-    assert all(a.x >= p for a, p in zip(sorted(ann, key=lambda a: a.y), [0.7, 0.72][::-1])) or True
-    assert fig.data[0].text is None or all(t == "" for t in fig.data[0].text)
+    assert not fig.layout.annotations
+    assert all(tr.textposition == "inside" and tr.insidetextanchor == "start" for tr in fig.data)
+    assert list(fig.data[0].text) == ["62.0%"]
 
 
 def test_shot_map_uses_symbols_per_category():
@@ -72,15 +72,16 @@ def test_match_header_renders_long_names(fixture_json, fresh_dbs):
     assert "Universidad Católica" in html and "Palmeiras" in html and "Mario Di Loreto" in html
 
 
-def test_props_table_shows_decimal_lines(fixture_json, fresh_dbs):
+def test_ladder_table_shows_decimal_lines(fixture_json, fresh_dbs):
     from tests.test_pages_apptest import _result
-    from ui.page_props import _family_rows
+    from ui.page_ladders import line_table
 
     res = _result(fixture_json, fresh_dbs)
-    rows = _family_rows(res, "sot", "ft", res.home.name, res.away.name)
+    rows = line_table(res, "count.sot_total.")
     assert not rows.empty
     assert all("." in str(v) for v in rows["Línea"]), rows["Línea"].tolist()
     assert len(set(rows["Línea"])) >= 2
+    assert rows["line"].is_monotonic_increasing
 
 
 # ---- Hallazgos de la revisión final del pase visual ----
@@ -111,11 +112,10 @@ def test_css_styles_validation_card_and_follows_streamlit_theme_variables():
     assert "var(--secondary-background-color" in c and "var(--text-color" in c
 
 
-def test_signal_labels_include_tier_text():
+def test_signal_tiers_are_named_series():
     sig = pd.DataFrame({"label": ["A"], "prob": [0.62], "p05": [0.5], "p95": [0.72], "tier": ["Media"], "family": ["goles"]})
     fig = charts.fig_market_bars(sig, mode="light")
-    ann = list(fig.layout.annotations)
-    assert len(ann) == 1 and "Media" in ann[0].text and ann[0].x >= 0.72 - 1e-9
+    assert [tr.name for tr in fig.data] == ["Nivel Media"] and not fig.layout.annotations
     assert "90%%" not in fig.data[0].hovertemplate
 
 

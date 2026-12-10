@@ -36,7 +36,7 @@ from analysis.pipeline import AnalysisSettings, InsufficientDataError, kickoff_t
 from analysis.robust import OUTLIER_MODES  # noqa: E402
 from analysis.strength import fetch_team_results  # noqa: E402
 from db.database import init_db  # noqa: E402
-from main import finished_match_ids, process_team_matches  # noqa: E402
+from main import finished_match_ids, process_team_matches, run_full_pipeline  # noqa: E402
 from transform.reprocess import needs_reprocess, reprocess_all_from_bronze  # noqa: E402
 from transform.silver_to_gold import (  # noqa: E402
     compute_competition_tiers, compute_dim_referee, compute_rolling_averages, generate_dim_date,
@@ -44,11 +44,12 @@ from transform.silver_to_gold import (  # noqa: E402
 from ui.page_context import render_context  # noqa: E402
 from ui.page_export import render_export  # noqa: E402
 from ui.page_form import render_form  # noqa: E402
-from ui.page_markets import render_markets  # noqa: E402
+from ui.page_history import render_history  # noqa: E402
+from ui.page_ladders import render_ladders  # noqa: E402
 from ui.page_overview import render_overview  # noqa: E402
 from ui.page_parlays import render_parlays  # noqa: E402
 from ui.page_players import render_players  # noqa: E402
-from ui.page_props import render_props  # noqa: E402
+from ui.page_value import render_value  # noqa: E402
 
 OUTLIER_LABELS = {"marcar": "Marcar", "atenuar": "Atenuar (recomendado)", "excluir": "Excluir"}
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -162,8 +163,19 @@ def cached_odds(home: str, away: str, start_iso: str, event_id, _player_names: t
 
 
 def odds_fetcher(home, away, start_utc, event_id=None, player_names=None):
+    """Solo se guarda en caché un resultado "ok": un fallo pasajero de la casa (sin respuesta, partido no encontrado)
+    se borra de la caché para que el siguiente análisis vuelva a consultar."""
     start_iso = start_utc.isoformat() if start_utc is not None else ""
-    return cached_odds(home, away, start_iso, event_id, tuple(player_names or ()))
+    players = tuple(player_names or ())
+    result = cached_odds(home, away, start_iso, event_id, players)
+    if result is None or getattr(result, "status", None) != odds_api.STATUS_OK:
+        cached_odds.clear(home, away, start_iso, event_id, players)
+    return result
+
+
+def refresh_odds() -> None:
+    cached_odds.clear()
+    st.session_state.pop("analysis_cache", None)
 
 
 # ==============================================================================
@@ -383,8 +395,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         fetch_odds = st.toggle("Buscar cuotas (Rushbet / BetPlay)", value=True, key="sb_odds",
                                help="Solo para partidos programados. Se guardan 5 minutos.")
         if st.button("Actualizar cuotas", width="stretch", disabled=not fetch_odds):
-            cached_odds.clear()
-            st.session_state.pop("analysis_cache", None)
+            refresh_odds()
             st.rerun()
         st.divider()
         if st.button("Forzar re-descarga de los N partidos", width="stretch"):
@@ -454,20 +465,23 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         st.session_state["analysis_cache"] = {"key": cache_key, "result": result}
 
     components.match_header(result, UI_MODE)
-    tabs = st.tabs(["Resumen", "Rendimiento", "Contexto", "Goles y resultado", "Tiros, córners, faltas y tarjetas", "Jugadores", "Combinadas", "Exportar"])
+    tabs = st.tabs(["Resumen", "Cuotas y valor", "Mercados", "Jugadores", "Rendimiento", "Contexto", "Combinadas",
+                    "Historial", "Exportar"])
     with tabs[0]:
         render_overview(result)
     with tabs[1]:
-        render_form(result)
+        render_value(result, on_refresh=refresh_odds)
     with tabs[2]:
-        render_context(result)
+        render_ladders(result)
     with tabs[3]:
-        render_markets(result)
-    with tabs[4]:
-        render_props(result)
-    with tabs[5]:
         render_players(result)
+    with tabs[4]:
+        render_form(result)
+    with tabs[5]:
+        render_context(result)
     with tabs[6]:
         render_parlays(result)
     with tabs[7]:
+        render_history(downloader=run_full_pipeline)
+    with tabs[8]:
         render_export(result)

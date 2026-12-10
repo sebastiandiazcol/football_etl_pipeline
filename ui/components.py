@@ -17,6 +17,17 @@ from ui import theme
 
 _ID_PATTERN = re.compile(r"(_id$|^id$|^date_key$)")
 
+FAMILY_LABEL = {
+    "resultado": "Resultado", "goles": "Goles", "equipo": "Goles por equipo", "mitades": "Mitades", "handicap": "Hándicap",
+    "tiros": "Tiros", "corners": "Córners", "faltas": "Faltas", "tarjetas": "Tarjetas", "jugadores": "Jugadores",
+}
+PERIOD_LABEL = {"FT": "Completo", "1T": "1T", "2T": "2T"}
+FLAGS = ["Valor firme", "Valor posible", "Revisar", "Sin valor"]
+REVISAR_NOTE = ("Revisar: el modelo contradice al mercado por más de 15 puntos. Lo más probable es que al modelo le falte "
+                "información (bajas, rotaciones, motivación); no se trata como valor.")
+APPROX_NOTE = ("Tarjetas: la casa cuenta tarjetas (la roja suele valer 2) y el modelo cuenta amarillas; la comparación es "
+               "aproximada y nunca se marca como valor firme.")
+
 
 # ----------------------------------------------------------------------------
 # CSS
@@ -79,6 +90,10 @@ def css(mode: Optional[str] = None) -> str:
 
 /* Números alineados en tablas HTML propias */
 .num {{ font-variant-numeric: tabular-nums; }}
+
+/* Parejas de gráficos: dos columnas solo si cada una tiene al menos 480 px; si no, se apilan */
+[class*="st-key-pair_"] [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; row-gap: 16px; }}
+[class*="st-key-pair_"] [data-testid="stColumn"] {{ flex: 1 1 480px !important; min-width: min(480px, 100%) !important; }}
 </style>"""
 
 
@@ -253,3 +268,115 @@ def plot(fig, height: Optional[int] = None) -> None:
     """Dibuja una figura con nuestro layout como autoridad (theme=None) y sin barra de herramientas."""
     kwargs = {"height": int(height)} if height else {}
     st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True}, **kwargs)
+
+
+def pair(key: str):
+    """Contenedor para dos columnas que se apilan solas cuando cada una quedaría por debajo de 480 px."""
+    return st.container(key=f"pair_{key}")
+
+
+# ----------------------------------------------------------------------------
+# Tablas con column_config (porcentajes guardados × 100 para controlar decimales)
+# ----------------------------------------------------------------------------
+def pct_col(label: str, help: Optional[str] = None):
+    return st.column_config.NumberColumn(label, format="%.1f%%", help=help)
+
+
+def points_col(label: str, help: Optional[str] = None):
+    return st.column_config.NumberColumn(label, format="%+.1f pts", help=help)
+
+
+def signed_pct_col(label: str, help: Optional[str] = None):
+    return st.column_config.NumberColumn(label, format="%+.1f%%", help=help)
+
+
+def odd_col(label: str, help: Optional[str] = None):
+    return st.column_config.NumberColumn(label, format="%.2f", help=help)
+
+
+def text_col(label: str, width: Optional[str] = None, help: Optional[str] = None, pinned: bool = False):
+    kwargs = {"width": width} if width else {}
+    if pinned:
+        kwargs["pinned"] = True
+    return st.column_config.TextColumn(label, help=help, **kwargs)
+
+
+def data_table(df: pd.DataFrame, config: dict, height: Optional[int] = None, empty: str = "Sin datos para mostrar.") -> None:
+    """`st.dataframe` con solo las columnas configuradas, en ese orden, sin índice."""
+    if df is None or df.empty:
+        st.caption(empty)
+        return
+    cols = [c for c in config if c in df.columns]
+    kwargs = {"height": int(height)} if height else {}
+    view = df[cols].reset_index(drop=True)
+    # Streamlit muestra "None" en las celdas vacías. Una columna numérica con vacíos se pasa a texto ya formateado
+    # (con "—" y alineada a la derecha); sin vacíos queda numérica con su formato printf (orden numérico correcto).
+    cfg = {}
+    for c in cols:
+        conf = dict(config[c])
+        tc = dict(conf.get("type_config") or {})
+        if tc.get("type") == "number":
+            values = pd.to_numeric(view[c], errors="coerce")
+            digits = re.search(r"\.(\d+)f", tc.get("format") or "")
+            if digits:  # evita "-0.0" al redondear valores casi nulos
+                values = values.round(int(digits.group(1))) + 0.0
+            if values.isna().any():
+                fmt = tc.get("format") or "%g"
+                view[c] = values.map(lambda v, f=fmt: "—" if pd.isna(v) else f % v)
+                conf = dict(st.column_config.TextColumn(conf.get("label"), help=conf.get("help"), width=conf.get("width")))
+                conf["alignment"] = "right"
+            else:
+                view[c] = values
+        elif tc.get("type") == "text":
+            view[c] = view[c].map(lambda v: "—" if v is None or (isinstance(v, float) and pd.isna(v)) else v)
+        cfg[c] = conf
+    st.dataframe(view, column_config=cfg, hide_index=True, width="stretch", **kwargs)
+
+
+def x100(series) -> pd.Series:
+    return pd.to_numeric(series, errors="coerce") * 100.0
+
+
+def band_text(p05, p95) -> str:
+    return theme.fmt_band(p05, p95)
+
+
+# ----------------------------------------------------------------------------
+# Estado de cuotas
+# ----------------------------------------------------------------------------
+def _local_time(value) -> str:
+    if value is None or value == "":
+        return "hora sin dato"
+    try:
+        ts = pd.Timestamp(value)
+        if ts.tzinfo is None:
+            ts = ts.tz_localize("UTC")
+        return ts.tz_convert("America/Bogota").strftime("%d/%m %H:%M")
+    except Exception:
+        return str(value)
+
+
+def candidate_label(c: dict) -> str:
+    """Partido de la casa para el selector manual: "nombre · día hora" (sin ids)."""
+    return f"{c.get('name') or 'Partido sin nombre'} · {_local_time(c.get('start'))}"
+
+
+def odds_status_text(result) -> str:
+    """Una línea: de dónde salen las cuotas o por qué no hay."""
+    odds = getattr(result, "odds", None)
+    if odds is None:
+        if not getattr(result, "is_scheduled", False):
+            return "Cuotas: solo se buscan para partidos programados; este ya empezó o terminó."
+        if not getattr(result.settings, "fetch_odds", True):
+            return "Cuotas: la búsqueda está desactivada en la barra lateral."
+        return "Cuotas: Rushbet y BetPlay no respondieron."
+    if odds.status == "sin_partido":
+        return "Cuotas: no se encontró el partido en Rushbet ni en BetPlay; se puede elegir a mano en 'Cuotas y valor'."
+    if odds.status != "ok":
+        return "Cuotas: Rushbet y BetPlay no respondieron."
+    houses = sorted(set(odds.odds["house"].dropna())) if odds.odds is not None and not odds.odds.empty else []
+    manual = getattr(result.settings, "odds_event_id", None) is not None
+    how = "elegido a mano" if manual else "emparejado automáticamente"
+    when = _local_time(odds.fetched_at) if odds.fetched_at is not None else "hora sin dato"
+    return (f"Cuotas de {' y '.join(houses) or 'la casa'} · partido {how}: {odds.event_name or 'sin nombre'} · "
+            f"consultadas el {when} (hora de Colombia).")

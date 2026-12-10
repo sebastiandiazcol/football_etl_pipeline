@@ -19,9 +19,10 @@ RADAR_AXES = [
     ("Posesión", "possession_for", False),
 ]
 TIMELINE_HELP = (
-    "Barras: goles a favor hacia arriba y en contra hacia abajo. Líneas punteadas: xG. Línea continua: media móvil de "
-    "3 partidos ponderada por el peso de contexto. Círculo rojo: partido atípico (roja temprana, goleada, tiempo "
-    "extra o competición menor). Símbolo del punto: liga (círculo), copa (rombo), internacional (cuadrado), menor (equis)."
+    "Arriba, goles: a favor hacia arriba y en contra hacia abajo; la línea es la media móvil de 3 partidos ponderada "
+    "por el peso de contexto. Abajo, xG a favor y en contra del mismo partido. Partido atípico (roja temprana, "
+    "goleada, tiempo extra o competición menor): su nombre en el eje va en rojo y sus barras llevan borde rojo. "
+    "'@' delante del rival: se jugó de visita. El detalle de cada partido aparece al pasar el cursor."
 )
 
 
@@ -72,7 +73,8 @@ def render_form(result) -> None:
     components.plot(charts.fig_timeline(result.away.sample, result.away.name, t["away"], mode))
 
     components.section("Minuto de los goles", help="Goles marcados y recibidos por tramo de 15 minutos en los partidos de la muestra.")
-    c_m1, c_m2 = st.columns(2)
+    with components.pair("minutes"):
+        c_m1, c_m2 = st.columns(2)
     with c_m1:
         st.caption(result.home.name)
         components.plot(charts.fig_goal_minutes(result.events, result.home.team_id, result.home.name,
@@ -85,17 +87,23 @@ def render_form(result) -> None:
     components.section("Distribución por partido", help="Cada punto es un partido. Caja: cuartiles. Círculo rojo hueco: valor o partido atípico.")
     components.plot(charts.fig_distributions(result.home.sample, result.away.sample, result.home.name, result.away.name, mode))
 
-    c1, c2 = st.columns([1, 1])
+    # El radar necesita poco ancho; la tabla de atípicos tiene muchas columnas y va a todo el ancho debajo.
+    with components.pair("profile"):
+        c1, c2 = st.columns([1, 1])
     with c1:
         components.section("Perfil comparado", help="Escala 0 a 100 relativa entre los dos equipos: 100 es el mejor de los dos en ese eje.")
         hs, as_ = radar_stats(result.home.sample, result.away.sample)
         components.plot(charts.fig_radar(hs, as_, result.home.name, result.away.name, mode))
     with c2:
-        components.section("Partidos atípicos detectados",
-                           help=f"Modo actual: {result.settings.outlier_mode}. Marcar: pesan 1.0. Atenuar: 0.3. Excluir: 0. Siempre se señalan en rojo en los gráficos.")
-        for name, table in ((result.home.name, result.outliers_home), (result.away.name, result.outliers_away)):
-            st.caption(name)
-            if table.empty:
-                st.caption("Sin partidos atípicos.")
-            else:
-                components.names_table(table)
+        components.section("Cómo leer el perfil")
+        st.markdown("Cada eje va de 0 a 100 y compara solo a estos dos equipos: 100 es el mejor de los dos en ese aspecto "
+                    "y 0 el peor. Defensa y disciplina están invertidas (menos goles en contra y menos faltas puntúan más). "
+                    "No mide nivel absoluto frente a la liga.")
+    components.section("Partidos atípicos detectados",
+                       help=f"Modo actual: {result.settings.outlier_mode}. Marcar: pesan 1.0. Atenuar: 0.3. Excluir: 0. Siempre se señalan en rojo en los gráficos.")
+    for name, table in ((result.home.name, result.outliers_home), (result.away.name, result.outliers_away)):
+        st.caption(name)
+        if table.empty:
+            st.caption("Sin partidos atípicos.")
+        else:
+            components.names_table(table)

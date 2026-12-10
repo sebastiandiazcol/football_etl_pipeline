@@ -60,10 +60,15 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
     result = at.session_state["analysis_cache"]["result"]
     assert result.is_scheduled is True and result.competition_name == "Italia, Serie A"  # del detalle del partido
     assert result.odds is not None and result.odds.status == "sin_partido"
+    # un resultado que no es "ok" no se queda en la caché de 5 minutos: el siguiente análisis vuelve a consultar
+    at.session_state["analysis_cache"] = None
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert len(odds_calls) == 2
     # desactivar cuotas no vuelve a consultar las casas
     next(t for t in at.sidebar.toggle if t.label == "Buscar cuotas (Rushbet / BetPlay)").set_value(False).run()
     assert not at.exception, [e.value for e in at.exception]
-    assert len(odds_calls) == 1 and at.session_state["analysis_cache"]["result"].odds is None
+    assert len(odds_calls) == 2 and at.session_state["analysis_cache"]["result"].odds is None
 
 
 def test_app_finished_match_excludes_itself_and_fails_honestly(fixture_json, fresh_dbs, monkeypatch):

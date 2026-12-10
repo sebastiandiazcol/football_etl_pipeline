@@ -1,0 +1,180 @@
+# ui/page_history.py
+"""Historial: registro de predicciones, liquidación con resultados reales, calibración y exportar / importar (CSV)."""
+from __future__ import annotations
+
+import io
+from datetime import datetime
+from typing import Callable, Optional
+
+import pandas as pd
+import streamlit as st
+
+from analysis import tracking
+from ui import charts, components, theme
+
+HOW_IT_FILLS = (
+    "Cada análisis de un partido programado guarda sus predicciones (los mercados del ranking y los que tienen cuota). "
+    "Cuando ese partido ya está en la base como jugado, cada predicción se liquida sola (acierto o fallo). Re-analizar "
+    "un partido aún no jugado reemplaza lo guardado."
+)
+EPHEMERAL = ("En Streamlit Cloud el disco es efímero: el registro se borra cuando la app se reinicia. Descárgalo en CSV "
+             "de vez en cuando y vuelve a importarlo.")
+CALIBRATION_HELP = (
+    "Las predicciones liquidadas se agrupan por la probabilidad que dio el modelo. Si el modelo está bien calibrado, "
+    "cada par de barras mide lo mismo (lo que dijo frente a lo que pasó). Brier: error cuadrático medio (0 es perfecto, "
+    "0.25 es lanzar una moneda)."
+)
+
+
+def _settle_once() -> Optional[int]:
+    if "hist_settled" not in st.session_state:
+        try:
+            st.session_state["hist_settled"] = tracking.settle_pending()
+        except Exception:  # noqa: BLE001 - la liquidación nunca rompe la página
+            st.session_state["hist_settled"] = None
+    return st.session_state.get("hist_settled")
+
+
+def _pending_past_matches(log: pd.DataFrame) -> list:
+    if log.empty:
+        return []
+    pending = log[log["settled_at"].isna()]
+    if pending.empty:
+        return []
+    dates = pd.to_datetime(pending["fixture_date"], errors="coerce")
+    past = pending[dates.notna() & (dates < pd.Timestamp(datetime.now()))]
+    return sorted({int(m) for m in past["match_id"].dropna()})
+
+
+def _log_view(log: pd.DataFrame) -> pd.DataFrame:
+    df = log.sort_values(["fixture_date", "market_key"], ascending=[False, True], na_position="last")
+    outcome = pd.to_numeric(df["outcome"], errors="coerce")
+    result = outcome.map({1.0: "Acierto", 0.0: "Fallo"})
+    result = result.where(outcome.notna(), df["settled_at"].map(lambda s: "Nula o sin dato" if pd.notna(s) else "Pendiente"))
+    return pd.DataFrame({
+        "Fecha": pd.to_datetime(df["fixture_date"], errors="coerce").dt.strftime("%Y-%m-%d").fillna("—"),
+        "Partido": df["home_name"].fillna("?") + " - " + df["away_name"].fillna("?"),
+        "Mercado": df["label"],
+        "Familia": df["family"].map(lambda f: components.FAMILY_LABEL.get(f, f)),
+        "Modelo": components.x100(df["prob"]),
+        "Cuota": pd.to_numeric(df["odd"], errors="coerce"),
+        "Casa": df["house"].fillna("—"),
+        "Bandera": df["flag"].fillna("Sin cuota"),
+        "Resultado": result,
+    })
+
+
+def _family_table(cal: dict) -> None:
+    fam = cal["by_family"].copy()
+    if not fam.empty:
+        fam["family"] = fam["family"].map(lambda f: components.FAMILY_LABEL.get(f, f))
+        fam["hit_rate"] = fam["hit_rate"] * 100
+        fam["avg_prob"] = fam["avg_prob"] * 100
+        fam["roi"] = fam["roi"] * 100
+    components.section("Por familia", help="Acierto real frente a la probabilidad media que dio el modelo; ROI apostando 1 a la cuota registrada (solo filas con cuota).")
+    components.data_table(fam, {
+        "family": components.text_col("Familia"), "n": st.column_config.NumberColumn("Predicciones", format="%d"),
+        "avg_prob": components.pct_col("Modelo (media)"), "hit_rate": components.pct_col("Acierto"),
+        "roi": components.signed_pct_col("ROI"),
+    })
+
+
+def _flag_table(cal: dict) -> None:
+    flag = cal["by_flag"].copy()
+    if not flag.empty:
+        flag["hit_rate"] = flag["hit_rate"] * 100
+        flag["roi"] = flag["roi"] * 100
+    components.section("Por bandera", help="¿Las filas marcadas como valor ganaron dinero? ROI apostando 1 a la cuota registrada.")
+    components.data_table(flag, {
+        "flag": components.text_col("Bandera"), "n": st.column_config.NumberColumn("Predicciones", format="%d"),
+        "hit_rate": components.pct_col("Acierto"), "roi": components.signed_pct_col("ROI"),
+    })
+
+
+def _export_import(log: pd.DataFrame) -> None:
+    components.section("Exportar e importar", help=EPHEMERAL)
+    st.caption(EPHEMERAL)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.download_button("Descargar registro (CSV)", log.to_csv(index=False).encode("utf-8"),
+                           file_name="registro_predicciones.csv", mime="text/csv", width="stretch",
+                           icon=":material/download:", disabled=log.empty, key="hist_export")
+    with c2:
+        up = st.file_uploader("Importar registro (CSV)", type=["csv"], key="hist_upload")
+        if up is not None and st.button("Importar", key="hist_import", width="stretch"):
+            try:
+                n = tracking.import_log(pd.read_csv(io.BytesIO(up.getvalue())))
+            except Exception as e:  # noqa: BLE001
+                st.error(f"No se pudo leer el archivo: {e}")
+            else:
+                if n:
+                    st.session_state.pop("hist_settled", None)
+                    st.success(f"{n} filas importadas.")
+                else:
+                    st.warning("El archivo no tiene las columnas del registro (match_id, market_key, prob).")
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def render_history(downloader: Optional[Callable[[int], None]] = None) -> None:
+    """`downloader(match_id)` baja un partido jugado a la base (el pipeline ETL); si es None no se ofrece."""
+    settled_now = _settle_once()
+    try:
+        log = tracking.load_log()
+    except Exception as e:  # noqa: BLE001
+        st.error(f"No se pudo leer el registro de predicciones: {e}")
+        return
+
+    components.section("Registro de predicciones", help=HOW_IT_FILLS)
+    if log.empty:
+        st.info("Todavía no hay predicciones registradas. " + HOW_IT_FILLS)
+        _export_import(log)
+        return
+
+    settled = log["settled_at"].notna()
+    cal = tracking.calibration(log)
+    components.kpi_grid([
+        components.mini_tile("Predicciones", f"{len(log)}", _plural(log['match_id'].nunique(), "partido", "partidos")),
+        components.mini_tile("Liquidadas", f"{int(settled.sum())}", f"{int((~settled).sum())} pendientes"),
+        components.mini_tile("Brier", theme.fmt_num(cal["brier"], 3) if cal["brier"] is not None else None, "0 es perfecto · 0.25 es azar"),
+        components.mini_tile("Log loss", theme.fmt_num(cal["log_loss"], 3) if cal["log_loss"] is not None else None, "menor es mejor"),
+        components.mini_tile("Con cuota", f"{int(log['odd'].notna().sum())}", "filas comparadas con la casa"),
+    ])
+    if settled_now:
+        st.caption(f"Se liquidaron {settled_now} predicciones con resultados que ya estaban en la base.")
+
+    pending = _pending_past_matches(log)
+    if pending and downloader is not None:
+        st.caption(f"{len(pending)} partidos ya jugados siguen pendientes porque su resultado no está en la base.")
+        if st.button("Descargar resultados pendientes", key="hist_download", icon=":material/cloud_download:"):
+            with st.spinner("Descargando resultados..."):
+                for mid in pending:
+                    try:
+                        downloader(mid)
+                    except Exception:  # noqa: BLE001
+                        continue
+            st.session_state.pop("hist_settled", None)
+            st.rerun()
+
+    if cal["n"]:
+        components.section("Calibración", help=CALIBRATION_HELP)
+        components.plot(charts.fig_calibration(cal["bins"], theme.current_mode()))
+        with components.pair("hist_tables"):
+            c1, c2 = st.columns(2)
+            with c1:
+                _family_table(cal)
+            with c2:
+                _flag_table(cal)
+    else:
+        st.caption("Aún no hay predicciones liquidadas: la calibración aparece cuando se jueguen los partidos registrados.")
+
+    components.section("Todas las predicciones")
+    components.data_table(_log_view(log), {
+        "Fecha": components.text_col("Fecha"), "Partido": components.text_col("Partido", width="medium"),
+        "Mercado": components.text_col("Mercado", width="large"), "Familia": components.text_col("Familia"),
+        "Modelo": components.pct_col("Modelo"), "Cuota": components.odd_col("Cuota"), "Casa": components.text_col("Casa"),
+        "Bandera": components.text_col("Bandera"), "Resultado": components.text_col("Resultado"),
+    }, height=420)
+    _export_import(log)
