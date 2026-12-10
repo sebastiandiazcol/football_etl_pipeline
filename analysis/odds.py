@@ -34,7 +34,12 @@ CANDIDATE_WINDOW = timedelta(hours=12)
 MAX_CANDIDATES = 8
 PLAYER_MIN_SIM = 0.85
 
-_STOP_TOKENS = {"fc", "cf", "sc", "ac", "cd", "ca", "club", "deportivo", "de", "jk", "afc"}
+_STOP_TOKENS = {
+    "fc", "cf", "sc", "ac", "cd", "ca", "afc", "aif", "if", "ik", "fk", "bk", "sk", "jk", "sv", "tsv", "vfb", "vfl",
+    "fsv", "ssc", "ss", "as", "us", "rc", "rcd", "ud", "sd", "cs", "cp", "se", "ec", "fbc", "club", "deportivo", "de",
+    "calcio", "futbol", "football",
+}
+_KEEP_SINGLE = {"f", "w", "b"}  # categorías (femenino, mujeres, filial); el resto de letras sueltas viene de "S.C."
 _MARKER_RE = re.compile(r"^(u\d{2}|f|w|ii|iii|b|women|femenino|reserves|reserve)$")
 
 
@@ -62,8 +67,9 @@ def _tokens(text: str) -> List[str]:
 
 
 def normalize_team(name: str) -> str:
-    """Minúsculas, sin tildes, sin signos ni tokens genéricos (fc, cf, sc, ac, cd, ca, club, deportivo, de)."""
-    return " ".join(t for t in _tokens(name) if t not in _STOP_TOKENS)
+    """Minúsculas, sin tildes ni signos, sin afijos genéricos de club (fc, sc, aif, as, club...) ni letras sueltas de siglas."""
+    return " ".join(t for t in _tokens(name)
+                    if t not in _STOP_TOKENS and (len(t) > 1 or t in _KEEP_SINGLE or t.isdigit()))
 
 
 def _team_similarity(a: str, b: str) -> float:

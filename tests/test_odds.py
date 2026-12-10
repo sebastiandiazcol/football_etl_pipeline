@@ -152,6 +152,41 @@ def test_match_without_start_needs_strong_similarity(events):
     assert ev is None and cands
 
 
+_GENERIC = {"fc", "cf", "sc", "ac", "cd", "ca", "afc", "aif", "if", "ik", "fk", "bk", "sk", "jk", "sv", "tsv", "vfb",
+            "vfl", "fsv", "ssc", "ss", "as", "us", "rc", "rcd", "ud", "sd", "cs", "cp", "se", "ec", "fbc", "club",
+            "deportivo", "de", "calcio", "futbol", "football"}
+
+
+def _short(name):
+    import re
+    import unicodedata
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    words = re.sub(r"[^A-Za-z0-9]+", " ", plain).split()
+    return " ".join(w for w in words if w.lower() not in _GENERIC and len(w) > 1)
+
+
+def test_short_names_match_real_events(listview):
+    real = [dict(item["event"], state="NOT_STARTED") for item in listview["events"]
+            if "(" not in item["event"]["name"]]
+    assert len(real) >= 20
+    checked = 0
+    for event in real:
+        home, away = _short(event["homeName"]), _short(event["awayName"])
+        if not home or not away or (home == event["homeName"] and away == event["awayName"]):
+            continue  # solo equipos que realmente cambian al abreviar
+        found, _, _ = odds.match_event(real, home, away, _parse(event["start"]))
+        assert found is not None and found["id"] == event["id"], (home, away)
+        checked += 1
+    assert checked >= 6
+    mj = next(e for e in real if e["id"] == 1029243121)
+    found, _, _ = odds.match_event(real, "Mjällby", "Pafos", _parse(mj["start"]))
+    assert found["id"] == 1029243121
+
+
+def _parse(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
 def test_match_does_not_pick_extended_names():
     def ev(i, h, a):
         return {"id": i, "name": f"{h} - {a}", "homeName": h, "awayName": a, "start": "2026-12-10T20:00:00Z",
@@ -162,6 +197,10 @@ def test_match_does_not_pick_extended_names():
         assert found is None and cands and cands[0]["event_id"] == 1
     found, _, _ = odds.match_event([ev(2, "Inter Miami", "Orlando City")], "Inter", "Orlando City", KICKOFF)
     assert found is None
+    found, _, _ = odds.match_event([ev(3, "Barcelona Atletic", "Getafe")], "Barcelona", "Getafe", KICKOFF)
+    assert found is None
+    found, _, _ = odds.match_event([ev(4, "S.C. Braga", "AS Mónaco")], "Braga", "Monaco", KICKOFF)
+    assert found["id"] == 4
 
 
 def test_match_does_not_pick_lookalike():
