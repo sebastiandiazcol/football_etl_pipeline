@@ -129,19 +129,15 @@ def test_settings_feed_compute_and_bootstrap():
     assert boot[boot.market_key == k].p05.iloc[0] > boot0[boot0.market_key == k].p95.iloc[0]
 
 
-def test_tier_cap_downgrades_goal_families_only():
+def test_tier_cap_downgrades_goal_families_only(monkeypatch):
     h, a = _teams()
     df, _ = c.compute_all_markets(_full(h), _full(a), _weights(4), _weights(4), c.MarketSettings(), home_name="H", away_name="A")
     boot = c.bootstrap_markets(_full(h), _full(a), _weights(4), _weights(4), c.MarketSettings(), B=10, home_name="H", away_name="A")
     # fuerza un nivel Alta de base para aislar el efecto del tope
-    orig = c.confidence_tier
-    c.confidence_tier = lambda *a_: "Alta"
-    try:
-        alta = c.attach_confidence(df, boot, 20.0, 20.0)
-        cap = c.attach_confidence(df, boot, 20.0, 20.0, tier_cap="Media")
-        none = c.attach_confidence(df, boot, 20.0, 20.0, tier_cap=None)
-    finally:
-        c.confidence_tier = orig
+    monkeypatch.setattr(c, "confidence_tier", lambda *a_: "Alta")
+    alta = c.attach_confidence(df, boot, 20.0, 20.0)
+    cap = c.attach_confidence(df, boot, 20.0, 20.0, tier_cap="Media")
+    none = c.attach_confidence(df, boot, 20.0, 20.0, tier_cap=None)
     fam = cap["family"].isin(["resultado", "goles", "equipo", "mitades", "handicap"])
     was_alta = alta["tier"] == "Alta"
     assert (was_alta & fam).any() and (was_alta & ~fam).any()
@@ -149,3 +145,36 @@ def test_tier_cap_downgrades_goal_families_only():
     assert (cap.loc[was_alta & fam, "tier"] == "Media").all()
     assert (cap.loc[was_alta & ~fam, "tier"] == "Alta").all()
     assert (cap.loc[~was_alta, "tier"] == alta.loc[~was_alta, "tier"]).all()
+
+
+def test_second_divisions_do_not_inherit_top_flight():
+    laliga = lg.league_entry("España, LaLiga")
+    for name in ("España, LaLiga 2", "España, LaLiga2"):
+        e = lg.league_entry(name)
+        assert e is not laliga and e is not None and e["second"]
+    bl2 = lg.league_entry("Alemania, 2. Bundesliga")
+    assert bl2 is not lg.league_entry("Alemania, Bundesliga") and bl2["second"]
+    assert lg.league_entry("Italia, Serie B")["second"] and lg.league_entry("Italia, Serie B")["country"] == "italia"
+    assert lg.league_entry("Argentina, Primera B Metropolitana") is None
+    assert lg.league_entry("USA, MLS Next Pro") is None
+
+
+def test_same_name_different_country_resolves_by_country():
+    assert lg.league_entry("Brasil, Serie A")["country"] == "brasil"
+    assert lg.league_entry("Italia, Serie A")["country"] == "italia"
+    assert lg.league_entry("Bélgica, Pro League")["country"] == "belgica"
+    assert lg.league_entry("Arabia Saudita, Pro League")["country"] == "arabia saudita"
+    assert lg.league_entry("USA, MLS")["country"] == "estados unidos"
+    assert lg.league_entry("Colombia, Liga BetPlay")["country"] == "colombia"
+    assert lg.league_entry("Colombia, Torneo BetPlay")["second"]
+
+
+def test_cross_league_none_note():
+    r = lg.cross_league(None, "España, LaLiga")
+    assert not r["applied"] and "liga dominante" in r["note"]
+
+
+def test_competition_tier_second_divisions_are_tier_one():
+    from analysis.context import competition_tier
+
+    assert competition_tier("España, LaLiga 2") == 1 and competition_tier("Italia, Serie B") == 1

@@ -56,6 +56,17 @@ def test_referee_profile_sums_both_teams(fresh_dbs):
     assert rf.referee_profile("Nadie") is None and rf.referee_profile(None) is None
 
 
+def test_reference_means_global_step(fresh_dbs):
+    from db.database import engine_gold
+
+    _seed([(2, 3, 10, 12), (1, 1, 11, 9), (3, 3, 10, 10)])
+    with engine_gold.begin() as cn:
+        cn.execute(text("INSERT INTO dim_competition (competition_id, competition_name, tier) VALUES (6, 'Chile, Primera División', 1)"))
+        cn.execute(text("UPDATE fact_team_match SET competition_id = 6 WHERE match_id = 100"))
+    r = rf.reference_means("Chile, Primera División", min_matches=3)  # 1 partido propio < 3, global = 3
+    assert r["source"] == "base global" and r["cards_pg"] == pytest.approx((5 + 2 + 6) / 3)
+
+
 def test_reference_means(fresh_dbs):
     _seed([(2, 3, 10, 12)])
     r = rf.reference_means("España, LaLiga", min_matches=1)

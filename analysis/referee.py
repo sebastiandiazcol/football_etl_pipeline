@@ -53,6 +53,10 @@ def reference_means(competition_name: Optional[str], min_matches: int = 40) -> d
         if row is not None and row[3] and int(row[3]) >= int(min_matches):
             return {"cards_pg": float(row[0]), "fouls_pg": float(row[1]), "reds_pg": float(row[2]),
                     "source": "base propia"}
+    row = _run(_AGG + "WHERE " + _WHERE, {})
+    if row is not None and row[3] and int(row[3]) >= int(min_matches):
+        return {"cards_pg": float(row[0]), "fouls_pg": float(row[1]), "reds_pg": float(row[2]),
+                "source": "base global"}
     return {**REF_DEFAULTS, "source": "por defecto"}
 
 

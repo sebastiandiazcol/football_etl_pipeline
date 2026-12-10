@@ -38,8 +38,10 @@ COUNTRY_ALIASES = {
 }
 
 
-def _e(keywords, country, home, away, strength):
-    return {"keywords": tuple(keywords), "country": country, "home": home, "away": away, "strength": strength}
+def _e(keywords, country, home, away, strength, second=False):
+    """`second=True` marca segundas divisiones (las únicas que aceptan marcadores como "2" o "B" en el nombre)."""
+    return {"keywords": tuple(keywords), "country": country, "home": home, "away": away, "strength": strength,
+            "second": second}
 
 
 LEAGUES = [
@@ -55,13 +57,17 @@ LEAGUES = [
     _e(("pro league", "jupiler"), "belgica", 1.65, 1.30, 0.78),
     _e(("super lig",), "turquia", 1.55, 1.30, 0.75),
     _e(("premiership",), "escocia", 1.50, 1.25, 0.68),
-    _e(("championship",), "inglaterra", 1.40, 1.10, 0.80),
+    _e(("championship",), "inglaterra", 1.40, 1.10, 0.80, True),
+    _e(("laliga 2", "la liga 2", "segunda division", "laliga hypermotion", "laliga smartbank"), "espana", 1.30, 0.95, 0.72, True),
+    _e(("2 bundesliga",), "alemania", 1.65, 1.30, 0.74, True),
+    _e(("serie b",), "italia", 1.30, 1.00, 0.72, True),
+    _e(("ligue 2",), "francia", 1.35, 1.05, 0.70, True),
     # --- Sudamérica
     _e(("liga profesional", "primera division"), "argentina", 1.25, 0.95, 0.80),
     _e(("serie a", "brasileirao"), "brasil", 1.50, 1.05, 0.85),
-    _e(("serie b",), "brasil", 1.30, 0.95, 0.70),
+    _e(("serie b",), "brasil", 1.30, 0.95, 0.70, True),
     _e(("liga betplay", "primera a", "liga dimayor", "categoria primera a"), "colombia", 1.35, 1.00, 0.72),
-    _e(("torneo betplay", "primera b", "categoria primera b"), "colombia", 1.25, 0.95, 0.60),
+    _e(("torneo betplay", "primera b", "categoria primera b"), "colombia", 1.25, 0.95, 0.60, True),
     _e(("primera division",), "chile", 1.45, 1.10, 0.70),
     _e(("liga pro", "serie a"), "ecuador", 1.45, 1.10, 0.68),
     _e(("liga 1",), "peru", 1.50, 1.15, 0.65),

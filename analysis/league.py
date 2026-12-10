@@ -6,6 +6,7 @@ tabla `config/leagues.py` (valores aproximados); si la liga no se reconoce, del 
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 import numpy as np
@@ -21,16 +22,37 @@ SECOND_HALF_SHARE = 0.56
 FACTOR_CLIP = (0.80, 1.25)
 
 
+LOWER_DIVISION_MARKERS = {"2", "3", "ii", "iii", "b", "c", "segunda", "second", "tercera", "next"}
+
+
+def _tokens(text_: str) -> list:
+    """Letras y dígitos como fichas separadas: "LaLiga2" -> ["laliga", "2"]; "2. Bundesliga" -> ["2", "bundesliga"]."""
+    return re.findall(r"[a-z]+|\d+", _normalize(text_))
+
+
+def _has_phrase(tokens: list, phrase: str) -> bool:
+    ph = _tokens(phrase)
+    n = len(ph)
+    return n > 0 and any(tokens[i:i + n] == ph for i in range(len(tokens) - n + 1))
+
+
 def league_entry(competition_name: Optional[str]) -> Optional[dict]:
-    """Primera entrada de la tabla cuyo país (si lo tiene) y alguna palabra clave aparecen en el nombre normalizado."""
-    name = _normalize(competition_name)
-    if not name:
+    """Primera entrada cuyo país (si lo tiene) y alguna palabra clave aparecen como fichas completas del nombre.
+
+    Un nombre con marcador de división inferior ("2", "II", "B", "segunda"...) solo puede resolver a entradas de
+    segunda división; si no hay ninguna, devuelve None (prior por defecto, sin corrección entre ligas).
+    """
+    tokens = _tokens(competition_name or "")
+    if not tokens:
         return None
+    lower = bool(LOWER_DIVISION_MARKERS & set(tokens))
     for entry in LEAGUES:
-        country = entry.get("country") or ""
-        if country and not any(alias in name for alias in COUNTRY_ALIASES.get(country, (country,))):
+        if lower and not entry.get("second"):
             continue
-        if any(k in name for k in entry["keywords"]):
+        country = entry.get("country") or ""
+        if country and not any(_has_phrase(tokens, a) for a in COUNTRY_ALIASES.get(country, (country,))):
+            continue
+        if any(_has_phrase(tokens, k) for k in entry["keywords"]):
             return entry
     return None
 
@@ -92,6 +114,10 @@ def dominant_league(sample: pd.DataFrame, w: pd.Series) -> Optional[str]:
 def cross_league(home_league: Optional[str], away_league: Optional[str]) -> dict:
     """Factores multiplicativos de λ cuando los equipos vienen de ligas de distinta calidad."""
     differs = home_league != away_league
+    if home_league is None or away_league is None:
+        return {"differs": bool(differs), "factor_home": 1.0, "factor_away": 1.0, "applied": False,
+                "strength_home": None, "strength_away": None,
+                "note": "No se pudo determinar la liga dominante de uno de los equipos: no se aplica corrección entre ligas."}
     out = {"differs": bool(differs), "factor_home": 1.0, "factor_away": 1.0, "applied": False,
            "strength_home": None, "strength_away": None, "note": ""}
     if not differs:
