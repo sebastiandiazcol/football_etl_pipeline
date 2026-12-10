@@ -122,8 +122,12 @@ def test_player_markets_need_name_match(event_json):
 def test_match_event_accents_and_suffixes(events):
     ev, score, cands = odds.match_event(events, "Bayer 04 Leverkusen", "Besiktas JK", KICKOFF)
     assert ev["id"] == 1028946550 and score >= 0.72 and cands[0]["event_id"] == 1028946550
-    ev, _, _ = odds.match_event(events, "Mjallby", "Pafos FC", KICKOFF)
+    ev, _, _ = odds.match_event(events, "Mjallby AIF", "Pafos FC", KICKOFF)
     assert ev["id"] == 1029243121
+    synthetic = {"id": 9, "name": "AC Milán - Sunderland", "homeName": "AC Milán", "awayName": "Sunderland",
+                 "start": "2026-12-10T20:00:00Z", "state": "NOT_STARTED"}
+    ev, _, _ = odds.match_event(events + [synthetic], "AC Milan", "Sunderland AFC", KICKOFF)
+    assert ev["id"] == 9
 
 
 def test_match_rejects_other_day_and_low_similarity(events):
@@ -148,6 +152,18 @@ def test_match_without_start_needs_strong_similarity(events):
     assert ev is None and cands
 
 
+def test_match_does_not_pick_extended_names():
+    def ev(i, h, a):
+        return {"id": i, "name": f"{h} - {a}", "homeName": h, "awayName": a, "start": "2026-12-10T20:00:00Z",
+                "state": "NOT_STARTED"}
+
+    for home, away in (("Real Madrid Castilla", "Getafe B"), ("Real Madrid Castilla", "Getafe")):
+        found, _, cands = odds.match_event([ev(1, home, away)], "Real Madrid", "Getafe", KICKOFF)
+        assert found is None and cands and cands[0]["event_id"] == 1
+    found, _, _ = odds.match_event([ev(2, "Inter Miami", "Orlando City")], "Inter", "Orlando City", KICKOFF)
+    assert found is None
+
+
 def test_match_does_not_pick_lookalike():
     def ev(i, name, h, a):
         return {"id": i, "name": name, "homeName": h, "awayName": a, "start": "2026-12-10T20:00:00Z",
@@ -162,6 +178,13 @@ def test_match_does_not_pick_lookalike():
 def test_normalize_team():
     assert odds.normalize_team("Beşiktaş JK") == odds.normalize_team("Besiktas")
     assert odds.normalize_team("AC Milan") == "milan"
+
+
+def test_devig_double_chance_target_is_per_offer():
+    df = pd.DataFrame({"house": "H", "market_key": ["ft.dc.1X", "ft.dc.12", None], "odd": [1.2, 1.3, 3.0],
+                       "offer_id": 1})
+    out = odds.devig(df)
+    assert out["fair_market"].sum() == pytest.approx(2.0)
 
 
 def test_get_odds_network_failure():

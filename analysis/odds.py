@@ -74,8 +74,12 @@ def _team_similarity(a: str, b: str) -> float:
     if {t for t in ta if _MARKER_RE.match(t)} != {t for t in tb if _MARKER_RE.match(t)}:
         return min(0.5, SequenceMatcher(None, " ".join(ta), " ".join(tb)).ratio())
     ratio = SequenceMatcher(None, " ".join(ta), " ".join(tb)).ratio()
-    contained = len(set(ta) & set(tb)) / min(len(ta), len(tb)) * 0.9
-    return max(ratio, contained)
+    # Los números sueltos ("04") no cuentan como palabras extra; un equipo cuyas palabras son un subconjunto
+    # estricto de las del otro ("Real Madrid" vs "Real Madrid Castilla") penaliza cuadráticamente las sobrantes.
+    wa, wb = {t for t in ta if not t.isdigit()}, {t for t in tb if not t.isdigit()}
+    if wa and wb and wa != wb and (wa < wb or wb < wa):
+        return 0.9 * (len(wa & wb) / max(len(wa), len(wb))) ** 2
+    return ratio
 
 
 def _parse_start(value) -> Optional[datetime]:
@@ -136,15 +140,20 @@ _GOAL_FAMILIES = {"total goals": "ou", "total goals by {home}": "home_totals", "
                   "double chance": "dc", "draw no bet": "dnb", "both teams to score": "btts"}
 _COUNT_STATS = {"corners": "total corners", "cards": "total cards", "shots": "total shots",
                 "sot": "total shots on target", "fouls": "total fouls conceded"}
-_COUNT_SCOPES = {}
-for _stat, _base in _COUNT_STATS.items():
-    _sep = " - " if _stat == "cards" else " by "
-    _COUNT_SCOPES[_base] = f"{_stat}_total"
-    _COUNT_SCOPES[f"{_base}{_sep}{{home}}"] = f"{_stat}_home"
-    _COUNT_SCOPES[f"{_base}{_sep}{{away}}"] = f"{_stat}_away"
-_COUNT_SCOPES["total fouls committed"] = "fouls_total"
-_COUNT_SCOPES["total fouls committed by {home}"] = "fouls_home"
-_COUNT_SCOPES["total fouls committed by {away}"] = "fouls_away"
+
+
+def _build_count_scopes() -> dict:
+    scopes = {"total fouls committed": "fouls_total", "total fouls committed by {home}": "fouls_home",
+              "total fouls committed by {away}": "fouls_away"}
+    for stat, base in _COUNT_STATS.items():
+        sep = " - " if stat == "cards" else " by "
+        scopes[base] = f"{stat}_total"
+        scopes[f"{base}{sep}{{home}}"] = f"{stat}_home"
+        scopes[f"{base}{sep}{{away}}"] = f"{stat}_away"
+    return scopes
+
+
+_COUNT_SCOPES = _build_count_scopes()
 _COUNT_MOST = {"most corners": "corners_1x2", "most cards": "cards_1x2", "most shots on target": "sot_1x2"}
 
 _PLAYER_LABELS = [
@@ -328,7 +337,8 @@ def devig(df: pd.DataFrame) -> pd.DataFrame:
     group = out.groupby(["house", "offer_id"])["implied"]
     total = group.transform("sum")
     size = group.transform("size")
-    target = out["market_key"].fillna("").str.contains(r"\.dc\.", regex=True).map({True: 2.0, False: 1.0})
+    is_dc = out["market_key"].fillna("").str.contains(r"\.dc\.", regex=True).astype(float)
+    target = 1.0 + is_dc.groupby([out["house"], out["offer_id"]]).transform("max")  # por oferta, no por fila
     complete = size >= 2
     out["fair_market"] = (out["implied"] / total * target).where(complete)
     out["overround"] = (total / target - 1.0).where(complete)
@@ -369,7 +379,11 @@ def _safe(fetcher, *args) -> list:
 def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", "betplay"),
              event_id: Optional[int] = None, player_names: Optional[list] = None,
              list_fetcher=fetch_event_list, offers_fetcher=fetch_event_offers) -> OddsResult:
-    """Cuotas del partido en cada casa. `event_id` fuerza la elección manual (omite el emparejamiento)."""
+    """Cuotas del partido en cada casa. `event_id` fuerza la elección manual (omite el emparejamiento).
+
+    Limitación: si `event_id` no está en la lista de la casa, los nombres de local y visitante para separar el
+    hándicap asiático son los recibidos (`home`, `away`); deben coincidir con los de la casa o ese mercado queda sin mapear.
+    """
     events: list = []
     for op in ops:
         for event in _safe(list_fetcher, op):
