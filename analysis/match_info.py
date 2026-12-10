@@ -103,6 +103,7 @@ def parse_fixtures(data: Optional[dict]) -> List[dict]:
     """Cartelera del día a partir del JSON de `games/`. La categoría se decide por `statusGroup`, no por texto."""
     data = data or {}
     competitions = {c.get("id"): c.get("name") for c in data.get("competitions", []) or []}
+    popularity = {c.get("id"): c.get("popularityRank") or 0 for c in data.get("competitions", []) or []}
     games: List[dict] = []
     for g in data.get("games", []) or []:
         if g.get("sportId") != 1:
@@ -132,6 +133,7 @@ def parse_fixtures(data: Optional[dict]) -> List[dict]:
             "Estado": status_text,
             "Categoría": cat,
             "status_group": group,
+            "popularity": popularity.get(g.get("competitionId"), 0),  # mayor = torneo más seguido
             "home_id": home.get("id"),
             "away_id": away.get("id"),
             "home_name": home.get("name", "Local"),

@@ -23,8 +23,9 @@ def test_status_and_league_filters_and_counts():
     assert pf.status_counts(FIX) == {"Todos": 3, "Programado": 1, "En Vivo": 1, "Finalizado": 1}
 
 
-def test_groups_put_playable_leagues_first_and_sort_by_time():
-    groups = pf.group_by_league(FIX)
+def test_groups_put_most_popular_leagues_first_and_sort_by_time():
+    fix = [dict(g, popularity=100 if g["Torneo"] == "LaLiga" else 5) for g in FIX]
+    groups = pf.group_by_league(fix[1:] + fix[:1])  # la liga menor llega primero
     assert [name for name, _ in groups] == ["LaLiga", "Liga Siria"]
     assert [g["game_id"] for g in groups[0][1]] == [3, 1]
 

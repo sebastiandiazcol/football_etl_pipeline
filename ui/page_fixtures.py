@@ -60,14 +60,13 @@ def status_counts(fixtures: List[dict]) -> Dict[str, int]:
 
 
 def group_by_league(fixtures: List[dict]) -> List[Tuple[str, List[dict]]]:
-    """Torneos con partidos en vivo o por jugar primero y, después, en el orden en que llegan; dentro de cada uno, por hora."""
+    """Torneos más importantes primero (popularidad que informa la API); dentro de cada uno, por hora."""
     groups: Dict[str, List[dict]] = {}
     for g in fixtures or []:
         groups.setdefault(g.get("Torneo") or "Torneo", []).append(g)
-    rank = {"En Vivo": 0, "Programado": 1}
     ordered = [(name, sorted(rows, key=lambda g: g.get("Hora") or "")) for name, rows in groups.items()]
-    # primero los torneos con algo en juego o por jugar (lo que se puede analizar para apostar); orden estable
-    return sorted(ordered, key=lambda item: min(rank.get(g.get("Categoría"), 2) for g in item[1]))
+    # la API da la popularidad de cada torneo (mayor = más seguido); sin ese dato quedan al final, en su orden
+    return sorted(ordered, key=lambda item: -max(float(g.get("popularity") or 0) for g in item[1]))
 
 
 def _md(text: str) -> str:
