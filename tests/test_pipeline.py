@@ -306,3 +306,92 @@ def test_kickoff_to_utc():
     assert kickoff_to_utc("2026-12-06T06:30:00-05:00") == datetime(2026, 12, 6, 11, 30, tzinfo=timezone.utc)
     assert kickoff_to_utc("2026-12-06T11:30:00Z") == datetime(2026, 12, 6, 11, 30, tzinfo=timezone.utc)
     assert kickoff_to_utc(None) is None and kickoff_to_utc("") is None and kickoff_to_utc("mañana") is None
+
+
+# ----------------------------------------------------------------------------- ronda de correcciones 1
+
+def test_optional_blocks_degrade_to_defaults_with_traceback(fixture_json, fresh_dbs, monkeypatch, caplog):
+    _gold(fixture_json, fresh_dbs)
+    import logging
+
+    from analysis import extras as ex
+    from analysis import league as lg
+
+    def boom(*a, **k):
+        raise RuntimeError("fallo inesperado")
+
+    monkeypatch.setattr(ex, "head_to_head", boom)
+    monkeypatch.setattr(ex, "xg_performance", boom)
+    monkeypatch.setattr(lg, "cross_league", boom)
+    with caplog.at_level(logging.ERROR, logger="analysis.pipeline"):
+        res = _run(fixture_json)
+    assert res.h2h.empty and list(res.h2h.columns) == ex.H2H_COLUMNS
+    assert res.xg_performance["home"]["diff"] is None
+    assert res.league["cross"]["applied"] is False and res.league["prior"]["source"] == "por defecto"
+    assert not res.markets.empty
+    failed = [r for r in caplog.records if r.exc_info]
+    assert {"H2H", "xG", "liga"} <= {r.args[0] for r in failed}
+
+
+def test_odds_failure_logs_traceback(fixture_json, fresh_dbs, caplog):
+    _gold(fixture_json, fresh_dbs)
+    import logging
+
+    def boom(*a, **k):
+        raise RuntimeError("sin red")
+
+    with caplog.at_level(logging.ERROR, logger="analysis.pipeline"):
+        res = _run(fixture_json, odds_fetcher=boom, is_scheduled=True)
+    assert res.odds is None
+    assert any(r.exc_info and "sin red" in str(r.exc_info[1]) for r in caplog.records)
+
+
+def test_unknown_dominant_league_wording(fixture_json, fresh_dbs, monkeypatch):
+    _gold(fixture_json, fresh_dbs)
+    from analysis import confidence as conf
+    from analysis import loaders
+
+    real = loaders.load_team_sample
+
+    def fake(team_id, n, exclude_match_id=None, before_date=None):
+        df = real(team_id, n, exclude_match_id, before_date=before_date)
+        if team_id == 131:
+            df["competition_name"] = "España, Copa del Rey"  # solo copa: sin liga principal
+        return df
+
+    monkeypatch.setattr(loaders, "load_team_sample", fake)
+    caps = []
+    real_attach = conf.attach_confidence
+    monkeypatch.setattr(conf, "attach_confidence", lambda *a, **k: caps.append(k.get("tier_cap")) or real_attach(*a, **k))
+    res = _run(fixture_json)
+    assert res.league["away_league"] is None and caps == ["Media"]
+    assert any("Liga principal no determinada para Real Madrid" in w and "Media" in w for w in res.warnings)
+    assert not any("ligas distintas" in w for w in res.warnings)
+
+
+def test_player_offer_key_contract(fixture_json, fresh_dbs, monkeypatch):
+    """Una oferta de jugador de la casa, parseada con los nombres que pasa el pipeline, cae en una clave del modelo."""
+    _gold(fixture_json, fresh_dbs)
+    from analysis import loaders
+    from analysis import odds
+
+    real = loaders.load_players
+    monkeypatch.setattr(loaders, "load_players", lambda ids: pd.concat([real(ids)] * 2, ignore_index=True))
+    captured = {}
+
+    def fetcher(home, away, start_utc, event_id=None, player_names=None):
+        captured["names"] = player_names
+        return odds.OddsResult(odds.STATUS_NO_RESPONSE)
+
+    res = _run(fixture_json, odds_fetcher=fetcher, is_scheduled=True)
+    player = res.players.dropna(subset=["p_sot_1"]).iloc[0]["player_name"]
+    offer = {
+        "id": 1, "criterion": {"englishLabel": "Player's shots on target", "label": "Tiros a puerta del jugador",
+                               "lifetime": "FULL_TIME"},
+        "betOfferType": {"englishName": "Player Occurrence Line"},
+        "outcomes": [{"id": 11, "type": "OT_OVER", "line": 500, "odds": 1800, "participant": player, "status": "OPEN"}],
+    }
+    parsed = odds.parse_offers([offer], "Real Sociedad", "Real Madrid", "Rushbet", player_names=captured["names"])
+    key = parsed["market_key"].iloc[0]
+    assert key is not None and key.startswith("player.sot.")
+    assert key in set(res.markets["market_key"])

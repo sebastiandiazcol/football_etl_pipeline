@@ -72,3 +72,18 @@ def test_player_market_rows_thresholds_and_tiers():
     few = players.assign(apps=[3, 3, 1])
     assert (player_market_rows(few)["tier"] == "Baja").all()
     assert player_market_rows(pd.DataFrame()).empty
+
+
+def test_player_market_rows_nan_apps_and_fair_odd_cap():
+    import numpy as np
+    import pandas as pd
+
+    from analysis.confidence import fair_odd
+    from analysis.players import player_market_rows
+
+    players = pd.DataFrame({"player_name": ["Ana"], "apps": [np.nan], "available": [True],
+                            "p_sot_1": [0.004], "p_sot_2": [np.nan], "p_goal": [np.nan],
+                            "p_foul_1": [np.nan], "p_foul_2": [np.nan], "p_card": [np.nan]})
+    rows = player_market_rows(players)
+    assert list(rows["tier"]) == ["Baja"]
+    assert rows["fair_odd"].iloc[0] == fair_odd(0.004) == 100.0

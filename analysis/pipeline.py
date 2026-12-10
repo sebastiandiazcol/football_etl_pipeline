@@ -7,6 +7,7 @@ variables extra (H2H, splits, bajas, xG) → advertencias. Sin Streamlit; la red
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, List, Optional
@@ -29,6 +30,7 @@ from analysis import strength as st
 from analysis import tracking as tr
 from analysis import value as val
 
+log = logging.getLogger(__name__)
 ProgressCb = Optional[Callable[[int, int, str], None]]
 STRENGTH_MIN_COVERAGE = 0.70
 SMALL_SAMPLE_N_EFF = 5.0
@@ -234,13 +236,15 @@ def run_analysis(
         strength_used = coverage >= STRENGTH_MIN_COVERAGE
 
     step(4, "Liga y árbitro")
-    league = _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings)
+    league = _guard("liga", lambda: _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings),
+                    lambda: _default_league(competition_name, settings))
     cross = league["cross"]
     priors = lg.period_priors(league["prior"]) if settings.use_league_prior else None
     lam_factors = ((cross["factor_home"], cross["factor_away"])
                    if settings.adjust_cross_league and cross["applied"] else (1.0, 1.0))
     tier_cap = "Media" if cross["differs"] else None
-    referee = _referee_block(settings, match_info, competition_name or league["home_league"])
+    referee = _guard("árbitro", lambda: _referee_block(settings, match_info, competition_name or league["home_league"]),
+                     lambda: _default_referee(settings, match_info))
     factors = referee["factors"]
     mean_factors = {"cards": factors["cards"], "fouls": factors["fouls"]} if settings.adjust_referee else None
 
@@ -300,6 +304,7 @@ def run_analysis(
         try:
             odds_result = fetcher(home_name, away_name, kickoff, event_id=settings.odds_event_id, player_names=player_names)
         except Exception:  # noqa: BLE001 - la red nunca rompe el análisis
+            log.exception("Fallo al consultar cuotas de %s vs %s", home_name, away_name)
             odds_result = None
             warnings.append("Cuotas: error al consultar Rushbet / BetPlay; el análisis sigue sin cuotas")
         else:
@@ -322,15 +327,23 @@ def run_analysis(
             tr.log_predictions(int(match_id), fixture_date, home_name, away_name, markets, value, True)
             if has_odds:
                 tr.log_odds_snapshot(int(match_id), odds_result.odds)
-            movement = tr.odds_movement(int(match_id))
         except Exception:  # noqa: BLE001 - el registro nunca rompe el análisis
+            log.exception("Fallo al guardar el registro de predicciones del partido %s", match_id)
             warnings.append("No se pudo guardar el registro de predicciones de este partido")
+        movement = _guard("movimiento de cuotas", lambda: tr.odds_movement(int(match_id)),
+                          lambda: pd.DataFrame(columns=MOVEMENT_COLUMNS))
 
-    h2h = ex.head_to_head(home_id, away_id, before_date=before)
-    splits = {"home": ex.splits(home_sample, w_home["w"]), "away": ex.splits(away_sample, w_away["w"])}
-    absence = {"home": ex.absence_impact(players_raw, unavailable, home_id),
-               "away": ex.absence_impact(players_raw, unavailable, away_id)}
-    xg_perf = {"home": ex.xg_performance(home_sample), "away": ex.xg_performance(away_sample)}
+    h2h = _guard("H2H", lambda: ex.head_to_head(home_id, away_id, before_date=before),
+                 lambda: pd.DataFrame(columns=ex.H2H_COLUMNS))
+    empty_splits = lambda: pd.DataFrame(columns=ex.SPLIT_COLUMNS)  # noqa: E731
+    empty_absence = lambda: {"players": [], "goals_share": None, "xg_share": None, "minutes_share": None}  # noqa: E731
+    empty_xg = lambda: {"goals": None, "xg": None, "diff": None, "matches": 0, "note": "Sin datos de xG."}  # noqa: E731
+    splits = {"home": _guard("splits", lambda: ex.splits(home_sample, w_home["w"]), empty_splits),
+              "away": _guard("splits", lambda: ex.splits(away_sample, w_away["w"]), empty_splits)}
+    absence = {"home": _guard("bajas", lambda: ex.absence_impact(players_raw, unavailable, home_id), empty_absence),
+               "away": _guard("bajas", lambda: ex.absence_impact(players_raw, unavailable, away_id), empty_absence)}
+    xg_perf = {"home": _guard("xG", lambda: ex.xg_performance(home_sample), empty_xg),
+               "away": _guard("xG", lambda: ex.xg_performance(away_sample), empty_xg)}
 
     for name, sample in ((home_name, home_sample), (away_name, away_sample)):
         if len(sample) < settings.n_matches:
@@ -345,7 +358,7 @@ def run_analysis(
             warnings.append(f"Sin datos de fuerza para {missing_opps} rivales")
         if not strength_used:
             warnings.append(f"Ajuste por fuerza del rival no aplicado (cobertura {coverage:.0%}, mínimo 70%)")
-    warnings += _league_warnings(league, settings)
+    warnings += _league_warnings(league, settings, home_name, away_name)
     if settings.adjust_referee and factors["source"] != "sin datos":
         warnings.append(
             f"Árbitro {referee['name'] or 'manual'}: tarjetas ×{factors['cards']:.2f}, faltas ×{factors['fouls']:.2f}, "
@@ -403,8 +416,32 @@ def run_analysis(
 
 
 # ----------------------------------------------------------------------------
-# Liga y árbitro
+# Liga, árbitro y bloques opcionales
 # ----------------------------------------------------------------------------
+def _guard(what: str, fn: Callable, default: Callable):
+    """Ejecuta un bloque opcional; ante cualquier fallo registra la traza y devuelve `default()`."""
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001 - un bloque accesorio nunca rompe el análisis
+        log.exception("Fallo en el bloque '%s' del análisis; se usa el valor vacío", what)
+        return default()
+
+
+def _default_league(competition_name: Optional[str], settings: AnalysisSettings) -> dict:
+    prior = {"home": lg.DEFAULT_PRIOR[0], "away": lg.DEFAULT_PRIOR[1], "source": "por defecto", "n": 0}
+    cross = {"differs": False, "factor_home": 1.0, "factor_away": 1.0, "applied": False,
+             "strength_home": None, "strength_away": None, "note": ""}
+    return {"prior": prior, "prior_competition": competition_name, "home_league": None, "away_league": None,
+            "cross": cross, "used": bool(settings.use_league_prior)}
+
+
+def _default_referee(settings: AnalysisSettings, match_info: Optional[dict]) -> dict:
+    name = (settings.manual_referee or "").strip() or (match_info or {}).get("referee")
+    return {"name": name, "profile": None, "reference": {**rf.REF_DEFAULTS, "source": "por defecto"},
+            "factors": {"cards": 1.0, "fouls": 1.0, "reds": 1.0, "source": "sin datos", "n": 0},
+            "applied": bool(settings.adjust_referee)}
+
+
 def _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings) -> dict:
     """Prior de la competición del partido (o de la liga dominante del local) y comparación entre ligas."""
     home_league = lg.dominant_league(home_sample, w_home["w"])
@@ -429,15 +466,21 @@ def _referee_block(settings: AnalysisSettings, match_info: Optional[dict], compe
             "applied": bool(settings.adjust_referee)}
 
 
-def _league_warnings(league: dict, settings: AnalysisSettings) -> List[str]:
+def _league_warnings(league: dict, settings: AnalysisSettings, home_name: str = "local",
+                     away_name: str = "visitante") -> List[str]:
     out: List[str] = []
     prior, cross = league["prior"], league["cross"]
     if settings.use_league_prior and prior.get("source") == "por defecto":
         comp = league.get("prior_competition") or "sin competición"
         out.append(f"Promedio de goles de la liga no reconocido ({comp}): se usa el prior por defecto "
                    f"({prior['home']:.2f} local / {prior['away']:.2f} visitante)")
-    if cross["differs"]:
-        leagues = f"{league['home_league'] or 'desconocida'} y {league['away_league'] or 'desconocida'}"
+    if cross["differs"] and (league["home_league"] is None or league["away_league"] is None):
+        unknown = [n for n, lg_name in ((home_name, league["home_league"]), (away_name, league["away_league"]))
+                   if lg_name is None]
+        out.append(f"Liga principal no determinada para {' y '.join(unknown)}: sin corrección entre ligas. "
+                   "Confianza de los mercados de goles limitada a Media")
+    elif cross["differs"]:
+        leagues = f"{league['home_league']} y {league['away_league']}"
         if cross["applied"] and settings.adjust_cross_league:
             detail = (f"goles corregidos (local ×{cross['factor_home']:.2f}, visitante ×{cross['factor_away']:.2f}); "
                       "córners, tarjetas y demás conteos sin corregir")

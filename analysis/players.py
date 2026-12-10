@@ -7,6 +7,9 @@ from typing import Iterable, Optional, Set
 import numpy as np
 import pandas as pd
 
+from analysis.confidence import fair_odd
+from analysis.odds import normalize_player
+
 PER90 = ["total_shots", "shots_on_target", "goals", "xg", "key_passes", "fouls_committed", "yellow_cards"]
 MIN_APPS_FOR_PROPS = 2
 RECENT_MATCHES_FOR_ABSENCE = 2
@@ -144,7 +147,6 @@ def player_market_rows(players: pd.DataFrame) -> pd.DataFrame:
     Solo jugadores disponibles y probabilidades finitas; nivel Media con ≥ 8 apariciones, si no Baja. No entran al
     ranking de señales (`ranked = False`) y no tienen banda (sin bootstrap).
     """
-    from analysis.odds import normalize_player
 
     if players is None or players.empty:
         return pd.DataFrame(columns=PROP_COLUMNS)
@@ -154,7 +156,8 @@ def player_market_rows(players: pd.DataFrame) -> pd.DataFrame:
         norm = normalize_player(name) if isinstance(name, str) else ""
         if not norm or not bool(r.get("available", True)):
             continue
-        tier = "Media" if int(r.get("apps") or 0) >= PROP_MEDIA_MIN_APPS else "Baja"
+        apps = pd.to_numeric(r.get("apps"), errors="coerce")
+        tier = "Media" if pd.notna(apps) and float(apps) >= PROP_MEDIA_MIN_APPS else "Baja"
         for col, kind, n, label in PROP_MARKETS:
             prob = pd.to_numeric(r.get(col), errors="coerce")
             if prob is None or not np.isfinite(prob):
@@ -162,7 +165,7 @@ def player_market_rows(players: pd.DataFrame) -> pd.DataFrame:
             prob = float(prob)
             rows.append({"market_key": f"player.{kind}.{norm}.{n}", "family": "jugadores", "period": "FT",
                          "label": label.format(name=name), "prob": prob,
-                         "fair_odd": float(min(1.0 / prob, 100.0)) if prob > 0 else None, "variant": "mezcla",
+                         "fair_odd": fair_odd(prob), "variant": "mezcla",
                          "p05": float("nan"), "p95": float("nan"), "ranked": False, "tier": tier})
     out = pd.DataFrame(rows, columns=PROP_COLUMNS)
     return out.drop_duplicates("market_key", keep="first").reset_index(drop=True)
