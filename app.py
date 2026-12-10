@@ -34,6 +34,7 @@ from analysis.match_info import fetch_game_detail, parse_fixtures  # noqa: E402
 from analysis import odds as odds_api  # noqa: E402
 from analysis.pipeline import AnalysisSettings, InsufficientDataError, kickoff_to_utc, run_analysis  # noqa: E402
 from analysis.robust import OUTLIER_MODES  # noqa: E402
+from analysis.text import plural  # noqa: E402
 from analysis.strength import fetch_team_results  # noqa: E402
 from db.database import init_db  # noqa: E402
 from main import finished_match_ids, process_team_matches, run_full_pipeline  # noqa: E402
@@ -68,7 +69,7 @@ def run_reprocess(label: str) -> None:
             bar.progress(int(i / max(t, 1) * 100), text=f"[{i}/{t}] {d}")
 
         n = reprocess_all_from_bronze(cb)
-        status.update(label=f"Base actualizada: {n} partidos reprocesados.", state="complete", expanded=False)
+        status.update(label=f"Base actualizada: {plural(n, 'partido reprocesado', 'partidos reprocesados')}.", state="complete", expanded=False)
     st.session_state.pop("analysis_cache", None)
 
 
@@ -250,11 +251,11 @@ apply_deep_link()
 # ==============================================================================
 # ENCABEZADO
 # ==============================================================================
-h1, h2 = st.columns([3, 1.4])
+h1, h2 = st.columns([2.6, 1.8])  # a 1024 px el botón "Volver a la cartelera" cabe sin recortarse
 with h1:
     st.markdown("<div class='brand'><b>Football Analytics</b> · probabilidades con intervalo, atípicos marcados, contexto de equipos, dossier para IA</div>", unsafe_allow_html=True)
 with h2:
-    b1, b2 = st.columns(2)
+    b1, b2 = st.columns([1.6, 1])
     with b1:
         if st.session_state.selected_match and st.button("Volver a la cartelera", width="stretch"):
             st.session_state.selected_match = None
@@ -294,7 +295,7 @@ if not (st.session_state.selected_match and st.session_state.analysis_confirmed)
     if search:
         filtered = [g for g in filtered if search in g["Equipo Local"].lower() or search in g["Equipo Visitante"].lower() or search in g["Torneo"].lower()]
 
-    st.markdown(f"**Agenda:** {len(filtered)} partidos")
+    st.markdown(f"**Agenda:** {plural(len(filtered), 'partido', 'partidos')}")
     if filtered:
         st.caption("Haz clic en la fila del partido que quieres analizar.")
         df_display = pd.DataFrame(filtered)[["Hora", "Torneo", "Equipo Local", "Marcador", "Equipo Visitante", "Estado"]]

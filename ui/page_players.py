@@ -84,4 +84,4 @@ def render_players(result) -> None:
     if player != "Todos":
         sub = sub[sub["player_name"] == player]
     components.plot(charts.fig_shot_map(sub, mode))
-    st.caption(f"{len(sub)} tiros · goles {int(sub['is_goal'].sum()) if 'is_goal' in sub.columns else '—'} · xG total {theme.fmt_num(pd.to_numeric(sub['xg'], errors='coerce').sum())}")
+    st.caption(f"{theme.plural(len(sub), 'tiro', 'tiros')} · goles {int(sub['is_goal'].sum()) if 'is_goal' in sub.columns else '—'} · xG total {theme.fmt_num(pd.to_numeric(sub['xg'], errors='coerce').sum())}")

@@ -13,14 +13,16 @@ FAMILY_LABEL = components.FAMILY_LABEL
 PER_FAMILY_DEFAULT = 3
 TOP_SIGNALS = 15
 SIGNALS_HELP = (
-    "Solo mercados con probabilidad entre 55% y 92%: lo demás es trivial, no señal. La barra es la probabilidad del "
-    "modelo; la línea negra, el intervalo del 90% por bootstrap; el color, el nivel de confianza (Alta, Media, Baja). "
-    "Orden: límite inferior del intervalo. Esto mide certeza estadística, no valor: el valor frente a la casa está en "
-    "'Cuotas y valor'."
+    "Solo mercados con probabilidad entre 55% y 85%: por encima la cuota casi no paga y por debajo no es señal. Un "
+    "mercado por grupo (una línea de cada escalera) y como mucho 3 por familia. La barra es la probabilidad del "
+    "modelo; la línea negra, el intervalo del 90% por bootstrap (solo ruido de la muestra, no error del modelo); el "
+    "color, el nivel de confianza (Alta, Media, Baja). Orden: límite inferior del intervalo. Esto mide certeza "
+    "estadística, no valor: el valor frente a la casa está en 'Cuotas y valor'."
 )
 BLUE_HELP = (
     "Mercados nicho (córners, tarjetas, faltas, tiros, mitades, goles por equipo, hándicap, jugadores) donde el modelo "
-    "ve valor firme o posible frente a la mejor cuota de Rushbet o BetPlay. Orden: EV pesimista."
+    "ve valor firme o posible frente a la mejor cuota de Rushbet o BetPlay. Una fila por opinión: la mejor de cada idea "
+    "(varias filas de una misma opinión son una sola apuesta). Orden: EV pesimista. " + components.FIRM_NOTE
 )
 
 
@@ -42,7 +44,7 @@ def _tiles(result, mode: str) -> None:
             accent=t["tier"].get(top.tier, t["home"]),
         )
     else:
-        hero = components.hero_tile("Señal más firme", None, "Ningún mercado entre 55% y 92% con esta muestra")
+        hero = components.hero_tile("Señal más firme", None, "Ningún mercado entre 55% y 85% con esta muestra")
 
     lam = result.aux["lambdas"]["ft"]["mezcla"]
     minis = [components.mini_tile("Goles esperados", theme.fmt_num(lam["lam_home"] + lam["lam_away"]),
@@ -64,9 +66,10 @@ def _tiles(result, mode: str) -> None:
 
 
 def signal_pool(result) -> pd.DataFrame:
-    """Ranking amplio (misma ventana 55–92% y un lado por mercado) para poder filtrar sin quedarse sin filas."""
+    """Ranking amplio (misma ventana 55–85%, un lado por mercado y una línea por grupo, sin tope por familia) para
+    poder filtrar sin quedarse sin filas; el tope por familia lo aplica el interruptor de variedad."""
     try:
-        pool = rank_signals(result.markets, top=10_000)
+        pool = rank_signals(result.markets, top=10_000, max_per_family=None)
     except Exception:  # noqa: BLE001 - si el ranking falla se muestra el de la tubería
         pool = result.signals
     return pool if pool is not None else pd.DataFrame()
@@ -88,16 +91,21 @@ def _blue_oceans(result) -> None:
         st.caption("Con estas cuotas no hay valor firme ni posible en mercados nicho.")
         return
     top = blue.head(5)
+    stake = pd.to_numeric(top.get("stake_quarter_kelly", pd.Series(0.0, index=top.index)), errors="coerce")
     view = pd.DataFrame({
-        "Mercado": top["label"], "Período": top["period"].map(lambda p: components.PERIOD_LABEL.get(p, p)),
-        "Modelo": components.x100(top["prob"]), "Cuota": pd.to_numeric(top["odd"], errors="coerce"), "Casa": top["house"],
-        "EV pesimista": components.x100(top["ev_low"]), "Bandera": top["flag"],
+        "Mercado": top["label"], "Bandera": top["flag"].map(lambda f: components.FLAG_SHORT.get(f, f)),
+        "Cuota": pd.to_numeric(top["odd"], errors="coerce"), "Modelo": components.x100(top["prob"]),
+        "EV pesimista": components.x100(top["ev_low"]), "Apuesta": components.x100(stake),
+        "Opinión": top.get("opinion", pd.Series("—", index=top.index)), "Casa": top["house"],
     })
     components.data_table(view, {
-        "Mercado": components.text_col("Mercado", width="large"), "Período": components.text_col("Período"),
-        "Modelo": components.pct_col("Modelo"), "Cuota": components.odd_col("Cuota"), "Casa": components.text_col("Casa"),
-        "EV pesimista": components.signed_pct_col("EV pesimista"), "Bandera": components.text_col("Bandera"),
+        "Mercado": components.text_col("Mercado", width="medium", pinned=True), "Bandera": components.text_col("Bandera"),
+        "Cuota": components.odd_col("Cuota"), "Modelo": components.pct_col("Modelo"),
+        "EV pesimista": components.signed_pct_col("EV pesimista"),
+        "Apuesta": components.pct_col(components.STAKE_LABEL, help=components.STAKE_NOTE),
+        "Opinión": components.text_col("Opinión"), "Casa": components.text_col("Casa"),
     })
+    st.caption(components.FIRM_NOTE + " " + components.STAKE_NOTE)
     if top["approx"].astype(bool).any():
         st.caption(components.APPROX_NOTE)
 

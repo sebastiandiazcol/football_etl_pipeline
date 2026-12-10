@@ -13,7 +13,8 @@ from analysis import tracking
 from ui import charts, components, theme
 
 HOW_IT_FILLS = (
-    "Cada análisis de un partido programado guarda sus predicciones (los mercados del ranking y los que tienen cuota). "
+    "Cada análisis de un partido programado guarda sus predicciones: un lado por mercado (el más probable, o el que tiene "
+    "valor frente a la casa) de los mercados del ranking y de los que tienen cuota. "
     "Cuando ese partido ya está en la base como jugado, cada predicción se liquida sola (acierto o fallo). Re-analizar "
     "un partido aún no jugado reemplaza lo guardado."
 )
@@ -51,16 +52,17 @@ def _log_view(log: pd.DataFrame) -> pd.DataFrame:
     outcome = pd.to_numeric(df["outcome"], errors="coerce")
     result = outcome.map({1.0: "Acierto", 0.0: "Fallo"})
     result = result.where(outcome.notna(), df["settled_at"].map(lambda s: "Nula o sin dato" if pd.notna(s) else "Pendiente"))
+    # Orden para 1024 px: lo que se consulta (partido, resultado, modelo, cuota, bandera) antes que el detalle
     return pd.DataFrame({
         "Fecha": pd.to_datetime(df["fixture_date"], errors="coerce").dt.strftime("%Y-%m-%d").fillna("—"),
         "Partido": df["home_name"].fillna("?") + " - " + df["away_name"].fillna("?"),
-        "Mercado": df["label"],
-        "Familia": df["family"].map(lambda f: components.FAMILY_LABEL.get(f, f)),
+        "Resultado": result,
         "Modelo": components.x100(df["prob"]),
         "Cuota": pd.to_numeric(df["odd"], errors="coerce"),
+        "Bandera": df["flag"].fillna("Sin cuota").map(lambda f: components.FLAG_SHORT.get(f, f)),
+        "Mercado": df["label"],
         "Casa": df["house"].fillna("—"),
-        "Bandera": df["flag"].fillna("Sin cuota"),
-        "Resultado": result,
+        "Familia": df["family"].map(lambda f: components.FAMILY_LABEL.get(f, f)),
     })
 
 
@@ -109,13 +111,16 @@ def _export_import(log: pd.DataFrame) -> None:
             else:
                 if n:
                     st.session_state.pop("hist_settled", None)
-                    st.success(f"{n} filas importadas.")
+                    st.success(f"{theme.plural(n, 'fila importada', 'filas importadas')}.")
                 else:
                     st.warning("El archivo no tiene las columnas del registro (match_id, market_key, prob).")
 
 
-def _plural(n: int, one: str, many: str) -> str:
-    return f"{n} {one if n == 1 else many}"
+def calibration_caption(cal: dict) -> str:
+    """'n predicciones en m partidos' con la advertencia de que las filas de un partido no son independientes."""
+    return (f"{theme.plural(cal['n'], 'predicción liquidada', 'predicciones liquidadas')} en "
+            f"{theme.plural(cal.get('n_matches', 0), 'partido', 'partidos')}. Las predicciones de un mismo partido no son "
+            "independientes: el tamaño real de la muestra se parece más al número de partidos.")
 
 
 def render_history(downloader: Optional[Callable[[int], None]] = None) -> None:
@@ -136,18 +141,19 @@ def render_history(downloader: Optional[Callable[[int], None]] = None) -> None:
     settled = log["settled_at"].notna()
     cal = tracking.calibration(log)
     components.kpi_grid([
-        components.mini_tile("Predicciones", f"{len(log)}", _plural(log['match_id'].nunique(), "partido", "partidos")),
+        components.mini_tile("Predicciones", f"{len(log)}", "en " + theme.plural(log['match_id'].nunique(), "partido", "partidos")),
         components.mini_tile("Liquidadas", f"{int(settled.sum())}", f"{int((~settled).sum())} pendientes"),
         components.mini_tile("Brier", theme.fmt_num(cal["brier"], 3) if cal["brier"] is not None else None, "0 es perfecto · 0.25 es azar"),
         components.mini_tile("Log loss", theme.fmt_num(cal["log_loss"], 3) if cal["log_loss"] is not None else None, "menor es mejor"),
         components.mini_tile("Con cuota", f"{int(log['odd'].notna().sum())}", "filas comparadas con la casa"),
     ])
     if settled_now:
-        st.caption(f"Se liquidaron {settled_now} predicciones con resultados que ya estaban en la base.")
+        st.caption(f"Liquidadas ahora: {theme.plural(settled_now, 'predicción', 'predicciones')} con resultados que ya estaban en la base.")
 
     pending = _pending_past_matches(log)
     if pending and downloader is not None:
-        st.caption(f"{len(pending)} partidos ya jugados siguen pendientes porque su resultado no está en la base.")
+        st.caption(f"{theme.plural(len(pending), 'partido ya jugado sigue pendiente', 'partidos ya jugados siguen pendientes')} "
+                   "porque su resultado no está en la base.")
         if st.button("Descargar resultados pendientes", key="hist_download", icon=":material/cloud_download:"):
             with st.spinner("Descargando resultados..."):
                 for mid in pending:
@@ -160,6 +166,7 @@ def render_history(downloader: Optional[Callable[[int], None]] = None) -> None:
 
     if cal["n"]:
         components.section("Calibración", help=CALIBRATION_HELP)
+        st.caption(calibration_caption(cal))
         components.plot(charts.fig_calibration(cal["bins"], theme.current_mode()))
         with components.pair("hist_tables"):
             c1, c2 = st.columns(2)
@@ -173,8 +180,9 @@ def render_history(downloader: Optional[Callable[[int], None]] = None) -> None:
     components.section("Todas las predicciones")
     components.data_table(_log_view(log), {
         "Fecha": components.text_col("Fecha"), "Partido": components.text_col("Partido", width="medium"),
-        "Mercado": components.text_col("Mercado", width="large"), "Familia": components.text_col("Familia"),
-        "Modelo": components.pct_col("Modelo"), "Cuota": components.odd_col("Cuota"), "Casa": components.text_col("Casa"),
-        "Bandera": components.text_col("Bandera"), "Resultado": components.text_col("Resultado"),
+        "Resultado": components.text_col("Resultado"), "Modelo": components.pct_col("Modelo"),
+        "Cuota": components.odd_col("Cuota"), "Bandera": components.text_col("Bandera"),
+        "Mercado": components.text_col("Mercado", width="medium"), "Casa": components.text_col("Casa"),
+        "Familia": components.text_col("Familia"),
     }, height=420)
     _export_import(log)

@@ -7,7 +7,6 @@ import json
 import streamlit as st
 
 from analysis.dossier import build_json, build_markdown, build_zip, dossier_filenames, package_stats
-from analysis.probabilities import calculate_fair_odd
 from ui import components
 
 
@@ -23,7 +22,7 @@ def render_export(result) -> None:
     )
     size_label = st.radio("Tamaño", ["Completo", "Compacto"], horizontal=True, key="pkg_size",
                           help="Completo: todas las escaleras de líneas y las otras cuotas de la casa. Compacto: sin escaleras ni cuotas no modeladas, "
-                               "solo los mercados con cuota o entre 55% y 92%; cabe en una IA con contexto corto.")
+                               "solo los mercados con cuota o entre 55% y 85%; cabe en una IA con contexto corto.")
     include_json = st.checkbox("Incluir apéndice con los datos en JSON dentro del Markdown (más pesado, más exacto)", value=False, key="pkg_json")
     md = build_markdown(result, include_json=include_json, size=size_label.lower())
     stats = package_stats(md)
@@ -52,13 +51,26 @@ def render_export(result) -> None:
         user_prob = st.number_input("Probabilidad del modelo (%)", min_value=0.1, max_value=100.0, value=round(default_prob * 100, 1), step=0.5, key="ev_prob")
     with col3:
         bank = st.number_input("Banca total", min_value=1.0, value=1000.0, step=50.0, key="ev_bank")
-    p = user_prob / 100.0
+    kind, text = ev_message(user_odd, user_prob / 100.0, bank)
+    {"success": st.success, "error": st.error, "info": st.info}[kind](text)
+
+
+EV_EQUAL = 0.005  # |EV| menor que medio punto: la cuota es prácticamente la justa
+
+
+def ev_message(user_odd: float, p: float, bank: float):
+    """(tipo, texto) de la calculadora. La cuota justa se muestra con 3 decimales para que no parezca igual a la de la
+    casa cuando solo lo es al redondear."""
+    fair = 1.0 / p if p > 0 else float("inf")
     ev = p * user_odd - 1.0
     edge = p - 1.0 / user_odd
     b = user_odd - 1.0
     kelly = max((b * p - (1 - p)) / b, 0.0) if b > 0 else 0.0
+    if abs(ev) < EV_EQUAL:
+        return "info", (f"La cuota ({user_odd:.2f}) es prácticamente igual a la justa ({fair:.3f}): valor esperado "
+                        f"{ev * 100:+.1f}%, sin ventaja real.")
     if ev > 0:
-        st.success(f"La cuota paga más que la justa ({calculate_fair_odd(p)}): valor esperado {ev * 100:+.1f}%, ventaja {edge * 100:+.1f} puntos. "
-                   f"Un cuarto de Kelly sugiere {kelly * 25:.1f}% de la banca ({bank * kelly * 0.25:.2f}).")
-    else:
-        st.error(f"La cuota paga menos que la justa ({calculate_fair_odd(p)}): valor esperado {ev * 100:+.1f}%. Sin ventaja.")
+        return "success", (f"La cuota ({user_odd:.2f}) paga más que la justa ({fair:.3f}): valor esperado {ev * 100:+.1f}%, "
+                           f"ventaja {edge * 100:+.1f} puntos. Un cuarto de Kelly sugiere {kelly * 25:.1f}% de la banca "
+                           f"({bank * kelly * 0.25:.2f}).")
+    return "error", f"La cuota ({user_odd:.2f}) paga menos que la justa ({fair:.3f}): valor esperado {ev * 100:+.1f}%. Sin ventaja."

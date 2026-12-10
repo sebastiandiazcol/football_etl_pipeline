@@ -163,7 +163,7 @@ def test_odds_value_section(fixture_json, fresh_dbs):
         assert h in md, h
     sec = md[md.find("## Cuotas y valor"):md.find("## Océanos azules")]
     for col in ("Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. mercado sin margen",
-                "Ventaja (pts)", "EV", "EV pesimista", "Cuarto de Kelly", "Bandera", "Nota"):
+                "Ventaja (pts)", "EV", "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"):
         assert col in sec, col
     assert "Real Sociedad - Real Madrid" in sec and "2026-12-06 09:00" in sec and "aproxim" in sec.lower()
     assert "Rushbet" in sec and "2.20" in sec and "1.80" in sec
@@ -228,7 +228,7 @@ def test_calibration_block(fixture_json, fresh_dbs, monkeypatch):
     monkeypatch.setattr(tracking, "load_log", lambda: pd.DataFrame(rows))
     md = build_markdown(res)
     cal = md[md.find("## Calibración histórica del modelo"):md.find("## Advertencias")]
-    assert "Brier" in cal and "8 predicciones" in cal and "goles" in cal.lower()
+    assert "Brier" in cal and "8 predicciones liquidadas en 8 partidos" in cal and "goles" in cal.lower()
     assert build_json(res)["calibration"]["n"] == 8
 
     def boom():
@@ -280,7 +280,8 @@ def _value_row(res, key, flag, **kw):
     base = {"market_key": key, "label": label, "family": "resultado", "period": "FT", "prob": 0.5, "p05": 0.4, "p95": 0.6,
             "tier": "Media", "odd": 2.0, "house": "Rushbet", "odd_rushbet": 2.0, "odd_betplay": np.nan, "implied": 0.5,
             "fair_market": 0.42, "overround": 0.05, "edge": 0.08, "ev": 0.20, "ev_low": 0.0, "prob_blend": 0.46, "ev_blend": 0.0,
-            "kelly_quarter": 0.013, "approx": False, "niche": False, "flag": flag}
+            "kelly_quarter": 0.013, "stake_quarter_kelly": 0.0, "opinion": "x", "opinion_lead": False,
+            "approx": False, "niche": False, "flag": flag}
     base.update(kw)
     return base
 
@@ -296,7 +297,8 @@ def test_value_table_order_and_formats(fixture_json, fresh_dbs):
         _value_row(res, "ft.1x2.2", "Revisar", ev_low=0.8),
         _value_row(res, "ft.btts.yes", "Valor posible", ev_low=0.02),
         _value_row(res, "ft.ah.-1.5.away", "Valor firme", ev_low=0.05, family="handicap", niche=True),
-        _value_row(res, "ft.1x2.1", "Valor firme", ev_low=0.10),
+        _value_row(res, "ft.1x2.1", "Valor firme", ev_low=0.10, stake_quarter_kelly=0.013, opinion_lead=True,
+                   opinion="A favor de Real Sociedad"),
         _value_row(res, "count.corners_total.9.5.over", "Valor posible", ev_low=0.07, p05=float("nan"), p95=float("nan"), family="corners"),
     ]
     res.value = pd.DataFrame(rows, columns=VALUE_COLUMNS)
@@ -309,6 +311,9 @@ def test_value_table_order_and_formats(fixture_json, fresh_dbs):
     first = table[0].split(" | ")
     assert "+8.0" in first and "+20.0%" in first and "1.3%" in first and "2.00" in first and "42.0%" in first
     assert "Revisar" in table[4] and table[4].split(" | ")[11] == "—"  # sin Kelly en Revisar
+    # una apuesta por opinión: la fila líder lleva monto, la otra fila firme no
+    assert table[1].split(" | ")[11] == "—" and "A favor de Real Sociedad" in table[0]
+    assert "Cuarto de Kelly (una por opinión)" in sec and "no es una garantía" in sec
     # sin bootstrap: nivel «sin intervalo» y la nota lo explica
     sin = next(l for l in table if "Córners totales" in l)
     assert "sin intervalo" in sin and "nunca pueden ser Valor firme" in sec
@@ -379,3 +384,21 @@ def test_fetched_text_and_odds_json_shape(fixture_json, fresh_dbs):
     ok = build_json(_result_odds(fixture_json, fresh_dbs))["odds"]
     none = build_json(_result(fixture_json, fresh_dbs))["odds"]
     assert set(ok) == set(none) and set(ok["_ids"]) == set(none["_ids"])
+
+
+def test_guard_warning_on_top_of_value_section(fixture_json, fresh_dbs):
+    """I-2c: el aviso de distancia al mercado encabeza la sección de valor y va en el JSON."""
+    from analysis.dossier import build_json
+
+    res = _result_odds(fixture_json, fresh_dbs)
+    res.value.loc[res.value["market_key"] == "ft.1x2.1", "fair_market"] = 0.05
+    md = build_md(res)
+    sec = md[md.find("## Cuotas y valor"):md.find("## Océanos azules")]
+    first = next(l for l in sec.splitlines() if l.startswith("- "))
+    assert "distancia al mercado" in first and "El modelo ve a Real Sociedad" in first
+    assert build_json(res)["value_guard"]["result"]["team"] == "Real Sociedad"
+
+
+def test_signal_texts_use_new_window(fixture_json, fresh_dbs):
+    md = build_md(_result(fixture_json, fresh_dbs))
+    assert "92%" not in md

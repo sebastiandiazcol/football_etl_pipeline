@@ -13,6 +13,8 @@ from typing import Dict, Optional
 import numpy as np
 import plotly.graph_objects as go
 
+from analysis.text import plural  # noqa: F401 - reexportado para la UI
+
 _TOKENS: Dict[str, dict] = {
     "light": {
         "bg": "#FAFAF9", "bg2": "#F4F4F5", "ink": "#1C1917", "ink2": "#57534E", "border": "#E7E5E4", "grid": "#ECEAE8",

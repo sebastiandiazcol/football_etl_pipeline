@@ -23,14 +23,18 @@ from analysis import models as m
 from analysis import summaries as sm
 from analysis import tracking
 from analysis import value as value_mod
+from analysis.confidence import SIGNAL_WINDOW
+from analysis.text import plural
 
 SUGGESTED_PROMPT = (
     "Actúa como analista cuantitativo de fútbol. Usa solo los datos de este documento y las cuotas que trae; "
     "nunca inventes cuotas, alineaciones ni datos externos. Prefiere apuestas con EV pesimista positivo y desconfía "
     "de cualquier mercado con bandera Revisar (el modelo contradice mucho al mercado: lo más probable es que al "
-    "modelo le falte información). Pondera el tamaño de muestra, el nivel de confianza, la advertencia de ligas "
-    "distintas y el impacto de las bajas. Propón el monto con cuarto de Kelly, con un tope de 2% de la banca por "
-    "apuesta. Entrega como máximo 5 apuestas ordenadas de mejor a peor, cada una con su razonamiento y su riesgo "
+    "modelo le falte información) y de los avisos de distancia al mercado. El EV pesimista solo cubre el ruido de la "
+    "muestra, no el error del modelo. Pondera el tamaño de muestra, el nivel de confianza, la advertencia de ligas "
+    "distintas y el impacto de las bajas. Varias filas con la misma Opinión son una sola apuesta: elige como mucho una "
+    "por opinión. Propón el monto con la columna cuarto de Kelly (una por opinión), con un tope de 2% de la banca por "
+    "apuesta y 10% en total. Entrega como máximo 5 apuestas ordenadas de mejor a peor, cada una con su razonamiento y su riesgo "
     "principal. Si nada cumple los criterios, responde \"no apostar\" y explica por qué. Declara tu incertidumbre al final."
 )
 SIZES = ("completo", "compacto")
@@ -182,7 +186,7 @@ def _exec_summary_section(result) -> str:
         parts = [f"{s['label']} ({s['period']}) {_pct(s['prob'])}, intervalo {_pct(s['p05'])} a {_pct(s['p95'])}, nivel {s['tier']}" for s in e["top_signals"]]
         lines.append("- **Señales más firmes:** " + " · ".join(parts) + ".")
     else:
-        lines.append("- **Señales más firmes:** ningún mercado entre 55% y 92% con esta muestra.")
+        lines.append("- **Señales más firmes:** ningún mercado entre 55% y 85% con esta muestra.")
     lines.append(f"- **Cuotas y valor:** {_odds_summary_line(result)}")
     lines.append(f"- **Bajas y dudas:** {home}: {e['bajas_home']} · {away}: {e['bajas_away']}.")
     lines.append(f"- **Muestra:** {e['n_home']} y {e['n_away']} partidos (n efectivo {_num(e['kish_home'], 1)} y {_num(e['kish_away'], 1)}); atípicos en modo {e['outlier_mode']}; "
@@ -208,8 +212,8 @@ def _match_section(result) -> str:
     if ref:
         hist = result.referee_history
         if hist:
-            lines.append(f"- **Árbitro:** {ref} (historial en la base: {hist['matches_refereed']} partidos, "
-                         f"{_num(hist['avg_yellow_cards'])} amarillas y {_num(hist['avg_red_cards'])} rojas por equipo y partido)")
+            lines.append(f"- **Árbitro:** {ref} (historial en la base: {plural(hist['matches_refereed'], 'partido', 'partidos')}, "
+                         f"{_num(hist['avg_yellow_cards'])} amarillas y {_num(hist['avg_red_cards'])} rojas por partido, ambos equipos sumados)")
         else:
             lines.append(f"- **Árbitro:** {ref} (sin historial en la base)")
     else:
@@ -217,7 +221,7 @@ def _match_section(result) -> str:
     if result.days_to_fixture:
         for name, d in result.days_to_fixture.items():
             if d is not None:
-                lines.append(f"- **Descanso de {name} hasta el partido:** {d} días")
+                lines.append(f"- **Descanso de {name} hasta el partido:** {plural(d, 'día', 'días')}")
     s = result.settings
     lines.append(f"- **Ajustes del análisis:** últimos {s.n_matches} partidos, vida media de recencia {s.half_life:g}, atípicos en modo {s.outlier_mode}, "
                  f"ajuste por rival {'activado' if s.adjust_strength else 'desactivado'}, bootstrap de {s.bootstrap_b} remuestreos, rho {s.rho:g}.")
@@ -247,10 +251,11 @@ def _lineups_section(result) -> str:
 def _signals_section(result) -> str:
     sig = result.signals
     if sig is None or sig.empty:
-        return "_Ningún mercado entra en la ventana de utilidad (55% a 92%) con la muestra actual._\n"
+        return "_Ningún mercado entra en la ventana de utilidad (55% a 85%) con la muestra actual._\n"
     rows = [[r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}", _odd(r.prob), r.tier, FAMILY_LABEL.get(r.family, r.family)]
             for r in sig.itertuples(index=False)]
-    return ("Ordenadas por el límite inferior del intervalo. Solo mercados entre 55% y 92%.\n\n"
+    return ("Ordenadas por el límite inferior del intervalo. Solo mercados entre 55% y 85%, una línea por mercado y como mucho 3 por familia "
+            "(las líneas extremas de cada mercado casi no pagan). Es certeza estadística, no valor frente a la casa.\n\n"
             + _md_table(["Mercado", "Período", "Probabilidad", "Intervalo 90%", "Cuota justa", "Nivel", "Familia"], rows))
 
 
@@ -297,6 +302,8 @@ def _strength_section(result) -> str:
     st = result.strengths
     status = ("Ajuste por fuerza del rival **aplicado** al modelo titular." if result.strength_used
               else f"Ajuste por fuerza del rival **no aplicado** (cobertura {result.strength_coverage:.0%}).")
+    status += (" Los partidos de copa, internacionales o amistosos no se ajustan: la fuerza de un rival de otra división o "
+               "de otra liga no es comparable.")
     if st is None or st.empty:
         return status + "\n\n_Sin datos de fuerza de rivales._\n"
     rows = [[r.team_name or "—", _int(r.matches_n), _num(r.ppg), _num(r.gf_pg), _num(r.ga_pg), _num(r.gd_pg)]
@@ -334,8 +341,8 @@ def _methodology_section(result) -> str:
         f"conteo se fijan con el estimador puntual), percentiles 5 y 95. "
         f"Nivel Alta: n efectivo ≥ 8, ancho ≤ 12 puntos y acuerdo entre variantes ≤ 10 puntos; Media: n ≥ 5 y ancho ≤ 20; si no, Baja. "
         f"El n efectivo es el de Kish, (Σw)²/Σw²: {result.home.name} {_num(result.home.n_kish, 1)}, {result.away.name} {_num(result.away.n_kish, 1)}.\n"
-        f"- Fuerza de rivales: últimos 15 resultados de cada rival; ajuste multiplicativo acotado a [0.6, 1.6], "
-        f"{'aplicado' if result.strength_used else 'no aplicado'}.\n"
+        f"- Fuerza de rivales: últimos 15 resultados de cada rival; ajuste multiplicativo acotado a [0.6, 1.6], solo en partidos "
+        f"de liga (copas, internacionales y amistosos quedan con factor 1.0), {'aplicado' if result.strength_used else 'no aplicado'}.\n"
         + _methodology_extra(result)
     )
 
@@ -356,7 +363,8 @@ def _markets_section(result, size: str = "completo", row_cap: int = MAX_COMPACT_
     ranked = mez["ranked"].eq(True) if "ranked" in mez.columns else pd.Series(True, index=mez.index)
     omitted = 0
     if compact:
-        in_window = mez["prob"].between(0.55, 0.92)
+        lo, hi = SIGNAL_WINDOW
+        in_window = mez["prob"].between(lo, hi)
         mez = mez[ranked & (mez["market_key"].isin(odd_by_key) | in_window)].copy()
         ev_low = {}
         v = getattr(result, "value", None)
@@ -364,14 +372,14 @@ def _markets_section(result, size: str = "completo", row_cap: int = MAX_COMPACT_
             ev_low = dict(zip(v["market_key"], v["ev_low"]))
         mez["_odd"] = mez["market_key"].isin(odd_by_key)
         mez["_ev"] = mez["market_key"].map(ev_low).astype(float).fillna(-np.inf)
-        mez["_dist"] = np.where(mez["prob"] < 0.55, 0.55 - mez["prob"], np.where(mez["prob"] > 0.92, mez["prob"] - 0.92, 0.0))
+        mez["_dist"] = np.where(mez["prob"] < lo, lo - mez["prob"], np.where(mez["prob"] > hi, mez["prob"] - hi, 0.0))
         mez = mez.sort_values(["_odd", "_ev", "_dist"], ascending=[False, False, True], kind="stable")
         omitted = max(0, len(mez) - row_cap)
         mez = mez.head(row_cap)
-        scope = (f"Vista compacta: máximo {row_cap} mercados con intervalo (rankeados) que tienen cuota de la casa o están entre 55% y 92%, "
+        scope = (f"Vista compacta: máximo {row_cap} mercados con intervalo (rankeados) que tienen cuota de la casa o están entre 55% y 85%, "
                  "elegidos por (con cuota, EV pesimista, cercanía a esa ventana). Las cuotas están en «Cuotas y valor».")
         if omitted:
-            scope += f" Se omitieron {omitted} filas más; el tamaño completo las trae."
+            scope += f" Se omitieron {plural(omitted, 'fila más', 'filas más')}; el tamaño completo las trae."
     else:
         mez = mez[(ranked | mez["family"].isin(FULL_MARKET_FAMILIES)) & ~mez["market_key"].map(lambda k: bool(LINE_MARKET_RE.match(str(k))))]
         scope = ("Mercados con intervalo (rankeados) más todas las filas de resultado, hándicap y mitades, sin los mercados de línea más/menos "
@@ -481,7 +489,7 @@ GLOSSARY = (
     "- **Ambos marcan**: los dos equipos anotan al menos un gol.\n"
     "- **Más de / Menos de**: total de goles, tiros, córners, faltas o tarjetas por encima o por debajo de la línea.\n"
     "- **Cuota justa**: 1 / probabilidad, sin margen de casa.\n"
-    "- **Intervalo 90%**: rango donde cae la probabilidad en el 90% de los remuestreos de la muestra.\n"
+    "- **Intervalo 90%**: rango donde cae la probabilidad en el 90% de los remuestreos de la muestra. Mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes.\n"
     "- **Nivel**: Alta / Media / Baja según tamaño de muestra, ancho del intervalo y acuerdo entre modelos.\n"
     "- **xG**: goles esperados según la calidad de las ocasiones.\n"
     "- **Atípico**: partido con roja temprana, goleada, tiempo extra o competición menor; se marca y, según el modo, se atenúa o excluye.\n"
@@ -492,11 +500,14 @@ GLOSSARY = (
     "- **Margen**: ganancia de la casa incluida en las cuotas (suma de implícitas menos 100%).\n"
     "- **Ventaja (pts)**: probabilidad del modelo menos probabilidad de mercado sin margen, en puntos porcentuales.\n"
     "- **EV**: valor esperado por unidad apostada = probabilidad del modelo × cuota − 1.\n"
-    "- **EV pesimista**: el EV usando el extremo inferior (P05) del intervalo del modelo; si sigue siendo positivo la ventaja resiste la incertidumbre.\n"
-    "- **Kelly (cuarto de Kelly)**: fracción de la banca que maximiza el crecimiento; aquí se divide entre 4 y se calcula sobre la media entre modelo y mercado.\n"
+    "- **EV pesimista**: el EV usando el extremo inferior (P05) del intervalo del modelo. Si sigue siendo positivo, la ventaja resiste el ruido de la muestra, no el error del modelo.\n"
+    "- **Valor firme**: EV pesimista > 0 con nivel distinto de Baja. El intervalo del 90% mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes; «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía.\n"
+    "- **Sin intervalo**: ventaja aparente en una fila sin intervalo del modelo (hándicap de línea entera, descanso/final, jugadores); no hay con qué confirmarla y no se trata como valor.\n"
+    "- **Opinión**: la idea de fondo de una fila (por ejemplo «A favor de Elche», «Más córners»). Filas con la misma opinión son una sola apuesta.\n"
+    "- **Cuarto de Kelly (una por opinión)**: fracción de la banca que maximiza el crecimiento, dividida entre 4 y calculada sobre la media entre modelo y mercado; solo la mejor fila de cada opinión lleva monto y el total se limita al 10% de la banca.\n"
     "- **Hándicap asiático**: se suma una ventaja o desventaja de goles a un equipo; con línea entera, si el resultado ajustado empata la apuesta se devuelve.\n"
     "- **Nula (push)**: probabilidad de que el hándicap de línea entera termine empatado y se devuelva la apuesta; el 'Probabilidad' del hándicap ya la excluye.\n"
-    "- **Bandera Revisar**: modelo y mercado difieren en más de 15 puntos; lo probable es un error o falta de información del modelo, nunca se trata como valor.\n"
+    "- **Bandera Revisar**: modelo y mercado difieren en más de 15 puntos, o mucho en proporción cuando la probabilidad es baja o alta (diferencia de logit > 0.75); lo probable es un error o falta de información del modelo, nunca se trata como valor.\n"
 )
 
 
@@ -513,7 +524,8 @@ def _odds_reason(result) -> str:
     odds = getattr(result, "odds", None)
     if odds is not None and odds.status == "sin_partido":
         n = len(odds.candidates or [])
-        extra = f" (había {n} partidos candidatos del mismo día, ninguno coincidió lo bastante)" if n else ""
+        extra = (f" (había {plural(n, 'partido candidato', 'partidos candidatos')} del mismo día, ninguno coincidió lo bastante)"
+                 if n else "")
         return f"No se encontró este partido en Rushbet ni BetPlay{extra}: no hay cuotas ni valor; solo probabilidades del modelo."
     if odds is not None and odds.status == "sin_respuesta":
         return "Rushbet y BetPlay no respondieron al consultar las cuotas: no hay cuotas ni valor; solo probabilidades del modelo."
@@ -531,8 +543,11 @@ def _odds_summary_line(result) -> str:
     if v is None or v.empty:
         return "hay cuotas de la casa pero ninguna coincide con un mercado modelado."
     counts = v["flag"].value_counts()
-    return (f"{len(v)} mercados con cuota: {int(counts.get('Valor firme', 0))} valor firme, {int(counts.get('Valor posible', 0))} valor posible, "
-            f"{int(counts.get('Revisar', 0))} para revisar (ver «Cuotas y valor»).")
+    leads = int(v["opinion_lead"].astype(bool).sum()) if "opinion_lead" in v.columns else 0
+    return (f"{plural(len(v), 'mercado con cuota', 'mercados con cuota')}: {int(counts.get('Valor firme', 0))} valor firme, "
+            f"{int(counts.get('Valor posible', 0))} valor posible, {int(counts.get('Sin intervalo', 0))} sin intervalo, "
+            f"{int(counts.get('Revisar', 0))} para revisar; {plural(leads, 'opinión distinta', 'opiniones distintas')} con valor "
+            "(ver «Cuotas y valor»).")
 
 
 def _odd_by_key(result) -> Dict[str, float]:
@@ -559,6 +574,21 @@ def _sorted_value(value: pd.DataFrame) -> pd.DataFrame:
 def _tier_text(r) -> str:
     """Nivel solo si hubo bootstrap (p05 y p95 finitos); si no, «sin intervalo»."""
     return r.tier if np.isfinite(r.p05) and np.isfinite(r.p95) else "sin intervalo"
+
+
+def _stake_text(r) -> str:
+    """Monto solo en la fila líder de cada opinión (una apuesta por opinión); «—» en el resto."""
+    stake = getattr(r, "stake_quarter_kelly", np.nan)
+    try:
+        stake = float(stake)
+    except (TypeError, ValueError):
+        stake = np.nan
+    return _pct(stake) if np.isfinite(stake) and stake > 0 else "—"
+
+
+def _opinion_text(r) -> str:
+    op = getattr(r, "opinion", None)
+    return "—" if op is None or (isinstance(op, float) and not np.isfinite(op)) else str(op)
 
 
 def _value_note(r) -> str:
@@ -594,6 +624,9 @@ def _odds_section(result) -> str:
         "- **Aviso:** las comparaciones de tarjetas son aproximadas (la casa cuenta amarilla 1 y roja 2; el modelo cuenta amarillas) y nunca son valor firme.",
     ]
     v = result.value
+    guard = value_mod.value_guard(v)["warnings"]
+    if guard:
+        head = [f"- **Atención, distancia al mercado:** {w}." for w in guard] + head
     if v is None or v.empty:
         return "\n".join(head) + "\n\n_Hay cuotas de la casa, pero ninguna coincide con un mercado que el modelo calcule._\n"
     rows = []
@@ -601,21 +634,27 @@ def _odds_section(result) -> str:
         rows.append([
             r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—", _tier_text(r),
             _num(r.odd), r.house, _pct(r.fair_market) if np.isfinite(r.fair_market) else f"{_pct(r.implied)} (con margen)",
-            _pts(r.edge), _ev(r.ev), _ev(r.ev_low), "—" if r.flag in ("Revisar",) else _pct(r.kelly_quarter), r.flag, _value_note(r),
+            _pts(r.edge), _ev(r.ev), _ev(r.ev_low), _stake_text(r), _opinion_text(r), r.flag, _value_note(r),
         ])
     guide = (
         "\n\nCómo leerla: Prob. mercado sin margen = probabilidad implícita de la cuota tras quitar el margen de la casa (si la oferta es de un solo lado, "
         "se muestra la implícita con margen). Ventaja = Prob. modelo − Prob. mercado, en puntos. EV = Prob. modelo × cuota − 1. "
-        "EV pesimista = lo mismo con el extremo inferior (P05) del intervalo del modelo. Cuarto de Kelly = % de la banca sugerido por la fórmula "
-        "(sobre la media entre modelo y mercado); recomendado tope de 2% por apuesta. **Valor firme** = EV pesimista > 0, nivel ≠ Baja, comparación no aproximada; "
-        "**Valor posible** = EV de la media modelo-mercado > 2%; **Revisar** = modelo y mercado difieren en más de 15 puntos (probable falta de información del modelo, "
-        "no se trata como valor); **Sin valor** = el resto. Normalmente el mercado es más preciso que el modelo: una ventaja grande suele ser un error del modelo. "
+        "EV pesimista = lo mismo con el extremo inferior (P05) del intervalo del modelo. **Opinión** = la idea de fondo de la fila: varias filas con la "
+        "misma opinión (Gana X, X empate anula, X hándicap −0.5, 2T Gana X…) son una sola apuesta, no varias. **Cuarto de Kelly (una por opinión)** = % de la banca "
+        "sugerido por la fórmula (sobre la media entre modelo y mercado) solo para la mejor fila de cada opinión; las demás muestran «—» y son alternativas, "
+        f"no se suman; el total se limita al {value_mod.MAX_TOTAL_STAKE:.0%} de la banca; recomendado tope de 2% por apuesta. "
+        "**Valor firme** = EV pesimista > 0, nivel ≠ Baja, comparación no aproximada. El intervalo del 90% mide solo el ruido de la muestra de partidos, "
+        "no los errores del modelo ni de sus ajustes: «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía. "
+        "**Valor posible** = EV de la media modelo-mercado > 2%; **Sin intervalo** = ventaja aparente, sin intervalo para confirmarla (no se trata como valor); "
+        "**Revisar** = modelo y mercado difieren en más de 15 puntos o mucho en proporción (probable falta de información del modelo, no se trata como valor); "
+        "**Sin valor** = el resto. Si el modelo se separa más de 8 puntos del mercado en el 1X2 o en el más/menos 2.5, todas las filas que dependen de esa "
+        "opinión quedan como mucho en Valor posible. Normalmente el mercado es más preciso que el modelo: una ventaja grande suele ser un error del modelo. "
         "Las filas sin intervalo del modelo (Nivel «sin intervalo») no tienen EV pesimista y por eso nunca pueden ser Valor firme. "
         "Ordenada por bandera y EV pesimista.\n"
     )
     return "\n".join(head) + guide + "\n" + _md_table(
         ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. mercado sin margen", "Ventaja (pts)", "EV",
-         "EV pesimista", "Cuarto de Kelly", "Bandera", "Nota (aprox./nicho)"], rows)
+         "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota (aprox./nicho)"], rows)
 
 
 def _blue_oceans_section(result) -> str:
@@ -625,11 +664,14 @@ def _blue_oceans_section(result) -> str:
     if b is None or b.empty:
         return ("_Ningún mercado de nicho (córners, tarjetas, faltas, tiros, mitades, goles por equipo, hándicap, jugadores) muestra valor firme o posible "
                 "con las cuotas actuales._\n")
-    rows = [[r.label, r.period, FAMILY_LABEL.get(r.family, r.family), _pct(r.prob), _tier_text(r), _num(r.odd), r.house, _pts(r.edge), _ev(r.ev_low), r.flag, _value_note(r)]
+    rows = [[r.label, r.period, FAMILY_LABEL.get(r.family, r.family), _opinion_text(r), _pct(r.prob), _tier_text(r), _num(r.odd), r.house,
+             _pts(r.edge), _ev(r.ev_low), _stake_text(r), r.flag, _value_note(r)]
             for r in b.itertuples(index=False)]
-    return ("Océanos azules = mercados menos vigilados donde modelo y casa discrepan a favor del modelo, con valor firme o posible; ordenados por EV pesimista. "
-            "Son los candidatos más frágiles: confirma muestra y nivel antes de usarlos.\n\n"
-            + _md_table(["Mercado", "Período", "Familia", "Prob. modelo", "Nivel", "Cuota", "Casa", "Ventaja (pts)", "EV pesimista", "Bandera", "Nota"], rows))
+    return ("Océanos azules = mercados menos vigilados donde modelo y casa discrepan a favor del modelo, con valor firme o posible; una fila por opinión "
+            "(la mejor de cada idea), ordenadas por EV pesimista. Son los candidatos más frágiles: confirma muestra y nivel antes de usarlos. "
+            "«Firme» solo dice que el EV resiste el ruido de la muestra, no el error del modelo.\n\n"
+            + _md_table(["Mercado", "Período", "Familia", "Opinión", "Prob. modelo", "Nivel", "Cuota", "Casa", "Ventaja (pts)", "EV pesimista",
+                         "Cuarto de Kelly (una por opinión)", "Bandera", "Nota"], rows))
 
 
 def _h2h_section(result) -> str:
@@ -697,7 +739,7 @@ def _referee_section(result) -> str:
     prof, ref = r.get("profile"), r.get("reference") or {}
     lines = [f"- **Árbitro:** {name or 'manual, sin nombre'}."]
     if prof:
-        lines.append(f"- **Perfil en la base ({prof['matches']} partidos, ambos equipos sumados por partido):** {_num(prof['cards_pg'])} amarillas, "
+        lines.append(f"- **Perfil en la base ({plural(prof['matches'], 'partido', 'partidos')}, ambos equipos sumados por partido):** {_num(prof['cards_pg'])} amarillas, "
                      f"{_num(prof['fouls_pg'])} faltas y {_num(prof['reds_pg'])} rojas por partido.")
     else:
         lines.append("- **Perfil en la base:** sin historial de este árbitro.")
@@ -719,7 +761,7 @@ def _league_section(result) -> str:
     prior, cross = lg.get("prior") or {}, lg.get("cross") or {}
     n = prior.get("n")
     src = prior.get("source", "sin fuente")
-    src_txt = {"base propia": f"base propia ({_int(n)} partidos de esa competición)", "tabla": "tabla incluida con valores aproximados editables",
+    src_txt = {"base propia": f"base propia ({plural(n or 0, 'partido', 'partidos')} de esa competición)", "tabla": "tabla incluida con valores aproximados editables",
                "por defecto": "valores por defecto (competición desconocida)"}.get(src, src)
     lines = [
         f"- **Competición del partido:** {lg.get('prior_competition') or 'desconocida'}.",
@@ -750,9 +792,11 @@ def _methodology_extra(result) -> str:
         f"no corrige los conteos y limita a Media la confianza de los mercados de goles cuando las ligas difieren.\n"
         f"- Árbitro: factor sobre tarjetas, faltas y probabilidad de roja (tarjetas ×{_num(f.get('cards', 1.0))}, faltas ×{_num(f.get('fouls', 1.0))}; fuente {f.get('source', 'sin datos')}), "
         f"encogido hacia la referencia y acotado a [0.75, 1.35].\n"
-        f"- Valor: la cuota de la casa se limpia de margen cuando la oferta tiene todos sus lados; EV = probabilidad × cuota − 1; EV pesimista usa el P05 del intervalo; "
-        f"'Valor firme' exige EV pesimista > 0 y nivel ≠ Baja; 'Revisar' marca diferencias de más de 15 puntos entre modelo y mercado. "
-        f"Kelly = cuarto de Kelly sobre la media entre modelo y mercado.\n"
+        f"- Valor: la cuota de la casa se limpia de margen cuando la oferta tiene todos sus lados; EV = probabilidad × cuota − 1; EV pesimista usa el P05 del intervalo, "
+        f"que mide solo el ruido de la muestra (no el error del modelo ni de sus ajustes); 'Valor firme' exige EV pesimista > 0 y nivel ≠ Baja y no es una garantía; "
+        f"'Revisar' marca diferencias de más de 15 puntos o de logit > 0.75 entre modelo y mercado; sin intervalo no hay valor confirmable ('Sin intervalo'). "
+        f"Las filas se agrupan por opinión y solo la mejor de cada una lleva monto (cuarto de Kelly sobre la media entre modelo y mercado, total acotado al "
+        f"{value_mod.MAX_TOTAL_STAKE:.0%}); si el 1X2 o el más/menos 2.5 del modelo se separan más de 8 puntos del mercado, esas filas quedan como mucho en Valor posible.\n"
         f"- Honestidad: el mercado suele ser más preciso que este modelo, que usa pocos partidos; una ventaja grande es más probable error del modelo que dinero fácil. "
         f"Mira la calibración histórica al final.\n"
         f"- Límites de mercados: hándicap de 1T y 2T solo hasta ±1.5; las escaleras de líneas se cortan donde la probabilidad de superar la línea sale del rango 3% a 97%; "
@@ -866,7 +910,10 @@ def _calibration_section(result) -> str:
     if cal is None or not cal.get("n"):
         return "Sin historial todavía: aún no hay predicciones liquidadas, así que no se puede medir qué tanto acierta el modelo. Trátalo con cautela.\n"
     parts = [
-        f"{cal['n']} predicciones liquidadas ({total} registradas, {pending} pendientes). **Brier {_num(cal['brier'], 3)}** (menor es mejor; "
+        f"{plural(cal['n'], 'predicción liquidada', 'predicciones liquidadas')} en {plural(cal.get('n_matches', 0), 'partido', 'partidos')} "
+        f"({plural(total, 'registrada', 'registradas')}, {plural(pending, 'pendiente', 'pendientes')}; un lado por mercado). "
+        "Las predicciones de un mismo partido no son independientes: el tamaño real de la muestra se parece más al número de partidos. "
+        f"**Brier {_num(cal['brier'], 3)}** (menor es mejor; "
         f"decir siempre 50% da 0.250) y log loss {_num(cal['log_loss'], 3)}. Si la probabilidad esperada y la observada difieren mucho en un tramo, "
         "no te fíes de las probabilidades de ese tramo. ROI = retorno medio por unidad apostando a la cuota registrada (solo filas con cuota).\n",
         "**Calibración por tramo de probabilidad**",
@@ -1118,6 +1165,7 @@ def build_json(result) -> dict:
         "odds": _odds_json(result),
         "value": _records(_drop_ids(result.value)),
         "blue_oceans": _records(_drop_ids(result.blue_oceans)),
+        "value_guard": _jsonable(value_mod.value_guard(result.value)),
         "league": _jsonable(result.league),
         "referee": _jsonable(result.referee),
         "h2h": _renamed_records(result.h2h, H2H_KEYS),

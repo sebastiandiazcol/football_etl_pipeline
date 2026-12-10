@@ -126,8 +126,10 @@ def line_table(result, prefix: str, side_a: str = "over", side_b: str = "under",
         push = _num(ra, "push")
         rows.append({
             "line": float(line), "prob": _num(ra, "prob"), "p05": _num(ra, "p05"), "p95": _num(ra, "p95"),
-            "market_prob": fair_a, "market_house": (va["house"] if va is not None else (vb["house"] if vb is not None else "")),
-            "market_odd": _num(va, "odd"),
+            # si solo hay cuota del lado B (menos de / visitante), el punto usa su casa y su cuota y lo dice
+            "market_prob": fair_a,
+            "market_house": (va["house"] if va is not None else (f"{vb['house']} ({b_label.lower()})" if vb is not None else "")),
+            "market_odd": _num(va, "odd") if va is not None else _num(vb, "odd"),
             "Línea": (f"{line:+g}" if line else "0") if side_a == "home" else f"{line:g}",
             a_label: _num(ra, "prob") * 100,
             "Intervalo 90%": theme.fmt_band(ra.get("p05"), ra.get("p95")) if has_band else "—",
@@ -148,7 +150,8 @@ def line_table(result, prefix: str, side_a: str = "over", side_b: str = "under",
 # ----------------------------------------------------------------------------
 def _flag_help() -> str:
     return ("Bandera del lado con más valor. Valor firme: EV pesimista > 0. Valor posible: EV mezclando modelo y "
-            "mercado > 2%. Revisar: el modelo contradice al mercado por más de 15 puntos (le falta información).")
+            "mercado > 2%. Sin intervalo: ventaja aparente, sin intervalo para confirmarla. Revisar: el modelo contradice "
+            "mucho al mercado (le falta información). " + components.FIRM_NOTE)
 
 
 def _odds_config(odds: bool) -> dict:
@@ -311,7 +314,8 @@ def _render_mitades(result) -> None:
         "levemente del modelo directo. El 1X2 y los goles de cada mitad están en Resultado y Goles con el período 1T o 2T."))
     _show_market_table(market_table(result, order), has_odds(result))
     components.section("Ambas mitades")
-    _show_market_table(market_table(result, ["htft.both_halves.home", "htft.both_halves.away", "htft.goal_both_halves.yes"]),
+    _show_market_table(market_table(result, ["htft.both_halves.home", "htft.both_halves.away", "htft.goal_both_halves.yes",
+                                               "htft.goal_both_halves.no"]),
                        has_odds(result))
 
 

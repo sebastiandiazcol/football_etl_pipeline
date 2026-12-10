@@ -11,7 +11,7 @@ from typing import Callable, Optional
 import pandas as pd
 import streamlit as st
 
-from analysis.value import unmapped_offers
+from analysis.value import unmapped_offers, value_guard
 from ui import charts, components, theme
 
 ODDS_EVENT_KEY = "odds_event_id"
@@ -19,7 +19,8 @@ VALUE_HELP = (
     "Una fila por mercado con cuota: la mejor entre Rushbet y BetPlay. Ventaja = probabilidad del modelo menos la de la "
     "casa sin margen. EV = probabilidad × cuota − 1. EV pesimista usa el límite inferior del intervalo del 90%. "
     "Valor firme: EV pesimista > 0 y nivel distinto de Baja. Valor posible: EV con la probabilidad mezclada (modelo + "
-    "mercado) > 2%. Revisar: el modelo contradice al mercado por más de 15 puntos."
+    "mercado) > 2%. Sin intervalo: ventaja aparente, sin intervalo para confirmarla. Revisar: el modelo contradice mucho "
+    "al mercado. " + components.FIRM_NOTE + " Opinión: la idea de fondo de la fila; " + components.STAKE_NOTE
 )
 CHART_HELP = (
     "Punto azul: probabilidad del modelo con su intervalo del 90%. Rombo naranja: probabilidad de la casa sin margen. "
@@ -94,34 +95,40 @@ def _status_row(result, on_refresh) -> None:
 
 
 def value_view(value: pd.DataFrame) -> pd.DataFrame:
-    """Tabla de presentación (porcentajes × 100) ordenada por EV pesimista."""
-    v = value.sort_values("ev_low", ascending=False, na_position="last").reset_index(drop=True)
+    """Tabla de presentación (porcentajes × 100) ordenada por bandera y EV pesimista."""
+    v = value.assign(_f=value["flag"].map(lambda f: components.FLAGS.index(f) if f in components.FLAGS else len(components.FLAGS)))
+    v = v.sort_values(["_f", "ev_low"], ascending=[True, False], na_position="last", kind="stable").reset_index(drop=True)
     fair = pd.to_numeric(v["fair_market"], errors="coerce")
+    stake = pd.to_numeric(v["stake_quarter_kelly"], errors="coerce") if "stake_quarter_kelly" in v.columns else pd.Series(0.0, index=v.index)
     return pd.DataFrame({
         "Mercado": v["label"],
-        "Modelo": components.x100(v["prob"]),
-        "Intervalo 90%": [theme.fmt_band(a, b) for a, b in zip(v["p05"], v["p95"])],
+        "Bandera": v["flag"].map(lambda f: components.FLAG_SHORT.get(f, f)),
         "Cuota": pd.to_numeric(v["odd"], errors="coerce"),
-        "Casa": v["house"],
+        "Modelo": components.x100(v["prob"]),
         "Casa sin margen": components.x100(fair),
         "Ventaja": components.x100(v["edge"]),
-        "EV": components.x100(v["ev"]),
         "EV pesimista": components.x100(v["ev_low"]),
-        "Bandera": v["flag"],
+        "Apuesta": components.x100(stake.where(stake > 0)),  # vacía en las filas que no llevan monto
+        "Opinión": v["opinion"] if "opinion" in v.columns else "—",
+        "EV": components.x100(v["ev"]),
+        "Intervalo 90%": [theme.fmt_band(a, b) for a, b in zip(v["p05"], v["p95"])],
+        "Casa": v["house"],
         "Nivel": v["tier"],
     })
 
 
-# Orden pensado para pantallas estrechas: lo decisivo (cuota, ventaja, EV pesimista, bandera) va primero y
-# el mercado queda fijo a la izquierda al desplazar la tabla.
+# Orden pensado para 1024 px: el mercado queda fijo a la izquierda y lo decisivo (bandera, cuota, modelo, mercado,
+# ventaja, EV pesimista, apuesta) va primero; opinión, EV, intervalo, casa y nivel quedan a la derecha.
 VALUE_CONFIG = {
-    "Mercado": components.text_col("Mercado", help="Los mercados de una mitad llevan delante 1T: o 2T:.", pinned=True),
-    "Modelo": components.pct_col("Modelo", help="Probabilidad del modelo."),
+    "Mercado": components.text_col("Mercado", width="medium", help="Los mercados de una mitad llevan delante 1T: o 2T:.", pinned=True),
+    "Bandera": components.text_col("Bandera", help="Firme, Posible, Sin intervalo, Revisar o Sin valor. " + components.FIRM_NOTE),
     "Cuota": components.odd_col("Cuota", help="Mejor cuota entre Rushbet y BetPlay."),
-    "Casa sin margen": components.pct_col("Casa sin margen", help="Probabilidad implícita de la casa quitando su margen. Vacío si la oferta es de un solo lado."),
+    "Modelo": components.pct_col("Modelo", help="Probabilidad del modelo."),
+    "Casa sin margen": components.pct_col("Prob. casa", help="Probabilidad de la casa quitando su margen. Vacío si la oferta es de un solo lado."),
     "Ventaja": components.points_col("Ventaja", help="Modelo menos casa sin margen."),
-    "EV pesimista": components.signed_pct_col("EV pesimista", help="EV con el límite inferior del intervalo del 90%."),
-    "Bandera": components.text_col("Bandera"),
+    "EV pesimista": components.signed_pct_col("EV pesim.", help="EV con el límite inferior del intervalo del 90%."),
+    "Apuesta": components.pct_col(components.STAKE_LABEL, help=components.STAKE_NOTE),
+    "Opinión": components.text_col("Opinión", help="La idea de fondo de la fila. Filas con la misma opinión son una sola apuesta."),
     "EV": components.signed_pct_col("EV", help="Valor esperado por unidad apostada con la probabilidad del modelo."),
     "Intervalo 90%": components.text_col("Intervalo 90%"),
     "Casa": components.text_col("Casa"),
@@ -148,6 +155,8 @@ def _filters(value: pd.DataFrame) -> pd.DataFrame:
     with c5:
         niche = st.toggle("Solo mercados nicho", value=False, key="val_niche",
                           help="Córners, tarjetas, faltas, tiros, mitades, goles por equipo, hándicap y jugadores.")
+        leads = st.toggle("Una fila por opinión", value=False, key="val_leads",
+                          help="Muestra solo la mejor fila de cada opinión con valor (la que lleva el monto).")
     view = value
     if fam_sel:
         view = view[view["family"].isin(fam_sel)]
@@ -157,7 +166,19 @@ def _filters(value: pd.DataFrame) -> pd.DataFrame:
     view = view[view["flag"].isin(flags or [])]
     if niche:
         view = view[view["niche"].astype(bool)]
+    if leads and "opinion_lead" in view.columns:
+        view = view[view["opinion_lead"].astype(bool)]
     return view
+
+
+def counts_line(value: pd.DataFrame) -> str:
+    """'**2** valor firme · **1** valor posible · … · 12 mercados con cuota · 3 opiniones con valor'."""
+    counts = value["flag"].value_counts()
+    parts = [f"**{int(counts.get(f, 0))}** {f.lower()}" for f in components.FLAGS]
+    parts.append(theme.plural(len(value), "mercado con cuota", "mercados con cuota"))
+    if "opinion_lead" in value.columns:
+        parts.append(theme.plural(int(value["opinion_lead"].astype(bool).sum()), "opinión con valor", "opiniones con valor"))
+    return " · ".join(parts)
 
 
 def render_value(result, on_refresh: Optional[Callable[[], None]] = None) -> None:
@@ -169,23 +190,28 @@ def render_value(result, on_refresh: Optional[Callable[[], None]] = None) -> Non
     if value is None or value.empty:
         st.info("La casa publica cuotas para este partido, pero ninguna coincide con un mercado del modelo.")
     else:
-        counts = value["flag"].value_counts()
-        st.markdown(" · ".join(f"**{int(counts.get(f, 0))}** {f.lower()}" for f in components.FLAGS)
-                    + f" · {len(value)} mercados con cuota")
+        for w in value_guard(value)["warnings"]:
+            st.warning(w, icon=":material/warning:")
+        st.markdown(counts_line(value))
         components.section("Modelo frente a la casa", help=VALUE_HELP)
         view = _filters(value)
         if view.empty:
             st.caption("Ningún mercado con esos filtros.")
         else:
             components.data_table(value_view(view), VALUE_CONFIG, height=min(38 + 35 * len(view), 520))
-            notes = []
+            notes = [components.STAKE_NOTE]
+            if view["flag"].isin(["Valor firme", "Valor posible"]).any():
+                notes.append(components.FIRM_NOTE)
+            if (view["flag"] == "Sin intervalo").any():
+                notes.append(components.SIN_INTERVALO_NOTE)
             if view["approx"].astype(bool).any():
                 notes.append(components.APPROX_NOTE)
             if (view["flag"] == "Revisar").any():
                 notes.append(components.REVISAR_NOTE)
             for n in notes:
                 st.caption(n)
-            components.section(f"Modelo y casa, {min(len(view), 20)} mercados con mejor EV pesimista", help=CHART_HELP)
+            components.section(f"Modelo y casa: {theme.plural(min(len(view), 20), 'mercado', 'mercados')} con mejor EV pesimista",
+                               help=CHART_HELP)
             components.plot(charts.fig_model_vs_market(view, mode))
 
     movement = getattr(result, "odds_movement", None)

@@ -112,3 +112,30 @@ def test_value_tab_manual_event_choice_sets_session(fixture_json, fresh_dbs):
     box.set_value(CANDIDATES[0]).run()
     assert not at.exception, [e.value for e in at.exception]
     assert at.session_state["odds_event_id"] == 1028946550
+
+
+# ----------------------------------------------------------------------------- M-13: contenido, no solo "sin excepción"
+
+def test_value_page_shows_guard_stake_and_flags(fixture_json, fresh_dbs):
+    res = _result(fixture_json, fresh_dbs, "con_cuotas")
+    res.value.loc[res.value["market_key"] == "ft.1x2.1", "fair_market"] = 0.02  # fuerza el aviso de distancia al mercado
+    STATE["result"] = res
+    at = _run_page("ui.page_value", "render_value")
+    assert any("puntos por" in w.value and "misma opinión" in w.value for w in at.warning)
+    md = " ".join(m.value for m in at.markdown)
+    assert "sin intervalo" in md and ("opiniones con valor" in md or "opinión con valor" in md)
+    df = at.dataframe[0].value
+    assert {"Bandera", "Apuesta", "Opinión"} <= set(df.columns)
+    assert list(df.columns[:3]) == ["Mercado", "Bandera", "Cuota"]
+    assert any("una sola apuesta" in c.value for c in at.caption)
+
+
+def test_overview_signals_window_and_presets_text(fixture_json, fresh_dbs):
+    res = _result(fixture_json, fresh_dbs, "con_cuotas")
+    STATE["result"] = res
+    at = _run_page("ui.page_overview", "render_overview")
+    assert not at.exception
+    if not res.signals.empty:
+        assert res.signals["prob"].between(0.55, 0.85).all()
+    if not res.blue_oceans.empty:
+        assert res.blue_oceans["opinion"].is_unique

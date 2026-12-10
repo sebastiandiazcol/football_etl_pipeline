@@ -10,6 +10,8 @@ from typing import Dict, Iterable, List, Optional
 import numpy as np
 import pandas as pd
 
+from analysis.text import plural
+
 MINUTE_BINS = [(0, 15, "0-15"), (16, 30, "16-30"), (31, 45, "31-45"), (46, 60, "46-60"), (61, 75, "61-75"), (76, 200, "76-90+")]
 INSIDE_BOX_DEPTH = 83.0  # profundidad (position_y) desde la que el tiro es dentro del área
 KIND_LABEL = {"nb": "Binomial Negativa", "poisson": "Poisson", "none": "sin datos"}
@@ -118,7 +120,7 @@ def executive_summary(result) -> Dict[str, object]:
         b = info.get(side) or {}
         if not info.get("has_lineups"):
             return "sin información"
-        return f"{len(b.get('missing', []))} bajas, {len(b.get('doubtful', []))} dudas"
+        return f"{plural(len(b.get('missing', [])), 'baja', 'bajas')}, {plural(len(b.get('doubtful', [])), 'duda', 'dudas')}"
 
     return {
         "lam_home": float(lam["lam_home"]), "lam_away": float(lam["lam_away"]),

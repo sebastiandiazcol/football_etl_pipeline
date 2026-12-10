@@ -13,6 +13,7 @@ from typing import Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
+from analysis import value as value_mod
 from ui import theme
 
 _ID_PATTERN = re.compile(r"(_id$|^id$|^date_key$)")
@@ -22,9 +23,21 @@ FAMILY_LABEL = {
     "tiros": "Tiros", "corners": "Córners", "faltas": "Faltas", "tarjetas": "Tarjetas", "jugadores": "Jugadores",
 }
 PERIOD_LABEL = {"FT": "Completo", "1T": "1T", "2T": "2T"}
-FLAGS = ["Valor firme", "Valor posible", "Revisar", "Sin valor"]
-REVISAR_NOTE = ("Revisar: el modelo contradice al mercado por más de 15 puntos. Lo más probable es que al modelo le falte "
-                "información (bajas, rotaciones, motivación); no se trata como valor.")
+FLAGS = list(value_mod.FLAGS)
+FLAG_SHORT = {"Valor firme": "Firme", "Valor posible": "Posible", "Sin intervalo": "Sin intervalo", "Revisar": "Revisar",
+              "Sin valor": "Sin valor"}
+REVISAR_NOTE = ("Revisar: el modelo contradice al mercado (más de 15 puntos, o una diferencia grande en proporción cuando la "
+                "probabilidad es muy baja o muy alta). Lo más probable es que al modelo le falte información (bajas, rotaciones, "
+                "motivación); no se trata como valor.")
+FIRM_NOTE = ("El intervalo del 90% mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes "
+             "(fuerza del rival, liga, árbitro). «Valor firme» significa que la apuesta mantiene EV positivo en el extremo bajo "
+             "de ese intervalo: no es una garantía.")
+SIN_INTERVALO_NOTE = ("Sin intervalo: ventaja aparente, sin intervalo para confirmarla (hándicap de línea entera, descanso/final, "
+                      "jugadores…). No se trata como valor.")
+STAKE_LABEL = "Cuarto de Kelly (una por opinión)"
+STAKE_NOTE = ("Varias filas pueden expresar la misma opinión (por ejemplo Gana Elche, Elche empate anula y Elche hándicap −0.5): "
+              "son una sola apuesta. Solo la mejor fila de cada opinión lleva monto (cuarto de Kelly sobre la media entre modelo "
+              f"y mercado); las demás son alternativas, no se suman. El total se limita al {value_mod.MAX_TOTAL_STAKE:.0%} de la banca.")
 APPROX_NOTE = ("Tarjetas: la casa cuenta tarjetas (la roja suele valer 2) y el modelo cuenta amarillas; la comparación es "
                "aproximada y nunca se marca como valor firme.")
 
@@ -69,13 +82,14 @@ def css(mode: Optional[str] = None) -> str:
 .team-title {{ font-size: 1.35rem; font-weight: 800; color: var(--ink); }}
 
 /* Cabecera de partido */
-.mh {{ display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center;
+/* Los equipos tienen un ancho mínimo para que "Sevilla FC" no se parta a 1024 px; el centro se ajusta y envuelve. */
+.mh {{ display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) minmax(180px, 1fr); gap: 16px; align-items: center;
        background: var(--bg2); border: 1px solid var(--border); border-radius: 14px; padding: 18px 22px; margin: 4px 0 16px 0; }}
 .mh .team {{ display: flex; align-items: center; gap: 14px; min-width: 0; }}
 .mh .team.away {{ flex-direction: row-reverse; text-align: right; }}
 .mh .crest {{ width: 44px; height: 44px; border-radius: 12px; flex: 0 0 44px; display: flex; align-items: center; justify-content: center;
              color: #FFFFFF; font-weight: 800; font-size: 1rem; letter-spacing: 0.02em; }}
-.mh .name {{ font-size: 1.35rem; font-weight: 800; color: var(--ink); line-height: 1.15; overflow-wrap: anywhere; }}
+.mh .name {{ font-size: 1.35rem; font-weight: 800; color: var(--ink); line-height: 1.15; overflow-wrap: break-word; }}
 .mh .role {{ font-size: 0.72rem; color: var(--ink2); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }}
 .mh .center {{ text-align: center; color: var(--ink2); font-size: 0.85rem; line-height: 1.5; padding: 0 12px; }}
 .mh .center .vs {{ font-size: 1rem; font-weight: 800; color: var(--ink); }}
@@ -204,14 +218,16 @@ def match_header_html(result, mode: Optional[str] = None) -> str:
     ref_txt = f"Árbitro <b>{referee}</b>" if referee else "Árbitro sin confirmar"
     if referee and result.referee_history:
         h = result.referee_history
-        ref_txt += f" · {h['matches_refereed']} partidos en la base, {theme.fmt_num(h['avg_yellow_cards'], 1)} amarillas por equipo"
+        # misma definición que el panel de Contexto: amarillas de ambos equipos sumadas, por partido
+        ref_txt += (f" · {theme.plural(h['matches_refereed'], 'partido', 'partidos')} en la base, "
+                    f"{theme.fmt_num(h['avg_yellow_cards'], 1)} amarillas por partido (ambos equipos)")
 
     def _bajas(side: str) -> str:
         block = info.get(side) or {}
         n_m, n_d = len(block.get("missing", [])), len(block.get("doubtful", []))
         if not info.get("has_lineups"):
             return "sin información de bajas"
-        return f"{n_m} bajas · {n_d} dudas"
+        return f"{theme.plural(n_m, 'baja', 'bajas')} · {theme.plural(n_d, 'duda', 'dudas')}"
 
     foot = [
         f"<span><b>{home}</b>: {_bajas('home')}</span>",

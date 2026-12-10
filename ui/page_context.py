@@ -9,6 +9,10 @@ import streamlit as st
 
 from ui import charts, components, theme
 
+STRENGTH_COL_HELP = ("Diferencia de goles por partido del rival en sus últimos 15. «—» en partidos de copa, "
+                     "internacionales o amistosos: la fuerza de un rival de otra división o de otra liga no es comparable, "
+                     "así que esos partidos no se ajustan por fuerza.")
+
 
 def _lineup_block(block: dict) -> None:
     st.markdown(f"**{block.get('name', '')}**")
@@ -31,14 +35,17 @@ def _rivals_table(sample: pd.DataFrame, strengths: pd.DataFrame) -> pd.DataFrame
     st_map = strengths.set_index("team_id")["gd_pg"] if strengths is not None and not strengths.empty else pd.Series(dtype=float)
     s = sample.sort_values("match_date", na_position="last")
     dates = pd.to_datetime(s["match_date"], errors="coerce")
+    strength = pd.to_numeric(s["opponent_id"], errors="coerce").map(st_map)
+    if "strength_skipped" in s.columns:  # copa / otra división: su fuerza no es comparable, no se muestra
+        strength = strength.where(~s["strength_skipped"].astype(bool))
     return pd.DataFrame(
         {
             "Fecha": dates.dt.strftime("%Y-%m-%d").fillna("sin fecha"),
+            "Marcador": s["goals_for"].astype(int).astype(str) + " - " + s["goals_against"].astype(int).astype(str),
             "Rival": s["opponent_name"],
             "Competición": s["competition_short"],
             "Sede": np.where(s["is_home"].astype(int) == 1, "Local", "Visitante"),
-            "Resultado": s["goals_for"].astype(int).astype(str) + " - " + s["goals_against"].astype(int).astype(str),
-            "Fuerza del rival": pd.to_numeric(s["opponent_id"], errors="coerce").map(st_map).map(lambda v: theme.fmt_num(v)),
+            "Fuerza del rival": strength.map(lambda v: theme.fmt_num(v)),
             "Descanso (días)": pd.to_numeric(s.get("rest_days", np.nan), errors="coerce").map(lambda v: "—" if pd.isna(v) else str(int(v))),
             "Peso": s.get("w", pd.Series(np.nan, index=s.index)).map(lambda v: theme.fmt_num(v)),
             "Atípico": s.get("flag_reasons", "").replace("", "—"),
@@ -62,12 +69,12 @@ def _referee_block(result) -> None:
         return
     lines = [f"**{components.esc(name)}**"]
     if profile:
-        lines.append(f"{profile['matches']} partidos en la base: {theme.fmt_num(profile['cards_pg'], 1)} tarjetas, "
+        lines.append(f"{theme.plural(profile['matches'], 'partido', 'partidos')} en la base: {theme.fmt_num(profile['cards_pg'], 1)} amarillas, "
                      f"{theme.fmt_num(profile['fouls_pg'], 1)} faltas y {theme.fmt_num(profile['reds_pg'], 2)} rojas por partido.")
     else:
         lines.append("Sin historial en la base.")
     if reference:
-        lines.append(f"Referencia ({reference.get('source', '—')}): {theme.fmt_num(reference.get('cards_pg'), 1)} tarjetas y "
+        lines.append(f"Referencia ({reference.get('source', '—')}): {theme.fmt_num(reference.get('cards_pg'), 1)} amarillas y "
                      f"{theme.fmt_num(reference.get('fouls_pg'), 1)} faltas por partido.")
     if factors:
         applied = ref.get("applied", True)
@@ -87,7 +94,7 @@ def _league_block(result) -> None:
         st.caption("Sin información de liga.")
         return
     prior = lg.get("prior") or {}
-    source = {"base propia": f"base propia ({prior.get('n', 0)} partidos)", "tabla": "tabla incluida",
+    source = {"base propia": f"base propia ({theme.plural(prior.get('n', 0), 'partido', 'partidos')})", "tabla": "tabla incluida",
               "por defecto": "valor por defecto (liga no reconocida)"}.get(prior.get("source"), prior.get("source") or "—")
     used = "se usa" if lg.get("used", True) else "desactivado en la barra lateral"
     lines = [f"Competición: **{components.esc(lg.get('prior_competition') or 'sin dato')}**",
@@ -149,7 +156,7 @@ def _xg_block(result) -> None:
         if p.get("diff") is None:
             lines.append(f"**{components.esc(name)}**: {p.get('note', 'sin datos')}")
         else:
-            lines.append(f"**{components.esc(name)}**: {p.get('goals')} goles con {theme.fmt_num(p.get('xg'), 1)} xG en {p.get('matches')} partidos "
+            lines.append(f"**{components.esc(name)}**: {p.get('goals')} goles con {theme.fmt_num(p.get('xg'), 1)} xG en {theme.plural(p.get('matches') or 0, 'partido', 'partidos')} "
                          f"({p['diff']:+.1f}). {p.get('note', '')}")
     st.markdown("  \n".join(lines))
 
@@ -199,19 +206,21 @@ def render_context(result) -> None:
     status = (f"Ajuste por fuerza del rival aplicado al modelo (cobertura {result.strength_coverage:.0%})." if result.strength_used
               else (f"Ajuste por fuerza del rival no aplicado: cobertura {result.strength_coverage:.0%}, se exige 70%." if result.settings.adjust_strength
                     else "Ajuste por fuerza del rival desactivado en la barra lateral."))
-    components.section("Rivales y su fuerza", help="Fuerza = diferencia de goles por partido del rival en sus últimos 15. A la derecha, los partidos contra rivales fuertes; arriba, los que se ganaron por más. " + status)
+    components.section("Rivales y su fuerza", help="Fuerza = diferencia de goles por partido del rival en sus últimos 15. A la derecha, los partidos contra rivales fuertes; arriba, los que se ganaron por más. "
+                       "Los partidos de copa, internacionales o amistosos no se ajustan ni se dibujan: la fuerza de un rival de otra división no es comparable. " + status)
     components.plot(charts.fig_opponent_scatter(result.home.sample, result.away.sample, result.strengths, result.home.name, result.away.name, mode))
     team = st.segmented_control("Partidos de", [result.home.name, result.away.name], default=result.home.name, required=True, key="ctx_rivals_team") or result.home.name
     sample = result.home.sample if team == result.home.name else result.away.sample
     tc = components.text_col
     components.data_table(_rivals_table(sample, result.strengths), {
-        "Fecha": tc("Fecha"), "Rival": tc("Rival"), "Competición": tc("Competición"), "Sede": tc("Sede"),
-        "Resultado": tc("Marcador"), "Fuerza del rival": tc("Fuerza", help="Diferencia de goles por partido del rival en sus últimos 15."),
+        "Fecha": tc("Fecha"), "Marcador": tc("Marcador"), "Rival": tc("Rival", width="medium", pinned=True),
+        "Competición": tc("Competición", width="medium"), "Sede": tc("Sede"),
+        "Fuerza del rival": tc("Fuerza", help=STRENGTH_COL_HELP),
         "Descanso (días)": tc("Descanso", help="Días desde el partido anterior."), "Peso": tc("Peso", help="Peso del partido en el modelo."),
-        "Atípico": tc("Atípico"),
+        "Atípico": tc("Atípico", width="large"),
     })
 
-    parts = [f"{n}: {d} días desde su último partido" for n, d in (result.days_to_fixture or {}).items() if d is not None]
+    parts = [f"{n}: {theme.plural(d, 'día', 'días')} desde su último partido" for n, d in (result.days_to_fixture or {}).items() if d is not None]
     components.section("Descanso entre partidos", help="Días entre partidos consecutivos de la muestra. Tres días o menos se marca en rojo (congestión); la línea punteada marca 3 días. " + (" · ".join(parts) if parts else ""))
     with components.pair("rest"):
         c1, c2 = st.columns(2)

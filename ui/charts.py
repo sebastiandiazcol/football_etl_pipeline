@@ -425,11 +425,11 @@ def fig_calibration(bins: pd.DataFrame, mode: Optional[str] = None) -> go.Figure
     b = b.reset_index(drop=True)
     labels = [f"{lo * 100:.0f}–{hi * 100:.0f}%" for lo, hi in zip(b["bin_low"], b["bin_high"])]
     x = list(range(len(b)))
-    n = b["n"].astype(int).astype(str)
+    n = [theme.plural(v, "predicción", "predicciones") for v in b["n"].astype(int)]
     fig.add_bar(x=x, y=b["expected"], name="Esperado por el modelo", marker_color=t["neutral"], marker_line_width=0, customdata=n,
-                hovertemplate="Esperado %{y:.1%}<br>%{customdata} predicciones<extra></extra>")
+                hovertemplate="Esperado %{y:.1%}<br>%{customdata}<extra></extra>")
     fig.add_bar(x=x, y=b["observed"], name="Ocurrió", marker_color=t["home"], marker_line_width=0, customdata=n,
-                hovertemplate="Ocurrió %{y:.1%}<br>%{customdata} predicciones<extra></extra>")
+                hovertemplate="Ocurrió %{y:.1%}<br>%{customdata}<extra></extra>")
     fig.update_layout(barmode="group", bargap=0.3, bargroupgap=0.06)
     tick_px = _x_ticks(fig, x, labels)
     fig.update_xaxes(title_text="Probabilidad que dio el modelo")
@@ -531,6 +531,8 @@ def fig_opponent_scatter(home: pd.DataFrame, away: pd.DataFrame, strengths: pd.D
         if df.empty:
             continue
         x = pd.to_numeric(df["opponent_id"], errors="coerce").map(st_map)
+        if "strength_skipped" in df.columns:  # copa / otra división: fuerza no comparable
+            x = x.where(~df["strength_skipped"].astype(bool))
         y = pd.to_numeric(df["goals_for"], errors="coerce") - pd.to_numeric(df["goals_against"], errors="coerce")
         hover = [f"{name} vs {o}: {int(gf)}-{int(ga)} · fuerza del rival {theme.fmt_num(s)}" for o, gf, ga, s in zip(df["opponent_name"], df["goals_for"], df["goals_against"], x)]
         fig.add_scatter(x=x, y=y, mode="markers", name=name, marker=dict(color=color, size=11, line=dict(width=1.5, color=t["bg"])), hovertext=hover, hoverinfo="text")
