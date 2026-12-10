@@ -15,23 +15,27 @@ def render_export(result) -> None:
     names = dossier_filenames(result)
     components.section(
         "Paquete IA",
-        help="Un solo archivo Markdown con todo el contexto: resumen ejecutivo, índice, partido y ajustes, bajas, señales, "
-             "últimos partidos con estadísticas, minuto de goles, rivales, atípicos, metodología, lambdas, los 300 mercados "
-             "con intervalo, marcadores, conteos, jugadores completos, tiros por jugador, advertencias y glosario. "
+        help="Un solo archivo Markdown con todo el contexto: resumen ejecutivo, índice, partido y ajustes, bajas, cuotas y valor, "
+             "océanos azules, señales, últimos partidos por mitad, H2H, splits, impacto de bajas, rendimiento vs xG, árbitro, liga y "
+             "corrección entre ligas, rivales, atípicos, metodología, lambdas, mercados con intervalo, escaleras de líneas, marcadores, "
+             "conteos, jugadores, tiros por jugador, otras cuotas de la casa, movimiento de cuota, calibración histórica, advertencias y glosario. "
              "Nombres reales, sin identificadores. Pégalo directo en una IA: el prompt sugerido va al inicio.",
     )
+    size_label = st.radio("Tamaño", ["Completo", "Compacto"], horizontal=True, key="pkg_size",
+                          help="Completo: todas las escaleras de líneas y las otras cuotas de la casa. Compacto: sin escaleras ni cuotas no modeladas, "
+                               "solo los mercados con cuota o entre 55% y 92%; cabe en una IA con contexto corto.")
     include_json = st.checkbox("Incluir apéndice con los datos en JSON dentro del Markdown (más pesado, más exacto)", value=False, key="pkg_json")
-    md = build_markdown(result, include_json=include_json)
+    md = build_markdown(result, include_json=include_json, size=size_label.lower())
     stats = package_stats(md)
     st.download_button("Descargar paquete IA (Markdown)", md.encode("utf-8"), file_name=names["md"], mime="text/markdown",
                        width="stretch", type="primary", icon=":material/smart_toy:")
-    st.caption(f"{stats['kb']} KB · unos {stats['tokens']:,} tokens. Cabe en el contexto de los modelos actuales. "
+    st.caption(f"Tamaño {size_label.lower()}: {stats['kb']} KB · unos {stats['tokens']:,} tokens. "
                f"Abajo puedes copiarlo con un clic (botón en la esquina del bloque).".replace(",", "."))
 
     with st.expander("Ver y copiar el paquete", expanded=False):
         st.code(md, language="markdown")
 
-    components.section("Otros formatos", help="JSON estructurado para programas; ZIP con los CSV (partidos, jugadores, tiros, eventos, mercados, señales, rivales) más el Markdown y el JSON.")
+    components.section("Otros formatos", help="JSON estructurado para programas; ZIP con los CSV (partidos, jugadores, tiros, eventos, mercados, señales, rivales, cuotas, valor, historial) más el Markdown y el JSON.")
     payload = json.dumps(build_json(result), ensure_ascii=False, indent=2, default=str)
     c1, c2 = st.columns(2)
     with c1:
@@ -39,7 +43,7 @@ def render_export(result) -> None:
     with c2:
         st.download_button("ZIP con CSV", build_zip(result), file_name=names["zip"], mime="application/zip", width="stretch", icon=":material/folder_zip:")
 
-    components.section("Comparar con una cuota que tengas", help="Esta app no obtiene cuotas de casas. Si tienes una, ingrésala para ver si paga más que la cuota justa del modelo.")
+    components.section("Comparar con una cuota que tengas", help="Para cuotas de otras casas o mercados que Rushbet y BetPlay no ofrecen: ingrésala para ver si paga más que la cuota justa del modelo.")
     default_prob = float(result.signals["prob"].iloc[0]) if result.signals is not None and not result.signals.empty else 0.6
     col1, col2, col3 = st.columns(3)
     with col1:

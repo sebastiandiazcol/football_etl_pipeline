@@ -1,8 +1,9 @@
 # analysis/dossier.py
 """Paquete IA: Markdown completo y legible por una IA, JSON estructurado y ZIP con CSVs.
 
-Reglas: nombres, nunca IDs, en el Markdown y en los CSV; porcentajes con 1 decimal; lambdas con 2.
-En el JSON los IDs solo viven dentro de `_ids`. El Markdown trae resumen ejecutivo e índice al inicio.
+Reglas: nombres, nunca IDs, en el Markdown y en los CSV; porcentajes con 1 decimal; cuotas y lambdas con 2.
+En el JSON los IDs solo viven dentro de `_ids`. El Markdown trae resumen ejecutivo e índice al inicio y existe en dos
+tamaños: "completo" (escaleras de líneas y otras cuotas de la casa) y "compacto".
 """
 from __future__ import annotations
 
@@ -12,25 +13,47 @@ import re
 import unicodedata
 import zipfile
 from dataclasses import asdict
-from typing import Dict, Iterable, List
+from datetime import datetime
+from typing import Dict, Iterable, List, Optional
 
 import numpy as np
 import pandas as pd
 
 from analysis import models as m
 from analysis import summaries as sm
+from analysis import tracking
+from analysis import value as value_mod
 
 SUGGESTED_PROMPT = (
-    "Actúa como analista cuantitativo de fútbol. Usa solo los datos de este documento. "
-    "Señala la incertidumbre de cada conclusión. No inventes cuotas ni datos externos."
+    "Actúa como analista cuantitativo de fútbol. Usa solo los datos de este documento y las cuotas que trae; "
+    "nunca inventes cuotas, alineaciones ni datos externos. Prefiere apuestas con EV pesimista positivo y desconfía "
+    "de cualquier mercado con bandera Revisar (el modelo contradice mucho al mercado: lo más probable es que al "
+    "modelo le falte información). Pondera el tamaño de muestra, el nivel de confianza, la advertencia de ligas "
+    "distintas y el impacto de las bajas. Propón el monto con cuarto de Kelly, con un tope de 2% de la banca por "
+    "apuesta. Entrega como máximo 5 apuestas ordenadas de mejor a peor, cada una con su razonamiento y su riesgo "
+    "principal. Si nada cumple los criterios, responde \"no apostar\" y explica por qué. Declara tu incertidumbre al final."
 )
-FAMILY_ORDER = ["resultado", "goles", "equipo", "mitades", "tiros", "corners", "faltas", "tarjetas"]
+SIZES = ("completo", "compacto")
+MAX_TOKENS_FULL = 60000
+MAX_OTHER_ODDS = 150
+FAMILY_ORDER = ["resultado", "handicap", "goles", "equipo", "mitades", "tiros", "corners", "faltas", "tarjetas"]
 FAMILY_LABEL = {
-    "resultado": "Resultado", "goles": "Goles", "equipo": "Goles por equipo", "mitades": "Mitades",
+    "resultado": "Resultado", "handicap": "Hándicap", "goles": "Goles", "equipo": "Goles por equipo", "mitades": "Mitades",
     "tiros": "Tiros y remates", "corners": "Córners", "faltas": "Faltas", "tarjetas": "Tarjetas",
+    "jugadores": "Jugadores",
 }
+FLAG_ORDER = {f: i for i, f in enumerate(value_mod.FLAGS)}
+PERIOD_NAME = {"FT": "Tiempo completo", "1T": "Primer tiempo", "2T": "Segundo tiempo"}
+PERIOD_SEQ = ["FT", "1T", "2T"]
+FULL_MARKET_FAMILIES = {"resultado", "handicap", "mitades"}
+COUNT_LABEL = {"sot": "Tiros a puerta", "shots": "Remates", "corners": "Córners", "fouls": "Faltas", "cards": "Tarjetas amarillas"}
+LADDER_GOALS_RE = re.compile(r"^(ft|ht|2h)\.(ou|home_totals|away_totals)\.(-?\d+(?:\.\d+)?)\.over$")
+LADDER_COUNT_RE = re.compile(r"^count\.([a-z]+)_(total|home|away)(?:_(?:ht|2h))?\.(-?\d+(?:\.\d+)?)\.over$")
+LADDER_SCOPE = {"ou": "total", "home_totals": "home", "away_totals": "away", "total": "total", "home": "home", "away": "away"}
+LADDER_TRIM = (0.10, 0.90)
 ID_COLUMN_PATTERN = re.compile(r"(_id$|^id$|^date_key$)")
 MAX_PLAYERS_IN_MD = 60
+MAX_PLAYERS_COMPACT = 24
 TOKENS_PER_CHAR = 0.27  # estimación conservadora para español con tablas
 
 
@@ -156,6 +179,7 @@ def _exec_summary_section(result) -> str:
         lines.append("- **Señales más firmes:** " + " · ".join(parts) + ".")
     else:
         lines.append("- **Señales más firmes:** ningún mercado entre 55% y 92% con esta muestra.")
+    lines.append(f"- **Cuotas y valor:** {_odds_summary_line(result)}")
     lines.append(f"- **Bajas y dudas:** {home}: {e['bajas_home']} · {away}: {e['bajas_away']}.")
     lines.append(f"- **Muestra:** {e['n_home']} y {e['n_away']} partidos (n efectivo {_num(e['kish_home'], 1)} y {_num(e['kish_away'], 1)}); atípicos en modo {e['outlier_mode']}; "
                  f"ajuste por fuerza del rival {'aplicado' if e['strength_used'] else 'no aplicado'}.")
@@ -235,9 +259,11 @@ def _team_context_section(block) -> str:
         rows.append([
             _date(g("match_date", None)), g("opponent_name", "—") or "—", g("competition_short", "—") or "—",
             "Local" if int(g("is_home", 0) or 0) == 1 else "Visitante",
-            f"{_int(r.goals_for)} - {_int(r.goals_against)}", _num(g("xg_for")), _num(g("xg_against")),
+            f"{_int(r.goals_for)} - {_int(r.goals_against)}", fc("goals_ht_for", "goals_ht_against"), fc("goals_2h_for", "goals_2h_against"),
+            _num(g("xg_for")), _num(g("xg_against")),
             fc("shots_on_target_for", "shots_on_target_against"), fc("total_shots_for", "total_shots_against"),
-            fc("corners_for", "corners_against"), fc("fouls_for", "fouls_against"), fc("yellow_cards_for", "yellow_cards_against"),
+            fc("corners_for", "corners_against"), fc("corners_ht_for", "corners_ht_against"), fc("corners_2h_for", "corners_2h_against"),
+            fc("fouls_for", "fouls_against"), fc("yellow_cards_for", "yellow_cards_against"),
             _num(g("possession_for"), 0) + "%" if np.isfinite(float(g("possession_for", np.nan) or np.nan)) else "—",
             _int(g("rest_days")), (g("flag_reasons", "") or "—"), _num(g("w")),
         ])
@@ -246,9 +272,11 @@ def _team_context_section(block) -> str:
             f"Frecuencias observadas ponderadas: ambos marcan {_pct(emp.get('btts'))}, más de 1.5 goles {_pct(emp.get('over_1_5'))}, "
             f"más de 2.5 goles {_pct(emp.get('over_2_5'))}, portería a cero {_pct(emp.get('clean_sheet'))}, marcó {_pct(emp.get('scored'))}, "
             f"gol en el primer tiempo {_pct(emp.get('over_0_5_ht'))}.\n\n"
-            "Columnas F / C = a favor / en contra. Peso = recencia × sede × competición × atípico.\n\n")
+            "Columnas F / C = a favor / en contra; 1T y 2T = primer y segundo tiempo (goles y córners; vacío si la API no trae el dato). "
+            "Peso = recencia × sede × competición × atípico.\n\n")
     return head + _md_table(
-        ["Fecha", "Rival", "Competición", "Sede", "Resultado", "xG F", "xG C", "Tiros a puerta F / C", "Remates F / C", "Córners F / C",
+        ["Fecha", "Rival", "Competición", "Sede", "Resultado", "Goles 1T F / C", "Goles 2T F / C", "xG F", "xG C", "Tiros a puerta F / C",
+         "Remates F / C", "Córners F / C", "Córners 1T F / C", "Córners 2T F / C",
          "Faltas F / C", "Amarillas F / C", "Posesión", "Descanso (días)", "Atípico", "Peso"], rows)
 
 
@@ -304,7 +332,7 @@ def _methodology_section(result) -> str:
         f"El n efectivo es el de Kish, (Σw)²/Σw²: {result.home.name} {_num(result.home.n_kish, 1)}, {result.away.name} {_num(result.away.n_kish, 1)}.\n"
         f"- Fuerza de rivales: últimos 15 resultados de cada rival; ajuste multiplicativo acotado a [0.6, 1.6], "
         f"{'aplicado' if result.strength_used else 'no aplicado'}.\n"
-        f"- Sin cuotas de casas: las cuotas mostradas son justas (1 / probabilidad), no de mercado.\n"
+        + _methodology_extra(result)
     )
 
 
@@ -312,30 +340,56 @@ def _lambdas_section(result) -> str:
     return _df_table(sm.lambda_table(result.aux, result.home.name, result.away.name))
 
 
-def _markets_section(result) -> str:
+def _markets_section(result, size: str = "completo") -> str:
     mk = result.markets
     if mk is None or mk.empty:
         return "_Sin mercados._\n"
+    compact = size == "compacto"
     mez = mk[mk["variant"] == "mezcla"].copy()
     others = mk[mk["variant"] != "mezcla"]
     pivot = others.pivot_table(index="market_key", columns="variant", values="prob", aggfunc="first") if not others.empty else pd.DataFrame()
-    parts = ["Probabilidad = modelo mezcla. Intervalo y nivel solo en los mercados principales. Columnas de variantes: solo goles, solo xG y frecuencia observada en la muestra.\n"]
+    odd_by_key = _odd_by_key(result)
+    ranked = mez["ranked"].eq(True) if "ranked" in mez.columns else pd.Series(True, index=mez.index)
+    if compact:
+        in_window = mez["prob"].between(0.55, 0.92)
+        mez = mez[ranked & (mez["market_key"].isin(odd_by_key) | in_window)]
+        scope = ("Vista compacta: solo mercados con intervalo (rankeados) que tienen cuota de la casa o están entre 55% y 92%. "
+                 "El tamaño completo trae el resto y las escaleras de líneas.")
+    else:
+        mez = mez[ranked | mez["family"].isin(FULL_MARKET_FAMILIES)]
+        scope = ("Mercados con intervalo (rankeados) más todas las filas de resultado, hándicap y mitades. Las escaleras completas de líneas "
+                 "(más/menos) por familia y período están en su propia sección.")
+    if mez.empty:
+        return "_Sin mercados en esta vista._\n"
+    parts = [scope + " Probabilidad = modelo mezcla; cuota justa = 1 / probabilidad (sin margen); cuota casa = mejor cuota entre casas cuando existe."
+             + ("" if compact else " Columnas de variantes: solo goles, solo xG y frecuencia observada en la muestra.")
+             + " Intervalo y nivel solo donde hay bootstrap.\n"]
     for fam in FAMILY_ORDER:
         sub = mez[mez["family"] == fam]
         if sub.empty:
             continue
         parts.append(f"### {FAMILY_LABEL[fam]}")
+        with_push = fam == "handicap"
+        headers = ["Mercado", "Período", "Probabilidad", "Intervalo 90%", "Cuota justa", "Cuota casa", "Nivel"]
+        if with_push:
+            headers.append("Nula (push)")
+        if not compact:
+            headers += ["Solo goles", "Solo xG", "Observado"]
         rows = []
-        for r in sub.sort_values(["period", "label"]).itertuples(index=False):
+        sub = sub.assign(_p=sub["period"].map({"FT": 0, "1T": 1, "2T": 2}).fillna(3))
+        for r in sub.sort_values(["_p", "label"], kind="stable").itertuples(index=False):
             extra = pivot.loc[r.market_key] if (not pivot.empty and r.market_key in pivot.index) else {}
-            ic = f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—"
-            rows.append([
-                r.label, r.period, _pct(r.prob), ic, _odd(r.prob), r.tier if np.isfinite(r.p05) else "—",
-                _pct(extra.get("goles")) if hasattr(extra, "get") else "—",
-                _pct(extra.get("xg")) if hasattr(extra, "get") else "—",
-                _pct(extra.get("empirico")) if hasattr(extra, "get") else "—",
-            ])
-        parts.append(_md_table(["Mercado", "Período", "Probabilidad", "Intervalo 90%", "Cuota justa", "Nivel", "Solo goles", "Solo xG", "Observado"], rows))
+            has_ci = np.isfinite(r.p05)
+            row = [r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if has_ci else "—", _odd(r.prob),
+                   _num(odd_by_key.get(r.market_key)) if r.market_key in odd_by_key else "—", r.tier if has_ci else "—"]
+            if with_push:
+                row.append(_pct(r.push) if np.isfinite(r.push) and r.push > 0 else "—")
+            if not compact:
+                row += [_pct(extra.get("goles")) if hasattr(extra, "get") else "—",
+                        _pct(extra.get("xg")) if hasattr(extra, "get") else "—",
+                        _pct(extra.get("empirico")) if hasattr(extra, "get") else "—"]
+            rows.append(row)
+        parts.append(_md_table(headers, rows))
     red = result.aux.get("red_card")
     if red is not None:
         parts.append(f"Probabilidad de al menos una expulsión en el partido: {_pct(red)}.\n")
@@ -362,13 +416,14 @@ def _counts_section(result) -> str:
             "(Binomial Negativa cuando la varianza supera 1.1 × media). Las líneas más/menos están en Mercados.\n\n" + _df_table(t))
 
 
-def _players_section(result) -> str:
+def _players_section(result, size: str = "completo") -> str:
     p = result.players
     if p is None or p.empty:
         return "_Sin datos de jugadores._\n"
-    show = p[p["apps"] >= 2].head(MAX_PLAYERS_IN_MD)
+    limit = MAX_PLAYERS_IN_MD if size != "compacto" else MAX_PLAYERS_COMPACT
+    show = p[p["apps"] >= 2].head(limit)
     if show.empty:
-        show = p.head(MAX_PLAYERS_IN_MD)
+        show = p.head(limit)
     rows = []
     for r in show.itertuples(index=False):
         estado = "No disponible (baja)" if not r.available else ("Probable titular" if r.probable_starter else ("Ausente reciente" if r.recent_absent else "Disponible"))
@@ -414,52 +469,529 @@ GLOSSARY = (
     "- **xG**: goles esperados según la calidad de las ocasiones.\n"
     "- **Atípico**: partido con roja temprana, goleada, tiempo extra o competición menor; se marca y, según el modo, se atenúa o excluye.\n"
     "- **n efectivo (Kish)**: cuántos partidos 'plenos' aporta la muestra una vez ponderada.\n"
+    "- **Cuota**: lo que paga la casa por unidad apostada (decimal: 2.10 devuelve 2.10 por 1 si se gana, incluida la apuesta).\n"
+    "- **Probabilidad implícita**: 1 / cuota; incluye el margen de la casa, por eso las de un mercado suman más de 100%.\n"
+    "- **Probabilidad de mercado sin margen**: la implícita reescalada para que las opciones de un mismo mercado sumen 100%.\n"
+    "- **Margen**: ganancia de la casa incluida en las cuotas (suma de implícitas menos 100%).\n"
+    "- **Ventaja (pts)**: probabilidad del modelo menos probabilidad de mercado sin margen, en puntos porcentuales.\n"
+    "- **EV**: valor esperado por unidad apostada = probabilidad del modelo × cuota − 1.\n"
+    "- **EV pesimista**: el EV usando el extremo inferior (P05) del intervalo del modelo; si sigue siendo positivo la ventaja resiste la incertidumbre.\n"
+    "- **Kelly (cuarto de Kelly)**: fracción de la banca que maximiza el crecimiento; aquí se divide entre 4 y se calcula sobre la media entre modelo y mercado.\n"
+    "- **Hándicap asiático**: se suma una ventaja o desventaja de goles a un equipo; con línea entera, si el resultado ajustado empata la apuesta se devuelve.\n"
+    "- **Nula (push)**: probabilidad de que el hándicap de línea entera termine empatado y se devuelva la apuesta; el 'Probabilidad' del hándicap ya la excluye.\n"
+    "- **Bandera Revisar**: modelo y mercado difieren en más de 15 puntos; lo probable es un error o falta de información del modelo, nunca se trata como valor.\n"
 )
 
 
-def build_markdown(result, include_json: bool = False) -> str:
-    """Paquete IA completo. `include_json=True` añade un apéndice con el JSON del análisis."""
-    home, away = result.home.name, result.away.name
-    sections = [
-        ("Resumen ejecutivo", _exec_summary_section(result)),
-        ("Partido y ajustes", _match_section(result)),
-        ("Bajas, dudas y alineación probable", _lineups_section(result)),
-        ("Resumen de señales", _signals_section(result)),
-        (f"Contexto de {home}", _team_context_section(result.home)),
-        (f"Contexto de {away}", _team_context_section(result.away)),
-        ("Minuto de los goles", _goal_minutes_section(result)),
-        ("Fuerza de rivales", _strength_section(result)),
-        ("Atípicos detectados", _outliers_section(result)),
-        ("Metodología y supuestos", _methodology_section(result)),
-        ("Lambdas por período y variante", _lambdas_section(result)),
-        ("Mercados", _markets_section(result)),
-        ("Marcadores más probables", _scores_section(result)),
-        ("Conteos: medias, cuantiles y distribución", _counts_section(result)),
-        ("Jugadores", _players_section(result)),
-        ("Tiros por jugador", _shots_section(result)),
-        ("Advertencias", _warnings_section(result)),
-        ("Glosario", GLOSSARY),
-    ]
-    if include_json:
-        payload = json.dumps(build_json(result), ensure_ascii=False, default=str)
-        sections.append(("Apéndice: datos en JSON", "Mismo análisis en formato estructurado (claves en inglés; los identificadores solo bajo `_ids`).\n\n```json\n" + payload + "\n```\n"))
+# ----------------------------------------------------------------------------
+# Cuotas, valor y variables nuevas
+# ----------------------------------------------------------------------------
+def _odds_ok(result) -> bool:
+    odds = getattr(result, "odds", None)
+    return odds is not None and odds.status == "ok"
 
-    parts = [
-        f"# Paquete IA: {home} vs {away}",
-        f"> {SUGGESTED_PROMPT}",
-        f"_Generado {pd.Timestamp(result.generated_at).strftime('%Y-%m-%d %H:%M')}. Todas las probabilidades son del modelo; no hay cuotas de casas. "
-        f"Nombres reales, sin identificadores. {len(sections)} secciones._\n",
+
+def _odds_reason(result) -> str:
+    """Una línea que explica por qué no hay cuotas."""
+    odds = getattr(result, "odds", None)
+    if odds is not None and odds.status == "sin_partido":
+        n = len(odds.candidates or [])
+        extra = f" (había {n} partidos candidatos del mismo día, ninguno coincidió lo bastante)" if n else ""
+        return f"No se encontró este partido en Rushbet ni BetPlay{extra}: no hay cuotas ni valor; solo probabilidades del modelo."
+    if odds is not None and odds.status == "sin_respuesta":
+        return "Rushbet y BetPlay no respondieron al consultar las cuotas: no hay cuotas ni valor; solo probabilidades del modelo."
+    if not getattr(result, "is_scheduled", False):
+        return "Partido no programado (ya se jugó o no tiene fecha futura): no se consultan cuotas; solo probabilidades del modelo."
+    if not getattr(result.settings, "fetch_odds", True):
+        return "La búsqueda de cuotas está desactivada en los ajustes: no hay cuotas ni valor; solo probabilidades del modelo."
+    return "Las casas no devolvieron información: no hay cuotas ni valor; solo probabilidades del modelo."
+
+
+def _odds_summary_line(result) -> str:
+    if not _odds_ok(result):
+        return _odds_reason(result)
+    v = result.value
+    if v is None or v.empty:
+        return "hay cuotas de la casa pero ninguna coincide con un mercado modelado."
+    counts = v["flag"].value_counts()
+    return (f"{len(v)} mercados con cuota: {int(counts.get('Valor firme', 0))} valor firme, {int(counts.get('Valor posible', 0))} valor posible, "
+            f"{int(counts.get('Revisar', 0))} para revisar (ver «Cuotas y valor»).")
+
+
+def _odd_by_key(result) -> Dict[str, float]:
+    v = getattr(result, "value", None)
+    if v is None or v.empty:
+        return {}
+    return {str(k): float(o) for k, o in zip(v["market_key"], v["odd"]) if pd.notna(o)}
+
+
+def _ev(x) -> str:
+    return "—" if x is None or not np.isfinite(x) else f"{float(x) * 100:+.1f}%"
+
+
+def _pts(x) -> str:
+    return "—" if x is None or not np.isfinite(x) else f"{float(x) * 100:+.1f}"
+
+
+def _sorted_value(value: pd.DataFrame) -> pd.DataFrame:
+    v = value.copy()
+    v["_f"] = v["flag"].map(FLAG_ORDER).fillna(len(FLAG_ORDER))
+    return v.sort_values(["_f", "ev_low"], ascending=[True, False], na_position="last", kind="stable").drop(columns="_f")
+
+
+def _value_note(r) -> str:
+    notes = []
+    if bool(r.approx):
+        notes.append("aprox.")
+    if bool(r.niche):
+        notes.append("nicho")
+    return ", ".join(notes) if notes else "—"
+
+
+def _fetched_text(odds) -> str:
+    ts = getattr(odds, "fetched_at", None)
+    if ts is None:
+        return "hora desconocida"
+    try:
+        t = pd.Timestamp(ts)
+        t = t.tz_convert("UTC") if t.tzinfo is not None else t
+        return t.strftime("%Y-%m-%d %H:%M UTC")
+    except Exception:
+        return "hora desconocida"
+
+
+def _odds_section(result) -> str:
+    if not _odds_ok(result):
+        return _odds_reason(result) + "\n"
+    odds = result.odds
+    houses = ", ".join(sorted({str(h) for h in odds.odds["house"].dropna().unique()})) or "sin casas"
+    head = [
+        f"- **Partido emparejado en la casa:** {odds.event_name or 'sin nombre'} (coincidencia de nombres {_num(odds.match_score * 100, 0)}%).",
+        f"- **Casas con cuotas:** {houses}. **Cuotas consultadas:** {_fetched_text(odds)} (cuotas prepartido; pueden haber cambiado).",
+        "- **Aviso:** las comparaciones de tarjetas son aproximadas (la casa cuenta amarilla 1 y roja 2; el modelo cuenta amarillas) y nunca son valor firme.",
     ]
-    exec_title, exec_body = sections[0]
-    parts += [f"## {exec_title}", exec_body, "## Índice", _index_section([t for t, _ in sections[1:]])]
-    for title, body in sections[1:]:
-        parts += [f"## {title}", body]
+    v = result.value
+    if v is None or v.empty:
+        return "\n".join(head) + "\n\n_Hay cuotas de la casa, pero ninguna coincide con un mercado que el modelo calcule._\n"
+    rows = []
+    for r in _sorted_value(v).itertuples(index=False):
+        rows.append([
+            r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—", r.tier,
+            _num(r.odd), r.house, _pct(r.fair_market) if np.isfinite(r.fair_market) else f"{_pct(r.implied)} (con margen)",
+            _pts(r.edge), _ev(r.ev), _ev(r.ev_low), "—" if r.flag in ("Revisar",) else _pct(r.kelly_quarter), r.flag, _value_note(r),
+        ])
+    guide = (
+        "\n\nCómo leerla: Prob. mercado sin margen = probabilidad implícita de la cuota tras quitar el margen de la casa (si la oferta es de un solo lado, "
+        "se muestra la implícita con margen). Ventaja = Prob. modelo − Prob. mercado, en puntos. EV = Prob. modelo × cuota − 1. "
+        "EV pesimista = lo mismo con el extremo inferior (P05) del intervalo del modelo. Cuarto de Kelly = % de la banca sugerido por la fórmula "
+        "(sobre la media entre modelo y mercado); recomendado tope de 2% por apuesta. **Valor firme** = EV pesimista > 0, nivel ≠ Baja, comparación no aproximada; "
+        "**Valor posible** = EV de la media modelo-mercado > 2%; **Revisar** = modelo y mercado difieren en más de 15 puntos (probable falta de información del modelo, "
+        "no se trata como valor); **Sin valor** = el resto. Normalmente el mercado es más preciso que el modelo: una ventaja grande suele ser un error del modelo. "
+        "Ordenada por bandera y EV pesimista.\n"
+    )
+    return "\n".join(head) + guide + "\n" + _md_table(
+        ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. mercado sin margen", "Ventaja (pts)", "EV",
+         "EV pesimista", "Cuarto de Kelly", "Bandera", "Nota (aprox./nicho)"], rows)
+
+
+def _blue_oceans_section(result) -> str:
+    if not _odds_ok(result):
+        return "Sin cuotas no hay océanos azules. " + _odds_reason(result) + "\n"
+    b = result.blue_oceans
+    if b is None or b.empty:
+        return ("_Ningún mercado de nicho (córners, tarjetas, faltas, tiros, mitades, goles por equipo, hándicap, jugadores) muestra valor firme o posible "
+                "con las cuotas actuales._\n")
+    rows = [[r.label, r.period, FAMILY_LABEL.get(r.family, r.family), _pct(r.prob), r.tier, _num(r.odd), r.house, _pts(r.edge), _ev(r.ev_low), r.flag, _value_note(r)]
+            for r in b.itertuples(index=False)]
+    return ("Océanos azules = mercados menos vigilados donde modelo y casa discrepan a favor del modelo, con valor firme o posible; ordenados por EV pesimista. "
+            "Son los candidatos más frágiles: confirma muestra y nivel antes de usarlos.\n\n"
+            + _md_table(["Mercado", "Período", "Familia", "Prob. modelo", "Nivel", "Cuota", "Casa", "Ventaja (pts)", "EV pesimista", "Bandera", "Nota"], rows))
+
+
+def _h2h_section(result) -> str:
+    h = result.h2h
+    if h is None or h.empty:
+        return "_Sin enfrentamientos previos entre ambos equipos en la base._\n"
+    shown = h.copy()
+    shown["córners"] = shown["córners"].map(_int)
+    shown["tarjetas"] = shown["tarjetas"].map(_int)
+    return ("Enfrentamientos directos presentes en la base, del más reciente al más antiguo. córners y tarjetas (amarillas) son el total de ambos equipos. "
+            "Muestra pequeña: úsalo solo como contexto.\n\n" + _df_table(shown))
+
+
+def _splits_section(result) -> str:
+    sp = result.splits or {}
+    parts = ["Medias ponderadas por equipo según jugara de local, de visitante o en total (goles, xG, córners y tarjetas amarillas propias). "
+             "% goles 1T / 2T = reparto de los goles a favor entre mitades. Cada fila usa pocos partidos: lee la columna Partidos.\n"]
+    any_rows = False
+    for key, name in (("home", result.home.name), ("away", result.away.name)):
+        df = sp.get(key)
+        if df is None or df.empty:
+            continue
+        any_rows = True
+        rows = []
+        for r in df.to_dict("records"):
+            rows.append([r["Condición"], _int(r["Partidos"]), _num(r["Goles a favor"]), _num(r["Goles en contra"]), _num(r["xG a favor"]),
+                         _num(r["xG en contra"]), _num(r["Córners a favor"]), _num(r["Córners en contra"]), _num(r["Tarjetas"]),
+                         _pct(r["% goles 1T"]), _pct(r["% goles 2T"])])
+        parts.append(f"**{name}**")
+        parts.append(_md_table(["Condición", "Partidos", "Goles a favor", "Goles en contra", "xG a favor", "xG en contra", "Córners a favor",
+                                "Córners en contra", "Tarjetas", "% goles 1T", "% goles 2T"], rows))
+    return "\n".join(parts) if any_rows else "_Sin datos para separar local y visitante._\n"
+
+
+def _absence_section(result) -> str:
+    ab = result.absence_impact or {}
+    rows = []
+    for key, name in (("home", result.home.name), ("away", result.away.name)):
+        d = ab.get(key) or {}
+        players = d.get("players") or []
+        rows.append([name, ", ".join(players) if players else "ninguno marcado como baja", _pct(d.get("goals_share")), _pct(d.get("xg_share")), _pct(d.get("minutes_share"))])
+    return ("Parte de los goles, xG y minutos de la muestra que aportaron los jugadores marcados como baja. Un porcentaje alto significa que el equipo "
+            "pierde producción reciente; el modelo no lo descuenta de las lambdas, ajústalo a criterio.\n\n"
+            + _md_table(["Equipo", "Bajas consideradas", "% de los goles", "% del xG", "% de los minutos"], rows))
+
+
+def _xg_section(result) -> str:
+    xp = result.xg_performance or {}
+    rows = []
+    for key, name in (("home", result.home.name), ("away", result.away.name)):
+        d = xp.get(key) or {}
+        rows.append([name, _num(d.get("goals"), 0) if d.get("goals") is not None else "—", _num(d.get("xg")), _num(d.get("diff")) if d.get("diff") is not None else "—",
+                     _int(d.get("matches")), d.get("note") or "—"])
+    return ("Goles marcados menos xG acumulado en los partidos con ambos datos. Muy positivo = rinde por encima de las ocasiones (riesgo de regresión a la baja); "
+            "muy negativo = rinde por debajo (puede mejorar). Con pocos partidos es ruido.\n\n"
+            + _md_table(["Equipo", "Goles", "xG", "Diferencia", "Partidos con xG", "Lectura"], rows))
+
+
+def _referee_section(result) -> str:
+    r = result.referee or {}
+    name = r.get("name") or (result.match_info or {}).get("referee")
+    f = r.get("factors") or {}
+    if not name and not f:
+        return "_Sin información de árbitro para este partido; no se aplica factor._\n"
+    prof, ref = r.get("profile"), r.get("reference") or {}
+    lines = [f"- **Árbitro:** {name or 'manual, sin nombre'}."]
+    if prof:
+        lines.append(f"- **Perfil en la base ({prof['matches']} partidos, ambos equipos sumados por partido):** {_num(prof['cards_pg'])} amarillas, "
+                     f"{_num(prof['fouls_pg'])} faltas y {_num(prof['reds_pg'])} rojas por partido.")
+    else:
+        lines.append("- **Perfil en la base:** sin historial de este árbitro.")
+    if ref:
+        lines.append(f"- **Referencia usada ({ref.get('source', 'sin fuente')}):** {_num(ref.get('cards_pg'))} amarillas, {_num(ref.get('fouls_pg'))} faltas y "
+                     f"{_num(ref.get('reds_pg'))} rojas por partido.")
+    applied = "aplicado a las medias del modelo" if r.get("applied", True) else "calculado pero desactivado en los ajustes (no altera el modelo)"
+    lines.append(f"- **Factor (fuente: {f.get('source', 'sin datos')}, n = {_int(f.get('n'))}):** tarjetas ×{_num(f.get('cards', 1.0))}, "
+                 f"faltas ×{_num(f.get('fouls', 1.0))}, rojas ×{_num(f.get('reds', 1.0))}; {applied}.")
+    lines.append("- **Cómo se calcula:** (n × media del árbitro + 8 × referencia) / (n + 8) / referencia, acotado a [0.75, 1.35]; 1.00 es neutro. "
+                 "Una entrada manual cuenta como n = 20 y tiene prioridad sobre el historial.")
+    return "\n".join(lines) + "\n"
+
+
+def _league_section(result) -> str:
+    lg = result.league or {}
+    if not lg:
+        return "_Sin información de liga._\n"
+    prior, cross = lg.get("prior") or {}, lg.get("cross") or {}
+    n = prior.get("n")
+    src = prior.get("source", "sin fuente")
+    src_txt = {"base propia": f"base propia ({_int(n)} partidos de esa competición)", "tabla": "tabla incluida con valores aproximados editables",
+               "por defecto": "valores por defecto (competición desconocida)"}.get(src, src)
+    lines = [
+        f"- **Competición del partido:** {lg.get('prior_competition') or 'desconocida'}.",
+        f"- **Promedio de goles de la liga usado como prior ({'activado' if lg.get('used', True) else 'desactivado: se usan constantes globales'}):** "
+        f"{_num(prior.get('home'))} local y {_num(prior.get('away'))} visitante por partido; fuente: {src_txt}.",
+        f"- **Liga dominante de cada equipo en su muestra:** {result.home.name}: {lg.get('home_league') or 'no determinada'} · {result.away.name}: {lg.get('away_league') or 'no determinada'}.",
+    ]
+    if cross.get("applied"):
+        lines.append(f"- **Corrección entre ligas:** fuerza de liga {_num(cross.get('strength_home'))} vs {_num(cross.get('strength_away'))}; "
+                     f"λ de {result.home.name} ×{_num(cross.get('factor_home'))} y de {result.away.name} ×{_num(cross.get('factor_away'))} "
+                     f"({'aplicada' if getattr(result.settings, 'adjust_cross_league', True) else 'calculada pero desactivada en los ajustes'}).")
+    else:
+        lines.append(f"- **Corrección entre ligas:** no aplicada. {cross.get('note') or ''}".rstrip())
+    lines.append("- **Límites:** la fuerza de liga es una tabla aproximada, no medida; la corrección está acotada a [0.80, 1.25], no toca los conteos "
+                 "(tiros, córners, faltas, tarjetas) y, cuando las ligas difieren, la confianza de los mercados de goles se limita a Media.")
+    return "\n".join(lines) + "\n"
+
+
+def _methodology_extra(result) -> str:
+    lg = result.league or {}
+    prior = lg.get("prior") or {}
+    f = (result.referee or {}).get("factors") or {}
+    cross = lg.get("cross") or {}
+    return (
+        f"- Prior de liga: el promedio de goles al que se encoge cada lambda sale de la competición del partido "
+        f"({_num(prior.get('home'))} local, {_num(prior.get('away'))} visitante; fuente: {prior.get('source', 'sin fuente')}); si no hay base propia ni tabla, valores por defecto.\n"
+        f"- Corrección entre ligas: {'aplicada' if cross.get('applied') else 'no aplicada'}. Usa una tabla aproximada de fuerza de liga, factor acotado a [0.80, 1.25], "
+        f"no corrige los conteos y limita a Media la confianza de los mercados de goles cuando las ligas difieren.\n"
+        f"- Árbitro: factor sobre tarjetas, faltas y probabilidad de roja (tarjetas ×{_num(f.get('cards', 1.0))}, faltas ×{_num(f.get('fouls', 1.0))}; fuente {f.get('source', 'sin datos')}), "
+        f"encogido hacia la referencia y acotado a [0.75, 1.35].\n"
+        f"- Valor: la cuota de la casa se limpia de margen cuando la oferta tiene todos sus lados; EV = probabilidad × cuota − 1; EV pesimista usa el P05 del intervalo; "
+        f"'Valor firme' exige EV pesimista > 0 y nivel ≠ Baja; 'Revisar' marca diferencias de más de 15 puntos entre modelo y mercado. "
+        f"Kelly = cuarto de Kelly sobre la media entre modelo y mercado.\n"
+        f"- Honestidad: el mercado suele ser más preciso que este modelo, que usa pocos partidos; una ventaja grande es más probable error del modelo que dinero fácil. "
+        f"Mira la calibración histórica al final.\n"
+        f"- Límites de mercados: hándicap de 1T y 2T solo hasta ±1.5; las escaleras de líneas se cortan donde la probabilidad de superar la línea sale del rango 3% a 97%; "
+        f"hándicap asiático solo líneas .0 y .5 (la línea entera devuelve la apuesta si empata; 'Probabilidad' ya excluye la nula).\n"
+    )
+
+
+def _ladder_data(result) -> dict:
+    """{(periodo, familia): {línea: {ámbito: (prob, clave)}}} desde la variante mezcla."""
+    mk = result.markets
+    out: dict = {}
+    if mk is None or mk.empty:
+        return out
+    mez = mk[mk["variant"] == "mezcla"]
+    for key, period, prob in zip(mez["market_key"], mez["period"], mez["prob"]):
+        mg = LADDER_GOALS_RE.match(key)
+        if mg:
+            name, scope, line = "Goles", LADDER_SCOPE[mg.group(2)], float(mg.group(3))
+        else:
+            mc = LADDER_COUNT_RE.match(key)
+            if not mc or mc.group(1) not in COUNT_LABEL:
+                continue
+            name, scope, line = COUNT_LABEL[mc.group(1)], LADDER_SCOPE[mc.group(2)], float(mc.group(3))
+        out.setdefault((period, name), {}).setdefault(line, {})[scope] = (float(prob), key)
+    return out
+
+
+def _ladders_section(result, trim: bool = False) -> str:
+    data = _ladder_data(result)
+    if not data:
+        return "_Sin escaleras de líneas._\n"
+    odd_by_key = _odd_by_key(result)
+    name_order = ["Goles"] + list(COUNT_LABEL.values())
+    parts = ["Probabilidad de superar cada línea (más de) según el modelo; la de menos de es 1 − esa cifra. Entre paréntesis, la mejor cuota de la casa por «más de» "
+             "cuando existe (c. = cuota). Solo líneas donde la probabilidad queda entre 3% y 97%."
+             + (" En esta versión se omiten las líneas sin cuota fuera del rango 10% a 90% para no exceder el contexto." if trim else "") + "\n"]
+    home, away = result.home.name, result.away.name
+    for period in PERIOD_SEQ:
+        for name in name_order:
+            ladder = data.get((period, name))
+            if not ladder:
+                continue
+            rows = []
+            for line in sorted(ladder):
+                cells, keep = [], False
+                for scope in ("total", "home", "away"):
+                    item = ladder[line].get(scope)
+                    if item is None:
+                        cells.append("—")
+                        continue
+                    p, key = item
+                    odd = odd_by_key.get(key)
+                    keep = keep or odd is not None or LADDER_TRIM[0] <= p <= LADDER_TRIM[1]
+                    cells.append(f"{_pct(p)} (c. {odd:.2f})" if odd is not None else _pct(p))
+                if keep or not trim:
+                    rows.append([f"{line:g}"] + cells)
+            if rows:
+                parts.append(f"### {name} — {PERIOD_NAME[period]}")
+                parts.append(_md_table(["Línea", "Total", home, away], rows))
     return "\n".join(parts)
+
+
+def _other_odds_section(result) -> str:
+    if not _odds_ok(result):
+        return "_Sin cuotas de la casa._ " + _odds_reason(result) + "\n"
+    other = value_mod.unmapped_offers(result.odds.odds).drop_duplicates()
+    if other.empty:
+        return "_La casa no ofrece cuotas fuera de los mercados que el modelo calcula._\n"
+    other = other.sort_values(["house", "criterion"], kind="stable")
+    total = len(other)
+    rows = [[r.house, r.criterion, _num(r.odd)] for r in other.head(MAX_OTHER_ODDS).itertuples(index=False)]
+    note = f" Se muestran {MAX_OTHER_ODDS} de {total}." if total > MAX_OTHER_ODDS else ""
+    return ("Ofertas de la casa que el modelo no calcula (no se comparan ni tienen valor asignado); solo informativas, sin probabilidad propia."
+            + note + "\n\n" + _md_table(["Casa", "Oferta", "Cuota"], rows))
+
+
+def _movement_section(result) -> str:
+    mv = result.odds_movement
+    if mv is None or mv.empty:
+        return "_Sin historial de cuotas para este partido (hace falta analizarlo más de una vez antes del inicio)._\n"
+    labels = {}
+    if result.markets is not None and not result.markets.empty:
+        labels = dict(zip(result.markets["market_key"], result.markets["label"]))
+    moved = mv[(mv["last_odd"] - mv["first_odd"]).abs() > 1e-9].copy()
+    if moved.empty:
+        return "_Las cuotas guardadas no han cambiado entre análisis._\n"
+    moved["_a"] = moved["change_pct"].abs()
+    moved = moved.sort_values("_a", ascending=False).head(40)
+    rows = [[labels.get(r.market_key, r.market_key), r.house, _num(r.first_odd), _num(r.last_odd), f"{float(r.change_pct):+.1f}%"] for r in moved.itertuples(index=False)]
+    return ("Primera y última cuota guardada entre análisis de este partido; una cuota que baja suele indicar dinero entrante o noticias. "
+            "Se muestran los 40 mercados con mayor cambio.\n\n" + _md_table(["Mercado", "Casa", "Primera cuota", "Última cuota", "Cambio"], rows))
+
+
+def _calibration_data():
+    """(calibración, filas del registro, pendientes) o (None, 0, 0) si el registro no se puede leer."""
+    try:
+        log = tracking.load_log()
+        cal = tracking.calibration(log)
+    except Exception:  # noqa: BLE001 - un registro ausente o roto nunca rompe el paquete
+        return None, 0, 0
+    pending = int(pd.to_numeric(log["outcome"], errors="coerce").isna().sum()) if log is not None and not log.empty and "outcome" in log.columns else 0
+    return cal, 0 if log is None else len(log), pending
+
+
+def _calibration_section(result) -> str:
+    cal, total, pending = _calibration_data()
+    if cal is None or not cal.get("n"):
+        return "Sin historial todavía: aún no hay predicciones liquidadas, así que no se puede medir qué tanto acierta el modelo. Trátalo con cautela.\n"
+    parts = [
+        f"{cal['n']} predicciones liquidadas ({total} registradas, {pending} pendientes). **Brier {_num(cal['brier'], 3)}** (menor es mejor; "
+        f"decir siempre 50% da 0.250) y log loss {_num(cal['log_loss'], 3)}. Si la probabilidad esperada y la observada difieren mucho en un tramo, "
+        "no te fíes de las probabilidades de ese tramo. ROI = retorno medio por unidad apostando a la cuota registrada (solo filas con cuota).\n",
+        "**Calibración por tramo de probabilidad**",
+        _md_table(["Tramo", "Predicciones", "Esperada", "Observada"],
+                  [[f"{_pct(r.bin_low)} a {_pct(r.bin_high)}", _int(r.n), _pct(r.expected), _pct(r.observed)] for r in cal["bins"].itertuples(index=False)]),
+        "**Acierto por familia**",
+        _md_table(["Familia", "Predicciones", "Acierto", "Prob. media", "ROI"],
+                  [[FAMILY_LABEL.get(r.family, r.family), _int(r.n), _pct(r.hit_rate), _pct(r.avg_prob), _ev(r.roi)] for r in cal["by_family"].itertuples(index=False)]),
+        "**Rendimiento por bandera**",
+        _md_table(["Bandera", "Predicciones", "Acierto", "ROI"],
+                  [[r.flag, _int(r.n), _pct(r.hit_rate), _ev(r.roi)] for r in cal["by_flag"].itertuples(index=False)]),
+    ]
+    return "\n".join(parts)
+
+
+def build_markdown(result, include_json: bool = False, size: str = "completo") -> str:
+    """Paquete IA. `size`: "completo" (con escaleras y otras cuotas) o "compacto". `include_json=True` añade el JSON del análisis."""
+    if size not in SIZES:
+        raise ValueError(f"size debe ser uno de {SIZES}, no {size!r}")
+    full = size == "completo"
+    home, away = result.home.name, result.away.name
+
+    def compose(trim: bool) -> str:
+        sections = [
+            ("Resumen ejecutivo", _exec_summary_section(result)),
+            ("Partido y ajustes", _match_section(result)),
+            ("Bajas, dudas y alineación probable", _lineups_section(result)),
+            ("Cuotas y valor", _odds_section(result)),
+            ("Océanos azules", _blue_oceans_section(result)),
+            ("Resumen de señales", _signals_section(result)),
+            (f"Contexto de {home}", _team_context_section(result.home)),
+            (f"Contexto de {away}", _team_context_section(result.away)),
+            ("Minuto de los goles", _goal_minutes_section(result)),
+            ("H2H", _h2h_section(result)),
+            ("Splits local/visitante y por mitad", _splits_section(result)),
+            ("Impacto de bajas", _absence_section(result)),
+            ("Rendimiento vs xG", _xg_section(result)),
+            ("Árbitro", _referee_section(result)),
+            ("Liga y corrección entre ligas", _league_section(result)),
+            ("Fuerza de rivales", _strength_section(result)),
+            ("Atípicos detectados", _outliers_section(result)),
+            ("Metodología y supuestos", _methodology_section(result)),
+            ("Lambdas por período y variante", _lambdas_section(result)),
+            ("Mercados completos" if full else "Mercados principales", _markets_section(result, size)),
+        ]
+        if full:
+            sections.append(("Escaleras por familia y período", _ladders_section(result, trim)))
+        sections += [
+            ("Marcadores más probables", _scores_section(result)),
+            ("Conteos: medias, cuantiles y distribución", _counts_section(result)),
+            ("Jugadores", _players_section(result, size)),
+            ("Tiros por jugador", _shots_section(result)),
+        ]
+        if full:
+            sections.append(("Otras cuotas de la casa", _other_odds_section(result)))
+        sections += [
+            ("Movimiento de cuota", _movement_section(result)),
+            ("Calibración histórica del modelo", _calibration_section(result)),
+            ("Advertencias", _warnings_section(result)),
+            ("Glosario", GLOSSARY),
+        ]
+        if include_json:
+            payload = json.dumps(build_json(result), ensure_ascii=False, default=str)
+            sections.append(("Apéndice: datos en JSON", "Mismo análisis en formato estructurado (claves en inglés; los identificadores solo bajo `_ids`).\n\n```json\n" + payload + "\n```\n"))
+        odds_note = ("las cuotas son las de Rushbet / BetPlay indicadas en «Cuotas y valor»" if _odds_ok(result)
+                     else "no hay cuotas de casas para este partido")
+        parts = [
+            f"# Paquete IA: {home} vs {away}",
+            f"> {SUGGESTED_PROMPT}",
+            f"_Generado {pd.Timestamp(result.generated_at).strftime('%Y-%m-%d %H:%M')}. Tamaño {size}. Las probabilidades son del modelo; {odds_note}. "
+            f"Nombres reales, sin identificadores. {len(sections)} secciones._\n",
+        ]
+        exec_title, exec_body = sections[0]
+        parts += [f"## {exec_title}", exec_body, "## Índice", _index_section([t for t, _ in sections[1:]])]
+        for title, body in sections[1:]:
+            parts += [f"## {title}", body]
+        return "\n".join(parts)
+
+    md = compose(False)
+    if full and package_stats(md)["tokens"] > MAX_TOKENS_FULL:
+        md = compose(True)  # recorta primero las escaleras
+    return md
 
 
 # ----------------------------------------------------------------------------
 # JSON
 # ----------------------------------------------------------------------------
+H2H_KEYS = {"Fecha": "date", "Competición": "competition", "Local": "home", "Marcador": "score", "Visitante": "away",
+            "córners": "corners_total", "tarjetas": "yellow_cards_total"}
+SPLIT_KEYS = {"Condición": "condition", "Partidos": "matches", "Goles a favor": "goals_for", "Goles en contra": "goals_against",
+              "xG a favor": "xg_for", "xG en contra": "xg_against", "Córners a favor": "corners_for", "Córners en contra": "corners_against",
+              "Tarjetas": "yellow_cards", "% goles 1T": "goals_share_1h", "% goles 2T": "goals_share_2h"}
+
+
+def _jsonable(o):
+    """Convierte DataFrames, numpy y fechas a tipos nativos de JSON (NaN -> null)."""
+    if o is pd.NaT:
+        return None
+    if isinstance(o, pd.DataFrame):
+        return _records(o)
+    if isinstance(o, dict):
+        return {str(k): _jsonable(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple, set)):
+        return [_jsonable(v) for v in o]
+    if isinstance(o, np.ndarray):
+        return [_jsonable(v) for v in o.tolist()]
+    if isinstance(o, (bool, np.bool_)):
+        return bool(o)
+    if isinstance(o, (int, np.integer)):
+        return int(o)
+    if isinstance(o, (float, np.floating)):
+        v = float(o)
+        return v if np.isfinite(v) else None
+    if isinstance(o, (pd.Timestamp, datetime)):
+        return o.isoformat()
+    return o
+
+
+def _renamed_records(df, mapping: dict) -> list:
+    if df is None or df.empty:
+        return []
+    return _records(df.rename(columns=mapping))
+
+
+def _odds_json(result) -> dict:
+    odds = getattr(result, "odds", None)
+    if odds is None:
+        return {"status": "not_requested", "reason": _odds_reason(result), "event_name": None, "match_score": None, "fetched_at": None,
+                "houses": [], "offers": [], "unmapped_offers": []}
+    mapped = odds.odds[odds.odds["mapped"].eq(True)] if odds.odds is not None and not odds.odds.empty else pd.DataFrame()
+    return {
+        "status": odds.status,
+        "reason": None if odds.status == "ok" else _odds_reason(result),
+        "event_name": odds.event_name,
+        "match_score": _jsonable(odds.match_score),
+        "fetched_at": _jsonable(odds.fetched_at),
+        "houses": sorted({str(h) for h in odds.odds["house"].dropna().unique()}) if odds.odds is not None and not odds.odds.empty else [],
+        "candidates": [c.get("name") for c in (odds.candidates or []) if isinstance(c, dict) and c.get("name")],
+        "offers": _records(_drop_ids(mapped)),
+        "unmapped_offers": _records(value_mod.unmapped_offers(odds.odds).drop_duplicates()),
+        "_ids": {"event_id": odds.event_id},
+    }
+
+
+def _calibration_json() -> dict:
+    cal, total, pending = _calibration_data()
+    if cal is None:
+        return {"n": 0, "brier": None, "log_loss": None, "bins": [], "by_family": [], "by_flag": [], "logged": 0, "pending": 0}
+    out = _jsonable(cal)
+    out.update({"logged": int(total), "pending": int(pending)})
+    return out
+
+
 def _team_json(block, outliers: pd.DataFrame) -> dict:
     sample = _drop_ids(block.sample)
     return {
@@ -481,13 +1013,16 @@ def _lineups_json(result) -> dict:
     out = {"available": bool(info.get("has_lineups"))}
     for side in ("home", "away"):
         block = info.get(side) or {}
-        out[side] = {k: v for k, v in block.items() if not k.startswith("_")}
-        out[side]["_ids"] = block.get("_ids", {})
+        out[side] = {k: v for k, v in block.items() if not k.startswith("_") and not k.endswith("_id")}
+        out[side]["_ids"] = {**block.get("_ids", {}), **{k: v for k, v in block.items() if k.endswith("_id")}}
     return out
 
 
 def _settings_json(settings) -> dict:
-    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in asdict(settings).items()}
+    raw = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in asdict(settings).items()}
+    out = {k: v for k, v in raw.items() if not k.endswith("_id")}
+    out["_ids"] = {k: v for k, v in raw.items() if k.endswith("_id")}
+    return out
 
 
 def build_json(result) -> dict:
@@ -533,6 +1068,17 @@ def build_json(result) -> dict:
         "players": _records(_drop_ids(result.players)),
         "shots_by_player": _records(sm.shots_by_player(result.shots, min_shots=1)),
         "warnings": list(result.warnings),
+        "odds": _odds_json(result),
+        "value": _records(_drop_ids(result.value)),
+        "blue_oceans": _records(_drop_ids(result.blue_oceans)),
+        "league": _jsonable(result.league),
+        "referee": _jsonable(result.referee),
+        "h2h": _renamed_records(result.h2h, H2H_KEYS),
+        "splits": {k: _renamed_records(v, SPLIT_KEYS) for k, v in (result.splits or {}).items()},
+        "absence_impact": _jsonable(result.absence_impact),
+        "xg_performance": _jsonable(result.xg_performance),
+        "odds_movement": _records(result.odds_movement),
+        "calibration": _calibration_json(),
         "_meta": {
             "generated_at": pd.Timestamp(result.generated_at).isoformat(),
             "settings": _settings_json(result.settings),
@@ -549,6 +1095,13 @@ def _csv_bytes(df: pd.DataFrame) -> bytes:
     return _drop_ids(df).to_csv(index=False).encode("utf-8-sig")
 
 
+def _history_frame() -> pd.DataFrame:
+    try:
+        return tracking.load_log()
+    except Exception:  # noqa: BLE001
+        return pd.DataFrame(columns=tracking.LOG_COLUMNS)
+
+
 def build_zip(result) -> bytes:
     names = dossier_filenames(result)
     partidos = pd.concat([result.home.sample, result.away.sample], ignore_index=True) if not result.home.sample.empty else result.away.sample
@@ -560,6 +1113,9 @@ def build_zip(result) -> bytes:
         "mercados.csv": result.markets,
         "senales.csv": result.signals,
         "fuerza_rivales.csv": result.strengths,
+        "cuotas.csv": result.odds.odds if getattr(result, "odds", None) is not None else None,
+        "valor.csv": result.value,
+        "historial.csv": _history_frame(),
     }
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:

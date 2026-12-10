@@ -2,10 +2,14 @@
 
 Motor de datos de fútbol (API pública de 365scores) con arquitectura **Bronze → Silver → Gold** en SQLite y una
 **app Streamlit** que convierte los últimos N partidos de dos equipos en probabilidades **con intervalo de confianza**,
-atípicos marcados, contexto del partido y un **dossier listo para una IA**.
+atípicos marcados, contexto del partido y un **paquete listo para una IA**.
 
-La app no consulta cuotas de casas de apuestas. Muestra probabilidad y certeza estadística; la comparación con una
-cuota real queda como utilidad manual en la pestaña **Exportar**.
+Para los partidos programados la app **sí consulta cuotas reales** de Rushbet y BetPlay, les quita el margen de la casa y
+las compara con el modelo para marcar **valor** (con el intervalo del modelo en cuenta) y "océanos azules" (mercados poco
+vigilados: córners, tarjetas, faltas, tiros, mitades, hándicap, jugadores). También cubre líneas de goles 0.5 a 5.5,
+conteos en escalera completa y hándicap asiático y de tres vías, en tiempo completo, 1T y 2T; ajusta por el promedio de
+cada liga, por el árbitro y por equipos de ligas distintas; y guarda un registro de predicciones para medir si el modelo
+acierta. Las probabilidades son estimaciones, no garantías (ver "Uso responsable").
 
 ---
 
@@ -31,7 +35,8 @@ redibujen con los colores correctos.
 
 1. **Cartelera**: elige fecha, filtra por estado o torneo y haz clic en un partido.
 2. **Validación**: define cuántos partidos históricos por equipo (3 a 25) y confirma.
-3. **Análisis**: la app descarga solo los partidos que faltan, calcula todo y muestra ocho pestañas.
+3. **Análisis**: la app descarga solo los partidos que faltan, calcula todo, consulta las cuotas si el partido está programado y muestra nueve pestañas.
+4. **Cuotas**: si el partido no se empareja solo con el de la casa, la pestaña **Cuotas y valor** permite elegirlo a mano; el botón "Actualizar cuotas" las vuelve a pedir (caché de 5 minutos).
 
 ### Barra lateral (ajustes del análisis)
 
@@ -43,19 +48,38 @@ redibujen con los colores correctos.
 | Ajustar por fuerza del rival | Escala goles y xG según la fuerza reciente del rival (si hay datos para ≥ 70% de la muestra) |
 | Forzar re-descarga | Vuelve a bajar los N partidos de la API |
 | Reprocesar desde Bronze | Reconstruye Silver y Gold desde el JSON crudo guardado (sin llamadas a la API) |
+| Usar promedio de la liga | El prior de goles sale de la competición del partido (base propia, tabla incluida o valores por defecto) |
+| Corregir ligas distintas | Escala las lambdas cuando los equipos vienen de ligas de distinta fuerza (acotado a [0.80, 1.25]) |
+| Ajustar por árbitro | Escala tarjetas, faltas y probabilidad de roja con el perfil del árbitro (acotado a [0.75, 1.35]) |
+| Árbitro (manual) y tarjetas por partido | Para cuando la API no trae árbitro o no hay historial; tiene prioridad y cuenta como 20 partidos |
+| Buscar cuotas (Rushbet / BetPlay) | Consulta las cuotas de los partidos programados; desactívalo para trabajar sin red |
 
 ### Pestañas
 
 | Pestaña | Contenido |
 |---|---|
-| **Resumen** | Tiles honestos ("Sin datos suficientes" cuando falta), ranking de **señales** (mercados entre 55% y 92%) con barra de intervalo 90% y nivel Alta/Media/Baja, advertencias de la muestra |
-| **Rendimiento** | Timeline de goles y xG por partido con atípicos en rojo y media móvil ponderada, distribuciones, radar comparado, lista de atípicos con motivo |
-| **Contexto** | Bajas, dudas y alineación probable (nombres), árbitro con historial, rivales y su fuerza, descanso entre partidos |
-| **Goles y resultado** | 1X2, doble oportunidad, empate anula, ambos marcan, más/menos, goles por equipo, mitades, matriz de marcadores, **Descanso/Final correcto**, acuerdo entre modelos |
-| **Tiros, córners, faltas y tarjetas** | Binomial Negativa o Poisson por equipo y total (convolución), cuantiles, 1T cuando hay datos, probabilidad de expulsión |
+| **Resumen** | Tiles honestos ("Sin datos suficientes" cuando falta), ranking de **señales** (mercados entre 55% y 92%) con barra de intervalo 90% y nivel Alta/Media/Baja, top de **océanos azules** y estado de las cuotas, advertencias de la muestra |
+| **Cuotas y valor** | Tabla única con probabilidad del modelo, intervalo, cuota, casa, probabilidad de mercado sin margen, ventaja, EV, EV pesimista, cuarto de Kelly y bandera (Valor firme, Valor posible, Revisar, Sin valor); filtros y gráfico modelo vs. mercado; elección manual del partido de la casa |
+| **Mercados** | Selector de familia (resultado, goles, hándicap, mitades, córners, tiros a puerta, remates, faltas, tarjetas) y de período (completo, 1T, 2T): gráfico "escalera" de más/menos con banda del modelo y puntos de mercado, más la tabla; matriz de marcadores y Descanso/Final |
 | **Jugadores** | Tasas por 90 minutos ponderadas, props con minutos esperados, disponibilidad según bajas, mapa de tiros con xG, goles vs xG |
+| **Rendimiento** | Timeline de goles y xG por partido con atípicos marcados y media móvil ponderada, distribuciones, radar comparado, lista de atípicos con motivo, splits local/visitante y por mitad |
+| **Contexto** | Bajas, dudas y alineación probable (nombres) con su impacto, árbitro y su factor, liga y corrección entre ligas, H2H, rivales y su fuerza, descanso entre partidos |
 | **Combinadas** | Presets con **probabilidad conjunta exacta** (misma matriz de marcadores) y constructor manual |
-| **Exportar** | **Paquete IA**: un Markdown con resumen ejecutivo, índice y 17 secciones (partido y ajustes, bajas, señales, últimos partidos con tiros/córners/faltas/tarjetas/posesión/descanso, minuto de goles, rivales, atípicos, metodología, lambdas por variante, todos los mercados con intervalo y acuerdo entre modelos, marcadores, conteos con cuantiles, jugadores, tiros por jugador, advertencias, glosario); ~55 KB (~15 mil tokens), sin identificadores, con prompt sugerido y apéndice JSON opcional. Además JSON, ZIP de CSV, vista para copiar y utilidad para comparar con una cuota |
+| **Historial** | Registro de predicciones y su calibración (esperado vs. observado, Brier, acierto y ROI por familia y bandera); exportar e importar el registro (CSV) |
+| **Exportar** | **Paquete IA** en Markdown, tamaño Completo o Compacto (ver abajo), JSON, ZIP de CSV (incluye `cuotas.csv`, `valor.csv`, `historial.csv`), vista para copiar y utilidad para comparar con una cuota propia |
+
+### Paquete IA
+
+Un solo Markdown con prompt sugerido, resumen ejecutivo, índice y secciones con título claro y tablas compactas, con nombres reales y sin identificadores:
+partido y ajustes, bajas, **cuotas y valor**, **océanos azules**, señales, últimos partidos (con goles y córners por mitad), minuto de goles, **H2H**,
+**splits local/visitante y por mitad**, **impacto de bajas**, **rendimiento vs xG**, **árbitro**, **liga y corrección entre ligas**, rivales, atípicos,
+metodología, lambdas, mercados con intervalo, **escaleras por familia y período**, marcadores, conteos, jugadores, tiros por jugador,
+**otras cuotas de la casa**, **movimiento de cuota**, **calibración histórica del modelo**, advertencias y glosario.
+El prompt pide usar solo el documento y las cuotas dadas, preferir EV pesimista positivo, desconfiar de la bandera Revisar, proponer el monto con cuarto
+de Kelly (tope de 2% de la banca), dar como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada califique.
+
+- **Completo**: todas las secciones, con escaleras de líneas y las otras cuotas de la casa (hasta 150); pensado para IA de contexto largo (unos 24 mil tokens en un partido típico, con tope de 60 mil).
+- **Compacto**: sin escaleras ni cuotas no modeladas, y solo los mercados con cuota o entre 55% y 92%; objetivo de 20 mil tokens o menos.
 
 ---
 
@@ -69,6 +93,12 @@ redibujen con los colores correctos.
 - **Intervalos**: bootstrap de 400 remuestreos con las líneas de conteo fijadas por el estimador puntual; el valor mostrado es siempre el puntual y la banda P05–P95 lo rodea. Nivel **Alta** (n efectivo de Kish ≥ 8, ancho ≤ 12 puntos, acuerdo entre variantes ≤ 10), **Media** (n ≥ 5, ancho ≤ 20), **Baja**.
 - **Partido ya jugado**: se excluye de la muestra y solo se usan partidos anteriores a su fecha (análisis "como se veía antes").
 - **Fuerza del rival**: últimos 15 resultados de cada rival (solo marcadores), caché 7 días, ajuste acotado a [0.6, 1.6].
+- **Mercados ampliados**: goles 0.5 a 5.5 (por equipo y por mitad), conteos (tiros a puerta, remates, córners, faltas, amarillas) en escalera completa para tiempo completo, 1T y 2T (las líneas donde la probabilidad de superar queda entre 3% y 97%), "quién tiene más" y hándicap asiático (líneas .0 y .5) y de tres vías. El hándicap de 1T y 2T se limita a ±1.5. En el hándicap de línea entera, la probabilidad excluye la nula (apuesta devuelta) y la nula se muestra aparte.
+- **Promedio por liga**: cada lambda se encoge hacia el promedio de goles de la competición del partido: base propia si hay 40 o más partidos de esa competición, si no una tabla incluida con valores aproximados (`config/leagues.py`, editable), si no 1.40 / 1.15.
+- **Ligas distintas**: si los equipos vienen de ligas de distinta fuerza se escalan las lambdas con el cociente de fuerza (raíz, acotado a [0.80, 1.25]), se avisa y la confianza de goles se limita a Media. La fuerza de liga es una tabla aproximada, no medida; los conteos no se corrigen.
+- **Árbitro**: el perfil sale de todo Gold (tarjetas y faltas por partido de ambos equipos); el factor encoge hacia la referencia de la competición (k = 8) y se acota a [0.75, 1.35]. Escala tarjetas, faltas y probabilidad de roja.
+- **Valor**: la cuota se limpia de margen cuando la oferta tiene todos sus lados; EV = probabilidad × cuota − 1; EV pesimista usa el P05 del intervalo; cuarto de Kelly sobre la media entre modelo y mercado. *Valor firme* = EV pesimista > 0 y nivel ≠ Baja; *Valor posible* = EV de la media > 2%; *Revisar* = modelo y mercado difieren en más de 15 puntos (casi siempre falta información al modelo; nunca se muestra como valor). Las tarjetas son una comparación aproximada (la casa cuenta la roja como 2) y nunca son valor firme.
+- **Registro y calibración**: cada análisis de un partido programado guarda sus predicciones y cuotas (`prediction_log`, `odds_snapshot`); al terminar el partido se liquidan contra el resultado real y la pestaña Historial mide Brier, calibración y ROI. El mercado suele ser más preciso que este modelo: úsalo como filtro, no como oráculo.
 
 Todo esto vive en `analysis/` sin Streamlit y tiene pruebas en `tests/`.
 
@@ -78,7 +108,8 @@ Todo esto vive en `analysis/` sin Streamlit y tiene pruebas en `tests/`.
 
 ```text
 app.py                      # orquestador delgado: login, cartelera, validación, barra lateral, pestañas
-ui/                         # Plotly + Streamlit: theme, components, charts, page_*.py
+ui/                         # Plotly + Streamlit: theme, components, charts, page_*.py (nueve pestañas)
+config/                     # settings y leagues.py (tabla de ligas: goles típicos y fuerza)
 analysis/
   loaders.py                # lectura de Gold con nombres (equipo, rival, jugador, competición, árbitro)
   context.py                # tier, recencia, sede, descanso, w_ctx
@@ -89,9 +120,15 @@ analysis/
   parlays.py                # probabilidad conjunta de combinadas
   players.py                # tasas por 90, minutos esperados, props
   match_info.py             # árbitro, bajas, dudas, alineación probable
+  odds.py                   # cuotas de Rushbet / BetPlay (JSON público), emparejamiento, mapeo de mercados, margen
+  value.py                  # modelo vs. mercado: EV, EV pesimista, Kelly, banderas, océanos azules
+  league.py                 # promedio de goles por liga, liga dominante, corrección entre ligas
+  referee.py                # perfil del árbitro y factor sobre tarjetas y faltas
+  extras.py                 # H2H, splits local/visitante y por mitad, impacto de bajas, goles vs xG
+  tracking.py               # registro de predicciones, liquidación y calibración
   pipeline.py               # run_analysis(...) -> AnalysisResult
   summaries.py              # tablas puras: minuto de goles, tiros por jugador, marcadores, conteos, lambdas
-  dossier.py                # paquete IA (Markdown), JSON, ZIP
+  dossier.py                # paquete IA (Markdown completo/compacto), JSON, ZIP
 db/
   database.py               # engines SQLite (FOOTBALL_DATA_DIR permite otro directorio)
   migrations.py             # ensure_schema() aditivo + schema_version
@@ -105,6 +142,22 @@ main.py                     # descarga de partidos (incremental) y pipeline por 
 tools/prepare_match.py      # asistente CLI
 tests/                      # pytest + fixtures reales de la API + humo de Streamlit
 ```
+
+### Fuente de cuotas y límites
+
+Las cuotas salen del **JSON público del proveedor** que sirve la oferta de Rushbet y BetPlay (mismo proveedor, mismos eventos), sin iniciar sesión
+ni raspar páginas. Es una fuente pensada para sus propias webs, no una API contratada:
+
+- Uso personal y de baja frecuencia: una lista y un partido por casa y análisis, caché de 5 minutos, timeout de 10 s.
+- Puede cambiar o dejar de funcionar sin previo aviso; si no responde, la app sigue sin cuotas (y lo dice).
+- El emparejamiento del partido es por nombres y hora; si no es seguro, no se adivina: hay que elegir el partido de la casa a mano.
+- Solo cuotas prepartido (no en vivo). Las ofertas que el modelo no sabe mapear se conservan y se muestran como "otras cuotas", sin comparar.
+- No se apuesta automáticamente ni se guarda ninguna credencial.
+
+### Uso responsable
+
+Las probabilidades son estimaciones de un modelo con pocos partidos, no garantías; el mercado suele ser más preciso. Una "ventaja" grande suele ser un error del modelo.
+Apuesta solo lo que puedas perder, respeta el tope de banca por apuesta y busca ayuda si el juego deja de ser un entretenimiento.
 
 Capas de datos: **Bronze** guarda el JSON crudo de cada partido (permite reprocesar sin red); **Silver** lo normaliza;
 **Gold** es el esquema estrella que consume la app y Power BI. Ver `DATA_DICTIONARY.md`.

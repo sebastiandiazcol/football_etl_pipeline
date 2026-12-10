@@ -86,6 +86,45 @@ Grano: un evento. `match_id`, `date_key`, `team_id`, `minute` (sin descuento; la
 `event_type_name`, `event_sub_type`, `primary_player_id`, `secondary_player_id`, `is_goal`, `is_yellow`, `is_red`,
 `is_sub`.
 
+## Seguimiento de predicciones
+
+### `prediction_log` (nueva)
+Grano: un mercado predicho para un partido programado. Clave primaria (`match_id`, `market_key`): al volver a analizar un partido
+aún no jugado, sus filas se reemplazan. Lo escribe `analysis/tracking.py` al analizar; el registro se liquida al terminar el partido.
+
+| Columna | Tipo | Significado |
+|---|---|---|
+| `match_id` | INTEGER (PK) | Partido (mismo id que `fact_team_match.match_id`) |
+| `market_key` | TEXT (PK) | Clave del mercado: `<periodo>.<familia>[.<línea>].<lado>`, p. ej. `ft.ou.2.5.over`, `ht.btts.yes`, `count.corners_total.9.5.over`, `ft.ah.-1.5.home` |
+| `label` | TEXT | Nombre legible del mercado |
+| `family` | TEXT | `resultado`, `goles`, `equipo`, `mitades`, `tiros`, `corners`, `faltas`, `tarjetas`, `handicap`, `jugadores` |
+| `period` | TEXT | `FT`, `1T` o `2T` |
+| `prob` | REAL | Probabilidad del modelo (variante mezcla), 0 a 1 |
+| `p05`, `p95` | REAL, NULL | Límites del intervalo bootstrap del 90% |
+| `tier` | TEXT, NULL | Nivel de confianza: Alta, Media o Baja |
+| `odd` | REAL, NULL | Mejor cuota decimal entre casas al analizar (NULL si el mercado no tenía cuota) |
+| `house` | TEXT, NULL | Casa de esa cuota (Rushbet o BetPlay) |
+| `fair_market` | REAL, NULL | Probabilidad de mercado sin margen (NULL si la oferta es de un solo lado) |
+| `flag` | TEXT, NULL | Valor firme, Valor posible, Revisar o Sin valor |
+| `created_at` | TEXT | Momento del análisis (ISO) |
+| `home_name`, `away_name` | TEXT | Nombres de los equipos (para leer el registro sin joins) |
+| `fixture_date` | TEXT, NULL | Fecha del partido |
+| `outcome` | INTEGER, NULL | 1 acertó, 0 falló; NULL = pendiente, apuesta nula (hándicap entero empatado) o dato faltante |
+| `settled_at` | TEXT, NULL | Momento de la liquidación |
+
+### `odds_snapshot` (nueva)
+Grano: una cuota observada en un análisis. Solo se agregan filas; sirve para el movimiento de cuota entre análisis (primera vs. última cuota
+por `match_id`, `house` y `market_key`).
+
+| Columna | Tipo | Significado |
+|---|---|---|
+| `id` | INTEGER (PK, autoincremental) | Identificador de la fila |
+| `match_id` | INTEGER (indexada) | Partido analizado |
+| `house` | TEXT | Rushbet o BetPlay |
+| `market_key` | TEXT | Misma clave que en `prediction_log` |
+| `odd` | REAL | Cuota decimal |
+| `fetched_at` | TEXT | Momento en que se consultó la cuota (ISO) |
+
 ## Silver (referencia)
 
 `silver_matches`, `silver_match_stats` (EAV por período), `silver_match_events`, `silver_match_lineups` (ahora con
