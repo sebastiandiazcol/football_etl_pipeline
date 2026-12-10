@@ -31,7 +31,8 @@ components.inject_css(UI_MODE)
 
 from analysis.loaders import existing_match_ids  # noqa: E402
 from analysis.match_info import fetch_game_detail, parse_fixtures  # noqa: E402
-from analysis.pipeline import AnalysisSettings, InsufficientDataError, run_analysis  # noqa: E402
+from analysis import odds as odds_api  # noqa: E402
+from analysis.pipeline import AnalysisSettings, InsufficientDataError, kickoff_to_utc, run_analysis  # noqa: E402
 from analysis.robust import OUTLIER_MODES  # noqa: E402
 from analysis.strength import fetch_team_results  # noqa: E402
 from db.database import init_db  # noqa: E402
@@ -152,6 +153,19 @@ def cached_team_results(team_id: int) -> list:
     return fetch_team_results(team_id, timeout=15)
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def cached_odds(home: str, away: str, start_iso: str, event_id, _player_names: tuple = ()):
+    """Cuotas Rushbet / BetPlay (5 min). Clave: nombres, inicio UTC y partido elegido a mano; los jugadores no
+    entran a la clave (son los mismos para el mismo partido). `get_odds` nunca lanza ante fallos de red."""
+    start = kickoff_to_utc(start_iso) if start_iso else None
+    return odds_api.get_odds(home, away, start, event_id=event_id, player_names=list(_player_names or ()))
+
+
+def odds_fetcher(home, away, start_utc, event_id=None, player_names=None):
+    start_iso = start_utc.isoformat() if start_utc is not None else ""
+    return cached_odds(home, away, start_iso, event_id, tuple(player_names or ()))
+
+
 # ==============================================================================
 # ENLACE DIRECTO  ?home=<id>&away=<id>&game=<id>&n=<N>
 # ==============================================================================
@@ -233,6 +247,7 @@ with h2:
         if st.session_state.selected_match and st.button("Volver a la cartelera", width="stretch"):
             st.session_state.selected_match = None
             st.session_state.analysis_confirmed = False
+            st.session_state.pop("odds_event_id", None)
             st.query_params.clear()
             st.rerun()
     with b2:
@@ -278,6 +293,7 @@ if not (st.session_state.selected_match and st.session_state.analysis_confirmed)
             if 0 <= idx < len(filtered):
                 st.session_state.selected_match = filtered[idx]
                 st.session_state.analysis_confirmed = False
+                st.session_state.pop("odds_event_id", None)  # la elección manual de cuotas es de cada partido
                 st.rerun()
     else:
         st.info("No hay partidos para esos filtros.")
@@ -307,6 +323,7 @@ if st.session_state.selected_match and not st.session_state.analysis_confirmed:
         confirm = st.button("Confirmar y analizar", type="primary", width="stretch")
     if st.button("Cancelar y elegir otro"):
         st.session_state.selected_match = None
+        st.session_state.pop("odds_event_id", None)
         st.rerun()
     if confirm:
         st.session_state.n_history = n_hist
@@ -349,6 +366,27 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         adjust_strength = st.toggle("Ajustar por fuerza del rival", value=True, key="sb_strength")
         st.caption("Siempre se marcan los atípicos en los gráficos; el modo decide cuánto pesan.")
         st.divider()
+        st.markdown("**Liga y árbitro**")
+        use_league_prior = st.toggle("Usar promedio de la liga", value=True, key="sb_league_prior",
+                                     help="Parte de los goles típicos de la competición del partido en vez de un promedio global.")
+        adjust_cross = st.toggle("Corregir ligas distintas", value=True, key="sb_cross_league",
+                                 help="Si los equipos vienen de ligas de distinto nivel, corrige los goles esperados.")
+        adjust_referee = st.toggle("Ajustar por árbitro", value=True, key="sb_referee",
+                                   help="Escala tarjetas, faltas y expulsión según el historial del árbitro.")
+        manual_referee = st.text_input("Árbitro (manual)", "", key="sb_ref_name",
+                                       help="Úsalo si la API no trae el árbitro o quieres probar otro.").strip()
+        manual_cards = st.number_input("Tarjetas por partido del árbitro", min_value=0.0, max_value=15.0, value=None,
+                                       step=0.1, key="sb_ref_cards", placeholder="Sin dato",
+                                       help="Si lo conoces, tiene prioridad sobre el historial de la base.")
+        st.divider()
+        st.markdown("**Cuotas**")
+        fetch_odds = st.toggle("Buscar cuotas (Rushbet / BetPlay)", value=True, key="sb_odds",
+                               help="Solo para partidos programados. Se guardan 5 minutos.")
+        if st.button("Actualizar cuotas", width="stretch", disabled=not fetch_odds):
+            cached_odds.clear()
+            st.session_state.pop("analysis_cache", None)
+            st.rerun()
+        st.divider()
         if st.button("Forzar re-descarga de los N partidos", width="stretch"):
             st.session_state.force_redownload = True
             st.session_state.pop("analysis_cache", None)
@@ -385,17 +423,31 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
     # Partido ya jugado: análisis "como se veía antes", solo con partidos anteriores a esa fecha
     before_date = fixture_dt if (is_finished and fixture_dt is not None) else None
 
+    is_scheduled = m.get("Categoría") == "Programado"
+    # Nombre de la competición en el formato de Gold ("España, LaLiga"): el del detalle del partido manda sobre el
+    # de la cartelera, que puede venir sin país.
+    competition_name = ((game_json or {}).get("game") or {}).get("competitionDisplayName") or m.get("competition") or None
+    kickoff = kickoff_to_utc(m.get("start_time"))
+    odds_event_id = st.session_state.get("odds_event_id")
     settings = AnalysisSettings(n_matches=n_matches, half_life=float(half_life), outlier_mode=outlier_mode,
                                 adjust_strength=adjust_strength, bootstrap_b=400, exclude_match_id=exclude,
-                                before_date=before_date)
-    cache_key = (home_id, away_id, m.get("game_id"), n_matches, float(half_life), outlier_mode, adjust_strength, exclude, before_date)
+                                before_date=before_date, use_league_prior=use_league_prior,
+                                adjust_cross_league=adjust_cross, adjust_referee=adjust_referee,
+                                manual_referee=manual_referee or None, manual_referee_cards=manual_cards,
+                                fetch_odds=fetch_odds, odds_event_id=odds_event_id)
+    cache_key = (home_id, away_id, m.get("game_id"), n_matches, float(half_life), outlier_mode, adjust_strength, exclude,
+                 before_date, use_league_prior, adjust_cross, adjust_referee, manual_referee, manual_cards, fetch_odds,
+                 odds_event_id)
     cache = st.session_state.get("analysis_cache")
     if cache and cache.get("key") == cache_key:
         result = cache["result"]
     else:
         try:
             with st.spinner("Calculando modelos, intervalos (bootstrap) y jugadores..."):
-                result = run_analysis(home_id, away_id, home_name, away_name, settings, game_json=game_json, fixture_date=fixture_dt)
+                result = run_analysis(home_id, away_id, home_name, away_name, settings, game_json=game_json,
+                                      fixture_date=fixture_dt, odds_fetcher=odds_fetcher,
+                                      competition_name=competition_name, is_scheduled=is_scheduled,
+                                      match_id=int(m["game_id"]) if m.get("game_id") else None, kickoff_utc=kickoff)
         except InsufficientDataError as e:
             st.error(f"Sin partidos disponibles para {e.team_name}. La API no devolvió historial reciente de ese equipo.")
             st.stop()

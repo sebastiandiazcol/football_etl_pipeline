@@ -124,6 +124,50 @@ def player_rates(
     return out.reset_index(drop=True)
 
 
+# (columna de player_rates, tipo de la clave, umbral n, etiqueta) — umbrales = los que calcula player_rates
+PROP_MARKETS = (
+    ("p_goal", "goal", 1, "{name} marca"),
+    ("p_sot_1", "sot", 1, "{name}: 1+ tiros a puerta"),
+    ("p_sot_2", "sot", 2, "{name}: 2+ tiros a puerta"),
+    ("p_foul_1", "fouls", 1, "{name}: 1+ faltas"),
+    ("p_foul_2", "fouls", 2, "{name}: 2+ faltas"),
+    ("p_card", "card", 1, "{name} recibe tarjeta"),
+)
+PROP_MEDIA_MIN_APPS = 8
+PROP_COLUMNS = ["market_key", "family", "period", "label", "prob", "fair_odd", "variant", "p05", "p95", "ranked",
+                "tier"]
+
+
+def player_market_rows(players: pd.DataFrame) -> pd.DataFrame:
+    """Props de `player_rates` como filas de mercado `player.<tipo>.<nombre normalizado>.<n>` (familia jugadores).
+
+    Solo jugadores disponibles y probabilidades finitas; nivel Media con ≥ 8 apariciones, si no Baja. No entran al
+    ranking de señales (`ranked = False`) y no tienen banda (sin bootstrap).
+    """
+    from analysis.odds import normalize_player
+
+    if players is None or players.empty:
+        return pd.DataFrame(columns=PROP_COLUMNS)
+    rows = []
+    for r in players.to_dict("records"):
+        name = r.get("player_name")
+        norm = normalize_player(name) if isinstance(name, str) else ""
+        if not norm or not bool(r.get("available", True)):
+            continue
+        tier = "Media" if int(r.get("apps") or 0) >= PROP_MEDIA_MIN_APPS else "Baja"
+        for col, kind, n, label in PROP_MARKETS:
+            prob = pd.to_numeric(r.get(col), errors="coerce")
+            if prob is None or not np.isfinite(prob):
+                continue
+            prob = float(prob)
+            rows.append({"market_key": f"player.{kind}.{norm}.{n}", "family": "jugadores", "period": "FT",
+                         "label": label.format(name=name), "prob": prob,
+                         "fair_odd": float(min(1.0 / prob, 100.0)) if prob > 0 else None, "variant": "mezcla",
+                         "p05": float("nan"), "p95": float("nan"), "ranked": False, "tier": tier})
+    out = pd.DataFrame(rows, columns=PROP_COLUMNS)
+    return out.drop_duplicates("market_key", keep="first").reset_index(drop=True)
+
+
 def shot_category(outcome_name: Optional[str]) -> str:
     if not isinstance(outcome_name, str):
         return "Otro"

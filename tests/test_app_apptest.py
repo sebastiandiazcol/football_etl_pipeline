@@ -21,11 +21,21 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
     monkeypatch.setattr(strength, "fetch_team_results", lambda team_id, timeout=8.0: games)
     monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
     monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: fixture_json("game_4732607_scheduled.json"))
+    from analysis import odds
+
+    odds_calls = []
+
+    def fake_odds(home, away, start_utc, ops=("rsico", "betplay"), event_id=None, player_names=None, **kw):
+        odds_calls.append({"home": home, "away": away, "start": start_utc, "event_id": event_id})
+        return odds.OddsResult(odds.STATUS_NO_MATCH, candidates=[{"event_id": 5, "name": "A - B", "start": None, "score": 0.5}])
+
+    monkeypatch.setattr(odds, "get_odds", fake_odds)
 
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
     at.session_state["authenticated"] = True
     at.session_state["current_user"] = "tester"
     at.session_state["reprocess_checked"] = True
+    at.session_state["odds_event_id"] = 5  # elección manual del partido de la casa (la hace la pestaña de cuotas)
     at.session_state["selected_match"] = {
         "game_id": 4732607, "home_id": 154, "away_id": 131, "home_name": "Real Sociedad", "away_name": "Real Madrid",
         "competition": "LaLiga", "Hora": "13:00", "Estado": "Prog.", "Categoría": "Programado", "start_time": "2026-12-06T13:00:00-05:00",
@@ -38,6 +48,22 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
     assert "analysis_cache" in at.session_state
     html = " ".join(m.value for m in at.markdown)
     assert "class='mh'" in html and "Real Sociedad" in html and "Real Madrid" in html  # cabecera de partido
+    # barra lateral: interruptores nuevos y cuotas pedidas una vez, en UTC y con la elección manual
+    toggles = {t.label for t in at.sidebar.toggle}
+    assert {"Usar promedio de la liga", "Corregir ligas distintas", "Ajustar por árbitro",
+            "Buscar cuotas (Rushbet / BetPlay)"} <= toggles
+    assert "Árbitro (manual)" in {t.label for t in at.sidebar.text_input}
+    assert "Tarjetas por partido del árbitro" in {n.label for n in at.sidebar.number_input}
+    assert "Actualizar cuotas" in {b.label for b in at.sidebar.button}
+    assert len(odds_calls) == 1 and odds_calls[0]["event_id"] == 5
+    assert odds_calls[0]["start"].isoformat() == "2026-12-06T18:00:00+00:00"
+    result = at.session_state["analysis_cache"]["result"]
+    assert result.is_scheduled is True and result.competition_name == "Italia, Serie A"  # del detalle del partido
+    assert result.odds is not None and result.odds.status == "sin_partido"
+    # desactivar cuotas no vuelve a consultar las casas
+    next(t for t in at.sidebar.toggle if t.label == "Buscar cuotas (Rushbet / BetPlay)").set_value(False).run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert len(odds_calls) == 1 and at.session_state["analysis_cache"]["result"].odds is None
 
 
 def test_app_finished_match_excludes_itself_and_fails_honestly(fixture_json, fresh_dbs, monkeypatch):
@@ -53,6 +79,12 @@ def test_app_finished_match_excludes_itself_and_fails_honestly(fixture_json, fre
     monkeypatch.setattr(strength, "fetch_team_results", lambda team_id, timeout=8.0: games)
     monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
     monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: fixture_json("game_4750685_general.json"))
+    from analysis import odds
+
+    def no_odds(*a, **k):
+        raise AssertionError("un partido finalizado no pide cuotas")
+
+    monkeypatch.setattr(odds, "get_odds", no_odds)
 
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
     at.session_state["authenticated"] = True

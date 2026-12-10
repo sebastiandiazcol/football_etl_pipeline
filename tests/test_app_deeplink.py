@@ -19,6 +19,9 @@ def _patch_network(monkeypatch, fixture_json, detail):
     monkeypatch.setattr(strength, "fetch_team_results", lambda team_id, timeout=8.0: games)
     monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
     monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: detail)
+    from analysis import odds
+
+    monkeypatch.setattr(odds, "get_odds", lambda *a, **k: odds.OddsResult(odds.STATUS_NO_RESPONSE))  # sin red
 
 
 def test_deeplink_opens_analysis(fixture_json, fresh_dbs, monkeypatch):

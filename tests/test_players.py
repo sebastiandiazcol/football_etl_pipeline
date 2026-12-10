@@ -43,3 +43,32 @@ def test_zero_minutes_and_recent_absent():
 def test_unavailable_sorted_last():
     out = pl.player_rates(_df(), unavailable_ids={1})
     assert out.iloc[-1].player_name == "Vini" and out.iloc[-1].available is np.False_
+
+
+def test_player_market_rows_thresholds_and_tiers():
+    import numpy as np
+    import pandas as pd
+
+    from analysis.players import player_market_rows
+
+    players = pd.DataFrame({
+        "player_name": ["Iñaki Pérez", "Bajo Lesionado", "Sin Datos"],
+        "team_name": ["A", "A", "B"],
+        "apps": [9, 9, 1],
+        "available": [True, False, True],
+        "p_sot_1": [0.6, 0.6, np.nan], "p_sot_2": [0.2, 0.2, np.nan], "p_goal": [0.3, 0.3, np.nan],
+        "p_foul_1": [0.7, 0.7, np.nan], "p_foul_2": [0.3, 0.3, np.nan], "p_card": [0.15, 0.15, np.nan],
+    })
+    rows = player_market_rows(players)
+    assert set(rows["market_key"]) == {
+        "player.sot.inaki perez.1", "player.sot.inaki perez.2", "player.goal.inaki perez.1",
+        "player.fouls.inaki perez.1", "player.fouls.inaki perez.2", "player.card.inaki perez.1",
+    }
+    r = rows.set_index("market_key")
+    assert r.loc["player.sot.inaki perez.2", "prob"] == 0.2
+    assert (rows["family"] == "jugadores").all() and (rows["period"] == "FT").all()
+    assert (rows["tier"] == "Media").all() and (~rows["ranked"]).all() and (rows["variant"] == "mezcla").all()
+    assert rows["label"].str.contains("Iñaki Pérez").all()
+    few = players.assign(apps=[3, 3, 1])
+    assert (player_market_rows(few)["tier"] == "Baja").all()
+    assert player_market_rows(pd.DataFrame()).empty

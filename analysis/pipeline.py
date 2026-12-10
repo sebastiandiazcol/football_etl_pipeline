@@ -1,14 +1,14 @@
 # analysis/pipeline.py
 """Orquestador: de la capa Gold a un `AnalysisResult` listo para la UI y el dossier.
 
-Orden: muestras → eventos → flags de atípicos → pesos → fuerza de rivales → mercados +
-bootstrap + niveles → señales → combinadas → jugadores → tiros → advertencias.
-Sin Streamlit.
+Orden: muestras → eventos → flags de atípicos → pesos → fuerza de rivales → liga y árbitro → mercados +
+bootstrap + niveles → señales → combinadas → jugadores (+ filas de props) → cuotas → valor → registro →
+variables extra (H2H, splits, bajas, xG) → advertencias. Sin Streamlit; la red (cuotas, fuerza) es inyectable.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable, List, Optional
 
 import numpy as np
@@ -16,16 +16,24 @@ import pandas as pd
 
 from analysis import confidence as conf
 from analysis import context as ctx
+from analysis import extras as ex
+from analysis import league as lg
 from analysis import loaders
 from analysis import match_info as mi
+from analysis import odds as od
 from analysis import parlays as pl
 from analysis import players as plr
+from analysis import referee as rf
 from analysis import robust
 from analysis import strength as st
+from analysis import tracking as tr
+from analysis import value as val
 
 ProgressCb = Optional[Callable[[int, int, str], None]]
 STRENGTH_MIN_COVERAGE = 0.70
 SMALL_SAMPLE_N_EFF = 5.0
+RED_CARD_CLIP = (0.02, 0.6)
+MOVEMENT_COLUMNS = ["market_key", "house", "first_odd", "last_odd", "change_pct"]
 
 
 class InsufficientDataError(Exception):
@@ -44,6 +52,14 @@ class AnalysisSettings:
     bootstrap_b: int = 400
     exclude_match_id: Optional[int] = None
     before_date: Optional[datetime] = None  # análisis retrospectivo: solo partidos anteriores a esta fecha
+    use_league_prior: bool = True        # prior de goles de la liga del partido (si no, constantes globales)
+    adjust_cross_league: bool = True     # corrige λ cuando los equipos vienen de ligas de distinta fuerza
+    adjust_referee: bool = True          # escala tarjetas, faltas y roja por el perfil del árbitro
+    manual_referee: Optional[str] = None
+    manual_referee_cards: Optional[float] = None
+    fetch_odds: bool = True              # solo para partidos programados
+    odds_event_id: Optional[int] = None  # elección manual del partido en la casa
+    log_prediction: bool = True          # registro de predicciones (programado + match_id)
 
 
 @dataclass
@@ -80,6 +96,37 @@ class AnalysisResult:
     generated_at: datetime
     fixture_date: Optional[datetime] = None
     days_to_fixture: dict = field(default_factory=dict)
+    odds: Optional[od.OddsResult] = None
+    value: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=val.VALUE_COLUMNS))
+    blue_oceans: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=val.VALUE_COLUMNS))
+    league: dict = field(default_factory=dict)      # prior, prior_competition, home_league, away_league, cross, used
+    referee: dict = field(default_factory=dict)     # name, profile, reference, factors, applied
+    h2h: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=ex.H2H_COLUMNS))
+    splits: dict = field(default_factory=dict)          # {"home": DataFrame, "away": DataFrame}
+    absence_impact: dict = field(default_factory=dict)  # {"home": {...}, "away": {...}}
+    xg_performance: dict = field(default_factory=dict)  # {"home": {...}, "away": {...}}
+    odds_movement: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=MOVEMENT_COLUMNS))
+    competition_name: Optional[str] = None
+    is_scheduled: bool = False
+
+
+def kickoff_to_utc(value) -> Optional[datetime]:
+    """Inicio ISO de la API de estadísticas ("2026-12-06T06:30:00-05:00") -> datetime consciente en UTC.
+
+    Un texto sin zona horaria se toma como UTC (igual que `odds.match_event`). Vacío o inválido -> None.
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 # ----------------------------------------------------------------------------
@@ -137,8 +184,16 @@ def run_analysis(
     fixture_date: Optional[datetime] = None,
     strength_fetcher: Optional[Callable[[int], list]] = None,
     progress_cb: ProgressCb = None,
+    odds_fetcher: Optional[Callable[..., od.OddsResult]] = None,
+    competition_name: Optional[str] = None,
+    is_scheduled: bool = False,
+    match_id: Optional[int] = None,
+    kickoff_utc: Optional[datetime] = None,
 ) -> AnalysisResult:
-    total_steps = 7
+    """`odds_fetcher(home, away, start_utc, event_id=..., player_names=...)` (por defecto `odds.get_odds`) solo se
+    llama con `settings.fetch_odds` y partido programado. `kickoff_utc` es el inicio en UTC para emparejar con la
+    casa; si falta se toma del detalle del partido (`game_json`)."""
+    total_steps = 8
 
     def step(i: int, text: str) -> None:
         if progress_cb:
@@ -157,6 +212,7 @@ def run_analysis(
 
     match_ids = sorted(set(home_raw["match_id"].astype(int)) | set(away_raw["match_id"].astype(int)))
     events = loaders.load_events(match_ids)
+    match_info = mi.parse_match_info(game_json) if game_json else None
 
     step(2, "Detectando atípicos y calculando pesos")
     home_sample, w_home = _prepare_team(home_raw, events, True, settings)
@@ -177,14 +233,35 @@ def run_analysis(
         coverage = min(st.strength_coverage(home_sample, w_home["w"]), st.strength_coverage(away_sample, w_away["w"]))
         strength_used = coverage >= STRENGTH_MIN_COVERAGE
 
-    step(4, "Calculando mercados e intervalos")
-    msettings = conf.MarketSettings(rho=settings.rho, adjusted=strength_used, half_life=settings.half_life, outlier_mode=settings.outlier_mode)
+    step(4, "Liga y árbitro")
+    league = _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings)
+    cross = league["cross"]
+    priors = lg.period_priors(league["prior"]) if settings.use_league_prior else None
+    lam_factors = ((cross["factor_home"], cross["factor_away"])
+                   if settings.adjust_cross_league and cross["applied"] else (1.0, 1.0))
+    tier_cap = "Media" if cross["differs"] else None
+    referee = _referee_block(settings, match_info, competition_name or league["home_league"])
+    factors = referee["factors"]
+    mean_factors = {"cards": factors["cards"], "fouls": factors["fouls"]} if settings.adjust_referee else None
+
+    step(5, "Calculando mercados e intervalos")
+    msettings = conf.MarketSettings(rho=settings.rho, adjusted=strength_used, half_life=settings.half_life,
+                                    outlier_mode=settings.outlier_mode, priors=priors, lam_factors=lam_factors,
+                                    mean_factors=mean_factors, tier_cap=tier_cap)
     markets, aux = conf.compute_all_markets(home_sample, away_sample, w_home, w_away, msettings, home_name=home_name, away_name=away_name)
+    if settings.adjust_referee and aux.get("red_card") is not None and factors["reds"] != 1.0:
+        red = float(np.clip(aux["red_card"] * factors["reds"], *RED_CARD_CLIP))
+        aux["red_card"] = red
+        markets.loc[markets["market_key"] == "count.red_card.yes", "prob"] = red
+        markets.loc[markets["market_key"] == "count.red_card.no", "prob"] = 1.0 - red
+        for key in ("count.red_card.yes", "count.red_card.no"):
+            sel = markets["market_key"] == key
+            markets.loc[sel, "fair_odd"] = markets.loc[sel, "prob"].map(conf.fair_odd)
     boot = conf.bootstrap_markets(home_sample, away_sample, w_home, w_away, msettings, B=settings.bootstrap_b, home_name=home_name, away_name=away_name)
     n_eff_home, n_eff_away = float(w_home["w"].sum()), float(w_away["w"].sum())
     kish_home, kish_away = conf.kish_n(w_home["w"]), conf.kish_n(w_away["w"])
     markets_all = markets
-    markets = conf.attach_confidence(markets_all, boot, kish_home, kish_away)
+    markets = conf.attach_confidence(markets_all, boot, kish_home, kish_away, tier_cap=tier_cap)
     # Conservar las otras variantes (goles, xG, observado) para el "acuerdo entre modelos" en app y dossier.
     others = markets_all[markets_all["variant"] != "mezcla"].copy()
     if not others.empty:
@@ -192,13 +269,12 @@ def run_analysis(
         markets = pd.concat([markets, others], ignore_index=True, sort=False)
     signals = conf.rank_signals(markets)
 
-    step(5, "Armando combinadas")
+    step(6, "Armando combinadas")
     non_goal = markets[~markets["market_key"].str.split(".").str[0].isin(pl.GOAL_PERIODS)]
     count_probs = dict(zip(non_goal["market_key"], non_goal["prob"]))
     parlays = pl.build_presets(signals, aux["mats"], count_probs)
 
-    step(6, "Jugadores, tiros y bajas")
-    match_info = mi.parse_match_info(game_json) if game_json else None
+    step(7, "Jugadores, tiros y bajas")
     unavailable = mi.unavailable_player_ids(match_info) if match_info else set()
     probable = mi.probable_starter_ids(match_info) if match_info else set()
     referee_history = loaders.load_referee_history(match_info["referee"]) if match_info and match_info.get("referee") else None
@@ -207,12 +283,55 @@ def run_analysis(
     if not players_raw.empty:
         players_raw = players_raw[players_raw["match_id"].isin(match_ids)]
     players = plr.player_rates(players_raw, settings.half_life, unavailable, probable)
+    prop_rows = plr.player_market_rows(players)
+    if not prop_rows.empty:
+        markets = pd.concat([markets, prop_rows], ignore_index=True, sort=False)
     shots = loaders.load_shots([home_id, away_id])
     if not shots.empty:
         shots = plr.shots_for_map(shots[shots["match_id"].isin(match_ids)])
 
-    step(7, "Advertencias")
+    step(8, "Cuotas, valor y advertencias")
     warnings: List[str] = []
+    odds_result: Optional[od.OddsResult] = None
+    if settings.fetch_odds and is_scheduled:
+        kickoff = kickoff_utc if kickoff_utc is not None else kickoff_to_utc((match_info or {}).get("start_time"))
+        player_names = players.loc[players["available"], "player_name"].dropna().astype(str).tolist() if not players.empty else []
+        fetcher = odds_fetcher or od.get_odds
+        try:
+            odds_result = fetcher(home_name, away_name, kickoff, event_id=settings.odds_event_id, player_names=player_names)
+        except Exception:  # noqa: BLE001 - la red nunca rompe el análisis
+            odds_result = None
+            warnings.append("Cuotas: error al consultar Rushbet / BetPlay; el análisis sigue sin cuotas")
+        else:
+            if odds_result is None:
+                warnings.append("Cuotas: las casas no devolvieron información; el análisis sigue sin cuotas")
+            elif odds_result.status == od.STATUS_NO_MATCH:
+                warnings.append("Cuotas: no se encontró el partido en Rushbet / BetPlay (se puede elegir a mano en la pestaña de cuotas)")
+            elif odds_result.status != od.STATUS_OK:
+                warnings.append("Cuotas: Rushbet / BetPlay no respondieron; el análisis sigue sin cuotas")
+    has_odds = odds_result is not None and odds_result.status == od.STATUS_OK
+    value = val.value_table(markets, odds_result.odds) if has_odds else pd.DataFrame(columns=val.VALUE_COLUMNS)
+    blue = val.blue_oceans(value)
+    if not value.empty and value["approx"].any():
+        warnings.append("Tarjetas: la casa cuenta tarjetas (la roja suele valer 2) y el modelo cuenta amarillas; "
+                        "la comparación es aproximada y nunca se marca como valor firme")
+
+    movement = pd.DataFrame(columns=MOVEMENT_COLUMNS)
+    if settings.log_prediction and is_scheduled and match_id is not None:
+        try:
+            tr.log_predictions(int(match_id), fixture_date, home_name, away_name, markets, value, True)
+            if has_odds:
+                tr.log_odds_snapshot(int(match_id), odds_result.odds)
+            movement = tr.odds_movement(int(match_id))
+        except Exception:  # noqa: BLE001 - el registro nunca rompe el análisis
+            warnings.append("No se pudo guardar el registro de predicciones de este partido")
+
+    h2h = ex.head_to_head(home_id, away_id, before_date=before)
+    splits = {"home": ex.splits(home_sample, w_home["w"]), "away": ex.splits(away_sample, w_away["w"])}
+    absence = {"home": ex.absence_impact(players_raw, unavailable, home_id),
+               "away": ex.absence_impact(players_raw, unavailable, away_id)}
+    xg_perf = {"home": ex.xg_performance(home_sample), "away": ex.xg_performance(away_sample)}
+
     for name, sample in ((home_name, home_sample), (away_name, away_sample)):
         if len(sample) < settings.n_matches:
             warnings.append(f"Muestra de {name}: {len(sample)} de {settings.n_matches} partidos")
@@ -226,6 +345,11 @@ def run_analysis(
             warnings.append(f"Sin datos de fuerza para {missing_opps} rivales")
         if not strength_used:
             warnings.append(f"Ajuste por fuerza del rival no aplicado (cobertura {coverage:.0%}, mínimo 70%)")
+    warnings += _league_warnings(league, settings)
+    if settings.adjust_referee and factors["source"] != "sin datos":
+        warnings.append(
+            f"Árbitro {referee['name'] or 'manual'}: tarjetas ×{factors['cards']:.2f}, faltas ×{factors['fouls']:.2f}, "
+            f"expulsión ×{factors['reds']:.2f} ({factors['source']}, n = {factors['n']})")
     if match_info is None or not match_info.get("has_lineups"):
         warnings.append("Sin información de bajas ni alineación probable")
     stats_missing_n = int((pd.to_numeric(home_sample.get("stats_missing", 0), errors="coerce").fillna(0) == 1).sum()
@@ -263,4 +387,63 @@ def run_analysis(
         generated_at=datetime.now(),
         fixture_date=fixture_date,
         days_to_fixture=days,
+        odds=odds_result,
+        value=value,
+        blue_oceans=blue,
+        league=league,
+        referee=referee,
+        h2h=h2h,
+        splits=splits,
+        absence_impact=absence,
+        xg_performance=xg_perf,
+        odds_movement=movement,
+        competition_name=competition_name,
+        is_scheduled=bool(is_scheduled),
     )
+
+
+# ----------------------------------------------------------------------------
+# Liga y árbitro
+# ----------------------------------------------------------------------------
+def _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings) -> dict:
+    """Prior de la competición del partido (o de la liga dominante del local) y comparación entre ligas."""
+    home_league = lg.dominant_league(home_sample, w_home["w"])
+    away_league = lg.dominant_league(away_sample, w_away["w"])
+    prior_competition = competition_name or home_league
+    return {
+        "prior": lg.league_prior(prior_competition),
+        "prior_competition": prior_competition,
+        "home_league": home_league,
+        "away_league": away_league,
+        "cross": lg.cross_league(home_league, away_league),
+        "used": bool(settings.use_league_prior),
+    }
+
+
+def _referee_block(settings: AnalysisSettings, match_info: Optional[dict], competition_name: Optional[str]) -> dict:
+    name = (settings.manual_referee or "").strip() or (match_info or {}).get("referee")
+    profile = rf.referee_profile(name)
+    reference = rf.reference_means(competition_name)
+    factors = rf.referee_factors(profile, reference, settings.manual_referee_cards)
+    return {"name": name, "profile": profile, "reference": reference, "factors": factors,
+            "applied": bool(settings.adjust_referee)}
+
+
+def _league_warnings(league: dict, settings: AnalysisSettings) -> List[str]:
+    out: List[str] = []
+    prior, cross = league["prior"], league["cross"]
+    if settings.use_league_prior and prior.get("source") == "por defecto":
+        comp = league.get("prior_competition") or "sin competición"
+        out.append(f"Promedio de goles de la liga no reconocido ({comp}): se usa el prior por defecto "
+                   f"({prior['home']:.2f} local / {prior['away']:.2f} visitante)")
+    if cross["differs"]:
+        leagues = f"{league['home_league'] or 'desconocida'} y {league['away_league'] or 'desconocida'}"
+        if cross["applied"] and settings.adjust_cross_league:
+            detail = (f"goles corregidos (local ×{cross['factor_home']:.2f}, visitante ×{cross['factor_away']:.2f}); "
+                      "córners, tarjetas y demás conteos sin corregir")
+        elif cross["applied"]:
+            detail = "corrección desactivada en los ajustes"
+        else:
+            detail = cross.get("note") or "sin corrección"
+        out.append(f"Equipos de ligas distintas ({leagues}): {detail}. Confianza de los mercados de goles limitada a Media")
+    return out

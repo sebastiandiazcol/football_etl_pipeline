@@ -188,13 +188,18 @@ def _is_int_line(line: Optional[float]) -> bool:
     return line is not None and abs(line - round(line)) < 1e-9
 
 
+def normalize_player(name: str) -> str:
+    """Nombre de jugador para las claves `player.<tipo>.<nombre>.<n>`: minúsculas, sin tildes ni signos."""
+    return " ".join(_tokens(name))
+
+
 def _match_player(participant: Optional[str], player_names: Optional[list]) -> Optional[str]:
-    target = " ".join(_tokens(participant or ""))
+    target = normalize_player(participant or "")
     if not target or not player_names:
         return None
     best, best_sim = None, 0.0
     for name in player_names:
-        norm = " ".join(_tokens(name))
+        norm = normalize_player(name)
         sim = SequenceMatcher(None, target, norm).ratio() if norm else 0.0
         if sim > best_sim:
             best, best_sim = norm, sim
