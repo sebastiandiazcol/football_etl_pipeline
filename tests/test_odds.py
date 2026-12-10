@@ -1,0 +1,201 @@
+import json
+import math
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from analysis import odds
+
+FIX = Path(__file__).parent / "fixtures"
+KICKOFF = datetime(2026, 12, 10, 20, 0, tzinfo=timezone.utc)
+
+
+def _load(name):
+    with open(FIX / name, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+@pytest.fixture(scope="module")
+def event_json():
+    return _load("kambi_event_1028946550.json")
+
+
+@pytest.fixture(scope="module")
+def listview():
+    return _load("kambi_listview_rsico.json")
+
+
+@pytest.fixture(scope="module")
+def events(listview, event_json):
+    # La lista real guardada no incluye el partido del evento guardado: se añade para poder emparejarlo.
+    return [item["event"] for item in listview["events"]] + [event_json["events"][0]]
+
+
+@pytest.fixture(scope="module")
+def parsed(event_json):
+    return odds.parse_offers(event_json["betOffers"], "Bayer Leverkusen", "Beşiktaş", "Rushbet")
+
+
+def _keys(df):
+    return set(df.loc[df["mapped"], "market_key"])
+
+
+def test_parse_real_event_core_markets(parsed):
+    keys = _keys(parsed)
+    for k in ("ft.1x2.1", "ft.1x2.X", "ft.1x2.2", "ft.btts.yes", "ft.dc.1X", "ft.dnb.1", "htft.goal_both_halves.yes",
+              "ft.win_to_nil.home", "ft.win_to_nil.away", "count.cards_total.4.5.over", "count.red_card.yes",
+              "ht.1x2.1", "2h.1x2.2", "count.corners_1x2.1", "count.sot_1x2.1", "count.cards_1x2.2",
+              "htft.ht_ft.1/1", "htft.ht_ft.2/2"):
+        assert k in keys, k
+    for prefix in ("ft.ou.", "ht.ou.", "2h.ou.", "ft.home_totals.", "ft.ah.", "ft.h3w.", "count.corners_total.",
+                   "count.corners_home.", "count.corners_total_ht.", "count.fouls_total.", "count.sot_total.",
+                   "count.shots_total."):
+        assert any(k.startswith(prefix) for k in keys), prefix
+    assert len({k for k in keys if k.startswith("ft.ou.") and k.endswith(".over")}) >= 5
+    cards = parsed[parsed["market_key"] == "count.cards_total.4.5.over"].iloc[0]
+    assert cards["odd"] == pytest.approx(2.15) and bool(cards["approx"])
+    assert not parsed.loc[parsed["market_key"] == "ft.1x2.1", "approx"].any()
+    assert (parsed.loc[parsed["mapped"], "odd"] > 1.0).all()
+    assert (parsed["house"] == "Rushbet").all() and list(parsed.columns) == odds.ODDS_COLUMNS
+
+
+def test_mapped_key_values(parsed):
+    row = parsed[parsed["market_key"] == "ft.1x2.1"].iloc[0]
+    assert row["odd"] == pytest.approx(1.42)
+    ah = parsed[parsed["market_key"].fillna("").str.startswith("ft.ah.")]
+    assert {"ft.ah.-1.home", "ft.ah.-1.5.home", "ft.ah.0.5.away"} <= set(ah["market_key"])  # entera y .5
+    assert not ah["market_key"].str.contains(r"\.(?:25|75)\.").any()  # las de cuarto de línea no se mapean
+    assert (parsed.loc[~parsed["mapped"], "criterion"].str.contains(r"Asiático.*\| Bayer Leverkusen \| -1.25")).any()
+    h3w = parsed[parsed["market_key"].fillna("").str.startswith("ft.h3w.")]
+    assert "ft.h3w.-2.1" in set(h3w["market_key"])
+
+
+def test_unmapped_kept(parsed):
+    unmapped = parsed[~parsed["mapped"]]
+    assert len(unmapped) > 50
+    assert unmapped["market_key"].isna().all() and (unmapped["criterion"].str.len() > 0).all()
+    # Ningún mercado por intervalos queda mapeado
+    mapped_crit = parsed.loc[parsed["mapped"], "criterion"]
+    assert not mapped_crit.str.contains(r"\d:\d\d-\d").any()
+    assert unmapped["criterion"].str.contains(r"0:00-14:59").any()
+    # El cuarto de línea del hándicap asiático se conserva sin mapear
+    assert unmapped["criterion"].str.contains("siático").any()
+
+
+def test_devig_sums_to_one(parsed):
+    full = parsed.dropna(subset=["fair_market"])
+    assert len(full) > 100
+    # Doble oportunidad paga con 2 de 3 resultados: sus probabilidades justas suman 2; el resto suma 1
+    expected = full.groupby(["house", "offer_id"])["market_key"].first().fillna("").str.contains(r"\.dc\.").map(
+        {True: 2.0, False: 1.0})
+    sums = full.groupby(["house", "offer_id"])["fair_market"].sum()
+    assert ((sums - expected).abs() < 1e-9).all() and (expected == 2.0).any()
+    assert (full.loc[full["mapped"], "overround"] > 0).all()
+    assert ((full["implied"] - 1 / full["odd"]).abs() < 1e-12).all()
+    one_sided = parsed[parsed.groupby(["house", "offer_id"])["odd"].transform("size") == 1]
+    assert one_sided["fair_market"].isna().all() and one_sided["implied"].notna().all()
+
+
+def test_suspended_outcome_dropped(parsed):
+    goals = parsed[(parsed["criterion"].str.startswith("Total de goles de Bayer Leverkusen"))
+                   & (parsed["line"] == 5.5)]
+    assert list(goals["market_key"]) == ["ft.home_totals.5.5.over"]
+    assert math.isnan(goals.iloc[0]["fair_market"])
+    assert goals.iloc[0]["odd"] == pytest.approx(12.5)
+    assert (parsed["status"] == "OPEN").all()
+
+
+def test_player_markets_need_name_match(event_json):
+    names = ["Patrik Schick", "Nathan Tella"]
+    df = odds.parse_offers(event_json["betOffers"], "Bayer Leverkusen", "Beşiktaş", "Rushbet", player_names=names)
+    keys = _keys(df)
+    assert "player.goal.patrik schick.1" in keys
+    assert "player.goal.nathan tella.1" in keys
+    players = {k.split(".")[2] for k in keys if k.startswith("player.")}
+    assert players == {"patrik schick", "nathan tella"}
+    without = odds.parse_offers(event_json["betOffers"], "Bayer Leverkusen", "Beşiktaş", "Rushbet")
+    assert not any(k.startswith("player.") for k in _keys(without))
+
+
+def test_match_event_accents_and_suffixes(events):
+    ev, score, cands = odds.match_event(events, "Bayer 04 Leverkusen", "Besiktas JK", KICKOFF)
+    assert ev["id"] == 1028946550 and score >= 0.72 and cands[0]["event_id"] == 1028946550
+    ev, _, _ = odds.match_event(events, "Mjallby", "Pafos FC", KICKOFF)
+    assert ev["id"] == 1029243121
+
+
+def test_match_rejects_other_day_and_low_similarity(events):
+    ev, score, cands = odds.match_event(events, "Bayer 04 Leverkusen", "Besiktas JK",
+                                        datetime(2026, 12, 12, 20, 0, tzinfo=timezone.utc))
+    assert ev is None and cands == []
+    ev, _, cands = odds.match_event(events, "Real Madrid", "Getafe", KICKOFF)
+    assert ev is None and 0 < len(cands) <= 8
+    assert set(cands[0]) == {"event_id", "name", "start", "score"}
+
+
+def test_match_skips_started_events(events):
+    # Getafe - Inter Club d'Escaldes está STARTED en la lista real
+    ev, _, _ = odds.match_event(events, "Getafe", "Inter Club d'Escaldes", KICKOFF)
+    assert ev is None
+
+
+def test_match_without_start_needs_strong_similarity(events):
+    ev, _, _ = odds.match_event(events, "Bayer Leverkusen", "Besiktas", None)
+    assert ev["id"] == 1028946550
+    ev, _, cands = odds.match_event(events, "Bayer Leverkusen", "Basel", None)
+    assert ev is None and cands
+
+
+def test_match_does_not_pick_lookalike():
+    def ev(i, name, h, a):
+        return {"id": i, "name": name, "homeName": h, "awayName": a, "start": "2026-12-10T20:00:00Z",
+                "state": "NOT_STARTED"}
+
+    events = [ev(1, "Barcelona (F) - Madrid CFF", "Barcelona (F)", "Madrid CFF"),
+              ev(2, "Barcelona U19 - Madrid U19", "Barcelona U19", "Madrid U19")]
+    found, _, _ = odds.match_event(events, "Barcelona", "Real Madrid", KICKOFF)
+    assert found is None
+
+
+def test_normalize_team():
+    assert odds.normalize_team("Beşiktaş JK") == odds.normalize_team("Besiktas")
+    assert odds.normalize_team("AC Milan") == "milan"
+
+
+def test_get_odds_network_failure():
+    res = odds.get_odds("A", "B", KICKOFF, list_fetcher=lambda op: [], offers_fetcher=lambda op, i: [])
+    assert res.status == "sin_respuesta" and res.odds.empty and list(res.odds.columns) == odds.ODDS_COLUMNS
+
+    def boom(*a, **k):
+        raise RuntimeError("red caída")
+
+    res = odds.get_odds("A", "B", KICKOFF, list_fetcher=boom, offers_fetcher=boom)
+    assert res.status == "sin_respuesta" and res.odds.empty and res.event_id is None
+
+
+def test_get_odds_no_match(events):
+    res = odds.get_odds("Real Madrid", "Getafe", KICKOFF, list_fetcher=lambda op: events,
+                        offers_fetcher=lambda op, i: [])
+    assert res.status == "sin_partido" and res.odds.empty and res.candidates
+
+
+def test_get_odds_ok_two_houses(events, event_json):
+    res = odds.get_odds("Bayer Leverkusen", "Beşiktaş", KICKOFF, list_fetcher=lambda op: events,
+                        offers_fetcher=lambda op, i: event_json["betOffers"])
+    assert res.status == "ok" and res.event_id == 1028946550 and res.fetched_at is not None
+    assert set(res.odds["house"]) == {"Rushbet", "BetPlay"}
+    assert res.event_name == "Bayer Leverkusen - Beşiktaş" and res.match_score >= 0.72
+
+
+def test_get_odds_manual_event_id_forces_choice(events, event_json):
+    seen = []
+
+    def offers(op, event_id):
+        seen.append((op, event_id))
+        return event_json["betOffers"]
+
+    res = odds.get_odds("Otro", "Equipo", KICKOFF, event_id=1028946550, ops=("rsico",),
+                        list_fetcher=lambda op: events, offers_fetcher=offers)
+    assert res.status == "ok" and seen == [("rsico", 1028946550)] and set(res.odds["house"]) == {"Rushbet"}
