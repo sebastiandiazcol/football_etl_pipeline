@@ -36,7 +36,9 @@ def test_value_flags():
     ])
     t = V.value_table(markets, odds).set_index("market_key")
     assert list(V.value_table(markets, odds).columns) == V.VALUE_COLUMNS
-    assert t.loc["ft.1x2.1", "flag"] == "Valor firme"
+    # 12 puntos sobre el mercado en el 1X2: la guardia de mercado deja la fila en Valor posible
+    assert t.loc["ft.1x2.1", "flag"] == "Valor posible"
+    assert V.value_guard(V.value_table(markets, odds))["result"]["gap"] > V.GAP_LIMIT
     assert abs(t.loc["ft.1x2.1", "ev"] - 0.20) < 1e-9 and abs(t.loc["ft.1x2.1", "ev_low"] - 0.10) < 1e-9
     assert abs(t.loc["ft.1x2.1", "edge"] - 0.12) < 1e-9
     assert t.loc["ft.1x2.2", "flag"] == "Valor posible"
@@ -53,7 +55,8 @@ def test_nan_p05_never_firm_and_missing_columns_tolerated():
     assert V.value_table(markets, odds).iloc[0]["flag"] != "Valor firme"
     bare = markets.drop(columns=["p05", "tier"])
     r = V.value_table(bare, odds).iloc[0]
-    assert r["flag"] == "Sin valor" and np.isnan(r["p05"]) and r["tier"] == "Baja"
+    # sin intervalo y con ventaja aparente: "Sin intervalo", no "Sin valor"
+    assert r["flag"] == "Sin intervalo" and np.isnan(r["p05"]) and r["tier"] == "Baja"
 
 
 def test_tied_best_odd_deterministic_and_duplicates_collapse():
@@ -111,8 +114,8 @@ def test_blue_oceans_only_niche():
                   {"market_key": "count.shots_total.20.5.over", "odd": 2.0, "fair_market": .55}])
     t = V.value_table(markets, odds)
     b = V.blue_oceans(t)
-    assert list(b["market_key"]) == ["count.corners_total.8.5.over", "count.corners_total.9.5.over",
-                                     "count.shots_total.20.5.over"]
+    # 8.5 y 9.5 son la misma opinión (más córners): solo la líder; los remates sin intervalo no son valor
+    assert list(b["market_key"]) == ["count.corners_total.8.5.over"]
     assert set(b["flag"]) <= {"Valor firme", "Valor posible"}
     assert len(V.blue_oceans(t, top=1)) == 1
 
@@ -130,3 +133,180 @@ def test_player_keys_family():
     odds = _odds([{"market_key": "player.goal.messi.1", "odd": 3.0, "fair_market": .3}])
     r = V.value_table(markets, odds).iloc[0]
     assert r["family"] == "jugadores" and r["niche"]
+
+
+# ----------------------------------------------------------------------------- fix wave: opiniones, guardia, banderas
+
+def _elche_markets():
+    """Una sola opinión (Elche mejor que el mercado) repartida en muchas filas, más filas de otras opiniones."""
+    return _markets([
+        {"market_key": "ft.1x2.1", "label": "Gana Elche", "prob": .45, "p05": .40},
+        {"market_key": "ft.1x2.2", "label": "Gana Sevilla", "prob": .28, "p05": .22},
+        {"market_key": "ft.dnb.1", "label": "Elche (empate anula)", "prob": .62, "p05": .56},
+        {"market_key": "ft.ah.-0.5.home", "label": "Elche hándicap -0.5", "prob": .45, "p05": .40, "family": "handicap"},
+        {"market_key": "2h.1x2.1", "label": "2T: Gana Elche", "prob": .40, "p05": .35, "family": "mitades", "period": "2T"},
+        {"market_key": "ft.home_totals.1.5.over", "label": "Elche más de 1.5 goles", "prob": .50, "p05": .45, "family": "equipo"},
+        {"market_key": "ft.away_totals.0.5.under", "label": "Sevilla menos de 0.5 goles", "prob": .35, "p05": .30, "family": "equipo"},
+        {"market_key": "ft.ou.2.5.over", "label": "Más de 2.5 goles", "prob": .52, "p05": .47, "family": "goles"},
+        {"market_key": "ft.btts.no", "label": "Ambos marcan: no", "prob": .50, "p05": .44, "family": "goles"},
+        {"market_key": "count.corners_total.9.5.over", "label": "Córners totales más de 9.5", "prob": .55, "p05": .50, "family": "corners"},
+        {"market_key": "count.corners_home_ht.2.5.under", "label": "1T: Córners de Elche menos de 2.5", "prob": .55, "p05": .50,
+         "family": "corners", "period": "1T"},
+        {"market_key": "count.cards_1x2.2", "label": "Más tarjetas: Sevilla", "prob": .45, "p05": .40, "family": "tarjetas"},
+        {"market_key": "htft.ht_ft.X/1", "label": "Descanso Empate / Final Elche", "prob": .15, "family": "mitades"},
+        {"market_key": "htft.goal_both_halves.no", "label": "Gol en ambas mitades: no", "prob": .40, "family": "mitades"},
+        {"market_key": "player.sot.juan_perez.1", "label": "Juan Pérez: 1+ tiros a puerta", "prob": .5, "family": "jugadores"},
+    ])
+
+
+def _elche_odds():
+    return _odds([
+        {"market_key": "ft.1x2.1", "odd": 2.80, "fair_market": .34},
+        {"market_key": "ft.1x2.2", "odd": 2.60, "fair_market": .37},
+        {"market_key": "ft.dnb.1", "odd": 2.00, "fair_market": .48},
+        {"market_key": "ft.ah.-0.5.home", "odd": 2.80, "fair_market": .34},
+        {"market_key": "2h.1x2.1", "odd": 3.40, "fair_market": .28},
+        {"market_key": "ft.home_totals.1.5.over", "odd": 2.40, "fair_market": .40},
+        {"market_key": "ft.away_totals.0.5.under", "odd": 3.50, "fair_market": .27},
+        {"market_key": "ft.ou.2.5.over", "odd": 2.05, "fair_market": .47},
+        {"market_key": "ft.btts.no", "odd": 2.10, "fair_market": .46},
+        {"market_key": "count.corners_total.9.5.over", "odd": 2.10, "fair_market": .46},
+        {"market_key": "count.corners_home_ht.2.5.under", "odd": 2.00, "fair_market": .48},
+        {"market_key": "count.cards_1x2.2", "odd": 2.60, "fair_market": .37},
+        {"market_key": "htft.ht_ft.X/1", "odd": 8.00, "fair_market": .12},
+        {"market_key": "htft.goal_both_halves.no", "odd": 3.00, "fair_market": .30},
+        {"market_key": "player.sot.juan_perez.1", "odd": 2.30, "fair_market": .42},
+    ])
+
+
+def test_opinion_labels():
+    t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla").set_index("market_key")
+    op = t["opinion"]
+    for k in ("ft.1x2.1", "ft.dnb.1", "ft.ah.-0.5.home", "2h.1x2.1", "ft.home_totals.1.5.over",
+              "ft.away_totals.0.5.under", "htft.ht_ft.X/1"):
+        assert op[k] == "A favor de Elche", k
+    assert op["ft.1x2.2"] == "A favor de Sevilla"
+    assert op["ft.ou.2.5.over"] == "Más goles" and op["ft.btts.no"] == "Menos goles"
+    assert op["htft.goal_both_halves.no"] == "Menos goles"
+    assert op["count.corners_total.9.5.over"] == "Más córners"
+    assert op["count.corners_home_ht.2.5.under"] == "Menos córners: Elche"
+    assert op["count.cards_1x2.2"] == "Más tarjetas: Sevilla"
+    assert op["player.sot.juan_perez.1"] == "Juan Pérez: tiros a puerta"
+
+
+def test_team_names_inferred_from_labels():
+    t = V.value_table(_elche_markets(), _elche_odds()).set_index("market_key")
+    assert t.loc["ft.dnb.1", "opinion"] == "A favor de Elche"
+    assert t.loc["ft.1x2.2", "opinion"] == "A favor de Sevilla"
+
+
+def test_one_stake_per_opinion_and_lead():
+    t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla")
+    flagged = t[t["flag"].isin(["Valor firme", "Valor posible"])]
+    leads = t[t["opinion_lead"]]
+    assert leads["opinion"].is_unique
+    assert set(leads["opinion"]) == set(flagged["opinion"])
+    assert (t.loc[~t["opinion_lead"], "stake_quarter_kelly"] == 0).all()
+    assert (t.loc[t["opinion_lead"], "stake_quarter_kelly"] > 0).all()
+    elche = t[(t["opinion"] == "A favor de Elche") & t["flag"].isin(["Valor firme", "Valor posible"])]
+    assert len(elche) > 3
+    lead = elche[elche["opinion_lead"]].iloc[0]
+    assert lead["ev_low"] == elche["ev_low"].max()
+    assert t["stake_quarter_kelly"].sum() <= V.MAX_TOTAL_STAKE + 1e-12
+
+
+def test_total_stake_capped_proportionally():
+    rows, odds = [], []
+    for i, fam in enumerate(["corners", "tiros", "faltas", "tarjetas", "goles"]):
+        key = {"corners": "count.corners_total.9.5.over", "tiros": "count.sot_total.8.5.over",
+               "faltas": "count.fouls_total.22.5.over", "tarjetas": "count.cards_total.4.5.under",
+               "goles": "ft.ou.2.5.over"}[fam]
+        rows.append({"market_key": key, "prob": .62, "p05": .58, "family": fam})
+        odds.append({"market_key": key, "odd": 2.10, "fair_market": .55})
+    t = V.value_table(_markets(rows), _odds(odds))
+    raw = t["kelly_quarter"][t["opinion_lead"]].sum()
+    assert raw > V.MAX_TOTAL_STAKE
+    assert abs(t["stake_quarter_kelly"].sum() - V.MAX_TOTAL_STAKE) < 1e-9
+    ratio = t.loc[t["opinion_lead"], "stake_quarter_kelly"] / t.loc[t["opinion_lead"], "kelly_quarter"]
+    assert np.allclose(ratio, ratio.iloc[0])
+
+
+def test_market_gap_guard_caps_result_rows():
+    t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla")
+    g = V.value_guard(t)
+    assert g["result"] is not None and g["result"]["team"] == "Elche"
+    assert abs(g["result"]["gap"] - 0.11) < 1e-9
+    assert any(w.startswith("El modelo ve a Elche 11 puntos por encima del mercado en el resultado") for w in g["warnings"])
+    capped = t["family"].isin(["resultado", "handicap", "equipo"]) | (
+        (t["family"] == "mitades") & ~t["opinion"].isin(["Más goles", "Menos goles"]))
+    assert not (t.loc[capped, "flag"] == "Valor firme").any()
+    assert (t.loc[capped, "flag"] == "Valor posible").any()
+    # la guardia de goles no salta: 2.5 a +5 puntos
+    assert g["total"] is None
+    assert (t.set_index("market_key").loc["count.corners_total.9.5.over", "flag"]) == "Valor firme"
+
+
+def test_goal_guard_caps_goal_rows():
+    markets = _markets([
+        {"market_key": "ft.ou.2.5.over", "prob": .62, "p05": .58, "family": "goles"},
+        {"market_key": "ft.btts.yes", "prob": .62, "p05": .58, "family": "goles"},
+    ])
+    odds = _odds([{"market_key": "ft.ou.2.5.over", "odd": 2.10, "fair_market": .52},
+                  {"market_key": "ft.btts.yes", "odd": 2.10, "fair_market": .55}])
+    t = V.value_table(markets, odds)
+    g = V.value_guard(t)
+    assert g["total"] is not None and g["result"] is None
+    assert len(g["warnings"]) == 1 and "2.5" in g["warnings"][0]
+    assert set(t["flag"]) == {"Valor posible"}
+
+
+def test_guard_absent_without_reference_odds():
+    g = V.value_guard(V.value_table(_markets([{"market_key": "ft.btts.yes", "prob": .6, "p05": .55, "family": "goles"}]),
+                                    _odds([{"market_key": "ft.btts.yes", "odd": 2.0, "fair_market": .5}])))
+    assert g == {"result": None, "total": None, "warnings": []}
+    assert V.value_guard(V.value_table(None, None))["warnings"] == []
+
+
+def test_revisar_relative_logit():
+    # 8 vs 20 puntos: solo 12 de diferencia absoluta pero logit muy distinto -> Revisar
+    markets = _markets([{"market_key": "ft.ou.4.5.over", "prob": .20, "p05": .15, "family": "goles"},
+                        {"market_key": "ft.ou.1.5.over", "prob": .80, "p05": .75, "family": "goles"}])
+    odds = _odds([{"market_key": "ft.ou.4.5.over", "odd": 10.0, "fair_market": .08},
+                  {"market_key": "ft.ou.1.5.over", "odd": 1.40, "fair_market": .70}])
+    t = V.value_table(markets, odds).set_index("market_key")
+    assert t.loc["ft.ou.4.5.over", "flag"] == "Revisar"
+    assert t.loc["ft.ou.1.5.over", "flag"] != "Revisar"
+    assert V._is_contradiction(0.5, 0.34) and not V._is_contradiction(0.5, 0.40)
+
+
+def test_sin_intervalo_flag_and_order():
+    assert V.FLAGS == ("Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor")
+    markets = _markets([{"market_key": "ft.ah.1.home", "prob": .70, "family": "handicap", "tier": "Baja"},
+                        {"market_key": "ft.ah.2.home", "prob": .50, "family": "handicap", "tier": "Baja"}])
+    odds = _odds([{"market_key": "ft.ah.1.home", "odd": 1.80, "fair_market": .58},
+                  {"market_key": "ft.ah.2.home", "odd": 1.80, "fair_market": .55}])
+    t = V.value_table(markets, odds).set_index("market_key")
+    assert t.loc["ft.ah.1.home", "flag"] == "Sin intervalo"
+    assert t.loc["ft.ah.2.home", "flag"] == "Sin valor"
+    assert not t["opinion_lead"].any()
+
+
+def test_blue_oceans_one_row_per_opinion():
+    t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla")
+    b = V.blue_oceans(t)
+    assert b["opinion"].is_unique and b["opinion_lead"].all() and b["niche"].all()
+
+
+def test_fair_market_is_mean_of_houses():
+    """M-10: la probabilidad sin margen es la media de las casas; la cuota para el EV sigue siendo la mejor."""
+    markets = _markets([{"market_key": "ft.1x2.1", "prob": .50, "p05": .45}])
+    odds = _odds([{"market_key": "ft.1x2.1", "odd": 2.10, "house": "BetPlay", "fair_market": .44, "offer_id": 2},
+                  {"market_key": "ft.1x2.1", "odd": 1.95, "house": "Rushbet", "fair_market": .48},
+                  ])
+    r = V.value_table(markets, odds).iloc[0]
+    assert r["odd"] == 2.10 and r["house"] == "BetPlay"
+    assert abs(r["fair_market"] - 0.46) < 1e-12
+    one = V.value_table(markets, _odds([{"market_key": "ft.1x2.1", "odd": 2.10, "fair_market": np.nan},
+                                        {"market_key": "ft.1x2.1", "odd": 1.95, "house": "BetPlay", "fair_market": .48,
+                                         "offer_id": 2}])).iloc[0]
+    assert abs(one["fair_market"] - 0.48) < 1e-12  # la casa sin oferta completa no cuenta
