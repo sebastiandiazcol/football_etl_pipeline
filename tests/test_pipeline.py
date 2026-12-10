@@ -395,3 +395,80 @@ def test_player_offer_key_contract(fixture_json, fresh_dbs, monkeypatch):
     key = parsed["market_key"].iloc[0]
     assert key is not None and key.startswith("player.sot.")
     assert key in set(res.markets["market_key"])
+
+
+# ----------------------------------------------------------------------------- fix wave: combinadas y fuerza
+
+def _ten_match_samples(monkeypatch, tiers=None):
+    """Sustituye la muestra de Gold por 10 partidos sintéticos (mismas columnas que la base, estadísticas de
+    `test_confidence._synthetic_team`). `tiers` = competición por fila (1 liga por defecto)."""
+    import numpy as np
+
+    from analysis import loaders
+    from tests.test_confidence import _synthetic_team
+
+    real = loaders.load_team_sample
+
+    def fake(team_id, n, exclude_match_id=None, before_date=None):
+        base = real(team_id, n, exclude_match_id, before_date=before_date)
+        seed = 1 if team_id == 154 else 2
+        syn = _synthetic_team(seed, 10)
+        df = pd.concat([base.iloc[[0]]] * 10, ignore_index=True)
+        for col in syn.columns:
+            df[col] = syn[col].to_numpy()
+        df["match_id"] = 900000 + seed * 100 + np.arange(10)
+        df["match_date"] = pd.date_range("2026-08-01", periods=10, freq="7D")
+        df["date_key"] = df["match_date"].dt.strftime("%Y%m%d").astype(int)
+        df["rank_recent"] = np.arange(9, -1, -1)
+        df["opponent_id"] = 800000 + seed * 100 + np.arange(10)
+        df["opponent_name"] = [f"Rival {seed}-{i}" for i in range(10)]
+        names = ["España, LaLiga"] * 10
+        tier = [1] * 10
+        for i, (name, t) in enumerate((tiers or {}).items()):
+            names[i], tier[i] = name, t
+        df["competition_name"], df["competition_tier"] = names, tier
+        df["competition_short"] = [n.split(",")[-1].strip() for n in names]
+        return df
+
+    monkeypatch.setattr(loaders, "load_team_sample", fake)
+
+
+def test_presets_built_on_ten_match_sample(fixture_json, fresh_dbs, monkeypatch):
+    """I-1: las combinadas sugeridas salen de su propio grupo (55-85%), no del top 15 de señales."""
+    _gold(fixture_json, fresh_dbs)
+    _ten_match_samples(monkeypatch)
+    from analysis.parlays import PRESET_MAX_LEG_PROB
+    from analysis.pipeline import AnalysisSettings
+
+    res = _run(fixture_json, AnalysisSettings(bootstrap_b=30, fetch_odds=False, log_prediction=False))
+    for name, n_legs in (("conservadora", 2), ("equilibrada", 3)):
+        ticket = res.parlays[name]
+        assert ticket is not None, name
+        assert len(ticket["legs"]) == n_legs
+        assert all(leg["prob"] <= PRESET_MAX_LEG_PROB for leg in ticket["legs"])
+        assert len({leg["family"] for leg in ticket["legs"]}) == n_legs
+    assert res.signals["prob"].between(0.55, 0.85).all()
+    assert res.signals["family"].value_counts().max() <= 3
+
+
+def test_non_league_rivals_warning(fixture_json, fresh_dbs, monkeypatch):
+    """I-4: con filas de copa y ajuste por fuerza encendido se avisa; sin ajuste, no."""
+    _gold(fixture_json, fresh_dbs)
+    _ten_match_samples(monkeypatch, tiers={"España, Copa del Rey": 2})
+    from analysis.pipeline import NON_LEAGUE_STRENGTH_WARNING, AnalysisSettings
+
+    res = _run(fixture_json, AnalysisSettings(bootstrap_b=5, fetch_odds=False, log_prediction=False))
+    assert NON_LEAGUE_STRENGTH_WARNING in res.warnings
+    assert res.home.sample["strength_skipped"].sum() == 1
+    off = _run(fixture_json, AnalysisSettings(bootstrap_b=5, fetch_odds=False, log_prediction=False, adjust_strength=False))
+    assert NON_LEAGUE_STRENGTH_WARNING not in off.warnings
+
+
+def test_market_gap_guard_warning_in_result(fixture_json, fresh_dbs):
+    """I-2c: si el 1X2 del modelo se aleja más de 8 puntos del mercado, el aviso llega a `result.warnings`."""
+    _gold(fixture_json, fresh_dbs)
+    odds = _odds_result()
+    odds.odds.loc[odds.odds["market_key"] == "ft.1x2.1", "fair_market"] = 0.02
+    res = _run(fixture_json, odds_fetcher=lambda *a, **k: odds, is_scheduled=True)
+    assert any(w.startswith("El modelo ve a Real Sociedad") and "por encima del mercado" in w for w in res.warnings)
+    assert {"opinion", "opinion_lead", "stake_quarter_kelly"} <= set(res.value.columns)

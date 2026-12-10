@@ -29,6 +29,7 @@ from analysis import robust
 from analysis import strength as st
 from analysis import tracking as tr
 from analysis import value as val
+from analysis.text import plural
 
 log = logging.getLogger(__name__)
 ProgressCb = Optional[Callable[[int, int, str], None]]
@@ -36,6 +37,7 @@ STRENGTH_MIN_COVERAGE = 0.70
 SMALL_SAMPLE_N_EFF = 5.0
 RED_CARD_CLIP = (0.02, 0.6)
 MOVEMENT_COLUMNS = ["market_key", "house", "first_odd", "last_odd", "change_pct"]
+NON_LEAGUE_STRENGTH_WARNING = "Rivales de copa o de otra división no se ajustan por fuerza"
 
 
 class InsufficientDataError(Exception):
@@ -274,9 +276,7 @@ def run_analysis(
     signals = conf.rank_signals(markets)
 
     step(6, "Armando combinadas")
-    non_goal = markets[~markets["market_key"].str.split(".").str[0].isin(pl.GOAL_PERIODS)]
-    count_probs = dict(zip(non_goal["market_key"], non_goal["prob"]))
-    parlays = pl.build_presets(signals, aux["mats"], count_probs)
+    parlays = build_parlays(markets, aux)
 
     step(7, "Jugadores, tiros y bajas")
     unavailable = mi.unavailable_player_ids(match_info) if match_info else set()
@@ -315,8 +315,10 @@ def run_analysis(
             elif odds_result.status != od.STATUS_OK:
                 warnings.append("Cuotas: Rushbet / BetPlay no respondieron; el análisis sigue sin cuotas")
     has_odds = odds_result is not None and odds_result.status == od.STATUS_OK
-    value = val.value_table(markets, odds_result.odds) if has_odds else pd.DataFrame(columns=val.VALUE_COLUMNS)
+    value = (val.value_table(markets, odds_result.odds, home_name=home_name, away_name=away_name) if has_odds
+             else pd.DataFrame(columns=val.VALUE_COLUMNS))
     blue = val.blue_oceans(value)
+    warnings += val.value_guard(value)["warnings"]
     if not value.empty and value["approx"].any():
         warnings.append("Tarjetas: la casa cuenta tarjetas (la roja suele valer 2) y el modelo cuenta amarillas; "
                         "la comparación es aproximada y nunca se marca como valor firme")
@@ -355,7 +357,9 @@ def run_analysis(
         all_opps = set(pd.concat([home_sample["opponent_id"], away_sample["opponent_id"]]).dropna().astype(int))
         missing_opps = len(all_opps - known)
         if missing_opps:
-            warnings.append(f"Sin datos de fuerza para {missing_opps} rivales")
+            warnings.append(f"Sin datos de fuerza para {plural(missing_opps, 'rival', 'rivales')}")
+        if any(s.get("strength_skipped", pd.Series(dtype=bool)).astype(bool).any() for s in (home_sample, away_sample)):
+            warnings.append(NON_LEAGUE_STRENGTH_WARNING)
         if not strength_used:
             warnings.append(f"Ajuste por fuerza del rival no aplicado (cobertura {coverage:.0%}, mínimo 70%)")
     warnings += _league_warnings(league, settings, home_name, away_name)
@@ -368,7 +372,7 @@ def run_analysis(
     stats_missing_n = int((pd.to_numeric(home_sample.get("stats_missing", 0), errors="coerce").fillna(0) == 1).sum()
                           + (pd.to_numeric(away_sample.get("stats_missing", 0), errors="coerce").fillna(0) == 1).sum())
     if stats_missing_n:
-        warnings.append(f"Estadísticas faltantes en {stats_missing_n} partidos (no se usan para tiros, córners, faltas ni tarjetas)")
+        warnings.append(f"Estadísticas faltantes en {plural(stats_missing_n, 'partido', 'partidos')} (no se usan para tiros, córners, faltas ni tarjetas)")
     if min(kish_home, kish_away) < SMALL_SAMPLE_N_EFF:
         warnings.append("Muestra pequeña: todos los niveles de confianza son Baja")
     if settings.before_date is not None:
@@ -413,6 +417,21 @@ def run_analysis(
         competition_name=competition_name,
         is_scheduled=bool(is_scheduled),
     )
+
+
+PRESET_POOL_TOP = 500
+
+
+def build_parlays(markets: pd.DataFrame, aux: dict) -> dict:
+    """Combinadas sugeridas desde su propio grupo de candidatos, no desde el top de Señales: filas mezcla rankeadas, un
+    lado por mercado, probabilidad entre 55% y el tope de pata (85%), un mercado por grupo y sin corte de top; luego
+    `build_presets` elige familias distintas por P05."""
+    pool = conf.rank_signals(markets, lower=conf.SIGNAL_WINDOW[0], upper=pl.PRESET_MAX_LEG_PROB, top=PRESET_POOL_TOP,
+                             max_per_group=1, max_per_family=None)
+    mez = markets[markets["variant"] == "mezcla"]
+    non_goal = mez[~mez["market_key"].str.split(".").str[0].isin(pl.GOAL_PERIODS)]
+    count_probs = dict(zip(non_goal["market_key"], non_goal["prob"]))
+    return pl.build_presets(pool, aux["mats"], count_probs)
 
 
 # ----------------------------------------------------------------------------

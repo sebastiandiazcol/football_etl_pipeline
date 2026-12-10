@@ -47,7 +47,7 @@ def test_bootstrap_and_rank():
     row = out[(out.market_key == "ft.1x2.1")].iloc[0]
     assert row.p05 <= row.prob <= row.p95 and row.tier == "Baja"
     sig = c.rank_signals(out)
-    assert (sig.prob.between(0.55, 0.92)).all()
+    assert (sig.prob.between(0.55, 0.85)).all()
     assert not {"ft.ou.0.5.over", "ft.ou.0.5.under"} <= set(sig.market_key)
     assert sig.p05.is_monotonic_decreasing
 
@@ -205,6 +205,29 @@ def test_rank_signals_max_per_group():
     mk = pd.DataFrame({"market_key": keys, "prob": probs, "variant": "mezcla", "ranked": True, "p05": [p - 0.05 for p in probs]})
     out = c.rank_signals(mk)
     groups = out.market_key.map(c._group_key)
-    assert groups.value_counts().max() == 2 and len(out) == 5
-    assert "ft.ou.0.5.over" in set(out.market_key) and "ft.ou.1.5.over" in set(out.market_key)
-    assert len(c.rank_signals(mk, max_per_group=10)) == 8
+    assert groups.value_counts().max() == 1 and len(out) == 3
+    assert list(out.market_key) == ["ft.ou.1.5.over", "count.corners_total.9.5.over", "ft.btts.yes"]
+    assert len(c.rank_signals(mk, max_per_group=10)) == 6  # 0.90 y 0.88 quedan fuera de la ventana 55-85%
+
+
+def test_rank_signals_window_family_cap_on_ten_matches():
+    """Sobre 10 partidos sintéticos: nada por encima de 85%, un mercado por grupo y como mucho 3 por familia."""
+    df, _ = _compute()
+    boot = c.bootstrap_markets(_synthetic_team(1), _synthetic_team(2), _weights(10), _weights(10), c.MarketSettings(), B=20,
+                               home_name="Local FC", away_name="Visita FC")
+    out = c.attach_confidence(df, boot, 8.0, 8.0)
+    sig = c.rank_signals(out)
+    assert not sig.empty and len(sig) <= 15
+    assert sig.prob.between(0.55, 0.85).all()
+    assert sig.market_key.map(c._group_key).is_unique
+    assert sig.family.value_counts().max() <= 3
+    assert sig.p05.is_monotonic_decreasing
+    wide = c.rank_signals(out, top=10_000, max_per_family=None)
+    assert len(wide) >= len(sig) and wide.family.value_counts().max() >= sig.family.value_counts().max()
+
+
+def test_goal_both_halves_no_row_is_complement():
+    df, aux = _compute()
+    mez = df[df.variant == "mezcla"].set_index("market_key")
+    yes, no = mez.loc["htft.goal_both_halves.yes", "prob"], mez.loc["htft.goal_both_halves.no", "prob"]
+    assert abs(yes + no - 1) < 1e-12 and mez.loc["htft.goal_both_halves.no", "family"] == "mitades"

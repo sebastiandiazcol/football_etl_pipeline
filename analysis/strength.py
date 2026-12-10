@@ -164,9 +164,29 @@ def get_opponent_strengths(
     return out.reset_index(drop=True)
 
 
+def league_rows(df: pd.DataFrame) -> pd.Series:
+    """True en las filas de liga (tier 1). Copas, internacionales y amistosos (tier 2-4) dan False: la fuerza de un
+    rival de otra división o de otro país se mide contra otra liga y no es comparable con la del equipo."""
+    if df.empty:
+        return pd.Series(dtype=bool, index=df.index)
+    if "competition_tier" in df.columns:
+        tier = pd.to_numeric(df["competition_tier"], errors="coerce")
+    else:
+        tier = pd.Series(np.nan, index=df.index)
+    if "competition_name" in df.columns and tier.isna().any():
+        from analysis.context import competition_tier
+
+        tier = tier.fillna(df["competition_name"].map(competition_tier))
+    return tier.fillna(1).astype(int).eq(1)
+
+
 def adjust_for_opponent(df: pd.DataFrame, strengths: pd.DataFrame) -> pd.DataFrame:
-    """Añade has_strength, gf_adj, ga_adj, xg_adj, xga_adj con factores acotados a [0.6, 1.6]."""
+    """Añade has_strength, strength_skipped, gf_adj, ga_adj, xg_adj, xga_adj con factores acotados a [0.6, 1.6].
+
+    Las filas que no son de liga (copa, internacional, amistoso) no se ajustan: factor 1.0, `has_strength = False` y
+    `strength_skipped = True` (los goles por partido de un rival de otra división no son comparables)."""
     out = df.copy()
+    out["strength_skipped"] = ~league_rows(out) if not out.empty else pd.Series(dtype=bool)
     if strengths is None or strengths.empty or "opponent_id" not in out.columns:
         out["has_strength"] = False
         for src, dst in (("goals_for", "gf_adj"), ("goals_against", "ga_adj"), ("xg_for", "xg_adj"), ("xg_against", "xga_adj")):
@@ -184,11 +204,12 @@ def adjust_for_opponent(df: pd.DataFrame, strengths: pd.DataFrame) -> pd.DataFra
     opp = pd.to_numeric(out["opponent_id"], errors="coerce")
     opp_gf = opp.map(st["gf_pg"])
     opp_ga = opp.map(st["ga_pg"])
-    out["has_strength"] = opp_gf.notna() & opp_ga.notna()
+    skipped = out["strength_skipped"].astype(bool)
+    out["has_strength"] = opp_gf.notna() & opp_ga.notna() & ~skipped
 
     def _factor(numer: float, denom: pd.Series) -> pd.Series:
         f = numer / denom.replace(0, np.nan)
-        return f.clip(*ADJ_CLIP).fillna(1.0)
+        return f.clip(*ADJ_CLIP).fillna(1.0).where(~skipped, 1.0)
 
     for_factor = _factor(mean_ga, opp_ga)      # lo marcado se escala por la defensa del rival
     against_factor = _factor(mean_gf, opp_gf)  # lo recibido se escala por el ataque del rival
@@ -204,10 +225,14 @@ def adjust_for_opponent(df: pd.DataFrame, strengths: pd.DataFrame) -> pd.DataFra
 
 
 def strength_coverage(df: pd.DataFrame, w: pd.Series) -> float:
-    """Fracción del peso total cuyas filas tienen datos de fuerza del rival."""
+    """Fracción del peso de las filas ajustables (de liga) cuyas filas tienen datos de fuerza del rival.
+
+    Las filas de copa o de otra competición quedan fuera del denominador: no se ajustan a propósito."""
     if df.empty or "has_strength" not in df.columns:
         return 0.0
     weights = np.asarray(w, dtype=float)
+    if "strength_skipped" in df.columns:
+        weights = np.where(df["strength_skipped"].to_numpy(dtype=bool), 0.0, weights)
     total = weights.sum()
     if total <= 0:
         return 0.0

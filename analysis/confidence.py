@@ -232,6 +232,8 @@ def _htft_rows(j: dict, home: str, away: str) -> List[dict]:
     rows.append(_row("htft.both_halves.home", "mitades", "ft", f"{home} gana ambas mitades", j["home_wins_both_halves"], "mezcla"))
     rows.append(_row("htft.both_halves.away", "mitades", "ft", f"{away} gana ambas mitades", j["away_wins_both_halves"], "mezcla"))
     rows.append(_row("htft.goal_both_halves.yes", "mitades", "ft", "Gol en ambas mitades", j["goal_in_both_halves"], "mezcla"))
+    rows.append(_row("htft.goal_both_halves.no", "mitades", "ft", "Sin gol en alguna de las mitades",
+                     1.0 - j["goal_in_both_halves"], "mezcla"))
     return rows
 
 
@@ -460,9 +462,15 @@ def _group_key(market_key: str) -> str:
     return f"{k['period']}.{k['family']}"
 
 
-def rank_signals(markets: pd.DataFrame, lower: float = 0.55, upper: float = 0.92, top: int = 15,
-                 max_per_group: int = 2) -> pd.DataFrame:
-    """Un lado por mercado, ventana de utilidad, orden por P05 descendente y a lo sumo `max_per_group` filas por grupo."""
+SIGNAL_WINDOW = (0.55, 0.85)
+SIGNAL_MAX_PER_FAMILY = 3
+
+
+def rank_signals(markets: pd.DataFrame, lower: float = SIGNAL_WINDOW[0], upper: float = SIGNAL_WINDOW[1], top: int = 15,
+                 max_per_group: int = 1, max_per_family: Optional[int] = SIGNAL_MAX_PER_FAMILY) -> pd.DataFrame:
+    """Un lado por mercado, ventana de utilidad (55-85%), orden por P05 descendente, a lo sumo `max_per_group` filas por
+    grupo (mercado sin línea) y `max_per_family` por familia. Por encima de 85% la cuota no paga (1.05-1.15) y el
+    ranking por P05 solo premiaría los extremos de cada escalera."""
     cols = list(markets.columns)
     if markets.empty or "ranked" not in markets.columns:
         return pd.DataFrame(columns=cols)
@@ -470,9 +478,11 @@ def rank_signals(markets: pd.DataFrame, lower: float = 0.55, upper: float = 0.92
     df["_base"] = df["market_key"].map(_base_key)
     df = df.sort_values("prob", ascending=False).drop_duplicates("_base", keep="first")
     df = df[(df["prob"] >= lower) & (df["prob"] <= upper)]
-    sort_col = "p05" if df["p05"].notna().any() else "prob"
-    df = df.sort_values(sort_col, ascending=False, na_position="last")
+    sort_col = "p05" if "p05" in df.columns and df["p05"].notna().any() else "prob"
+    df = df.sort_values(sort_col, ascending=False, na_position="last", kind="stable")
     if max_per_group and max_per_group > 0:
         df = df[df["market_key"].map(_group_key).groupby(df["market_key"].map(_group_key)).cumcount() < int(max_per_group)]
+    if max_per_family and max_per_family > 0 and "family" in df.columns:
+        df = df[df.groupby("family").cumcount() < int(max_per_family)]
     df = df.head(int(top))
     return df.drop(columns=["_base"]).reset_index(drop=True)

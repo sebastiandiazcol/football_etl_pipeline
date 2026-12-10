@@ -43,3 +43,27 @@ def test_adjust_clips_and_coverage():
     assert out.has_strength.tolist() == [True, False]
     assert np.isclose(out.gf_adj.iloc[0], 2.0 * 0.6) and np.isclose(out.gf_adj.iloc[1], 2.0)
     assert np.isclose(s.strength_coverage(out, pd.Series([1.0, 3.0])), 0.25)
+
+
+def test_cup_and_lower_division_rows_are_not_adjusted():
+    """I-4: un rival de copa de cuarta división con defensa 'de élite' en su liga no infla los goles del equipo."""
+    df = pd.DataFrame({
+        "opponent_id": [1, 2, 3],
+        "goals_for": [3.0, 2.0, 1.0], "goals_against": [1.0, 1.0, 1.0],
+        "xg_for": [2.0, 1.5, 1.0], "xg_against": [1.0, 1.0, 1.0],
+        "competition_name": ["España, Copa del Rey", "España, LaLiga", "UEFA Champions League"],
+        "competition_tier": [2, 1, np.nan],
+    })
+    st = pd.DataFrame({"team_id": [1, 2, 3], "gf_pg": [3.0, 1.3, 1.5], "ga_pg": [0.5, 1.3, 1.2]})
+    out = s.adjust_for_opponent(df, st)
+    assert out.strength_skipped.tolist() == [True, False, True]
+    assert out.has_strength.tolist() == [False, True, False]
+    assert np.isclose(out.gf_adj.iloc[0], 3.0) and np.isclose(out.ga_adj.iloc[0], 1.0)
+    assert np.isclose(out.xg_adj.iloc[2], 1.0)
+    # la cobertura solo cuenta las filas de liga: 1 de 1 ajustable
+    assert np.isclose(s.strength_coverage(out, pd.Series([1.0, 1.0, 1.0])), 1.0)
+
+
+def test_league_rows_from_name_when_tier_missing():
+    df = pd.DataFrame({"competition_name": ["Inglaterra, FA Cup", "Italia, Serie A", None]})
+    assert s.league_rows(df).tolist() == [False, True, True]
