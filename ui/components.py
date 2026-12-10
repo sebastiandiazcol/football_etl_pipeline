@@ -294,8 +294,9 @@ def pair(key: str):
 # ----------------------------------------------------------------------------
 # Tablas con column_config (porcentajes guardados × 100 para controlar decimales)
 # ----------------------------------------------------------------------------
-def pct_col(label: str, help: Optional[str] = None):
-    return st.column_config.NumberColumn(label, format="%.1f%%", help=help)
+def pct_col(label: str, help: Optional[str] = None, width=None):
+    kwargs = {"width": width} if width else {}
+    return st.column_config.NumberColumn(label, format="%.1f%%", help=help, **kwargs)
 
 
 def points_col(label: str, help: Optional[str] = None):
@@ -310,7 +311,7 @@ def odd_col(label: str, help: Optional[str] = None):
     return st.column_config.NumberColumn(label, format="%.2f", help=help)
 
 
-def text_col(label: str, width: Optional[str] = None, help: Optional[str] = None, pinned: bool = False):
+def text_col(label: str, width=None, help: Optional[str] = None, pinned: bool = False):
     kwargs = {"width": width} if width else {}
     if pinned:
         kwargs["pinned"] = True

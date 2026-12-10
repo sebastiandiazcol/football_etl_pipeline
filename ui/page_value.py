@@ -120,14 +120,14 @@ def value_view(value: pd.DataFrame) -> pd.DataFrame:
 # Orden pensado para 1024 px: el mercado queda fijo a la izquierda y lo decisivo (bandera, cuota, modelo, mercado,
 # ventaja, EV pesimista, apuesta) va primero; opinión, EV, intervalo, casa y nivel quedan a la derecha.
 VALUE_CONFIG = {
-    "Mercado": components.text_col("Mercado", width="medium", help="Los mercados de una mitad llevan delante 1T: o 2T:.", pinned=True),
-    "Bandera": components.text_col("Bandera", help="Firme, Posible, Sin intervalo, Revisar o Sin valor. " + components.FIRM_NOTE),
+    "Mercado": components.text_col("Mercado", width=240, help="Los mercados de una mitad llevan delante 1T: o 2T:.", pinned=True),
+    "Bandera": components.text_col("Bandera", width=104, help="Firme, Posible, Sin intervalo, Revisar o Sin valor. " + components.FIRM_NOTE),
     "Cuota": components.odd_col("Cuota", help="Mejor cuota entre Rushbet y BetPlay."),
     "Modelo": components.pct_col("Modelo", help="Probabilidad del modelo."),
     "Casa sin margen": components.pct_col("Prob. casa", help="Probabilidad de la casa quitando su margen. Vacío si la oferta es de un solo lado."),
     "Ventaja": components.points_col("Ventaja", help="Modelo menos casa sin margen."),
     "EV pesimista": components.signed_pct_col("EV pesim.", help="EV con el límite inferior del intervalo del 90%."),
-    "Apuesta": components.pct_col(components.STAKE_LABEL, help=components.STAKE_NOTE),
+    "Apuesta": components.pct_col(components.STAKE_LABEL, help=components.STAKE_LABEL + ". " + components.STAKE_NOTE, width=150),
     "Opinión": components.text_col("Opinión", help="La idea de fondo de la fila. Filas con la misma opinión son una sola apuesta."),
     "EV": components.signed_pct_col("EV", help="Valor esperado por unidad apostada con la probabilidad del modelo."),
     "Intervalo 90%": components.text_col("Intervalo 90%"),
