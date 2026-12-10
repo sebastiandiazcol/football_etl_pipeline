@@ -1,0 +1,113 @@
+# analysis/league.py
+"""Priors por liga, corrección entre ligas y liga dominante de una muestra. Sin Streamlit.
+
+El prior de goles de una liga sale de la propia base (Gold) si hay al menos `min_matches` partidos; si no, de la
+tabla `config/leagues.py` (valores aproximados); si la liga no se reconoce, del prior por defecto.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from analysis.context import _normalize, competition_tier
+from config.leagues import COUNTRY_ALIASES, DEFAULT_PRIOR, LEAGUES
+
+HT_SHARE = 0.44
+SECOND_HALF_SHARE = 0.56
+FACTOR_CLIP = (0.80, 1.25)
+
+
+def league_entry(competition_name: Optional[str]) -> Optional[dict]:
+    """Primera entrada de la tabla cuyo país (si lo tiene) y alguna palabra clave aparecen en el nombre normalizado."""
+    name = _normalize(competition_name)
+    if not name:
+        return None
+    for entry in LEAGUES:
+        country = entry.get("country") or ""
+        if country and not any(alias in name for alias in COUNTRY_ALIASES.get(country, (country,))):
+            continue
+        if any(k in name for k in entry["keywords"]):
+            return entry
+    return None
+
+
+def gold_league_means(competition_name: str, min_matches: int = 40) -> Optional[dict]:
+    """Goles medios de local y visitante en la base (una fila por partido: la del local). None si n < min_matches."""
+    from db.database import engine_gold
+
+    sql = text(
+        "SELECT AVG(f.goals_for), AVG(f.goals_against), COUNT(*) FROM fact_team_match f "
+        "JOIN dim_competition c ON c.competition_id = f.competition_id "
+        "WHERE c.competition_name = :name AND f.is_home = 1 AND f.goals_for IS NOT NULL AND f.goals_against IS NOT NULL"
+    )
+    try:
+        with engine_gold.connect() as conn:
+            row = conn.execute(sql, {"name": competition_name}).fetchone()
+    except SQLAlchemyError:
+        return None
+    if row is None or not row[2] or int(row[2]) < int(min_matches):
+        return None
+    return {"home": float(row[0]), "away": float(row[1]), "n": int(row[2])}
+
+
+def league_prior(competition_name: Optional[str], use_gold: bool = True) -> dict:
+    if use_gold and competition_name:
+        means = gold_league_means(competition_name)
+        if means is not None:
+            return {**means, "source": "base propia"}
+    entry = league_entry(competition_name)
+    if entry is not None:
+        return {"home": entry["home"], "away": entry["away"], "source": "tabla", "n": 0}
+    return {"home": DEFAULT_PRIOR[0], "away": DEFAULT_PRIOR[1], "source": "por defecto", "n": 0}
+
+
+def period_priors(prior: dict) -> dict:
+    h, a = float(prior["home"]), float(prior["away"])
+    return {
+        "ft": (h, a),
+        "ht": (HT_SHARE * h, HT_SHARE * a),
+        "2h": (SECOND_HALF_SHARE * h, SECOND_HALF_SHARE * a),
+    }
+
+
+def dominant_league(sample: pd.DataFrame, w: pd.Series) -> Optional[str]:
+    """Competición de liga (tier 1) con más peso en la muestra; None si no hay filas de liga."""
+    if sample is None or sample.empty or "competition_name" not in sample.columns:
+        return None
+    weights = np.asarray(w, dtype=float)
+    totals: dict = {}
+    for name, wt in zip(sample["competition_name"], weights):
+        if not isinstance(name, str) or not name or competition_tier(name) != 1 or not np.isfinite(wt):
+            continue
+        totals[name] = totals.get(name, 0.0) + float(wt)
+    if not totals:
+        return None
+    return max(totals, key=totals.get)
+
+
+def cross_league(home_league: Optional[str], away_league: Optional[str]) -> dict:
+    """Factores multiplicativos de λ cuando los equipos vienen de ligas de distinta calidad."""
+    differs = home_league != away_league
+    out = {"differs": bool(differs), "factor_home": 1.0, "factor_away": 1.0, "applied": False,
+           "strength_home": None, "strength_away": None, "note": ""}
+    if not differs:
+        out["note"] = "Ambos equipos vienen de la misma liga."
+        return out
+    eh, ea = league_entry(home_league), league_entry(away_league)
+    if eh is None or ea is None:
+        out["note"] = "Ligas distintas, pero alguna no está en la tabla: no se aplica corrección."
+        return out
+    sh, sa = float(eh["strength"]), float(ea["strength"])
+    rel = sh / sa
+    lo, hi = FACTOR_CLIP
+    out.update({
+        "factor_home": float(np.clip(rel ** 0.5, lo, hi)),
+        "factor_away": float(np.clip(rel ** -0.5, lo, hi)),
+        "applied": True, "strength_home": sh, "strength_away": sa,
+        "note": f"Corrección entre ligas (fuerza {sh:.2f} vs {sa:.2f}).",
+    })
+    return out

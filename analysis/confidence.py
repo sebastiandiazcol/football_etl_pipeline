@@ -25,6 +25,7 @@ COUNT_NOUN = {"sot": "tiros a puerta", "shots": "remates", "corners": "córners"
 COUNT_FAMILY_TO_UI = {"sot": "tiros", "shots": "tiros", "corners": "corners", "fouls": "faltas", "cards": "tarjetas"}
 TIER_ALTA = {"n_eff": 8.0, "width": 0.12, "gap": 0.10}
 TIER_MEDIA = {"n_eff": 5.0, "width": 0.20}
+CAPPED_FAMILIES = ("resultado", "goles", "equipo", "mitades", "handicap")
 COMPLEMENT_SIDES = {"over", "under", "yes", "no"}
 
 
@@ -34,6 +35,10 @@ class MarketSettings:
     adjusted: bool = False
     half_life: float = 6.0
     outlier_mode: str = "atenuar"
+    priors: Optional[dict] = None  # {"ft": (h, a), "ht": ..., "2h": ...} (ver league.period_priors)
+    lam_factors: tuple = (1.0, 1.0)  # corrección entre ligas sobre λ local/visitante
+    mean_factors: Optional[dict] = None  # factor por familia de conteo (p. ej. árbitro: cards, fouls)
+    tier_cap: Optional[str] = None  # "Media" limita Alta -> Media en las familias de goles
 
 
 # ----------------------------------------------------------------------------
@@ -248,15 +253,19 @@ def compute_all_markets(
     only_ranked: bool = False,
     mean_factors: Optional[Dict[str, float]] = None,
     priors: Optional[Dict[str, Tuple[float, float]]] = None,
-    lam_factors: Tuple[float, float] = (1.0, 1.0),
+    lam_factors: Optional[Tuple[float, float]] = None,
 ) -> Tuple[pd.DataFrame, dict]:
     """Tabla larga de mercados + `aux`.
 
     `only_ranked` (lo usa el bootstrap): solo variante mezcla y solo filas que `is_ranked` aceptaría; no calcula
     empíricas, HT/FT ni expulsión. `priors[período] = (local, visitante)` sustituye a `models.PRIORS`;
     `lam_factors` multiplica los λ de todas las variantes antes de reescalar las mitades (1T + 2T = FT);
-    `mean_factors[familia]` escala las medias de los conteos.
+    `mean_factors[familia]` escala las medias de los conteos. Si estos tres argumentos son None se toman de
+    `settings` (`priors`, `lam_factors`, `mean_factors`).
     """
+    priors = settings.priors if priors is None else priors
+    lam_factors = settings.lam_factors if lam_factors is None else lam_factors
+    mean_factors = settings.mean_factors if mean_factors is None else mean_factors
     wh = _weights_dict(weights_home, len(home_df))
     wa = _weights_dict(weights_away, len(away_df))
     include_variants = include_variants and not only_ranked
@@ -395,11 +404,13 @@ def confidence_tier(n_eff_min: float, width: float, agreement_gap: float) -> str
     return "Baja"
 
 
-def attach_confidence(markets: pd.DataFrame, boot: pd.DataFrame, n_eff_home: float, n_eff_away: float) -> pd.DataFrame:
+def attach_confidence(markets: pd.DataFrame, boot: pd.DataFrame, n_eff_home: float, n_eff_away: float,
+                      tier_cap: Optional[str] = None, capped_families=CAPPED_FAMILIES) -> pd.DataFrame:
     """Filas mezcla con p05/p95 (banda que incluye al puntual), ancho, acuerdo entre variantes, n_eff y nivel.
 
     `n_eff_*` es el n efectivo de Kish de cada equipo (ver `kish_n`): con pesos de recencia la suma simple de pesos
-    nunca alcanza 8 y el nivel Alta sería inalcanzable.
+    nunca alcanza 8 y el nivel Alta sería inalcanzable. Con `tier_cap="Media"` las familias en `capped_families`
+    bajan de Alta a Media (p. ej. equipos de ligas distintas con corrección aplicada).
     """
     mez = markets[markets["variant"] == "mezcla"].copy()
     others = markets[markets["variant"] != "mezcla"]
@@ -425,6 +436,9 @@ def attach_confidence(markets: pd.DataFrame, boot: pd.DataFrame, n_eff_home: flo
         confidence_tier(n, w, g) if np.isfinite(w) else "Baja"
         for n, w, g in zip(mez["n_eff_min"], mez["width"].fillna(np.inf), mez["agreement_gap"])
     ]
+    if tier_cap == "Media":
+        capped = (mez["tier"] == "Alta") & mez["family"].isin(capped_families)
+        mez.loc[capped, "tier"] = "Media"
     return mez.reset_index(drop=True)
 
 
