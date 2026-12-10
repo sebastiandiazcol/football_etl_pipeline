@@ -35,6 +35,10 @@ SUGGESTED_PROMPT = (
 )
 SIZES = ("completo", "compacto")
 MAX_TOKENS_FULL = 60000
+MAX_TOKENS_COMPACT = 20000
+MAX_COMPACT_MARKET_ROWS = 60
+LINE_MARKET_RE = re.compile(
+    r"^(?:(?:ft|ht|2h)\.(?:ou|home_totals|away_totals)|count\.[a-z]+_(?:total|home|away)(?:_(?:ht|2h))?)\.-?\d+(?:\.\d+)?\.(?:over|under)$")
 MAX_OTHER_ODDS = 150
 FAMILY_ORDER = ["resultado", "handicap", "goles", "equipo", "mitades", "tiros", "corners", "faltas", "tarjetas"]
 FAMILY_LABEL = {
@@ -340,7 +344,7 @@ def _lambdas_section(result) -> str:
     return _df_table(sm.lambda_table(result.aux, result.home.name, result.away.name))
 
 
-def _markets_section(result, size: str = "completo") -> str:
+def _markets_section(result, size: str = "completo", row_cap: int = MAX_COMPACT_MARKET_ROWS) -> str:
     mk = result.markets
     if mk is None or mk.empty:
         return "_Sin mercados._\n"
@@ -350,18 +354,31 @@ def _markets_section(result, size: str = "completo") -> str:
     pivot = others.pivot_table(index="market_key", columns="variant", values="prob", aggfunc="first") if not others.empty else pd.DataFrame()
     odd_by_key = _odd_by_key(result)
     ranked = mez["ranked"].eq(True) if "ranked" in mez.columns else pd.Series(True, index=mez.index)
+    omitted = 0
     if compact:
         in_window = mez["prob"].between(0.55, 0.92)
-        mez = mez[ranked & (mez["market_key"].isin(odd_by_key) | in_window)]
-        scope = ("Vista compacta: solo mercados con intervalo (rankeados) que tienen cuota de la casa o están entre 55% y 92%. "
-                 "El tamaño completo trae el resto y las escaleras de líneas.")
+        mez = mez[ranked & (mez["market_key"].isin(odd_by_key) | in_window)].copy()
+        ev_low = {}
+        v = getattr(result, "value", None)
+        if v is not None and not v.empty:
+            ev_low = dict(zip(v["market_key"], v["ev_low"]))
+        mez["_odd"] = mez["market_key"].isin(odd_by_key)
+        mez["_ev"] = mez["market_key"].map(ev_low).astype(float).fillna(-np.inf)
+        mez["_dist"] = np.where(mez["prob"] < 0.55, 0.55 - mez["prob"], np.where(mez["prob"] > 0.92, mez["prob"] - 0.92, 0.0))
+        mez = mez.sort_values(["_odd", "_ev", "_dist"], ascending=[False, False, True], kind="stable")
+        omitted = max(0, len(mez) - row_cap)
+        mez = mez.head(row_cap)
+        scope = (f"Vista compacta: máximo {row_cap} mercados con intervalo (rankeados) que tienen cuota de la casa o están entre 55% y 92%, "
+                 "elegidos por (con cuota, EV pesimista, cercanía a esa ventana). Las cuotas están en «Cuotas y valor».")
+        if omitted:
+            scope += f" Se omitieron {omitted} filas más; el tamaño completo las trae."
     else:
-        mez = mez[ranked | mez["family"].isin(FULL_MARKET_FAMILIES)]
-        scope = ("Mercados con intervalo (rankeados) más todas las filas de resultado, hándicap y mitades. Las escaleras completas de líneas "
-                 "(más/menos) por familia y período están en su propia sección.")
+        mez = mez[(ranked | mez["family"].isin(FULL_MARKET_FAMILIES)) & ~mez["market_key"].map(lambda k: bool(LINE_MARKET_RE.match(str(k))))]
+        scope = ("Mercados con intervalo (rankeados) más todas las filas de resultado, hándicap y mitades, sin los mercados de línea más/menos "
+                 "(goles, goles por equipo y conteos), que están completos en «Escaleras por familia y período». Las cuotas de la casa están en «Cuotas y valor» y en las escaleras.")
     if mez.empty:
         return "_Sin mercados en esta vista._\n"
-    parts = [scope + " Probabilidad = modelo mezcla; cuota justa = 1 / probabilidad (sin margen); cuota casa = mejor cuota entre casas cuando existe."
+    parts = [scope + " Probabilidad = modelo mezcla; cuota justa = 1 / probabilidad (sin margen)."
              + ("" if compact else " Columnas de variantes: solo goles, solo xG y frecuencia observada en la muestra.")
              + " Intervalo y nivel solo donde hay bootstrap.\n"]
     for fam in FAMILY_ORDER:
@@ -370,7 +387,7 @@ def _markets_section(result, size: str = "completo") -> str:
             continue
         parts.append(f"### {FAMILY_LABEL[fam]}")
         with_push = fam == "handicap"
-        headers = ["Mercado", "Período", "Probabilidad", "Intervalo 90%", "Cuota justa", "Cuota casa", "Nivel"]
+        headers = ["Mercado", "Período", "Probabilidad", "Intervalo 90%", "Cuota justa", "Nivel"]
         if with_push:
             headers.append("Nula (push)")
         if not compact:
@@ -380,8 +397,7 @@ def _markets_section(result, size: str = "completo") -> str:
         for r in sub.sort_values(["_p", "label"], kind="stable").itertuples(index=False):
             extra = pivot.loc[r.market_key] if (not pivot.empty and r.market_key in pivot.index) else {}
             has_ci = np.isfinite(r.p05)
-            row = [r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if has_ci else "—", _odd(r.prob),
-                   _num(odd_by_key.get(r.market_key)) if r.market_key in odd_by_key else "—", r.tier if has_ci else "—"]
+            row = [r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if has_ci else "—", _odd(r.prob), r.tier if has_ci else "—"]
             if with_push:
                 row.append(_pct(r.push) if np.isfinite(r.push) and r.push > 0 else "—")
             if not compact:
@@ -416,11 +432,11 @@ def _counts_section(result) -> str:
             "(Binomial Negativa cuando la varianza supera 1.1 × media). Las líneas más/menos están en Mercados.\n\n" + _df_table(t))
 
 
-def _players_section(result, size: str = "completo") -> str:
+def _players_section(result, size: str = "completo", cap: Optional[int] = None) -> str:
     p = result.players
     if p is None or p.empty:
         return "_Sin datos de jugadores._\n"
-    limit = MAX_PLAYERS_IN_MD if size != "compacto" else MAX_PLAYERS_COMPACT
+    limit = cap or (MAX_PLAYERS_IN_MD if size != "compacto" else MAX_PLAYERS_COMPACT)
     show = p[p["apps"] >= 2].head(limit)
     if show.empty:
         show = p.head(limit)
@@ -451,10 +467,11 @@ def _shots_section(result) -> str:
     return "Jugadores con al menos 3 tiros en la muestra. Dentro del área = profundidad del tiro en el último 17% del campo.\n\n" + _df_table(t)
 
 
-def _warnings_section(result) -> str:
-    if not result.warnings:
-        return "_Sin advertencias._\n"
-    return "\n".join(f"- {w}" for w in result.warnings) + "\n"
+def _warnings_section(result, cuts: Optional[List[str]] = None) -> str:
+    lines = [f"- {w}" for w in result.warnings]
+    if cuts:
+        lines.append("- Paquete recortado por tamaño: " + "; ".join(cuts) + ".")
+    return "\n".join(lines) + "\n" if lines else "_Sin advertencias._\n"
 
 
 GLOSSARY = (
@@ -539,6 +556,11 @@ def _sorted_value(value: pd.DataFrame) -> pd.DataFrame:
     return v.sort_values(["_f", "ev_low"], ascending=[True, False], na_position="last", kind="stable").drop(columns="_f")
 
 
+def _tier_text(r) -> str:
+    """Nivel solo si hubo bootstrap (p05 y p95 finitos); si no, «sin intervalo»."""
+    return r.tier if np.isfinite(r.p05) and np.isfinite(r.p95) else "sin intervalo"
+
+
 def _value_note(r) -> str:
     notes = []
     if bool(r.approx):
@@ -554,8 +576,9 @@ def _fetched_text(odds) -> str:
         return "hora desconocida"
     try:
         t = pd.Timestamp(ts)
-        t = t.tz_convert("UTC") if t.tzinfo is not None else t
-        return t.strftime("%Y-%m-%d %H:%M UTC")
+        if t.tzinfo is None:
+            return t.strftime("%Y-%m-%d %H:%M") + " (zona horaria no indicada)"
+        return t.tz_convert("UTC").strftime("%Y-%m-%d %H:%M UTC")
     except Exception:
         return "hora desconocida"
 
@@ -576,7 +599,7 @@ def _odds_section(result) -> str:
     rows = []
     for r in _sorted_value(v).itertuples(index=False):
         rows.append([
-            r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—", r.tier,
+            r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—", _tier_text(r),
             _num(r.odd), r.house, _pct(r.fair_market) if np.isfinite(r.fair_market) else f"{_pct(r.implied)} (con margen)",
             _pts(r.edge), _ev(r.ev), _ev(r.ev_low), "—" if r.flag in ("Revisar",) else _pct(r.kelly_quarter), r.flag, _value_note(r),
         ])
@@ -587,6 +610,7 @@ def _odds_section(result) -> str:
         "(sobre la media entre modelo y mercado); recomendado tope de 2% por apuesta. **Valor firme** = EV pesimista > 0, nivel ≠ Baja, comparación no aproximada; "
         "**Valor posible** = EV de la media modelo-mercado > 2%; **Revisar** = modelo y mercado difieren en más de 15 puntos (probable falta de información del modelo, "
         "no se trata como valor); **Sin valor** = el resto. Normalmente el mercado es más preciso que el modelo: una ventaja grande suele ser un error del modelo. "
+        "Las filas sin intervalo del modelo (Nivel «sin intervalo») no tienen EV pesimista y por eso nunca pueden ser Valor firme. "
         "Ordenada por bandera y EV pesimista.\n"
     )
     return "\n".join(head) + guide + "\n" + _md_table(
@@ -601,7 +625,7 @@ def _blue_oceans_section(result) -> str:
     if b is None or b.empty:
         return ("_Ningún mercado de nicho (córners, tarjetas, faltas, tiros, mitades, goles por equipo, hándicap, jugadores) muestra valor firme o posible "
                 "con las cuotas actuales._\n")
-    rows = [[r.label, r.period, FAMILY_LABEL.get(r.family, r.family), _pct(r.prob), r.tier, _num(r.odd), r.house, _pts(r.edge), _ev(r.ev_low), r.flag, _value_note(r)]
+    rows = [[r.label, r.period, FAMILY_LABEL.get(r.family, r.family), _pct(r.prob), _tier_text(r), _num(r.odd), r.house, _pts(r.edge), _ev(r.ev_low), r.flag, _value_note(r)]
             for r in b.itertuples(index=False)]
     return ("Océanos azules = mercados menos vigilados donde modelo y casa discrepan a favor del modelo, con valor firme o posible; ordenados por EV pesimista. "
             "Son los candidatos más frágiles: confirma muestra y nivel antes de usarlos.\n\n"
@@ -756,7 +780,7 @@ def _ladder_data(result) -> dict:
     return out
 
 
-def _ladders_section(result, trim: bool = False) -> str:
+def _ladders_section(result, trim: bool = False, drop_periods=(), odd_only: bool = False) -> str:
     data = _ladder_data(result)
     if not data:
         return "_Sin escaleras de líneas._\n"
@@ -764,9 +788,13 @@ def _ladders_section(result, trim: bool = False) -> str:
     name_order = ["Goles"] + list(COUNT_LABEL.values())
     parts = ["Probabilidad de superar cada línea (más de) según el modelo; la de menos de es 1 − esa cifra. Entre paréntesis, la mejor cuota de la casa por «más de» "
              "cuando existe (c. = cuota). Solo líneas donde la probabilidad queda entre 3% y 97%."
-             + (" En esta versión se omiten las líneas sin cuota fuera del rango 10% a 90% para no exceder el contexto." if trim else "") + "\n"]
+             + (" Para no exceder el contexto se omiten las líneas sin cuota fuera del rango 10% a 90%." if trim and not odd_only else "")
+             + (" Para no exceder el contexto solo se muestran las líneas con cuota de la casa." if odd_only else "")
+             + (f" Se omiten las escaleras de: {', '.join(PERIOD_NAME[q] for q in PERIOD_SEQ if q in drop_periods)}." if drop_periods else "") + "\n"]
     home, away = result.home.name, result.away.name
     for period in PERIOD_SEQ:
+        if period in drop_periods:
+            continue
         for name in name_order:
             ladder = data.get((period, name))
             if not ladder:
@@ -781,7 +809,7 @@ def _ladders_section(result, trim: bool = False) -> str:
                         continue
                     p, key = item
                     odd = odd_by_key.get(key)
-                    keep = keep or odd is not None or LADDER_TRIM[0] <= p <= LADDER_TRIM[1]
+                    keep = keep or odd is not None or (not odd_only and LADDER_TRIM[0] <= p <= LADDER_TRIM[1])
                     cells.append(f"{_pct(p)} (c. {odd:.2f})" if odd is not None else _pct(p))
                 if keep or not trim:
                     rows.append([f"{line:g}"] + cells)
@@ -861,7 +889,16 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
     full = size == "completo"
     home, away = result.home.name, result.away.name
 
-    def compose(trim: bool) -> str:
+    payload = json.dumps(build_json(result), ensure_ascii=False, default=str) if include_json else None
+    steps = (["trim", "otras", "2T", "1T", "odd_only"] if full else ["jugadores", "mercados"])
+    step_text = {
+        "trim": "escaleras sin cuota fuera del rango 10% a 90%", "otras": "sección «Otras cuotas de la casa»",
+        "2T": "escaleras del segundo tiempo", "1T": "escaleras del primer tiempo",
+        "odd_only": "líneas de las escaleras sin cuota de la casa", "jugadores": "jugadores (solo los 10 primeros)",
+        "mercados": "mercados principales (solo los 30 mejores)",
+    }
+
+    def compose(cuts: tuple) -> str:
         sections = [
             ("Resumen ejecutivo", _exec_summary_section(result)),
             ("Partido y ajustes", _match_section(result)),
@@ -882,26 +919,27 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
             ("Atípicos detectados", _outliers_section(result)),
             ("Metodología y supuestos", _methodology_section(result)),
             ("Lambdas por período y variante", _lambdas_section(result)),
-            ("Mercados completos" if full else "Mercados principales", _markets_section(result, size)),
+            ("Mercados completos" if full else "Mercados principales", _markets_section(result, size, 30 if "mercados" in cuts else MAX_COMPACT_MARKET_ROWS)),
         ]
         if full:
-            sections.append(("Escaleras por familia y período", _ladders_section(result, trim)))
+            sections.append(("Escaleras por familia y período", _ladders_section(
+                result, "trim" in cuts or "odd_only" in cuts,
+                tuple(q for q, c in (("2T", "2T"), ("1T", "1T")) if c in cuts), "odd_only" in cuts)))
         sections += [
             ("Marcadores más probables", _scores_section(result)),
             ("Conteos: medias, cuantiles y distribución", _counts_section(result)),
-            ("Jugadores", _players_section(result, size)),
+            ("Jugadores", _players_section(result, size, 10 if "jugadores" in cuts else None)),
             ("Tiros por jugador", _shots_section(result)),
         ]
-        if full:
+        if full and "otras" not in cuts:
             sections.append(("Otras cuotas de la casa", _other_odds_section(result)))
         sections += [
             ("Movimiento de cuota", _movement_section(result)),
             ("Calibración histórica del modelo", _calibration_section(result)),
-            ("Advertencias", _warnings_section(result)),
+            ("Advertencias", _warnings_section(result, [step_text[c] for c in steps if c in cuts])),
             ("Glosario", GLOSSARY),
         ]
-        if include_json:
-            payload = json.dumps(build_json(result), ensure_ascii=False, default=str)
+        if payload is not None:
             sections.append(("Apéndice: datos en JSON", "Mismo análisis en formato estructurado (claves en inglés; los identificadores solo bajo `_ids`).\n\n```json\n" + payload + "\n```\n"))
         odds_note = ("las cuotas son las de Rushbet / BetPlay indicadas en «Cuotas y valor»" if _odds_ok(result)
                      else "no hay cuotas de casas para este partido")
@@ -917,9 +955,14 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
             parts += [f"## {title}", body]
         return "\n".join(parts)
 
-    md = compose(False)
-    if full and package_stats(md)["tokens"] > MAX_TOKENS_FULL:
-        md = compose(True)  # recorta primero las escaleras
+    limit = MAX_TOKENS_FULL if full else MAX_TOKENS_COMPACT
+    cuts: tuple = ()
+    md = compose(cuts)
+    for step in steps:  # recorta de a un paso hasta caber
+        if package_stats(md)["tokens"] <= limit:
+            break
+        cuts += (step,)
+        md = compose(cuts)
     return md
 
 
@@ -965,22 +1008,26 @@ def _renamed_records(df, mapping: dict) -> list:
 
 def _odds_json(result) -> dict:
     odds = getattr(result, "odds", None)
+    out = {"status": "not_requested", "reason": None, "event_name": None, "match_score": None, "fetched_at": None, "houses": [],
+           "candidates": [], "offers": [], "unmapped_offers": [], "_ids": {"event_id": None}}
     if odds is None:
-        return {"status": "not_requested", "reason": _odds_reason(result), "event_name": None, "match_score": None, "fetched_at": None,
-                "houses": [], "offers": [], "unmapped_offers": []}
-    mapped = odds.odds[odds.odds["mapped"].eq(True)] if odds.odds is not None and not odds.odds.empty else pd.DataFrame()
-    return {
+        out["reason"] = _odds_reason(result)
+        return out
+    table = odds.odds if odds.odds is not None else pd.DataFrame()
+    mapped = table[table["mapped"].eq(True)] if not table.empty else pd.DataFrame()
+    out.update({
         "status": odds.status,
         "reason": None if odds.status == "ok" else _odds_reason(result),
         "event_name": odds.event_name,
         "match_score": _jsonable(odds.match_score),
         "fetched_at": _jsonable(odds.fetched_at),
-        "houses": sorted({str(h) for h in odds.odds["house"].dropna().unique()}) if odds.odds is not None and not odds.odds.empty else [],
+        "houses": sorted({str(h) for h in table["house"].dropna().unique()}) if not table.empty else [],
         "candidates": [c.get("name") for c in (odds.candidates or []) if isinstance(c, dict) and c.get("name")],
         "offers": _records(_drop_ids(mapped)),
-        "unmapped_offers": _records(value_mod.unmapped_offers(odds.odds).drop_duplicates()),
+        "unmapped_offers": _records(value_mod.unmapped_offers(table).drop_duplicates()),
         "_ids": {"event_id": odds.event_id},
-    }
+    })
+    return out
 
 
 def _calibration_json() -> dict:

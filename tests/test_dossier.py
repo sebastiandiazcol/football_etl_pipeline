@@ -171,8 +171,8 @@ def test_odds_value_section(fixture_json, fresh_dbs):
     other = md[md.find("## Otras cuotas de la casa"):md.find("## Movimiento de cuota")]
     assert "Primer goleador" in other and "Marcador exacto" in other
     assert _ids_in_text(md) == []
-    # las cuotas aparecen también en Mercados
-    assert "Cuota casa" in md[md.find("## Mercados completos"):]
+    # las cuotas viven solo en Cuotas y valor y en las escaleras, no en Mercados
+    assert "Cuota casa" not in md
 
 
 def test_compact_size_drops_ladders_and_extra_odds(fixture_json, fresh_dbs):
@@ -271,3 +271,111 @@ def test_zip_has_odds_value_and_history(fixture_json, fresh_dbs):
     assert "offer_id" not in z.read("cuotas.csv").decode("utf-8-sig").splitlines()[0]
     z2 = zipfile.ZipFile(io.BytesIO(build_zip(_result(fixture_json, fresh_dbs))))
     assert {"cuotas.csv", "valor.csv", "historial.csv"} <= set(z2.namelist())
+
+
+def _value_row(res, key, flag, **kw):
+    import numpy as np
+
+    label = res.markets.loc[res.markets.market_key == key, "label"].iloc[0]
+    base = {"market_key": key, "label": label, "family": "resultado", "period": "FT", "prob": 0.5, "p05": 0.4, "p95": 0.6,
+            "tier": "Media", "odd": 2.0, "house": "Rushbet", "odd_rushbet": 2.0, "odd_betplay": np.nan, "implied": 0.5,
+            "fair_market": 0.42, "overround": 0.05, "edge": 0.08, "ev": 0.20, "ev_low": 0.0, "prob_blend": 0.46, "ev_blend": 0.0,
+            "kelly_quarter": 0.013, "approx": False, "niche": False, "flag": flag}
+    base.update(kw)
+    return base
+
+
+def test_value_table_order_and_formats(fixture_json, fresh_dbs):
+    import pandas as pd
+
+    from analysis.value import VALUE_COLUMNS
+
+    res = _result_odds(fixture_json, fresh_dbs)
+    rows = [
+        _value_row(res, "ft.btts.no", "Sin valor", ev_low=0.9),
+        _value_row(res, "ft.1x2.2", "Revisar", ev_low=0.8),
+        _value_row(res, "ft.btts.yes", "Valor posible", ev_low=0.02),
+        _value_row(res, "ft.ah.-1.5.away", "Valor firme", ev_low=0.05, family="handicap", niche=True),
+        _value_row(res, "ft.1x2.1", "Valor firme", ev_low=0.10),
+        _value_row(res, "count.corners_total.9.5.over", "Valor posible", ev_low=0.07, p05=float("nan"), p95=float("nan"), family="corners"),
+    ]
+    res.value = pd.DataFrame(rows, columns=VALUE_COLUMNS)
+    md = build_md(res)
+    sec = md[md.find("## Cuotas y valor"):md.find("## Océanos azules")]
+    table = [l for l in sec.splitlines() if l.startswith("| ") and "Prob. modelo" not in l]
+    flags = [l.split(" | ")[-2] for l in table]
+    assert flags == ["Valor firme", "Valor firme", "Valor posible", "Valor posible", "Revisar", "Sin valor"]
+    assert "Gana Real Sociedad" in table[0] and "hándicap +1.5" in table[1] and "Real Madrid" in table[1]
+    first = table[0].split(" | ")
+    assert "+8.0" in first and "+20.0%" in first and "1.3%" in first and "2.00" in first and "42.0%" in first
+    assert "Revisar" in table[4] and table[4].split(" | ")[11] == "—"  # sin Kelly en Revisar
+    # sin bootstrap: nivel «sin intervalo» y la nota lo explica
+    sin = next(l for l in table if "Córners totales" in l)
+    assert "sin intervalo" in sin and "nunca pueden ser Valor firme" in sec
+
+
+def build_md(res, **kw):
+    from analysis.dossier import build_markdown
+
+    return build_markdown(res, **kw)
+
+
+def test_markets_dedupe_and_compact_cap(fixture_json, fresh_dbs):
+    from analysis.dossier import LINE_MARKET_RE, MAX_COMPACT_MARKET_ROWS
+
+    res = _result_odds(fixture_json, fresh_dbs)
+    full = build_md(res)
+    mk = full[full.find("## Mercados completos"):full.find("## Escaleras por familia")]
+    assert "Más de 2.5 goles" not in mk and "Córners totales" not in mk and "Faltas de" not in mk
+    for kept in ("Gana Real Sociedad", "Ambos marcan", "Empate o Real Madrid", "hándicap", "Descanso", "gana ambas mitades", "sin recibir gol", "Más córners"):
+        assert kept in mk, kept
+    assert LINE_MARKET_RE.match("count.corners_total_ht.4.5.under") and not LINE_MARKET_RE.match("count.corners_1x2.1")
+    compact = build_md(res, size="compacto")
+    cm = compact[compact.find("## Mercados principales"):compact.find("## Marcadores")]
+    rows = [l for l in cm.splitlines() if l.startswith("| ") and "Probabilidad" not in l]
+    assert len(rows) <= MAX_COMPACT_MARKET_ROWS
+    if "Se omitieron" in cm:
+        assert len(rows) == MAX_COMPACT_MARKET_ROWS
+
+
+def test_size_guard_cuts_progressively(fixture_json, fresh_dbs, monkeypatch):
+    from analysis import dossier
+    from analysis.dossier import package_stats
+
+    res = _result_odds(fixture_json, fresh_dbs)
+    base = build_md(res)
+    assert "Paquete recortado" not in base and "## Otras cuotas de la casa" in base
+    calls = []
+    real = dossier.build_json
+    monkeypatch.setattr(dossier, "build_json", lambda r: calls.append(1) or real(r))
+    monkeypatch.setattr(dossier, "MAX_TOKENS_FULL", 100)
+    cut = build_md(res, include_json=True)
+    assert len(calls) == 1  # el JSON se arma una vez, no por pasada
+    body = cut.split("```json", 1)[0]
+    adv = body[body.find("## Advertencias"):]
+    assert "Paquete recortado por tamaño" in adv
+    for what in ("Otras cuotas de la casa", "segundo tiempo", "primer tiempo", "sin cuota de la casa"):
+        assert what in adv, what
+    assert "## Otras cuotas de la casa" not in body and "### Goles — Primer tiempo" not in body and "### Goles — Segundo tiempo" not in body
+    monkeypatch.setattr(dossier, "MAX_TOKENS_FULL", 13000)
+    mid = build_md(res)
+    assert package_stats(mid)["tokens"] < package_stats(base)["tokens"]
+    assert "Paquete recortado por tamaño" in mid
+    monkeypatch.setattr(dossier, "MAX_TOKENS_COMPACT", 100)
+    comp = build_md(res, size="compacto")
+    assert "Paquete recortado por tamaño" in comp and "jugadores" in comp[comp.find("## Advertencias"):]
+
+
+def test_fetched_text_and_odds_json_shape(fixture_json, fresh_dbs):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from analysis.dossier import _fetched_text, build_json
+
+    assert _fetched_text(SimpleNamespace(fetched_at=datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc))) == "2026-12-06 09:00 UTC"
+    assert _fetched_text(SimpleNamespace(fetched_at=datetime(2026, 12, 6, 9, 0, tzinfo=timezone(timedelta(hours=-5))))) == "2026-12-06 14:00 UTC"
+    naive = _fetched_text(SimpleNamespace(fetched_at=datetime(2026, 12, 6, 9, 0)))
+    assert "UTC" not in naive and "2026-12-06 09:00" in naive
+    ok = build_json(_result_odds(fixture_json, fresh_dbs))["odds"]
+    none = build_json(_result(fixture_json, fresh_dbs))["odds"]
+    assert set(ok) == set(none) and set(ok["_ids"]) == set(none["_ids"])
