@@ -368,3 +368,42 @@ class FactEvent(BaseGold):
     is_yellow = Column(Integer, default=0)
     is_red = Column(Integer, default=0)
     is_sub = Column(Integer, default=0)
+
+# ============================================================
+# SEGUIMIENTO DE PREDICCIONES Y CUOTAS (calibración del modelo)
+# Fechas como texto ISO para no depender del parseo de SQLite.
+# ============================================================
+
+class PredictionLog(BaseGold):
+    """Una fila por (partido, mercado) predicho antes del partido; `outcome` se rellena al liquidar."""
+    __tablename__ = "prediction_log"
+    match_id = Column(Integer, primary_key=True)
+    market_key = Column(String, primary_key=True)
+    label = Column(String)
+    family = Column(String)
+    period = Column(String)
+    prob = Column(Float)
+    p05 = Column(Float, nullable=True)
+    p95 = Column(Float, nullable=True)
+    tier = Column(String, nullable=True)
+    odd = Column(Float, nullable=True)
+    house = Column(String, nullable=True)
+    fair_market = Column(Float, nullable=True)
+    flag = Column(String, nullable=True)
+    created_at = Column(String)
+    home_name = Column(String)
+    away_name = Column(String)
+    fixture_date = Column(String, nullable=True)
+    outcome = Column(Integer, nullable=True)   # 1 | 0 | NULL (nula o dato faltante)
+    settled_at = Column(String, nullable=True)
+
+
+class OddsSnapshot(BaseGold):
+    """Cuotas observadas en cada análisis (solo se agregan filas)."""
+    __tablename__ = "odds_snapshot"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    match_id = Column(Integer, nullable=False, index=True)
+    house = Column(String, nullable=False)
+    market_key = Column(String, nullable=False)
+    odd = Column(Float, nullable=False)
+    fetched_at = Column(String, nullable=False)

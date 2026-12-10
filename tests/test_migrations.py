@@ -26,3 +26,14 @@ def test_ensure_schema_creates_new_tables_and_meta(fresh_dbs):
     assert {"fact_shot", "fact_event", "dim_team_strength", "meta_info"} <= names
     migrations.set_meta("schema_version", "1")
     assert migrations.get_meta("schema_version") == "1"
+
+
+def test_tracking_tables_created_on_old_gold(fresh_dbs):
+    from db import database, migrations
+
+    with database.engine_gold.begin() as conn:
+        conn.execute(text("DROP TABLE prediction_log"))
+        conn.execute(text("DROP TABLE odds_snapshot"))
+    migrations.ensure_schema()
+    names = set(inspect(database.engine_gold).get_table_names())
+    assert {"prediction_log", "odds_snapshot"} <= names
