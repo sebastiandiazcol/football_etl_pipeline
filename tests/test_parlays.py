@@ -42,3 +42,24 @@ def test_count_leg_is_independent_and_not_exact():
     )
     mk = m.goal_markets_from_matrix(mats["ft"])
     assert ex is False and abs(pr - mk["btts"]["yes"] * 0.5) < 1e-12
+
+
+def test_parse_key_negative_line():
+    assert p.parse_key("ft.ah.-1.5.home") == {"period": "ft", "family": "ah", "line": -1.5, "side": "home"}
+    assert p.parse_key("ft.ah.0.away") == {"period": "ft", "family": "ah", "line": 0.0, "side": "away"}
+    assert p.parse_key("ft.h3w.-1.X") == {"period": "ft", "family": "h3w", "line": -1.0, "side": "X"}
+    assert p.parse_key("count.corners_1x2_ht.1")["line"] is None
+
+
+def test_leg_mask_ah_half_line_matches_market():
+    mats = _mats()
+    mk = m.goal_markets_from_matrix(mats["ft"])
+    for line in (-1.5, -0.5, 0.5, 1.5):
+        for side in ("home", "away"):
+            prob, exact = p.joint_probability([f"ft.ah.{line:g}.{side}"], mats, {})
+            assert exact is True and abs(prob - mk["ah"][line][side]) < 1e-12
+    mask = p.leg_mask("ft.ah.-1.home")
+    prob, exact = p.joint_probability(["ft.ah.-1.home"], mats, {})
+    assert exact is False and abs(prob - mats["ft"][mask].sum()) < 1e-12
+    h3 = p.joint_probability(["ft.h3w.-1.X"], mats, {})[0]
+    assert abs(h3 - m.goal_markets_from_matrix(mats["ft"])["h3w"][-1]["X"]) < 1e-12

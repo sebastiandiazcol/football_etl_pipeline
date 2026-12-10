@@ -72,3 +72,85 @@ def test_rescale_halves_sums_to_ft():
     ht, h2 = m.rescale_halves((1.5, 1.0), (0.5, 0.3), (0.9, 0.9))
     assert abs(ht[0] + h2[0] - 1.5) < 1e-12 and abs(ht[1] + h2[1] - 1.0) < 1e-12
     assert abs(ht[0] / h2[0] - 0.5 / 0.9) < 1e-9
+
+
+# ----------------------------------------------------------------------------
+# Task 2: mercados ampliados
+# ----------------------------------------------------------------------------
+from scipy import stats as _st  # noqa: E402
+
+
+def _mk(lh=1.5, la=1.1, rho=-0.10):
+    mat = m.dixon_coles_matrix(lh, la, rho)
+    return mat, m.goal_markets_from_matrix(mat)
+
+
+def test_goal_lines_full_range():
+    assert m.MAX_GOALS == 10
+    _, mk = _mk()
+    assert set(mk["ou"]) == {0.5, 1.5, 2.5, 3.5, 4.5, 5.5}
+    overs = [mk["ou"][l]["over"] for l in sorted(mk["ou"])]
+    assert all(abs(d["over"] + d["under"] - 1) < 1e-12 for d in mk["ou"].values())
+    assert all(a > b for a, b in zip(overs, overs[1:]))
+    mat = m.dixon_coles_matrix(0.6, 0.5)
+    assert set(m.goal_markets_from_matrix(mat, period="ht")["ou"]) == {0.5, 1.5, 2.5, 3.5}
+    assert set(m.goal_markets_from_matrix(mat, period="2h")["home_totals"]) == {0.5, 1.5, 2.5}
+    assert set(mk["home_totals"]) == {0.5, 1.5, 2.5, 3.5}
+
+
+def test_ah_half_lines_sum_to_one():
+    _, mk = _mk()
+    assert set(mk["ah"]) == set(m.AH_LINES)
+    for line, d in mk["ah"].items():
+        if line % 1 != 0:
+            assert abs(d["home"] + d["away"] - 1) < 1e-12 and d["push"] == 0.0
+
+
+def test_ah_zero_equals_dnb():
+    _, mk = _mk()
+    assert abs(mk["ah"][0.0]["home"] - mk["dnb"]["1"]) < 1e-12
+    assert abs(mk["ah"][0.0]["away"] - mk["dnb"]["2"]) < 1e-12
+
+
+def test_ah_minus_half_equals_home_win():
+    _, mk = _mk()
+    assert abs(mk["ah"][-0.5]["home"] - mk["1x2"]["1"]) < 1e-12
+    assert abs(mk["ah"][0.5]["home"] - mk["double_chance"]["1X"]) < 1e-12
+
+
+def test_ah_whole_line_push():
+    mat, mk = _mk()
+    d = mk["ah"][-1.0]
+    n = mat.shape[0]
+    diff = np.subtract.outer(np.arange(n), np.arange(n))
+    assert d["push"] > 0 and abs(d["push"] - mat[diff == 1].sum()) < 1e-12
+    assert abs(d["home"] + d["away"] - 1) < 1e-12
+    assert abs(d["home"] - mat[diff > 1].sum() / (1 - d["push"])) < 1e-12
+
+
+def test_h3w_sums_to_one():
+    mat, mk = _mk()
+    n = mat.shape[0]
+    diff = np.subtract.outer(np.arange(n), np.arange(n))
+    assert set(mk["h3w"]) == set(m.H3W_LINES)
+    for d in mk["h3w"].values():
+        assert abs(d["1"] + d["X"] + d["2"] - 1) < 1e-12
+    assert abs(mk["h3w"][-1]["X"] - mat[diff == 1].sum()) < 1e-12
+    assert "h3w" not in m.goal_markets_from_matrix(mat, period="ht")
+
+
+def test_matrix_tail():
+    mat = m.dixon_coles_matrix(3.0, 2.5)
+    assert mat.shape == (11, 11) and abs(mat.sum() - 1) < 1e-12
+    tail = float(mat[np.add.outer(np.arange(11), np.arange(11)) > 5.5].sum())
+    assert abs(tail - _st.poisson.sf(5, 5.5)) < 0.01
+
+
+def test_lam_priors_default_and_override():
+    h, a = _teams()
+    w = pd.Series([1.0] * 4)
+    base = m.estimate_lambdas(h, a, w, w, "ft", "goals")
+    same = m.estimate_lambdas(h, a, w, w, "ft", "goals", priors=m.PRIORS["ft"])
+    assert base["lam_home"] == same["lam_home"]
+    other = m.estimate_lambdas(h, a, w, w, "ft", "goals", priors=(2.4, 2.0))
+    assert other["lam_home"] > base["lam_home"]

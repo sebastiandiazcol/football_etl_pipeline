@@ -11,13 +11,17 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-from scipy import stats
+from scipy.special import gammaln, xlogy
 
 from analysis.probabilities import dixon_coles_tau
 
 PRIORS: Dict[str, Tuple[float, float]] = {"ft": (1.40, 1.15), "ht": (0.62, 0.50), "2h": (0.78, 0.65)}
 RHO = -0.10
-MAX_GOALS = 8
+MAX_GOALS = 10
+GOAL_LINES = {"ft": (0.5, 1.5, 2.5, 3.5, 4.5, 5.5), "ht": (0.5, 1.5, 2.5, 3.5), "2h": (0.5, 1.5, 2.5, 3.5)}
+TEAM_LINES = {"ft": (0.5, 1.5, 2.5, 3.5), "ht": (0.5, 1.5, 2.5), "2h": (0.5, 1.5, 2.5)}
+AH_LINES = tuple(x / 2 for x in range(-7, 8))  # -3.5 … +3.5, perspectiva del local
+H3W_LINES = (-3, -2, -1, 1, 2, 3)
 SHRINK_K = 3.0
 XG_MIN_COVERAGE = 0.70
 VENUE_FALLBACK_HOME = 1.10
@@ -29,7 +33,10 @@ MIN_LAMBDA = 0.05
 # Estadística ponderada
 # ----------------------------------------------------------------------------
 def _arrays(x, w) -> Tuple[np.ndarray, np.ndarray]:
-    xv = pd.to_numeric(pd.Series(np.asarray(x, dtype=object).ravel()), errors="coerce").to_numpy(dtype=float)
+    if getattr(x, "dtype", None) is not None and x.dtype.kind in "fiub":  # camino rápido: ya es numérico
+        xv = np.asarray(x, dtype=float).ravel()
+    else:
+        xv = pd.to_numeric(pd.Series(np.asarray(x, dtype=object).ravel()), errors="coerce").to_numpy(dtype=float)
     wv = np.asarray(w, dtype=float).ravel()
     if wv.shape != xv.shape:
         raise ValueError("x y w deben tener la misma longitud")
@@ -96,9 +103,13 @@ def estimate_lambdas(
     period: str = "ft",
     kind: str = "goals",
     adjusted: bool = False,
+    priors: Optional[Tuple[float, float]] = None,
 ) -> dict:
-    """λ_local = (ataque local + defensa visitante) / 2, λ_visitante simétrico; shrinkage al prior."""
-    prior_home, prior_away = PRIORS[period]
+    """λ_local = (ataque local + defensa visitante) / 2, λ_visitante simétrico; shrinkage al prior.
+
+    `priors` = (local, visitante) del período; por defecto `PRIORS[period]`.
+    """
+    prior_home, prior_away = priors if priors is not None else PRIORS[period]
     result = {
         "period": period, "kind": kind, "available": False, "venue_fallback": False,
         "lam_home": prior_home, "lam_away": prior_away, "n_eff_home": 0.0, "n_eff_away": 0.0,
@@ -205,10 +216,15 @@ def rescale_halves(ft: Tuple[float, float], ht: Tuple[float, float], h2: Tuple[f
 # ----------------------------------------------------------------------------
 # Matrices de marcador
 # ----------------------------------------------------------------------------
+def _poisson_pmf(k: np.ndarray, mean: float) -> np.ndarray:
+    """pmf de Poisson vectorizada (más rápida que scipy.stats en el bucle del bootstrap)."""
+    return np.exp(xlogy(k, mean) - mean - gammaln(k + 1.0))
+
+
 def poisson_matrix(lam_h: float, lam_a: float, max_goals: int = MAX_GOALS) -> np.ndarray:
     k = np.arange(max_goals + 1)
-    ph = stats.poisson.pmf(k, max(lam_h, MIN_LAMBDA))
-    pa = stats.poisson.pmf(k, max(lam_a, MIN_LAMBDA))
+    ph = _poisson_pmf(k, max(lam_h, MIN_LAMBDA))
+    pa = _poisson_pmf(k, max(lam_a, MIN_LAMBDA))
     mat = np.outer(ph, pa)
     return mat / mat.sum()
 
@@ -224,42 +240,78 @@ def dixon_coles_matrix(lam_h: float, lam_a: float, rho: float = RHO, max_goals: 
 
 def goal_markets_from_matrix(
     mat: np.ndarray,
-    lines: Tuple[float, ...] = (0.5, 1.5, 2.5, 3.5, 4.5),
-    team_lines: Tuple[float, ...] = (0.5, 1.5, 2.5),
+    lines: Optional[Tuple[float, ...]] = None,
+    team_lines: Optional[Tuple[float, ...]] = None,
+    period: str = "ft",
 ) -> dict:
+    """Mercados derivados de la matriz (local × visitante). Líneas por defecto según el período.
+
+    `ah[línea]` desde la perspectiva del local: cubre si H + línea > A; en línea entera el empate ajustado
+    es `push` y local/visitante se renormalizan sin él. `h3w` (hándicap 3 vías) solo en FT.
+    """
+    lines = GOAL_LINES[period] if lines is None else lines
+    team_lines = TEAM_LINES[period] if team_lines is None else team_lines
     n = mat.shape[0]
-    H, A = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
-    T = H + A
-    p1 = float(mat[H > A].sum())
-    px = float(np.trace(mat))
-    p2 = float(mat[H < A].sum())
-    btts = float(mat[(H > 0) & (A > 0)].sum())
-    cs_home = float(mat[A == 0].sum())
-    cs_away = float(mat[H == 0].sum())
+    idx = np.arange(n)
+    # distribuciones marginales: una sola pasada sobre la matriz
+    p_home, p_away = mat.sum(axis=1), mat.sum(axis=0)
+    p_total = np.bincount((idx[:, None] + idx[None, :]).ravel(), weights=mat.ravel(), minlength=2 * n - 1)
+    p_diff = np.bincount((idx[:, None] - idx[None, :] + n - 1).ravel(), weights=mat.ravel(), minlength=2 * n - 1)  # D = H - A
+    c_home, c_away, c_total, c_diff = np.cumsum(p_home), np.cumsum(p_away), np.cumsum(p_total), np.cumsum(p_diff)
+    p1 = float(p_diff[n:].sum())
+    px = float(p_diff[n - 1])
+    p2 = float(p_diff[: n - 1].sum())
+    btts = float(mat[1:, 1:].sum())
+    cs_home = float(p_away[0])
+    cs_away = float(p_home[0])
     denom = p1 + p2
 
-    def _ou(values: np.ndarray, ls: Tuple[float, ...]) -> Dict[float, Dict[str, float]]:
+    def _ou(cdf: np.ndarray, ls: Tuple[float, ...]) -> Dict[float, Dict[str, float]]:
         out = {}
         for line in ls:
-            over = float(mat[values > line].sum())
-            out[float(line)] = {"over": over, "under": 1.0 - over}
+            under = float(cdf[int(np.floor(line))]) if line >= 0 else 0.0
+            out[float(line)] = {"over": 1.0 - under, "under": under}
         return out
 
-    flat = [(int(h), int(a), float(mat[h, a])) for h in range(n) for a in range(n)]
-    flat.sort(key=lambda t: t[2], reverse=True)
+    def _diff_mass(shift: float) -> Tuple[float, float, float]:
+        """(P(D + shift > 0), P(D + shift == 0), P(D + shift < 0)) con shift entero o semientero."""
+        if shift % 1 != 0:  # media línea: nunca hay empate
+            k = int(np.floor(-shift))  # D > -shift  <=>  D >= k + 1
+            lose = float(c_diff[k + n - 1]) if 0 <= k + n - 1 < len(c_diff) else (0.0 if k + n - 1 < 0 else 1.0)
+            return 1.0 - lose, 0.0, lose
+        k = int(-shift) + n - 1
+        eq = float(p_diff[k]) if 0 <= k < len(p_diff) else 0.0
+        below = float(c_diff[k - 1]) if 1 <= k <= len(c_diff) else (0.0 if k < 1 else 1.0)
+        return max(1.0 - below - eq, 0.0), eq, below
 
-    return {
+    ah = {}
+    for line in AH_LINES:
+        win, push, lose = _diff_mass(line)
+        live = win + lose
+        home = win / live if live > 0 else 0.5
+        ah[float(line)] = {"home": home, "away": 1.0 - home, "push": push}
+    out = {
         "1x2": {"1": p1, "X": px, "2": p2},
         "double_chance": {"1X": p1 + px, "12": p1 + p2, "X2": px + p2},
         "dnb": {"1": p1 / denom if denom > 0 else 0.5, "2": p2 / denom if denom > 0 else 0.5},
         "btts": {"yes": btts, "no": 1.0 - btts},
-        "ou": _ou(T, lines),
-        "home_totals": _ou(H, team_lines),
-        "away_totals": _ou(A, team_lines),
+        "ou": _ou(c_total, lines),
+        "home_totals": _ou(c_home, team_lines),
+        "away_totals": _ou(c_away, team_lines),
+        "ah": ah,
         "clean_sheet": {"home": cs_home, "away": cs_away},
-        "win_to_nil": {"home": float(mat[(A == 0) & (H > 0)].sum()), "away": float(mat[(H == 0) & (A > 0)].sum())},
-        "top_scores": flat[:6],
+        "win_to_nil": {"home": float(mat[1:, 0].sum()), "away": float(mat[0, 1:].sum())},
     }
+    if period == "ft":
+        h3w = {}
+        for line in H3W_LINES:
+            win, eq, lose = _diff_mass(float(line))
+            h3w[line] = {"1": win, "X": eq, "2": lose}
+        out["h3w"] = h3w
+    flat = mat.ravel()
+    order = np.argsort(-flat, kind="stable")[:6]
+    out["top_scores"] = [(int(i // n), int(i % n), float(flat[i])) for i in order]
+    return out
 
 
 # ----------------------------------------------------------------------------
@@ -323,10 +375,10 @@ def count_pmf(mean: float, var: Optional[float], support: int = SUPPORT) -> Tupl
     if var is not None and np.isfinite(var) and var > OVERDISPERSION_RATIO * mean:
         r = max(mean ** 2 / (var - mean), MIN_NB_R)
         p = r / (r + mean)
-        pmf = stats.nbinom.pmf(k, r, p)
+        pmf = np.exp(gammaln(k + r) - gammaln(r) - gammaln(k + 1.0) + r * np.log(p) + xlogy(k, 1.0 - p))
         kind = "nb"
     else:
-        pmf = stats.poisson.pmf(k, mean)
+        pmf = _poisson_pmf(k, mean)
         kind = "poisson"
     pmf = np.clip(np.asarray(pmf, dtype=float), 0.0, None)
     total = pmf.sum()
@@ -336,7 +388,14 @@ def count_pmf(mean: float, var: Optional[float], support: int = SUPPORT) -> Tupl
 
 
 def count_pmf_from_sample(x, w) -> dict:
-    mean, var, n_eff = weighted_mean(x, w), weighted_var(x, w), effective_n(x, w)
+    xv, wv = _arrays(x, w)  # una sola conversión para media, varianza y n efectivo
+    total = wv.sum()
+    if total > 0:
+        mean = float(np.sum(xv * wv) / total)
+        var = float(np.sum(wv * (xv - mean) ** 2) / total)
+    else:
+        mean = var = float("nan")
+    n_eff = float(total)
     pmf, kind = count_pmf(mean, var)
     return {"pmf": pmf, "kind": kind, "mean": mean, "var": var, "n_eff": n_eff}
 
@@ -383,6 +442,22 @@ def main_lines(mean: float) -> list:
     return [float(l) for l in lines]
 
 
+def ladder_lines(pmf: np.ndarray, mean: float, lo: float = 0.03, hi: float = 0.97, max_lines: int = 14) -> list:
+    """Todas las líneas .5 con lo <= P(más de) <= hi; siempre incluye `main_lines(mean)`.
+
+    Si hay más de `max_lines` se conservan las más cercanas a la media (las principales siempre entran).
+    """
+    over = 1.0 - np.cumsum(np.asarray(pmf, dtype=float))[:-1]  # over[k] = P(X > k + 0.5)
+    ks = np.nonzero((over >= lo) & (over <= hi))[0]
+    main = main_lines(mean)
+    lines = sorted(set(float(k) + 0.5 for k in ks) | set(main))
+    if len(lines) > max_lines:
+        center = mean if mean is not None and np.isfinite(mean) else main[1]
+        extra = sorted((l for l in lines if l not in main), key=lambda l: (abs(l - center), l))
+        lines = sorted(main + extra[: max(max_lines - len(main), 0)])
+    return lines
+
+
 def red_card_probability(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home, w_away,
                          prior: float = RED_PRIOR, k: float = RED_K) -> float:
     """Proporción ponderada de partidos con alguna roja (ambos equipos), con shrinkage al prior."""
@@ -415,14 +490,35 @@ def _family_weights(weights, family: str, n: int) -> np.ndarray:
     return np.asarray(w, dtype=float)
 
 
+PERIOD_SUFFIX = {"ft": "", "ht": "_ht", "2h": "_2h"}
+
+
+def most_probabilities(pmf_home: np.ndarray, pmf_away: np.ndarray) -> Dict[str, float]:
+    """'Más X': P(local > visitante), P(igual), P(local < visitante) para dos conteos independientes."""
+    n = min(len(pmf_home), len(pmf_away))
+    ph, pa = np.asarray(pmf_home[:n], dtype=float), np.asarray(pmf_away[:n], dtype=float)
+    cdf_a_below = np.concatenate(([0.0], np.cumsum(pa)[:-1]))  # P(A < h)
+    p1 = float(np.dot(ph, cdf_a_below))
+    px = float(np.dot(ph, pa))
+    total = float(ph.sum() * pa.sum())
+    p2 = max(total - p1 - px, 0.0)
+    norm = p1 + px + p2
+    if norm <= 0:
+        return {"1": 1 / 3, "X": 1 / 3, "2": 1 / 3}
+    return {"1": p1 / norm, "X": px / norm, "2": p2 / norm}
+
+
 def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w_away_counts,
-                  period: str = "ft", lines_override: Optional[Dict[str, Dict[str, list]]] = None) -> dict:
-    """Mercados de conteo por familia (total, local, visitante) para FT o 1T.
+                  period: str = "ft", lines_override: Optional[Dict[str, Dict[str, list]]] = None,
+                  mean_factors: Optional[Dict[str, float]] = None) -> dict:
+    """Mercados de conteo por familia (total, local, visitante) para FT, 1T o 2T.
 
     `lines_override[family] = {"total": [...], "home": [...], "away": [...]}` fija las líneas (el bootstrap
-    lo usa para evaluar siempre las mismas líneas del estimador puntual).
+    lo usa para evaluar siempre las mismas líneas del estimador puntual). Sin override se usa la escalera
+    completa (`ladder_lines`). `mean_factors[family]` multiplica la media de ambos equipos (varianza × factor²).
+    Cada familia incluye `most` = {"1","X","2"}: quién tiene más.
     """
-    suffix = "" if period == "ft" else "_ht"
+    suffix = PERIOD_SUFFIX[period]
     out = {}
     if home_df.empty or away_df.empty:
         return out
@@ -434,9 +530,10 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
         wh = _family_weights(w_home_counts, family, len(home_df)).copy()
         wa = _family_weights(w_away_counts, family, len(away_df)).copy()
         if period != "ft":
+            flag = f"stats_missing{suffix}"
             for df, w in ((home_df, wh), (away_df, wa)):
-                if "stats_missing_ht" in df.columns:
-                    w *= (pd.to_numeric(df["stats_missing_ht"], errors="coerce").fillna(0).to_numpy() != 1).astype(float)
+                if flag in df.columns:
+                    w *= (pd.to_numeric(df[flag], errors="coerce").fillna(0).to_numpy() != 1).astype(float)
         if (wh > 0).sum() < MIN_ROWS_FOR_PERIOD_COUNTS or (wa > 0).sum() < MIN_ROWS_FOR_PERIOD_COUNTS:
             if period != "ft":
                 continue
@@ -448,6 +545,10 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
         var_home = (h_for["var"] + a_ag["var"]) / 2.0
         mean_away = (a_for["mean"] + h_ag["mean"]) / 2.0
         var_away = (a_for["var"] + h_ag["var"]) / 2.0
+        factor = float((mean_factors or {}).get(family, 1.0))
+        if factor != 1.0:
+            mean_home, mean_away = mean_home * factor, mean_away * factor
+            var_home, var_away = var_home * factor ** 2, var_away * factor ** 2
         pmf_home, kind_home = count_pmf(mean_home, var_home)
         pmf_away, kind_away = count_pmf(mean_away, var_away)
         pmf_total = convolve_pmf(pmf_home, pmf_away)
@@ -456,7 +557,9 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
         if fixed:
             lines_total, lines_home, lines_away = list(fixed["total"]), list(fixed["home"]), list(fixed["away"])
         else:
-            lines_total, lines_home, lines_away = main_lines(mean_total), main_lines(mean_home), main_lines(mean_away)
+            lines_total = ladder_lines(pmf_total, mean_total)
+            lines_home = ladder_lines(pmf_home, mean_home)
+            lines_away = ladder_lines(pmf_away, mean_away)
         out[family] = {
             "label": COUNT_FAMILY_LABELS[family],
             "period": period,
@@ -467,6 +570,7 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
             "ou_total": ou_from_pmf(pmf_total, lines_total),
             "ou_home": ou_from_pmf(pmf_home, lines_home),
             "ou_away": ou_from_pmf(pmf_away, lines_away),
+            "most": most_probabilities(pmf_home, pmf_away),
             "quantiles_total": quantiles_from_pmf(pmf_total),
             "n_eff_home": h_for["n_eff"], "n_eff_away": a_for["n_eff"],
         }

@@ -2,7 +2,8 @@
 """Combinadas con probabilidad conjunta.
 
 Claves de mercado: "<periodo>.<familia>.<selección>", p. ej. "ft.1x2.1", "ft.ou.2.5.over",
-"ft.home_totals.1.5.under", "ht.btts.yes", "count.corners_total.9.5.over".
+"ft.home_totals.1.5.under", "ht.btts.yes", "count.corners_total.9.5.over",
+"ft.ah.-1.5.home" (hándicap asiático, línea desde el local, puede ser negativa), "ft.h3w.-1.X".
 
 Patas de goles del mismo período se resuelven exactamente con máscaras sobre la matriz de
 marcadores. Patas de períodos distintos o de conteo se multiplican (independencia asumida).
@@ -15,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 GOAL_PERIODS = ("ft", "ht", "2h")
-LINE_FAMILIES = {"ou", "home_totals", "away_totals"}
+LINE_FAMILIES = {"ou", "home_totals", "away_totals", "ah", "h3w"}
 TIER_RANK = {"Alta": 2, "Media": 1, "Baja": 0}
 PRESET_MAX_LEG_PROB = 0.85
 
@@ -36,7 +37,7 @@ def period_of(market_key: str) -> str:
     return market_key.split(".")[0]
 
 
-def leg_mask(market_key: str, max_goals: int = 8) -> Optional[np.ndarray]:
+def leg_mask(market_key: str, max_goals: int = 10) -> Optional[np.ndarray]:
     """Máscara booleana sobre la matriz (local × visitante) para patas de goles; None para conteos."""
     k = parse_key(market_key)
     if k["period"] not in GOAL_PERIODS:
@@ -63,6 +64,11 @@ def leg_mask(market_key: str, max_goals: int = 8) -> Optional[np.ndarray]:
     if fam == "away_totals":
         over = A > line
         return over if sel == "over" else ~over
+    if fam == "ah":
+        # cubre si H + línea > A; en línea entera el empate ajustado (push) queda fuera de ambas máscaras
+        return (H + line > A) if sel == "home" else (H + line < A)
+    if fam == "h3w":
+        return {"1": H + line > A, "X": H + line == A, "2": H + line < A}[sel]
     if fam == "clean_sheet":
         return A == 0 if sel == "home" else H == 0
     if fam == "win_to_nil":
@@ -71,7 +77,7 @@ def leg_mask(market_key: str, max_goals: int = 8) -> Optional[np.ndarray]:
 
 
 def joint_probability(legs: List[str], mats: Dict[str, np.ndarray], count_probs: Dict[str, float]) -> Tuple[float, bool]:
-    """(probabilidad conjunta, exacta). Exacta solo si todas las patas son de goles del mismo período y sin DNB."""
+    """(probabilidad conjunta, exacta). Exacta solo si todas las patas son de goles del mismo período, sin DNB ni hándicap de línea entera (push)."""
     if not legs:
         return 0.0, True
     exact = True
@@ -93,7 +99,8 @@ def joint_probability(legs: List[str], mats: Dict[str, np.ndarray], count_probs:
         mat = mats[period]
         mask = np.ones(mat.shape, dtype=bool)
         for leg in period_legs:
-            if parse_key(leg)["family"] == "dnb":
+            kl = parse_key(leg)
+            if kl["family"] == "dnb" or (kl["family"] == "ah" and kl["line"] % 1 == 0):
                 exact = False
             mask &= leg_mask(leg, mat.shape[0] - 1)
         prob *= float(mat[mask].sum())
