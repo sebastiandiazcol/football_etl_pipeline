@@ -109,6 +109,30 @@ def css(mode: Optional[str] = None) -> str:
 [class*="st-key-pair_"] [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; row-gap: 16px; }}
 [class*="st-key-pair_"] [data-testid="stColumn"] {{ flex: 1 1 480px !important; min-width: min(480px, 100%) !important; }}
 
+/* Cartelera: cada partido es un botón a todo el ancho con su etiqueta en rejilla (hora · local · marcador · visitante · estado) */
+.fx-head {{ margin: 18px 0 6px 0; }}
+.fx-head h2 {{ font-size: 1.5rem; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); margin: 0; padding: 0; }}
+.fx-head p {{ color: var(--ink2); font-size: 0.9rem; margin: 2px 0 0 0; }}
+.fx-league {{ display: flex; align-items: baseline; gap: 10px; margin: 18px 0 4px 0; padding: 0 14px 6px 14px; border-bottom: 1px solid var(--border);
+              font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2); }}
+.fx-league .n {{ font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.75; }}
+.st-key-fx_list, .st-key-fx_list [class*="st-key-fxg_"], .st-key-fx_list [data-testid="stVerticalBlock"] {{ gap: 2px !important; }}
+.st-key-fx_list .stButton button {{ justify-content: stretch; text-align: left; min-height: 46px; padding: 8px 14px; border-radius: 10px;
+              border: 1px solid transparent; background: transparent; color: var(--ink); transition: background-color 120ms ease-out, border-color 120ms ease-out; }}
+.st-key-fx_list .stButton button:hover {{ background: var(--bg2); border-color: var(--border); color: var(--ink); }}
+.st-key-fx_list .stButton button:active {{ background: var(--border); color: var(--ink); }}
+.st-key-fx_list .stButton button:focus-visible {{ outline: 2px solid var(--home); outline-offset: 1px; }}
+.st-key-fx_list .stButton button :not(p):not(p *) {{ width: 100%; max-width: 100%; flex: 1 1 auto; }}
+.st-key-fx_list .stButton button p {{ display: grid; grid-template-columns: 52px minmax(0, 1fr) 64px minmax(0, 1fr) 200px; align-items: center;
+              column-gap: 12px; margin: 0; font-size: 0.95rem; line-height: 1.3; }}
+.st-key-fx_list .stButton button p code {{ background: none; padding: 0; font-family: inherit; font-size: 0.85rem; color: var(--ink2); font-variant-numeric: tabular-nums; }}
+.st-key-fx_list .stButton button p strong {{ font-weight: 600; overflow-wrap: anywhere; }}
+.st-key-fx_list .stButton button p strong:first-of-type {{ text-align: right; }}
+.st-key-fx_list .stButton button p em {{ font-style: normal; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
+              background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 0; white-space: nowrap; }}
+.st-key-fx_list .stButton button p span {{ text-align: right; font-size: 0.8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+::selection {{ background: color-mix(in srgb, var(--home) 28%, transparent); }}
+
 /* Celular y tableta estrecha: las rejillas propias pasan a dos columnas y la cabecera se apila */
 @media (max-width: 760px) {{
   .block-container {{ padding-left: 0.85rem; padding-right: 0.85rem; padding-top: 3rem; }}
@@ -128,6 +152,16 @@ def css(mode: Optional[str] = None) -> str:
   .match-card .meta {{ flex-wrap: wrap; gap: 4px 12px; }}
   .team-title {{ font-size: 1.1rem; }}
   .brand {{ margin-top: 0; }}
+  .fx-head h2 {{ font-size: 1.25rem; }}
+  .fx-league {{ padding: 0 6px 6px 6px; }}
+  .st-key-fx_list .stButton button {{ padding: 10px 6px; min-height: 56px; }}
+  .st-key-fx_list .stButton button p {{ grid-template-columns: 44px minmax(0, 1fr) 54px; grid-template-areas: "time home score" "time away score" ". state state";
+              column-gap: 10px; row-gap: 2px; }}
+  .st-key-fx_list .stButton button p code {{ grid-area: time; }}
+  .st-key-fx_list .stButton button p strong:first-of-type {{ grid-area: home; text-align: left; }}
+  .st-key-fx_list .stButton button p strong:last-of-type {{ grid-area: away; }}
+  .st-key-fx_list .stButton button p em {{ grid-area: score; }}
+  .st-key-fx_list .stButton button p span {{ grid-area: state; text-align: left; font-size: 0.75rem; }}
 }}
 </style>"""
 

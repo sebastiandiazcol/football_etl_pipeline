@@ -44,6 +44,7 @@ from transform.silver_to_gold import (  # noqa: E402
 )
 from ui.page_context import render_context  # noqa: E402
 from ui.page_export import render_export  # noqa: E402
+from ui.page_fixtures import render_fixtures  # noqa: E402
 from ui.page_form import render_form  # noqa: E402
 from ui.page_history import render_history  # noqa: E402
 from ui.page_ladders import render_ladders  # noqa: E402
@@ -273,43 +274,13 @@ with h2:
 # ==============================================================================
 # PASO 1: CARTELERA
 # ==============================================================================
-if not (st.session_state.selected_match and st.session_state.analysis_confirmed):
-    f1, f2, f3, f4 = st.columns([1.1, 1.4, 1.6, 2])
-    with f1:
-        match_date = st.date_input("Fecha", date.today(), label_visibility="collapsed")
-    fixtures = fetch_day_fixtures(match_date.strftime("%d/%m/%Y"))
-    with f2:
-        status_filter = st.selectbox("Estado", ["Todos", "Programados", "En vivo", "Finalizados"], label_visibility="collapsed")
-    with f3:
-        comps = sorted({g["Torneo"] for g in fixtures}) if fixtures else []
-        comp_filter = st.selectbox("Torneo", ["Todas las ligas"] + comps, label_visibility="collapsed")
-    with f4:
-        search = st.text_input("Buscar equipo o torneo", "").strip().lower()
-
-    filtered = fixtures
-    cat_map = {"Programados": "Programado", "En vivo": "En Vivo", "Finalizados": "Finalizado"}
-    if status_filter in cat_map:
-        filtered = [g for g in filtered if g["Categoría"] == cat_map[status_filter]]
-    if comp_filter != "Todas las ligas":
-        filtered = [g for g in filtered if g["Torneo"] == comp_filter]
-    if search:
-        filtered = [g for g in filtered if search in g["Equipo Local"].lower() or search in g["Equipo Visitante"].lower() or search in g["Torneo"].lower()]
-
-    st.markdown(f"**Agenda:** {plural(len(filtered), 'partido', 'partidos')}")
-    if filtered:
-        st.caption("Haz clic en la fila del partido que quieres analizar.")
-        df_display = pd.DataFrame(filtered)[["Hora", "Torneo", "Equipo Local", "Marcador", "Equipo Visitante", "Estado"]]
-        event = st.dataframe(df_display, on_select="rerun", selection_mode="single-row", width="stretch", hide_index=True, height=370)
-        rows = event.selection.rows if event and event.selection else []
-        if rows:
-            idx = rows[0]
-            if 0 <= idx < len(filtered):
-                st.session_state.selected_match = filtered[idx]
-                st.session_state.analysis_confirmed = False
-                st.session_state.pop("odds_event_id", None)  # la elección manual de cuotas es de cada partido
-                st.rerun()
-    else:
-        st.info("No hay partidos para esos filtros.")
+if not st.session_state.selected_match:
+    picked = render_fixtures(fetch_day_fixtures)
+    if picked:
+        st.session_state.selected_match = picked
+        st.session_state.analysis_confirmed = False
+        st.session_state.pop("odds_event_id", None)  # la elección manual de cuotas es de cada partido
+        st.rerun()
 
 
 # ==============================================================================
@@ -317,7 +288,6 @@ if not (st.session_state.selected_match and st.session_state.analysis_confirmed)
 # ==============================================================================
 if st.session_state.selected_match and not st.session_state.analysis_confirmed:
     m = st.session_state.selected_match
-    st.markdown("---")
     e = components.esc
     st.markdown(
         f"<div class='match-card'><div class='meta'>"
