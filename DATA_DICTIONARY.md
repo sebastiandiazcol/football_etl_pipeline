@@ -89,8 +89,12 @@ Grano: un evento. `match_id`, `date_key`, `team_id`, `minute` (sin descuento; la
 ## Seguimiento de predicciones
 
 ### `prediction_log` (nueva)
-Grano: un mercado predicho para un partido programado. Clave primaria (`match_id`, `market_key`): al volver a analizar un partido
-aún no jugado, sus filas se reemplazan. Lo escribe `analysis/tracking.py` al analizar; el registro se liquida al terminar el partido.
+Grano: un mercado predicho para un partido programado, **un lado por mercado**: en los de dos lados (más/menos, sí/no, hándicap,
+empate anula) el lado con valor (firme o posible) si lo hay y si no el más probable; en los de varias salidas (1X2, doble oportunidad,
+"más X", hándicap 3 vías, descanso/final) la salida más probable más cualquier salida con valor. Las filas escritas antes de este cambio
+(ambos lados) siguen siendo válidas. Clave primaria (`match_id`, `market_key`): al volver a analizar un partido aún no jugado, sus filas se
+reemplazan. Lo escribe `analysis/tracking.py` al analizar; el registro se liquida al terminar el partido. La calibración informa
+"n predicciones en m partidos": las filas de un mismo partido no son independientes.
 
 | Columna | Tipo | Significado |
 |---|---|---|
@@ -105,7 +109,7 @@ aún no jugado, sus filas se reemplazan. Lo escribe `analysis/tracking.py` al an
 | `odd` | REAL, NULL | Mejor cuota decimal entre casas al analizar (NULL si el mercado no tenía cuota) |
 | `house` | TEXT, NULL | Casa de esa cuota (Rushbet o BetPlay) |
 | `fair_market` | REAL, NULL | Probabilidad de mercado sin margen (NULL si la oferta es de un solo lado) |
-| `flag` | TEXT, NULL | Valor firme, Valor posible, Revisar o Sin valor |
+| `flag` | TEXT, NULL | Valor firme, Valor posible, Sin intervalo, Revisar o Sin valor |
 | `created_at` | TEXT | Momento del análisis (ISO) |
 | `home_name`, `away_name` | TEXT | Nombres de los equipos (para leer el registro sin joins) |
 | `fixture_date` | TEXT, NULL | Fecha del partido |

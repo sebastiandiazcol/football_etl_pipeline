@@ -45,7 +45,7 @@ redibujen con los colores correctos.
 | Últimos N partidos | Tamaño de la muestra por equipo (las N filas más recientes por fecha) |
 | Vida media de recencia | Cada N partidos hacia atrás, el peso se reduce a la mitad (por defecto 6) |
 | Partidos atípicos | `Marcar` (peso 1.0), `Atenuar` (peso 0.3, recomendado) o `Excluir` (peso 0) |
-| Ajustar por fuerza del rival | Escala goles y xG según la fuerza reciente del rival (si hay datos para ≥ 70% de la muestra) |
+| Ajustar por fuerza del rival | Escala goles y xG según la fuerza reciente del rival en los partidos de liga (si hay datos para ≥ 70% de esos partidos); los de copa, internacionales y amistosos no se ajustan porque la fuerza de un rival de otra división no es comparable |
 | Forzar re-descarga | Vuelve a bajar los N partidos de la API |
 | Reprocesar desde Bronze | Reconstruye Silver y Gold desde el JSON crudo guardado (sin llamadas a la API) |
 | Usar promedio de la liga | El prior de goles sale de la competición del partido (base propia, tabla incluida o valores por defecto) |
@@ -58,14 +58,14 @@ redibujen con los colores correctos.
 
 | Pestaña | Contenido |
 |---|---|
-| **Resumen** | Tiles honestos ("Sin datos suficientes" cuando falta), ranking de **señales** (mercados entre 55% y 92%) con barra de intervalo 90% y nivel Alta/Media/Baja, top de **océanos azules** y estado de las cuotas, advertencias de la muestra |
-| **Cuotas y valor** | Tabla única con probabilidad del modelo, intervalo, cuota, casa, probabilidad de mercado sin margen, ventaja, EV, EV pesimista, cuarto de Kelly y bandera (Valor firme, Valor posible, Revisar, Sin valor); filtros y gráfico modelo vs. mercado; elección manual del partido de la casa |
+| **Resumen** | Tiles honestos ("Sin datos suficientes" cuando falta), ranking de **señales** (mercados entre 55% y 85%, una línea por mercado y como mucho 3 por familia) con barra de intervalo 90% y nivel Alta/Media/Baja, top de **océanos azules** (una fila por opinión) y estado de las cuotas, advertencias de la muestra |
+| **Cuotas y valor** | Tabla única con probabilidad del modelo, intervalo, cuota, casa, probabilidad de mercado sin margen, ventaja, EV, EV pesimista, opinión, cuarto de Kelly (una por opinión) y bandera (Valor firme, Valor posible, Sin intervalo, Revisar, Sin valor); aviso de distancia al mercado; filtros y gráfico modelo vs. mercado; elección manual del partido de la casa |
 | **Mercados** | Selector de familia (resultado, goles, hándicap, mitades, córners, tiros a puerta, remates, faltas, tarjetas) y de período (completo, 1T, 2T): gráfico "escalera" de más/menos con banda del modelo y puntos de mercado, más la tabla; matriz de marcadores y Descanso/Final |
 | **Jugadores** | Tasas por 90 minutos ponderadas, props con minutos esperados, disponibilidad según bajas, mapa de tiros con xG, goles vs xG |
 | **Rendimiento** | Timeline de goles y xG por partido con atípicos marcados y media móvil ponderada, distribuciones, radar comparado, lista de atípicos con motivo, splits local/visitante y por mitad |
 | **Contexto** | Bajas, dudas y alineación probable (nombres) con su impacto, árbitro y su factor, liga y corrección entre ligas, H2H, rivales y su fuerza, descanso entre partidos |
 | **Combinadas** | Presets con **probabilidad conjunta exacta** (misma matriz de marcadores) y constructor manual |
-| **Historial** | Registro de predicciones y su calibración (esperado vs. observado, Brier, acierto y ROI por familia y bandera); exportar e importar el registro (CSV) |
+| **Historial** | Registro de predicciones (un lado por mercado) y su calibración: "n predicciones en m partidos", esperado vs. observado, Brier, acierto y ROI por familia y bandera; exportar e importar el registro (CSV) |
 | **Exportar** | **Paquete IA** en Markdown, tamaño Completo o Compacto (ver abajo), JSON, ZIP de CSV (incluye `cuotas.csv`, `valor.csv`, `historial.csv`), vista para copiar y utilidad para comparar con una cuota propia |
 
 ### Paquete IA
@@ -75,11 +75,12 @@ partido y ajustes, bajas, **cuotas y valor**, **océanos azules**, señales, úl
 **splits local/visitante y por mitad**, **impacto de bajas**, **rendimiento vs xG**, **árbitro**, **liga y corrección entre ligas**, rivales, atípicos,
 metodología, lambdas, mercados con intervalo, **escaleras por familia y período**, marcadores, conteos, jugadores, tiros por jugador,
 **otras cuotas de la casa**, **movimiento de cuota**, **calibración histórica del modelo**, advertencias y glosario.
-El prompt pide usar solo el documento y las cuotas dadas, preferir EV pesimista positivo, desconfiar de la bandera Revisar, proponer el monto con cuarto
-de Kelly (tope de 2% de la banca), dar como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada califique.
+El prompt pide usar solo el documento y las cuotas dadas, preferir EV pesimista positivo, desconfiar de la bandera Revisar y de los avisos de distancia
+al mercado, elegir como mucho una apuesta por opinión, proponer el monto con el cuarto de Kelly de esa opinión (tope de 2% por apuesta y 10% en total), dar
+como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada califique.
 
 - **Completo**: todas las secciones, con escaleras de líneas y las otras cuotas de la casa (hasta 150); pensado para IA de contexto largo (unos 24 mil tokens en un partido típico, con tope de 60 mil).
-- **Compacto**: sin escaleras ni cuotas no modeladas, y solo los mercados con cuota o entre 55% y 92%; objetivo de 20 mil tokens o menos.
+- **Compacto**: sin escaleras ni cuotas no modeladas, y solo los mercados con cuota o entre 55% y 85%; objetivo de 20 mil tokens o menos.
 
 ---
 
@@ -97,8 +98,10 @@ de Kelly (tope de 2% de la banca), dar como máximo 5 apuestas con su riesgo pri
 - **Promedio por liga**: cada lambda se encoge hacia el promedio de goles de la competición del partido: base propia si hay 40 o más partidos de esa competición, si no una tabla incluida con valores aproximados (`config/leagues.py`, editable), si no 1.40 / 1.15.
 - **Ligas distintas**: si los equipos vienen de ligas de distinta fuerza se escalan las lambdas con el cociente de fuerza (raíz, acotado a [0.80, 1.25]), se avisa y la confianza de goles se limita a Media. La fuerza de liga es una tabla aproximada, no medida; los conteos no se corrigen.
 - **Árbitro**: el perfil sale de todo Gold (tarjetas y faltas por partido de ambos equipos); el factor encoge hacia la referencia de la competición (k = 8) y se acota a [0.75, 1.35]. Escala tarjetas, faltas y probabilidad de roja.
-- **Valor**: la cuota se limpia de margen cuando la oferta tiene todos sus lados; EV = probabilidad × cuota − 1; EV pesimista usa el P05 del intervalo; cuarto de Kelly sobre la media entre modelo y mercado. *Valor firme* = EV pesimista > 0 y nivel ≠ Baja; *Valor posible* = EV de la media > 2%; *Revisar* = modelo y mercado difieren en más de 15 puntos (casi siempre falta información al modelo; nunca se muestra como valor). Las tarjetas son una comparación aproximada (la casa cuenta la roja como 2) y nunca son valor firme.
-- **Registro y calibración**: cada análisis de un partido programado guarda sus predicciones y cuotas (`prediction_log`, `odds_snapshot`); al terminar el partido se liquidan contra el resultado real y la pestaña Historial mide Brier, calibración y ROI. El mercado suele ser más preciso que este modelo: úsalo como filtro, no como oráculo.
+- **Valor**: la cuota se limpia de margen cuando la oferta tiene todos sus lados; EV = probabilidad × cuota − 1; EV pesimista usa el P05 del intervalo; cuarto de Kelly sobre la media entre modelo y mercado. *Valor firme* = EV pesimista > 0 y nivel ≠ Baja; *Valor posible* = EV de la media > 2%; *Sin intervalo* = ventaja aparente en una fila sin intervalo del modelo (hándicap entero, descanso/final, jugadores), sin forma de confirmarla; *Revisar* = modelo y mercado difieren en más de 15 puntos o en más de 0.75 en escala logit (casi siempre falta información al modelo; nunca se muestra como valor). El intervalo del 90% mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes: «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía. Las tarjetas (también las de jugador) son una comparación aproximada (la casa cuenta la roja como 2) y nunca son valor firme.
+- **Opiniones y monto**: muchas filas expresan la misma idea (Gana Elche, Elche empate anula, Elche hándicap −0.5, 2T Gana Elche…). Cada fila lleva su *opinión* ("A favor de Elche", "Más goles", "Más córners: Sevilla"…); solo la mejor fila de cada opinión lleva monto (cuarto de Kelly, una por opinión) y el total se acota al 10% de la banca con reparto proporcional. Si el modelo se separa más de 8 puntos del mercado sin margen en el 1X2 o en el más/menos 2.5, se avisa y todas las filas que dependen de esa opinión quedan como mucho en *Valor posible*.
+- **Combinadas sugeridas**: salen de su propio grupo de candidatos (un lado por mercado, probabilidad entre 55% y 85%, un mercado por grupo), con patas de familias distintas ordenadas por P05.
+- **Registro y calibración**: cada análisis de un partido programado guarda sus predicciones, un lado por mercado, y sus cuotas (`prediction_log`, `odds_snapshot`); al terminar el partido se liquidan contra el resultado real y la pestaña Historial mide Brier, calibración y ROI. El mercado suele ser más preciso que este modelo: úsalo como filtro, no como oráculo.
 
 Todo esto vive en `analysis/` sin Streamlit y tiene pruebas en `tests/`.
 
