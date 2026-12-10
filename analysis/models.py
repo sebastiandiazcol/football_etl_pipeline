@@ -33,7 +33,8 @@ MIN_LAMBDA = 0.05
 # Estadística ponderada
 # ----------------------------------------------------------------------------
 def _arrays(x, w) -> Tuple[np.ndarray, np.ndarray]:
-    if getattr(x, "dtype", None) is not None and x.dtype.kind in "fiub":  # camino rápido: ya es numérico
+    dt = getattr(x, "dtype", None)
+    if isinstance(dt, np.dtype) and dt.kind in "fiub":  # camino rápido: dtype numpy numérico (no Int64/Float64 con NA)
         xv = np.asarray(x, dtype=float).ravel()
     else:
         xv = pd.to_numeric(pd.Series(np.asarray(x, dtype=object).ravel()), errors="coerce").to_numpy(dtype=float)
@@ -534,8 +535,11 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
             for df, w in ((home_df, wh), (away_df, wa)):
                 if flag in df.columns:
                     w *= (pd.to_numeric(df[flag], errors="coerce").fillna(0).to_numpy() != 1).astype(float)
-        if (wh > 0).sum() < MIN_ROWS_FOR_PERIOD_COUNTS or (wa > 0).sum() < MIN_ROWS_FOR_PERIOD_COUNTS:
-            if period != "ft":
+        if period != "ft":
+            # filas útiles: peso > 0 y valor finito en la columna del período (un NaN sin bandera de faltante no cuenta)
+            valid_h = (wh > 0) & np.isfinite(pd.to_numeric(home_df[f_col], errors="coerce").to_numpy(dtype=float))
+            valid_a = (wa > 0) & np.isfinite(pd.to_numeric(away_df[f_col], errors="coerce").to_numpy(dtype=float))
+            if valid_h.sum() < MIN_ROWS_FOR_PERIOD_COUNTS or valid_a.sum() < MIN_ROWS_FOR_PERIOD_COUNTS:
                 continue
         h_for, h_ag = count_pmf_from_sample(home_df[f_col], wh), count_pmf_from_sample(home_df[a_col], wh)
         a_for, a_ag = count_pmf_from_sample(away_df[f_col], wa), count_pmf_from_sample(away_df[a_col], wa)

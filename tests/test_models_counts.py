@@ -89,6 +89,22 @@ def test_counts_second_half_requires_four_rows():
     assert "corners" in out and out["corners"]["period"] == "2h"
 
 
+def test_counts_second_half_nan_values_do_not_count():
+    h, a = _count_frames(6), _count_frames(6, seed=1)
+    h.loc[:2, ["corners_2h_for", "corners_2h_against"]] = np.nan  # sin bandera stats_missing_2h
+    w = np.ones(6)
+    assert m.count_markets(h, a, w, w, "2h") == {}
+
+
+def test_arrays_accepts_nullable_dtypes():
+    x = pd.Series([1, None, 3, 4], dtype="Int64")
+    xv, wv = m._arrays(x, np.ones(4))
+    assert list(xv) == [1.0, 3.0, 4.0]
+    assert abs(m.weighted_mean(pd.Series([1.5, None, 2.5], dtype="Float64"), np.ones(3)) - 2.0) < 1e-12
+    out = m.count_pmf_from_sample(x, np.ones(4))
+    assert abs(out["mean"] - 8 / 3) < 1e-12
+
+
 def test_most_x_sums_to_one():
     w = np.ones(8)
     out = m.count_markets(_count_frames(8), _count_frames(8, seed=1), w, w, "ft")["corners"]

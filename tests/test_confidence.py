@@ -176,10 +176,35 @@ def test_rank_signals_dedupes_handicap_and_most():
 
 
 def test_bootstrap_time_budget():
-    """B=100 sobre 10 partidos sintéticos. Antes de este cambio tardaba ~1.9 s (< 5 s), así que la cota es 8 s."""
+    """B=100 sobre 10 partidos sintéticos. Medido: ~1.9 s antes del cambio, ~1.2 s después; cota 4 s."""
     h, a = _synthetic_team(1), _synthetic_team(2)
     t = time.perf_counter()
     boot = c.bootstrap_markets(h, a, _weights(10), _weights(10), c.MarketSettings(), B=100, home_name="H", away_name="A")
     elapsed = time.perf_counter() - t
-    assert elapsed < 8.0, elapsed
+    assert elapsed < 4.0, elapsed
     assert (boot.n_samples == 100).mean() > 0.9
+
+
+def test_half_handicap_ranking_consistent_with_rows():
+    df, _ = _compute()
+    keys = set(df[df.variant == "mezcla"].market_key)
+    for period in ("ht", "2h"):
+        for line in __import__("analysis.models", fromlist=["AH_LINES"]).AH_LINES:
+            for side in ("home", "away"):
+                key = f"{period}.ah.{line:g}.{side}"
+                if c.is_ranked(key):
+                    assert key in keys and abs(line) <= c.HALF_AH_MAX, key
+    assert not c.is_ranked("ht.ah.-2.5.home") and not c.is_ranked("2h.ah.2.5.away")
+    assert c.is_ranked("ht.ah.-1.5.home") and c.is_ranked("ft.ah.-2.5.home")
+
+
+def test_rank_signals_max_per_group():
+    keys = [f"ft.ou.{l}.over" for l in (0.5, 1.5, 2.5, 3.5)] + ["ft.btts.yes", "count.corners_total.8.5.over", "count.corners_total.9.5.over",
+                                                              "count.corners_total.10.5.over"]
+    probs = [0.9, 0.85, 0.8, 0.75, 0.7, 0.88, 0.84, 0.8]
+    mk = pd.DataFrame({"market_key": keys, "prob": probs, "variant": "mezcla", "ranked": True, "p05": [p - 0.05 for p in probs]})
+    out = c.rank_signals(mk)
+    groups = out.market_key.map(c._group_key)
+    assert groups.value_counts().max() == 2 and len(out) == 5
+    assert "ft.ou.0.5.over" in set(out.market_key) and "ft.ou.1.5.over" in set(out.market_key)
+    assert len(c.rank_signals(mk, max_per_group=10)) == 8

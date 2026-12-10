@@ -337,7 +337,10 @@ def is_ranked(market_key: str, aux: Optional[dict] = None) -> bool:
         if fam in ("1x2", "dc", "dnb", "btts", "ou", "home_totals", "away_totals"):
             return True
         if fam == "ah":
-            return line is not None and line % 1 != 0
+            if line is None or line % 1 == 0:
+                return False
+            # decisión deliberada: en 1T/2T no se ofrecen hándicaps más allá de ±HALF_AH_MAX (ver _goal_rows)
+            return period == "ft" or abs(line) <= HALF_AH_MAX
         return False  # h3w, clean_sheet, win_to_nil
     if period == "count":
         return fam != "red_card"
@@ -437,8 +440,15 @@ def _base_key(market_key: str) -> str:
     return market_key
 
 
-def rank_signals(markets: pd.DataFrame, lower: float = 0.55, upper: float = 0.92, top: int = 15) -> pd.DataFrame:
-    """Un lado por mercado, ventana de utilidad y orden por P05 descendente."""
+def _group_key(market_key: str) -> str:
+    """Grupo de diversidad: clave sin línea ni lado (p. ej. `ft.ou`, `count.corners_total_ht`)."""
+    k = parse_key(market_key)
+    return f"{k['period']}.{k['family']}"
+
+
+def rank_signals(markets: pd.DataFrame, lower: float = 0.55, upper: float = 0.92, top: int = 15,
+                 max_per_group: int = 2) -> pd.DataFrame:
+    """Un lado por mercado, ventana de utilidad, orden por P05 descendente y a lo sumo `max_per_group` filas por grupo."""
     cols = list(markets.columns)
     if markets.empty or "ranked" not in markets.columns:
         return pd.DataFrame(columns=cols)
@@ -447,5 +457,8 @@ def rank_signals(markets: pd.DataFrame, lower: float = 0.55, upper: float = 0.92
     df = df.sort_values("prob", ascending=False).drop_duplicates("_base", keep="first")
     df = df[(df["prob"] >= lower) & (df["prob"] <= upper)]
     sort_col = "p05" if df["p05"].notna().any() else "prob"
-    df = df.sort_values(sort_col, ascending=False, na_position="last").head(int(top))
+    df = df.sort_values(sort_col, ascending=False, na_position="last")
+    if max_per_group and max_per_group > 0:
+        df = df[df["market_key"].map(_group_key).groupby(df["market_key"].map(_group_key)).cumcount() < int(max_per_group)]
+    df = df.head(int(top))
     return df.drop(columns=["_base"]).reset_index(drop=True)
