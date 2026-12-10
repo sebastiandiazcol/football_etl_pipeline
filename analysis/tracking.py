@@ -153,7 +153,8 @@ def _outcome_htft(key: str, row: pd.Series) -> Optional[int]:
     if fam == "goal_both_halves":
         if ht is None or h2 is None:
             return None
-        return int(sum(ht) > 0 and sum(h2) > 0)
+        both = sum(ht) > 0 and sum(h2) > 0
+        return int(both) if sel == "yes" else int(not both)
     return None
 
 
@@ -176,21 +177,86 @@ def outcome(market_key: str, home_row: pd.Series) -> Optional[int]:
 
 # ----------------------------------------------------------------------------- registro
 
+VALUE_FLAGS = ("Valor firme", "Valor posible")
+
+
+def _log_group(market_key: str) -> tuple:
+    """(grupo de mercado, varias salidas). Los lados de un mismo mercado comparten grupo; los mercados de 3 o más
+    salidas (1X2, doble oportunidad, "más X", hándicap 3 vías, descanso/final) se marcan como varias salidas."""
+    if market_key.startswith("player."):
+        return market_key, False
+    try:
+        k = parse_key(market_key)
+    except (IndexError, ValueError):
+        return market_key, False
+    period, fam = k["period"], k["family"]
+    if period == "htft" and fam == "ht_ft":
+        return "htft.ht_ft", True
+    if period == "htft" and fam == "goal_both_halves":
+        return "htft.goal_both_halves", False
+    if fam in ("1x2", "dc") or fam.endswith("_1x2") or "_1x2_" in fam:
+        return f"{period}.{fam}", True
+    if fam == "h3w":
+        return f"{period}.h3w.{k['line']:g}", True
+    if fam == "dnb":
+        return f"{period}.dnb", False
+    if fam == "ah":
+        return f"{period}.ah.{k['line']:g}", False
+    if k["side"] in ("over", "under", "yes", "no"):
+        line = f".{k['line']:g}" if k["line"] is not None else ""
+        return f"{period}.{fam}{line}", False
+    return market_key, False
+
+
+def select_log_rows(markets: pd.DataFrame, value: Optional[pd.DataFrame]) -> pd.DataFrame:
+    """Filas mezcla a registrar: un lado por mercado (I-5).
+
+    Entra todo mercado con algún lado rankeado o con cuota. Mercado de dos lados: el lado con valor (firme o posible)
+    si lo hay; si no, el más probable (prob >= 0.5). Mercado de varias salidas: la más probable más cualquier salida
+    con valor. Así n cuenta opiniones, no los dos lados complementarios de cada línea.
+    """
+    if markets is None or markets.empty:
+        return pd.DataFrame(columns=getattr(markets, "columns", []))
+    mez = markets[markets["variant"] == "mezcla"].drop_duplicates("market_key").copy()
+    has_value = value is not None and not value.empty
+    priced = set(value["market_key"]) if has_value else set()
+    flagged = set(value.loc[value["flag"].isin(VALUE_FLAGS), "market_key"]) if has_value and "flag" in value.columns else set()
+    ranked = mez["ranked"].eq(True) if "ranked" in mez.columns else pd.Series(False, index=mez.index)
+    mez["_cand"] = ranked | mez["market_key"].isin(priced)
+    groups = mez["market_key"].map(_log_group)
+    mez["_group"] = groups.map(lambda g: g[0])
+    mez["_multi"] = groups.map(lambda g: g[1])
+    mez["_flagged"] = mez["market_key"].isin(flagged)
+    mez["_prob"] = pd.to_numeric(mez["prob"], errors="coerce").fillna(-1.0)
+    keep = []
+    for _, g in mez.groupby("_group", sort=False):
+        if not g["_cand"].any():
+            continue
+        top = g["_prob"].idxmax()
+        if g["_multi"].iloc[0]:
+            keep += sorted(set([top]) | set(g.index[g["_flagged"]]))
+        elif g["_flagged"].any():
+            keep += list(g.index[g["_flagged"]])
+        else:
+            keep.append(top)
+    out = mez.loc[sorted(set(keep))]
+    return out.drop(columns=["_cand", "_group", "_multi", "_flagged", "_prob"])
+
+
 def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_name: str,
                     markets: pd.DataFrame, value: pd.DataFrame, is_scheduled: bool) -> int:
-    """Guarda los mercados rankeados y los que tienen cuota. Re-analizar reemplaza lo no liquidado del partido."""
+    """Guarda un lado por mercado (ver `select_log_rows`) de los mercados rankeados y los que tienen cuota.
+    Re-analizar reemplaza lo no liquidado del partido."""
     from db.database import engine_gold
 
     if not is_scheduled or match_id is None or markets is None or markets.empty:
         return 0
-    mez = markets[markets["variant"] == "mezcla"].drop_duplicates("market_key")
     has_value = value is not None and not value.empty
     priced = set(value["market_key"]) if has_value else set()
-    ranked = mez["ranked"].eq(True) if "ranked" in mez.columns else pd.Series(False, index=mez.index)
-    mez = mez[ranked | mez["market_key"].isin(priced)]
+    mez = select_log_rows(markets, value)
     if mez.empty:
         return 0
-    extra = value.set_index("market_key") if has_value else pd.DataFrame()
+    extra = value.drop_duplicates("market_key").set_index("market_key") if has_value else pd.DataFrame()
     now, date_text = _now(), _clean(fixture_date)
     rows = []
     for r in mez.itertuples(index=False):
@@ -325,11 +391,24 @@ def _roi(outcome_s: pd.Series, odd: pd.Series) -> float:
     return float((outcome_s[ok] * odd[ok] - 1.0).mean()) if ok.any() else float("nan")
 
 
+FLAG_ORDER = ("Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor", "Sin cuota")  # = value.FLAGS + sin cuota
+
+
+def _order_flags(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        return df
+    rank = df["flag"].map(lambda f: FLAG_ORDER.index(f) if f in FLAG_ORDER else len(FLAG_ORDER))
+    return df.assign(_r=rank).sort_values(["_r", "flag"], kind="stable").drop(columns="_r").reset_index(drop=True)
+
+
 def calibration(log: pd.DataFrame, bins: int = 5) -> dict:
-    """Brier, log loss, curva de calibración y rendimiento por familia y por etiqueta (solo filas liquidadas)."""
+    """Brier, log loss, curva de calibración y rendimiento por familia y por etiqueta (solo filas liquidadas).
+
+    `n` = predicciones liquidadas; `n_matches` = partidos distintos entre ellas (las filas de un partido no son
+    independientes: el tamaño real de la muestra se parece más a `n_matches`)."""
     bin_cols = ["bin_low", "bin_high", "n", "expected", "observed"]
     fam_cols, flag_cols = ["family", "n", "hit_rate", "avg_prob", "roi"], ["flag", "n", "hit_rate", "roi"]
-    empty = {"n": 0, "brier": None, "log_loss": None, "bins": pd.DataFrame(columns=bin_cols),
+    empty = {"n": 0, "n_matches": 0, "brier": None, "log_loss": None, "bins": pd.DataFrame(columns=bin_cols),
              "by_family": pd.DataFrame(columns=fam_cols), "by_flag": pd.DataFrame(columns=flag_cols)}
     if log is None or log.empty:
         return empty
@@ -367,5 +446,6 @@ def calibration(log: pd.DataFrame, bins: int = 5) -> dict:
 
     df["family"] = df["family"].fillna("sin familia") if "family" in df.columns else "sin familia"
     df["flag"] = df["flag"].fillna("Sin cuota") if "flag" in df.columns else "Sin cuota"
-    return {"n": len(df), "brier": brier, "log_loss": logloss, "bins": pd.DataFrame(rows, columns=bin_cols),
-            "by_family": summarize("family", True), "by_flag": summarize("flag", False)}
+    n_matches = int(df["match_id"].nunique()) if "match_id" in df.columns else 0
+    return {"n": len(df), "n_matches": n_matches, "brier": brier, "log_loss": logloss, "bins": pd.DataFrame(rows, columns=bin_cols),
+            "by_family": summarize("family", True), "by_flag": _order_flags(summarize("flag", False))}

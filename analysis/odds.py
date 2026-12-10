@@ -284,7 +284,7 @@ def _map_offer(offer: dict, home: str, away: str, player_names: Optional[list]):
         return [f"htft.ht_ft.{o.get('label')}" if re.fullmatch(r"[1X2]/[1X2]", o.get("label") or "") else None
                 for o in outcomes], False
     if low == "goal in both halves":
-        return [("htft.goal_both_halves.yes" if mid(o) == "OT_YES" else None) for o in outcomes], False
+        return [f"htft.goal_both_halves.{_TYPE_YN[mid(o)]}" if mid(o) in _TYPE_YN else None for o in outcomes], False
     if low == "red card given":
         return [f"count.red_card.{_TYPE_YN[mid(o)]}" if mid(o) in _TYPE_YN else None for o in outcomes], False
     if low in ("{home} to win to nil", "{away} to win to nil"):
@@ -301,7 +301,8 @@ def _map_offer(offer: dict, home: str, away: str, player_names: Optional[list]):
                     player = _match_player(o.get("participant"), player_names)
                     ok = mid(o) in ("OT_YES", "OT_OVER") and player and line is not None and line > 0
                     keys.append(f"player.{kind}.{player}.{math.ceil(line)}" if ok else None)
-                return keys, False
+                # la casa cuenta cualquier tarjeta (también la roja directa); el modelo, amarillas: comparación aproximada
+                return keys, kind == "card"
     return none, False
 
 

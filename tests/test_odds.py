@@ -261,3 +261,19 @@ def test_get_odds_manual_event_id_forces_choice(events, event_json):
     res = odds.get_odds("Otro", "Equipo", KICKOFF, event_id=1028946550, ops=("rsico",),
                         list_fetcher=lambda op: events, offers_fetcher=offers)
     assert res.status == "ok" and seen == [("rsico", 1028946550)] and set(res.odds["house"]) == {"Rushbet"}
+
+
+def test_goal_both_halves_no_and_player_cards_approx():
+    """M-1: el 'No' de gol en ambas mitades se mapea; M-2: tarjeta de jugador es comparación aproximada."""
+    both = {"id": 1, "criterion": {"englishLabel": "Goal in Both Halves", "label": "Gol en ambas mitades", "lifetime": "FULL_TIME"},
+            "outcomes": [{"type": "OT_YES", "odds": 1300, "status": "OPEN", "label": "Sí"},
+                         {"type": "OT_NO", "odds": 3050, "status": "OPEN", "label": "No"}]}
+    card = {"id": 2, "criterion": {"englishLabel": "To Get a Card", "label": "Recibe tarjeta", "lifetime": "FULL_TIME"},
+            "outcomes": [{"type": "OT_YES", "odds": 4000, "status": "OPEN", "participant": "Patrik Schick", "line": 500}]}
+    df = odds.parse_offers([both, card], "Bayer Leverkusen", "Beşiktaş", "Rushbet", player_names=["Patrik Schick"])
+    keys = df.set_index("market_key")
+    assert {"htft.goal_both_halves.yes", "htft.goal_both_halves.no"} <= set(keys.index)
+    assert keys.loc[["htft.goal_both_halves.yes", "htft.goal_both_halves.no"], "fair_market"].sum() == pytest.approx(1.0)
+    card_keys = [k for k in keys.index if str(k).startswith("player.card.")]
+    assert card_keys and bool(keys.loc[card_keys[0], "approx"])
+    assert not bool(keys.loc["htft.goal_both_halves.no", "approx"])

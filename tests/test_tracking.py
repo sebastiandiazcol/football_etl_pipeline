@@ -24,7 +24,7 @@ def _home_row(**over):
     ("count.cards_home.1.5.under", 0), ("count.corners_away.3.5.under", 1), ("htft.ht_ft.1/1", 1),
     ("htft.ht_ft.X/1", 0), ("ft.dnb.1", 1), ("ft.dc.X2", 0), ("ft.home_totals.1.5.over", 1),
     ("ft.clean_sheet.away", 0), ("ft.win_to_nil.home", 0), ("count.red_card.yes", 0), ("count.red_card.no", 1),
-    ("htft.goal_both_halves.yes", 1), ("htft.both_halves.home", 0),
+    ("htft.goal_both_halves.yes", 1), ("htft.goal_both_halves.no", 0), ("htft.both_halves.home", 0),
     ("player.goal.messi.1", None), ("ft.unknown.x", None),
 ])
 def test_outcome_each_family(key, expected):
@@ -157,3 +157,73 @@ def test_import_export_roundtrip(fresh_dbs, tmp_path):
     pd.testing.assert_frame_equal(back.sort_values("market_key").reset_index(drop=True),
                                   log.sort_values("market_key").reset_index(drop=True), check_dtype=False)
     assert T.import_log(pd.read_csv(path)) == 2 and _count() == 2  # idempotente
+
+
+# ----------------------------------------------------------------------------- I-5: un lado por mercado
+
+def _side_markets():
+    return _markets([
+        {"market_key": "ft.ou.2.5.over", "prob": .58, "ranked": True},
+        {"market_key": "ft.ou.2.5.under", "prob": .42, "ranked": True},
+        {"market_key": "ft.ou.3.5.over", "prob": .35, "ranked": True},
+        {"market_key": "ft.ou.3.5.under", "prob": .65, "ranked": True},
+        {"market_key": "ft.ah.-0.5.home", "prob": .45, "ranked": True},
+        {"market_key": "ft.ah.-0.5.away", "prob": .55, "ranked": True},
+        {"market_key": "ft.1x2.1", "prob": .45, "ranked": True},
+        {"market_key": "ft.1x2.X", "prob": .30, "ranked": True},
+        {"market_key": "ft.1x2.2", "prob": .25, "ranked": True},
+        {"market_key": "count.corners_1x2.1", "prob": .5, "ranked": True},
+        {"market_key": "count.corners_1x2.X", "prob": .1, "ranked": True},
+        {"market_key": "count.corners_1x2.2", "prob": .4, "ranked": True},
+        {"market_key": "htft.ht_ft.1/1", "prob": .25, "ranked": False},
+        {"market_key": "htft.ht_ft.X/X", "prob": .15, "ranked": False},
+        {"market_key": "htft.goal_both_halves.yes", "prob": .6, "ranked": False},
+        {"market_key": "htft.goal_both_halves.no", "prob": .4, "ranked": False},
+        {"market_key": "ft.btts.yes", "prob": .5, "ranked": False},  # sin rankear y sin cuota: no se registra
+    ])
+
+
+def _side_value():
+    rows = [("ft.ou.2.5.under", "Valor posible"), ("ft.1x2.2", "Valor firme"), ("ft.ah.-0.5.home", "Sin valor"),
+            ("htft.ht_ft.1/1", "Sin intervalo"), ("htft.ht_ft.X/X", "Sin valor"),
+            ("htft.goal_both_halves.no", "Sin valor")]
+    return pd.DataFrame({"market_key": [k for k, _ in rows], "odd": 2.0, "house": "Rushbet", "fair_market": .4,
+                         "flag": [f for _, f in rows]})
+
+
+def test_select_log_rows_one_side_per_market():
+    keys = set(T.select_log_rows(_side_markets(), _side_value())["market_key"])
+    assert keys == {
+        "ft.ou.2.5.under",          # el lado con valor manda sobre el más probable
+        "ft.ou.3.5.under",          # lado con prob >= 0.5
+        "ft.ah.-0.5.away",          # el lado con cuota no tiene valor: se registra el más probable
+        "ft.1x2.1", "ft.1x2.2",     # 1X2: el más probable y el que tiene valor
+        "count.corners_1x2.1",
+        "htft.ht_ft.1/1",           # 9 salidas, una sola fila (la más probable)
+        "htft.goal_both_halves.yes",
+    }
+
+
+def test_log_predictions_logs_one_side(fresh_dbs):
+    n = T.log_predictions(20, "2026-12-20", "A", "B", _side_markets(), _side_value(), True)
+    log = T.load_log()
+    assert n == len(log) == 8
+    assert log.set_index("market_key").loc["ft.ou.2.5.under", "flag"] == "Valor posible"
+
+
+def test_calibration_reports_matches():
+    log = pd.DataFrame({"match_id": [1, 1, 2, 3], "prob": [.6, .7, .55, .8], "outcome": [1, 0, 1, np.nan],
+                        "family": "goles", "odd": np.nan, "flag": None})
+    cal = T.calibration(log)
+    assert cal["n"] == 3 and cal["n_matches"] == 2
+    assert T.calibration(pd.DataFrame(columns=["prob", "outcome"]))["n_matches"] == 0
+
+
+def test_calibration_flags_in_flag_order():
+    from analysis import value as V
+
+    log = pd.DataFrame({"match_id": [1, 2, 3, 4], "prob": .6, "outcome": [1, 0, 1, 0], "family": "goles", "odd": 2.0,
+                        "flag": ["Sin valor", "Valor posible", None, "Sin intervalo"]})
+    flags = list(T.calibration(log)["by_flag"]["flag"])
+    assert flags == ["Valor posible", "Sin intervalo", "Sin valor", "Sin cuota"]
+    assert T.FLAG_ORDER[:-1] == V.FLAGS
