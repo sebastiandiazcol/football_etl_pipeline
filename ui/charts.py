@@ -49,6 +49,21 @@ def _short(name: str, n: int = 16) -> str:
     return name if len(name) <= n else name[: n - 1].rstrip() + "…"
 
 
+def _wrap(name: str, n: int = 20) -> str:
+    """Parte una etiqueta en dos líneas como mucho (pantallas estrechas): deja más ancho al gráfico."""
+    words, lines, cur = str(name or "").split(), [], ""
+    for w in words:
+        if cur and len(cur) + 1 + len(w) > n:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    lines.append(cur)
+    if len(lines) > 2:
+        lines = [lines[0], _short(" ".join(lines[1:]), n)]
+    return "<br>".join(lines)
+
+
 def _labels(sample: pd.DataFrame) -> list:
     """Etiqueta corta del eje x por partido (≤ 14 caracteres): rival, con '@' delante si se jugó de visita."""
     out = []
@@ -280,7 +295,7 @@ def fig_rest_days(sample: pd.DataFrame, team_name: str, color: str, mode: Option
 # ----------------------------------------------------------------------------
 # Señales y mercados
 # ----------------------------------------------------------------------------
-def fig_market_bars(signals: pd.DataFrame, mode: Optional[str] = None) -> go.Figure:
+def fig_market_bars(signals: pd.DataFrame, mode: Optional[str] = None, compact: bool = False) -> go.Figure:
     """Barras horizontales de probabilidad con intervalo del 90%; color = nivel (una serie por nivel, ≤ 3).
     El porcentaje va dentro de la barra, al inicio, lejos de la línea del intervalo; sin anotaciones."""
     t = _t(mode)
@@ -313,12 +328,12 @@ def fig_market_bars(signals: pd.DataFrame, mode: Optional[str] = None) -> go.Fig
             customdata=np.stack([p05[m], p95[m], s["label"][m], periods[m]], axis=1),
             hovertemplate="<b>%{customdata[2]}</b> (%{customdata[3]})<br>Probabilidad %{x:.1%}<br>Intervalo del 90%: %{customdata[0]:.1%} a %{customdata[1]:.1%}<extra>" + f"Nivel {tier}" + "</extra>",
         ))
-    fig.update_yaxes(tickmode="array", tickvals=pos, ticktext=[_short(lab, 44) for lab in s["label"]], tickfont=dict(size=12, color=t["ink"]), ticklabelstandoff=8,
+    fig.update_yaxes(tickmode="array", tickvals=pos, ticktext=[_wrap(lab) if compact else _short(lab, 44) for lab in s["label"]], tickfont=dict(size=11 if compact else 12, color=t["ink"]), ticklabelstandoff=8,
                      range=[-0.6, n - 0.4], showgrid=False)
-    _pct_axis(fig, "x", "Probabilidad del modelo (línea: intervalo del 90%)")
+    _pct_axis(fig, "x", "Probabilidad (línea: intervalo 90%)" if compact else "Probabilidad del modelo (línea: intervalo del 90%)")
     fig.update_xaxes(showgrid=True, gridcolor=t["grid"])
     fig.update_layout(barmode="overlay")
-    return _finish(fig, 30 * n + 10, mode, tick_px=22, x_title=True)
+    return _finish(fig, (38 if compact else 30) * n + 10, mode, tick_px=22, x_title=True)
 
 
 def fig_ladder(rows: pd.DataFrame, market_points: Optional[pd.DataFrame] = None, mode: Optional[str] = None,
@@ -379,7 +394,7 @@ def fig_ladder(rows: pd.DataFrame, market_points: Optional[pd.DataFrame] = None,
     return _finish(fig, 300, mode, tick_px=tick_px, x_title=True)
 
 
-def fig_model_vs_market(value: pd.DataFrame, mode: Optional[str] = None, top: int = 20) -> go.Figure:
+def fig_model_vs_market(value: pd.DataFrame, mode: Optional[str] = None, top: int = 20, compact: bool = False) -> go.Figure:
     """Modelo (punto con intervalo del 90%) frente a la probabilidad sin margen de la casa (rombo), por mercado.
     Ordenado por EV pesimista; máximo `top` filas. Dos series, un eje."""
     t = _t(mode)
@@ -406,11 +421,11 @@ def fig_model_vs_market(value: pd.DataFrame, mode: Optional[str] = None, top: in
                     customdata=cd, hovertemplate="<b>%{customdata[0]}</b><br>Modelo %{x:.1%}<br>%{customdata[3]}<extra></extra>")
     fig.add_scatter(x=market, y=pos, mode="markers", name="Casa sin margen", marker=dict(symbol="diamond", size=10, color=t["away"], line=dict(width=1, color=t["bg"])),
                     customdata=cd, hovertemplate="<b>%{customdata[0]}</b><br>Casa sin margen %{x:.1%}<br>%{customdata[2]} cuota %{customdata[1]}<extra></extra>")
-    fig.update_yaxes(tickmode="array", tickvals=pos, ticktext=[_short(lab, 40) for lab in labels], tickfont=dict(size=12, color=t["ink"]), ticklabelstandoff=8,
+    fig.update_yaxes(tickmode="array", tickvals=pos, ticktext=[_wrap(lab) if compact else _short(lab, 40) for lab in labels], tickfont=dict(size=11 if compact else 12, color=t["ink"]), ticklabelstandoff=8,
                      range=[-0.6, n - 0.4], showgrid=True, gridcolor=t["grid"])
     _pct_axis(fig, "x", "Probabilidad")
     fig.update_xaxes(showgrid=True, gridcolor=t["grid"])
-    return _finish(fig, 28 * n + 10, mode, tick_px=22, x_title=True)
+    return _finish(fig, (38 if compact else 28) * n + 10, mode, tick_px=22, x_title=True)
 
 
 def fig_calibration(bins: pd.DataFrame, mode: Optional[str] = None) -> go.Figure:
@@ -493,9 +508,9 @@ def fig_shot_map(shots: pd.DataFrame, mode: Optional[str] = None) -> go.Figure:
     return _finish(fig, 460, mode, tick_px=0)
 
 
-def _hbars(sub: pd.DataFrame, a_col: str, a_name: str, b_col: str, b_name: str, color: str, t: dict, x_title: str, mode: Optional[str]) -> go.Figure:
+def _hbars(sub: pd.DataFrame, a_col: str, a_name: str, b_col: str, b_name: str, color: str, t: dict, x_title: str, mode: Optional[str], compact: bool = False) -> go.Figure:
     """Barras horizontales agrupadas (nombres en el eje y: nunca se pisan)."""
-    names = sub["player_name"].map(lambda n: _short(n, 22))[::-1]
+    names = sub["player_name"].map(lambda n: _short(n, 16 if compact else 22))[::-1]
     fig = go.Figure()
     fig.add_bar(y=names, x=sub[b_col][::-1], name=b_name, orientation="h", marker_color=t["neutral"], marker_line_width=0)
     fig.add_bar(y=names, x=sub[a_col][::-1], name=a_name, orientation="h", marker_color=color, marker_line_width=0)

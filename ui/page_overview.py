@@ -144,7 +144,7 @@ def render_overview(result) -> None:
     if view.empty:
         st.caption("Ninguna señal con esos filtros.")
         return
-    components.plot(charts.fig_market_bars(view, mode))
+    components.plot(charts.fig_market_bars(view, mode, compact=components.is_compact()))
 
     with st.expander("Ver como tabla"):
         table = pd.DataFrame({

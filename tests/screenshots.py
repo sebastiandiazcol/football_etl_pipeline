@@ -154,7 +154,9 @@ def main() -> int:
             browser = p.chromium.launch()
             for width in [int(w) for w in args.widths.split(",")]:
                 for mode in args.modes.split(","):
-                    context = browser.new_context(viewport={"width": width, "height": 900}, color_scheme=mode)
+                    phone = {"user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+                             "is_mobile": True, "has_touch": True} if width < 600 else {}
+                    context = browser.new_context(viewport={"width": width, "height": 900}, color_scheme=mode, **phone)
                     page = context.new_page()
                     page.set_default_timeout(60_000)
                     embed = "&embed_options=dark_theme" if mode == "dark" else "&embed_options=light_theme"

@@ -108,6 +108,27 @@ def css(mode: Optional[str] = None) -> str:
 /* Parejas de gráficos: dos columnas solo si cada una tiene al menos 480 px; si no, se apilan */
 [class*="st-key-pair_"] [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; row-gap: 16px; }}
 [class*="st-key-pair_"] [data-testid="stColumn"] {{ flex: 1 1 480px !important; min-width: min(480px, 100%) !important; }}
+
+/* Celular y tableta estrecha: las rejillas propias pasan a dos columnas y la cabecera se apila */
+@media (max-width: 760px) {{
+  .block-container {{ padding-left: 0.85rem; padding-right: 0.85rem; padding-top: 3rem; }}
+  .tiles {{ grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px; }}
+  .tile {{ padding: 12px 12px; min-height: 0; }}
+  .tile.hero {{ grid-column: 1 / -1; padding: 14px 16px; }}
+  .tile .value {{ font-size: 1.25rem; }}
+  .tile.hero .value {{ font-size: 2rem; }}
+  .tile .sub, .tile.hero .sub {{ font-size: 0.82rem; }}
+  .mh {{ grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 8px; padding: 14px 14px; }}
+  .mh .team {{ order: 1; gap: 8px; }}
+  .mh .center {{ order: 2; grid-column: 1 / -1; padding: 0; }}
+  .mh .foot {{ order: 3; gap: 6px 14px; }}
+  .mh .crest {{ width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; font-size: 0.82rem; }}
+  .mh .name {{ font-size: 1.02rem; }}
+  .match-card {{ padding: 12px 14px; }}
+  .match-card .meta {{ flex-wrap: wrap; gap: 4px 12px; }}
+  .team-title {{ font-size: 1.1rem; }}
+  .brand {{ margin-top: 0; }}
+}}
 </style>"""
 
 
@@ -284,6 +305,17 @@ def plot(fig, height: Optional[int] = None) -> None:
     """Dibuja una figura con nuestro layout como autoridad (theme=None) y sin barra de herramientas."""
     kwargs = {"height": int(height)} if height else {}
     st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False, "responsive": True}, **kwargs)
+
+
+def is_compact() -> bool:
+    """Vista para celular: la elige el usuario en la barra lateral; por defecto se activa si el navegador es móvil."""
+    if "sb_compact" in st.session_state:
+        return bool(st.session_state["sb_compact"])
+    try:
+        agent = str(st.context.headers.get("User-Agent", ""))
+    except Exception:  # sin contexto de petición (pruebas)
+        return False
+    return any(k in agent for k in ("Mobi", "Android", "iPhone"))
 
 
 def pair(key: str):

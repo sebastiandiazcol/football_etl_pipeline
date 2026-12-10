@@ -145,3 +145,30 @@ def test_fig_ladder_isolated_intervals_are_whiskers():
     band = fig.data[0]
     assert band.fill in (None, "none") and band.error_y.array is not None and len(band.x) == 3
     assert len(fig.data) == 2
+
+
+def test_wrap_splits_long_labels_in_two_lines():
+    from ui import charts
+
+    out = charts._wrap("2T: Tarjetas amarillas de Sevilla FC menos de 4.5", 20)
+    lines = out.split("<br>")
+    assert len(lines) == 2 and all(len(x) <= 20 for x in lines)
+    assert charts._wrap("Más de 2.5 goles", 20) == "Más de 2.5 goles"
+
+
+def test_compact_market_bars_use_wrapped_labels():
+    import pandas as pd
+    from ui import charts
+
+    s = pd.DataFrame({"label": ["2T: Tarjetas amarillas de Sevilla FC menos de 4.5"], "prob": [0.8], "p05": [0.7], "p95": [0.9],
+                      "tier": ["Alta"], "period": ["2T"]})
+    wide = charts.fig_market_bars(s, "light")
+    narrow = charts.fig_market_bars(s, "light", compact=True)
+    assert "<br>" in narrow.layout.yaxis.ticktext[0] and "<br>" not in wide.layout.yaxis.ticktext[0]
+
+
+def test_css_has_phone_breakpoint():
+    from ui import components
+
+    css = components.css("light")
+    assert "@media (max-width: 760px)" in css and "grid-template-columns: repeat(2, minmax(0, 1fr)) !important" in css

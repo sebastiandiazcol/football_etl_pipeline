@@ -136,6 +136,15 @@ VALUE_CONFIG = {
 }
 
 
+def _compact_config() -> dict:
+    """Celular: mercado estrecho y, justo al lado, lo que decide (cuota, EV pesimista, bandera); el resto, deslizando."""
+    first = ["Mercado", "Cuota", "EV pesimista", "Bandera", "Modelo", "Casa sin margen", "Ventaja", "Apuesta"]
+    cfg = {k: VALUE_CONFIG[k] for k in first + [k for k in VALUE_CONFIG if k not in first]}
+    cfg["Mercado"] = components.text_col("Mercado", width=150, help="Los mercados de una mitad llevan delante 1T: o 2T:.", pinned=True)
+    cfg["Bandera"] = components.text_col("Bandera", width=96)
+    return cfg
+
+
 def _filters(value: pd.DataFrame) -> pd.DataFrame:
     fams = [f for f in components.FAMILY_LABEL if f in set(value["family"])]
     periods = [p for p in ("FT", "1T", "2T") if p in set(value["period"])]
@@ -198,7 +207,8 @@ def render_value(result, on_refresh: Optional[Callable[[], None]] = None) -> Non
         if view.empty:
             st.caption("Ningún mercado con esos filtros.")
         else:
-            components.data_table(value_view(view), VALUE_CONFIG, height=min(38 + 35 * len(view), 520))
+            components.data_table(value_view(view), _compact_config() if components.is_compact() else VALUE_CONFIG,
+                                  height=min(38 + 35 * len(view), 520))
             notes = [components.STAKE_NOTE]
             if view["flag"].isin(["Valor firme", "Valor posible"]).any():
                 notes.append(components.FIRM_NOTE)
@@ -212,7 +222,7 @@ def render_value(result, on_refresh: Optional[Callable[[], None]] = None) -> Non
                 st.caption(n)
             components.section(f"Modelo y casa: {theme.plural(min(len(view), 20), 'mercado', 'mercados')} con mejor EV pesimista",
                                help=CHART_HELP)
-            components.plot(charts.fig_model_vs_market(view, mode))
+            components.plot(charts.fig_model_vs_market(view, mode, compact=components.is_compact()))
 
     movement = getattr(result, "odds_movement", None)
     if movement is not None and not movement.empty:

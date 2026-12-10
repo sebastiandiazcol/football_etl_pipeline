@@ -371,6 +371,8 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
     home_id, away_id, home_name, away_name = m["home_id"], m["away_id"], m["home_name"], m["away_name"]
 
     with st.sidebar:
+        st.toggle("Vista para celular", value=components.is_compact(), key="sb_compact",
+                  help="Gráficos con etiquetas en dos líneas y tablas con lo decisivo primero. Se activa sola en el celular.")
         st.markdown("### Ajustes del análisis")
         n_matches = st.slider("Últimos N partidos por equipo", 3, 25, int(st.session_state.n_history), key="sb_n")
         half_life = st.slider("Vida media de recencia (partidos)", 3, 12, 6, key="sb_hl", help="Cada N partidos hacia atrás, el peso se reduce a la mitad.")
