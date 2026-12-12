@@ -24,8 +24,9 @@ AH_LINES = tuple(x / 2 for x in range(-7, 8))  # -3.5 … +3.5, perspectiva del 
 H3W_LINES = (-3, -2, -1, 1, 2, 3)
 SHRINK_K = 3.0
 # Ajustes del modelo de goles que la prueba retrospectiva (tools/backtest.py) puede variar:
-GOAL_SHRINK_K = SHRINK_K        # peso del promedio de liga en los goles esperados (partidos equivalentes)
-GOAL_COMBINE = "additive"       # "additive": (ataque + defensa rival) / 2; "multiplicative": ataque × defensa rival / media de liga
+GOAL_SHRINK_K = 1.5             # peso del promedio de liga en los goles esperados (partidos equivalentes)
+GOAL_COMBINE = "split"          # "additive": (ataque + defensa rival) / 2; "multiplicative": ataque × defensa rival / media
+                                # de liga; "split": reparto multiplicativo con el total de goles de la aditiva
 XG_MIN_COVERAGE = 0.70
 VENUE_FALLBACK_HOME = 1.10
 VENUE_FALLBACK_AWAY = 0.91
@@ -151,13 +152,17 @@ def estimate_lambdas(
     attack_home, defense_home = weighted_mean(h_for, wh), weighted_mean(h_ag, wh)
     attack_away, defense_away = weighted_mean(a_for, wa), weighted_mean(a_ag, wa)
     league_mean = (prior_home + prior_away) / 2.0
-    if GOAL_COMBINE == "multiplicative" and league_mean > 0:
+    lam_home_raw = (attack_home + defense_away) / 2.0
+    lam_away_raw = (attack_away + defense_home) / 2.0
+    if GOAL_COMBINE in ("multiplicative", "split") and league_mean > 0:
         # Un ataque fuerte contra una defensa débil se potencian en vez de promediarse (no comprime a los favoritos)
-        lam_home_raw = attack_home * defense_away / league_mean
-        lam_away_raw = attack_away * defense_home / league_mean
-    else:
-        lam_home_raw = (attack_home + defense_away) / 2.0
-        lam_away_raw = (attack_away + defense_home) / 2.0
+        mult_home = attack_home * defense_away / league_mean
+        mult_away = attack_away * defense_home / league_mean
+        total_add, total_mult = lam_home_raw + lam_away_raw, mult_home + mult_away
+        if GOAL_COMBINE == "split" and total_mult > 0:
+            # "split": el reparto entre equipos sale de la forma multiplicativa; el total de goles, de la aditiva
+            mult_home, mult_away = mult_home * total_add / total_mult, mult_away * total_add / total_mult
+        lam_home_raw, lam_away_raw = mult_home, mult_away
 
     venue_fallback = False
     if "is_home" in h_df.columns:

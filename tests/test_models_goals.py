@@ -51,10 +51,32 @@ def test_lambdas_no_double_home_advantage():
     h, a = _teams()
     w = pd.Series([1.0] * 4)
     out = m.estimate_lambdas(h, a, w, w, "ft", "goals")
-    raw = (h.goals_for.mean() + a.goals_against.mean()) / 2
+    ph, pa = m.PRIORS["ft"]
+    add_h = (h.goals_for.mean() + a.goals_against.mean()) / 2
+    add_a = (a.goals_for.mean() + h.goals_against.mean()) / 2
+    mult_h = h.goals_for.mean() * a.goals_against.mean() / ((ph + pa) / 2)
+    mult_a = a.goals_for.mean() * h.goals_against.mean() / ((ph + pa) / 2)
+    scale = (add_h + add_a) / (mult_h + mult_a)
     assert out["venue_fallback"] is False
-    assert abs(out["lam_home"] - m.shrink(raw, 4.0, 1.40)) < 1e-9
+    assert abs(out["lam_home"] - m.shrink(mult_h * scale, 4.0, ph, m.GOAL_SHRINK_K)) < 1e-9
     assert out["lam_home"] > out["lam_away"]
+
+
+def test_goal_combine_modes(monkeypatch):
+    """"split" conserva el total de la forma aditiva y da más reparto al favorito; "additive" es la fórmula anterior."""
+    h, a = _teams()
+    w = pd.Series([1.0] * 4)
+    monkeypatch.setattr(m, "GOAL_SHRINK_K", 1e-9)       # sin shrinkage para comparar las fórmulas en crudo
+    res = {}
+    for mode in ("additive", "multiplicative", "split"):
+        monkeypatch.setattr(m, "GOAL_COMBINE", mode)
+        o = m.estimate_lambdas(h, a, w, w, "ft", "goals")
+        res[mode] = (o["lam_home"], o["lam_away"])
+    add, mult, split = res["additive"], res["multiplicative"], res["split"]
+    assert abs(add[0] - (h.goals_for.mean() + a.goals_against.mean()) / 2) < 1e-6
+    assert abs(sum(split) - sum(add)) < 1e-6                              # mismo total de goles
+    assert split[0] / sum(split) > add[0] / sum(add)                      # el favorito se lleva más reparto
+    assert abs(split[0] / split[1] - mult[0] / mult[1]) < 1e-6            # reparto de la forma multiplicativa
 
 
 def test_xg_variant_requires_coverage_and_mix():

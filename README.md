@@ -88,7 +88,7 @@ como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada
 
 - **Pesos por partido**: recencia × sede (1.0 misma sede, 0.6 la otra) × tier de competición (liga 1.0, copa 0.85, internacional 0.9, amistoso/juvenil 0.5) × atípico.
 - **Atípicos**: roja antes del minuto 60, goleada (≥ 4 de diferencia), tiempo extra, competición menor; además z robusto (MAD) por métrica. Los partidos sin estadísticas de la API pesan 0 en tiros, córners, faltas y tarjetas.
-- **Goles**: lambda = media de ataque propio y defensa rival ponderada, con shrinkage hacia el promedio de liga (k = 3). Variantes: solo goles, solo xG oficial, mezcla (titular). 1T + 2T reescaladas a FT.
+- **Goles**: total esperado = media de ataque propio y defensa rival ponderada; reparto entre equipos = ataque × defensa rival / promedio de liga; shrinkage hacia el promedio de liga (k = 1.5). Elegido con `tools/backtest.py` sobre partidos ya jugados. Variantes: solo goles, solo xG oficial, mezcla (titular). 1T + 2T reescaladas a FT.
 - **Marcadores**: Dixon-Coles (rho = −0.10). HT/FT desde la distribución conjunta 1T × 2T.
 - **Conteos**: Binomial Negativa cuando varianza > 1.1 × media, si no Poisson; total = convolución.
 - **Intervalos**: bootstrap de 400 remuestreos con las líneas de conteo fijadas por el estimador puntual; el valor mostrado es siempre el puntual y la banda P05–P95 lo rodea. Nivel **Alta** (n efectivo de Kish ≥ 8, ancho ≤ 12 puntos, acuerdo entre variantes ≤ 10), **Media** (n ≥ 5, ancho ≤ 20), **Baja**.

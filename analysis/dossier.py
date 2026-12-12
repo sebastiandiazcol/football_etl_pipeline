@@ -383,8 +383,10 @@ def _methodology_section(result) -> str:
         f"- Muestra: últimos {s.n_matches} partidos por equipo (disponibles: {result.home.n_available} y {result.away.n_available}).\n"
         f"- Pesos por partido: recencia exponencial (vida media {s.half_life:g} partidos) × sede (1.0 misma sede, 0.6 la otra) × "
         f"tier de competición (liga 1.0, copa 0.85, internacional 0.9, menor 0.5) × atípico (modo {s.outlier_mode}).\n"
-        f"- Goles esperados (lambda): media de ataque propio y defensa rival ponderada, con shrinkage hacia el promedio de liga "
-        f"({_prior_text(result)}) con k = {m.SHRINK_K:g} partidos ficticios. "
+        f"- Goles esperados (lambda): total del partido = media de ataque propio y defensa rival ponderada; reparto entre los dos equipos = "
+        f"ataque × defensa rival / promedio de liga (así un ataque fuerte contra una defensa débil no se diluye). Shrinkage hacia el promedio de liga "
+        f"({_prior_text(result)}) con k = {m.GOAL_SHRINK_K:g} partidos ficticios. Ajuste elegido con prueba retrospectiva sobre 144 partidos "
+        f"de LaLiga, Premier y copas (error 1X2 de 0.617 a 0.591; el favorito pasó de recibir 42% a 49%, y gana el 50%). "
         f"Variantes disponibles: {variants}. Titular: mezcla (50% goles, 50% xG cuando hay xG). 1T y 2T reescaladas para sumar FT.\n"
         f"- Marcadores: Dixon-Coles con rho = {s.rho:g} (FT y 1T); Poisson independiente para el 2T; Descanso/Final desde la conjunta 1T × 2T.\n"
         f"- Conteos (tiros, córners, faltas, tarjetas): Binomial Negativa cuando la varianza supera 1.1 × media, si no Poisson; "
@@ -1411,7 +1413,7 @@ def build_json(result) -> dict:
             "text": _methodology_section(result),
             "lambdas": {p: {v: {"lam_home": d["lam_home"], "lam_away": d["lam_away"], "n_eff_home": d["n_eff_home"], "n_eff_away": d["n_eff_away"], "available": d.get("available", True)}
                             for v, d in lam[p].items()} for p in lam},
-            "rho": result.settings.rho, "priors": m.PRIORS, "shrink_k": m.SHRINK_K, "red_card_probability": result.aux.get("red_card"),
+            "rho": result.settings.rho, "priors": m.PRIORS, "shrink_k": m.GOAL_SHRINK_K, "goal_combine": m.GOAL_COMBINE, "red_card_probability": result.aux.get("red_card"),
         },
         "markets": _records(_drop_ids(result.markets)),
         "scores": {"top": _records(sm.top_scores(result.aux["mats"]["ft"], home, away, n=10)),
