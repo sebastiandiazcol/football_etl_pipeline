@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import re
 import unicodedata
 import zipfile
@@ -26,17 +27,65 @@ from analysis import value as value_mod
 from analysis.confidence import SIGNAL_WINDOW
 from analysis.text import plural
 
-SUGGESTED_PROMPT = (
-    "Actúa como analista cuantitativo de fútbol. Usa solo los datos de este documento y las cuotas que trae; "
-    "nunca inventes cuotas, alineaciones ni datos externos. Prefiere apuestas con EV pesimista positivo y desconfía "
-    "de cualquier mercado con bandera Revisar (el modelo contradice mucho al mercado: lo más probable es que al "
-    "modelo le falte información) y de los avisos de distancia al mercado. El EV pesimista solo cubre el ruido de la "
-    "muestra, no el error del modelo. Pondera el tamaño de muestra, el nivel de confianza, la advertencia de ligas "
-    "distintas y el impacto de las bajas. Varias filas con la misma Opinión son una sola apuesta: elige como mucho una "
-    "por opinión. Propón el monto con la columna cuarto de Kelly (una por opinión), con un tope de 2% de la banca por "
-    "apuesta y 10% en total. Entrega como máximo 5 apuestas ordenadas de mejor a peor, cada una con su razonamiento y su riesgo "
-    "principal. Si nada cumple los criterios, responde \"no apostar\" y explica por qué. Declara tu incertidumbre al final."
-)
+log = logging.getLogger(__name__)
+
+def _q(x: float) -> str:
+    return f"{float(x):.2f}"
+
+
+def suggested_prompt(min_prob: float = value_mod.TARGET_MIN_PROB, odd_min: float = value_mod.TARGET_ODD_MIN,
+                     odd_max: float = value_mod.TARGET_ODD_MAX, odd_floor: float = value_mod.TARGET_ODD_FLOOR) -> str:
+    """Prompt inicial del paquete; los umbrales del apostador son parámetros (ver `AnalysisSettings.target_*`)."""
+    return f"""Actúa como analista de apuestas de fútbol para un apostador recreativo.
+Usa solo los datos y cuotas de este documento; nunca inventes cuotas, alineaciones ni datos externos.
+
+OBJETIVO
+Quiero selecciones con alta probabilidad de acierto (ideal {min_prob * 100:.0f}% o más), con cuota entre {_q(odd_min)} y {_q(odd_max)} (mínimo absoluto {_q(odd_floor)}), que pierdan el menor valor posible frente a la casa. Apuesto poco, por diversión.
+
+CÓMO EVALUAR CADA SELECCIÓN
+1. Calcula tres números: probabilidad del modelo, probabilidad del mercado sin margen y frecuencia observada contando los partidos oficiales en las tablas de contexto (di cuántos de cuántos; ignora amistosos).
+2. Calcula el costo frente a la casa: prob. mercado × cuota − 1. Y la ventaja según el modelo: prob. modelo × cuota − 1.
+3. Prefiere selecciones donde modelo, mercado y frecuencia observada coinciden. Si solo el modelo la respalda, dilo.
+4. Si hay aviso de distancia al mercado en el resultado, no recomiendes nada que dependa de quién gana a favor del modelo sin que los partidos observados lo respalden. Explica en una línea por qué falla el modelo (por ejemplo: atenúa goleadas de un equipo fuerte, encoge hacia el promedio de liga, no descuenta bajas).
+5. La bandera Revisar es una alerta, no una exclusión: puedes incluir esas filas si la frecuencia observada las respalda, y lo señalas.
+6. Incluye mercados de jugador y filas sin intervalo. Para cada una indica minutos esperados y si es titular probable, y recuerda que la tasa no se ajusta por rival y que hay que confirmar la alineación.
+7. Busca la misma apuesta con dos precios (por ejemplo doble oportunidad frente a hándicap +0.5, o 1T empate o X frente a 1T hándicap +0.5) y usa siempre la que paga más.
+8. Verifica los mercados por mitad contra los goles por mitad observados.
+9. Varias filas con la misma Opinión son una sola apuesta: elige una.
+
+QUÉ ENTREGAR
+- Una tabla con máximo 4 selecciones: selección, cuota, casa, prob. modelo, prob. mercado, frecuencia observada, ventaja según modelo.
+- Tu favorita, con 2 o 3 razones basadas en datos y su riesgo principal.
+- Aparte, hasta 2 selecciones fuera del rango de cuota que valgan la pena.
+- Las descartadas más tentadoras y por qué, en una línea cada una.
+- Si el paquete no trae cuotas, da la cuota mínima a la que tomarías cada selección.
+- Si nada cumple, responde "no apostar" y explica por qué.
+- No propongas montos ni porcentaje de banca."""
+
+
+SUGGESTED_PROMPT = suggested_prompt()
+
+
+def _prompt_block(result) -> str:
+    """El prompt como cita Markdown (cada línea con «> »), con los umbrales de los ajustes del análisis."""
+    st = result.settings
+    text = suggested_prompt(getattr(st, "target_min_prob", value_mod.TARGET_MIN_PROB),
+                            getattr(st, "target_odd_min", value_mod.TARGET_ODD_MIN),
+                            getattr(st, "target_odd_max", value_mod.TARGET_ODD_MAX),
+                            getattr(st, "target_odd_floor", value_mod.TARGET_ODD_FLOOR))
+    return "\n".join(f"> {line}" if line else ">" for line in text.split("\n")) + "\n"
+
+
+def _S(fn, *args, **kwargs) -> str:
+    """Ejecuta una sección; si falla, el paquete sale igual con un aviso en su lugar (y la traza queda en el log)."""
+    try:
+        return fn(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - una sección rota nunca debe impedir la exportación
+        log.exception("Fallo en la sección %s del paquete", getattr(fn, "__name__", fn))
+        return (f"_Sección no disponible por un error interno ({type(exc).__name__}: {_cell(str(exc))[:200]}). "
+                "El resto del paquete sigue siendo válido._\n")
+
+
 SIZES = ("completo", "compacto")
 MAX_TOKENS_FULL = 60000
 MAX_TOKENS_COMPACT = 20000
@@ -332,7 +381,7 @@ def _methodology_section(result) -> str:
         f"- Pesos por partido: recencia exponencial (vida media {s.half_life:g} partidos) × sede (1.0 misma sede, 0.6 la otra) × "
         f"tier de competición (liga 1.0, copa 0.85, internacional 0.9, menor 0.5) × atípico (modo {s.outlier_mode}).\n"
         f"- Goles esperados (lambda): media de ataque propio y defensa rival ponderada, con shrinkage hacia el promedio de liga "
-        f"({m.PRIORS['ft'][0]:.2f} local, {m.PRIORS['ft'][1]:.2f} visitante) con k = {m.SHRINK_K:g} partidos ficticios. "
+        f"({_prior_text(result)}) con k = {m.SHRINK_K:g} partidos ficticios. "
         f"Variantes disponibles: {variants}. Titular: mezcla (50% goles, 50% xG cuando hay xG). 1T y 2T reescaladas para sumar FT.\n"
         f"- Marcadores: Dixon-Coles con rho = {s.rho:g} (FT y 1T); Poisson independiente para el 2T; Descanso/Final desde la conjunta 1T × 2T.\n"
         f"- Conteos (tiros, córners, faltas, tarjetas): Binomial Negativa cuando la varianza supera 1.1 × media, si no Poisson; "
@@ -345,6 +394,15 @@ def _methodology_section(result) -> str:
         f"de liga (copas, internacionales y amistosos quedan con factor 1.0), {'aplicado' if result.strength_used else 'no aplicado'}.\n"
         + _methodology_extra(result)
     )
+
+
+def _prior_text(result) -> str:
+    """Promedio de liga que el modelo usó de verdad (el de la competición si el prior de liga está activo)."""
+    prior = (getattr(result, "league", None) or {}).get("prior") or {}
+    used = bool(getattr(result.settings, "use_league_prior", True)) and prior.get("home") is not None
+    h, a = (prior["home"], prior["away"]) if used else m.PRIORS["ft"]
+    src = f"fuente: {prior.get('source', 'sin fuente')}" if used else "constantes globales"
+    return f"{float(h):.2f} local, {float(a):.2f} visitante; {src}"
 
 
 def _lambdas_section(result) -> str:
@@ -504,7 +562,9 @@ GLOSSARY = (
     "- **Valor firme**: EV pesimista > 0 con nivel distinto de Baja. El intervalo del 90% mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes; «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía.\n"
     "- **Sin intervalo**: ventaja aparente en una fila sin intervalo del modelo (hándicap de línea entera, descanso/final, jugadores); no hay con qué confirmarla y no se trata como valor.\n"
     "- **Opinión**: la idea de fondo de una fila (por ejemplo «A favor de Elche», «Más córners»). Filas con la misma opinión son una sola apuesta.\n"
-    "- **Cuarto de Kelly (una por opinión)**: fracción de la banca que maximiza el crecimiento, dividida entre 4 y calculada sobre la media entre modelo y mercado; solo la mejor fila de cada opinión lleva monto y el total se limita al 10% de la banca.\n"
+    "- **Cuarto de Kelly (una por opinión)**: fracción de la banca que maximiza el crecimiento, dividida entre 4 y calculada sobre la media entre modelo y mercado; solo la mejor fila de cada opinión lleva monto, con tope de 2% por apuesta y 10% en total.\n"
+    "- **Prob. que exige la cuota**: 1 / cuota; si el evento ocurre menos que eso, la apuesta pierde a la larga.\n"
+    "- **Costo frente a la casa**: probabilidad de mercado sin margen × cuota − 1; el precio medio de apostar ese mercado.\n"
     "- **Hándicap asiático**: se suma una ventaja o desventaja de goles a un equipo; con línea entera, si el resultado ajustado empata la apuesta se devuelve.\n"
     "- **Nula (push)**: probabilidad de que el hándicap de línea entera termine empatado y se devuelva la apuesta; el 'Probabilidad' del hándicap ya la excluye.\n"
     "- **Bandera Revisar**: modelo y mercado difieren en más de 15 puntos, o mucho en proporción cuando la probabilidad es baja o alta (diferencia de logit > 0.75); lo probable es un error o falta de información del modelo, nunca se trata como valor.\n"
@@ -591,12 +651,24 @@ def _opinion_text(r) -> str:
     return "—" if op is None or (isinstance(op, float) and not np.isfinite(op)) else str(op)
 
 
+def _fair_text(r) -> str:
+    """Probabilidad de mercado sin margen; «≈» y el margen usado cuando es estimada (oferta de un solo lado)."""
+    if not np.isfinite(r.fair_market):
+        return f"{_pct(r.implied)} (con margen)"
+    if getattr(r, "fair_estimated", False) is True or getattr(r, "fair_estimated", False) == 1:
+        return f"≈ {_pct(r.fair_market)} (margen estimado {_pct(getattr(r, 'margin_used', np.nan))})"
+    return _pct(r.fair_market)
+
+
 def _value_note(r) -> str:
     notes = []
     if bool(r.approx):
         notes.append("aprox.")
     if bool(r.niche):
         notes.append("nicho")
+    eq = getattr(r, "equivalents", "")
+    if isinstance(eq, str) and eq:
+        notes.append(f"misma apuesta, peor precio: {eq}")
     return ", ".join(notes) if notes else "—"
 
 
@@ -633,16 +705,20 @@ def _odds_section(result) -> str:
     for r in _sorted_value(v).itertuples(index=False):
         rows.append([
             r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—", _tier_text(r),
-            _num(r.odd), r.house, _pct(r.fair_market) if np.isfinite(r.fair_market) else f"{_pct(r.implied)} (con margen)",
+            _num(r.odd), r.house, _pct(getattr(r, "required_prob", r.implied)), _fair_text(r), _ev(getattr(r, "cost", np.nan)),
             _pts(r.edge), _ev(r.ev), _ev(r.ev_low), _stake_text(r), _opinion_text(r), r.flag, _value_note(r),
         ])
     guide = (
-        "\n\nCómo leerla: Prob. mercado sin margen = probabilidad implícita de la cuota tras quitar el margen de la casa (si la oferta es de un solo lado, "
-        "se muestra la implícita con margen). Ventaja = Prob. modelo − Prob. mercado, en puntos. EV = Prob. modelo × cuota − 1. "
-        "EV pesimista = lo mismo con el extremo inferior (P05) del intervalo del modelo. **Opinión** = la idea de fondo de la fila: varias filas con la "
+        "\n\nCómo leerla: Prob. que exige la cuota = 1 / cuota: lo mínimo que debe ocurrir el evento para no perder a la larga. "
+        "Prob. mercado sin margen = probabilidad implícita de la cuota tras quitar el margen de la casa; si la oferta es de un solo lado se marca con «≈» y "
+        "se estima con el margen típico de esa familia en este mismo partido (jugadores: al menos 10%), y esa fila nunca es Valor firme. "
+        "Costo frente a la casa = Prob. mercado × cuota − 1: lo que se pierde en promedio por unidad apostada si el mercado tiene razón "
+        "(−3% es barato, −10% es caro). Ventaja = Prob. modelo − Prob. mercado, en puntos. EV = Prob. modelo × cuota − 1. "
+        "EV pesimista = lo mismo con el extremo inferior (P05) del intervalo del modelo. Apuestas equivalentes (doble oportunidad y hándicap +0.5, 1X2 y hándicap −0.5, empate anula y hándicap 0) salen en una sola fila: "
+        "la del mejor precio, con una única probabilidad de mercado; la Nota indica el otro mercado y su cuota. **Opinión** = la idea de fondo de la fila: varias filas con la "
         "misma opinión (Gana X, X empate anula, X hándicap −0.5, 2T Gana X…) son una sola apuesta, no varias. **Cuarto de Kelly (una por opinión)** = % de la banca "
         "sugerido por la fórmula (sobre la media entre modelo y mercado) solo para la mejor fila de cada opinión; las demás muestran «—» y son alternativas, "
-        f"no se suman; el total se limita al {value_mod.MAX_TOTAL_STAKE:.0%} de la banca; recomendado tope de 2% por apuesta. "
+        f"no se suman; cada monto ya está limitado al {value_mod.MAX_STAKE_PER_BET:.0%} de la banca por apuesta y el total al {value_mod.MAX_TOTAL_STAKE:.0%}. "
         "**Valor firme** = EV pesimista > 0, nivel ≠ Baja, comparación no aproximada. El intervalo del 90% mide solo el ruido de la muestra de partidos, "
         "no los errores del modelo ni de sus ajustes: «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía. "
         "**Valor posible** = EV de la media modelo-mercado > 2%; **Sin intervalo** = ventaja aparente, sin intervalo para confirmarla (no se trata como valor); "
@@ -653,8 +729,9 @@ def _odds_section(result) -> str:
         "Ordenada por bandera y EV pesimista.\n"
     )
     return "\n".join(head) + guide + "\n" + _md_table(
-        ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. mercado sin margen", "Ventaja (pts)", "EV",
-         "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota (aprox./nicho)"], rows)
+        ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. que exige la cuota", "Prob. mercado sin margen",
+         "Costo frente a la casa", "Ventaja (pts)", "EV",
+         "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"], rows)
 
 
 def _blue_oceans_section(result) -> str:
@@ -947,43 +1024,43 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
 
     def compose(cuts: tuple) -> str:
         sections = [
-            ("Resumen ejecutivo", _exec_summary_section(result)),
-            ("Partido y ajustes", _match_section(result)),
-            ("Bajas, dudas y alineación probable", _lineups_section(result)),
-            ("Cuotas y valor", _odds_section(result)),
-            ("Océanos azules", _blue_oceans_section(result)),
-            ("Resumen de señales", _signals_section(result)),
-            (f"Contexto de {home}", _team_context_section(result.home)),
-            (f"Contexto de {away}", _team_context_section(result.away)),
-            ("Minuto de los goles", _goal_minutes_section(result)),
-            ("H2H", _h2h_section(result)),
-            ("Splits local/visitante y por mitad", _splits_section(result)),
-            ("Impacto de bajas", _absence_section(result)),
-            ("Rendimiento vs xG", _xg_section(result)),
-            ("Árbitro", _referee_section(result)),
-            ("Liga y corrección entre ligas", _league_section(result)),
-            ("Fuerza de rivales", _strength_section(result)),
-            ("Atípicos detectados", _outliers_section(result)),
-            ("Metodología y supuestos", _methodology_section(result)),
-            ("Lambdas por período y variante", _lambdas_section(result)),
-            ("Mercados completos" if full else "Mercados principales", _markets_section(result, size, 30 if "mercados" in cuts else MAX_COMPACT_MARKET_ROWS)),
+            ("Resumen ejecutivo", _S(_exec_summary_section, result)),
+            ("Partido y ajustes", _S(_match_section, result)),
+            ("Bajas, dudas y alineación probable", _S(_lineups_section, result)),
+            ("Cuotas y valor", _S(_odds_section, result)),
+            ("Océanos azules", _S(_blue_oceans_section, result)),
+            ("Resumen de señales", _S(_signals_section, result)),
+            (f"Contexto de {home}", _S(_team_context_section, result.home)),
+            (f"Contexto de {away}", _S(_team_context_section, result.away)),
+            ("Minuto de los goles", _S(_goal_minutes_section, result)),
+            ("H2H", _S(_h2h_section, result)),
+            ("Splits local/visitante y por mitad", _S(_splits_section, result)),
+            ("Impacto de bajas", _S(_absence_section, result)),
+            ("Rendimiento vs xG", _S(_xg_section, result)),
+            ("Árbitro", _S(_referee_section, result)),
+            ("Liga y corrección entre ligas", _S(_league_section, result)),
+            ("Fuerza de rivales", _S(_strength_section, result)),
+            ("Atípicos detectados", _S(_outliers_section, result)),
+            ("Metodología y supuestos", _S(_methodology_section, result)),
+            ("Lambdas por período y variante", _S(_lambdas_section, result)),
+            ("Mercados completos" if full else "Mercados principales", _S(_markets_section, result, size, 30 if "mercados" in cuts else MAX_COMPACT_MARKET_ROWS)),
         ]
         if full:
-            sections.append(("Escaleras por familia y período", _ladders_section(
+            sections.append(("Escaleras por familia y período", _S(_ladders_section, 
                 result, "trim" in cuts or "odd_only" in cuts,
                 tuple(q for q, c in (("2T", "2T"), ("1T", "1T")) if c in cuts), "odd_only" in cuts)))
         sections += [
-            ("Marcadores más probables", _scores_section(result)),
-            ("Conteos: medias, cuantiles y distribución", _counts_section(result)),
-            ("Jugadores", _players_section(result, size, 10 if "jugadores" in cuts else None)),
-            ("Tiros por jugador", _shots_section(result)),
+            ("Marcadores más probables", _S(_scores_section, result)),
+            ("Conteos: medias, cuantiles y distribución", _S(_counts_section, result)),
+            ("Jugadores", _S(_players_section, result, size, 10 if "jugadores" in cuts else None)),
+            ("Tiros por jugador", _S(_shots_section, result)),
         ]
         if full and "otras" not in cuts:
-            sections.append(("Otras cuotas de la casa", _other_odds_section(result)))
+            sections.append(("Otras cuotas de la casa", _S(_other_odds_section, result)))
         sections += [
-            ("Movimiento de cuota", _movement_section(result)),
-            ("Calibración histórica del modelo", _calibration_section(result)),
-            ("Advertencias", _warnings_section(result, [step_text[c] for c in steps if c in cuts])),
+            ("Movimiento de cuota", _S(_movement_section, result)),
+            ("Calibración histórica del modelo", _S(_calibration_section, result)),
+            ("Advertencias", _S(_warnings_section, result, [step_text[c] for c in steps if c in cuts])),
             ("Glosario", GLOSSARY),
         ]
         if payload is not None:
@@ -992,12 +1069,12 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
                      else "no hay cuotas de casas para este partido")
         parts = [
             f"# Paquete IA: {home} vs {away}",
-            f"> {SUGGESTED_PROMPT}",
+            _prompt_block(result),
             f"_Generado {pd.Timestamp(result.generated_at).strftime('%Y-%m-%d %H:%M')}. Tamaño {size}. Las probabilidades son del modelo; {odds_note}. "
             f"Nombres reales, sin identificadores. {len(sections)} secciones._\n",
         ]
         exec_title, exec_body = sections[0]
-        parts += [f"## {exec_title}", exec_body, "## Índice", _index_section([t for t, _ in sections[1:]])]
+        parts += [f"## {exec_title}", exec_body, "## Índice", _S(_index_section, [t for t, _ in sections[1:]])]
         for title, body in sections[1:]:
             parts += [f"## {title}", body]
         return "\n".join(parts)

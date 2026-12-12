@@ -13,12 +13,18 @@ Opiniones: muchas filas expresan la misma idea (Gana Elche, Elche empate anula, 
 La columna `opinion` las agrupa; `opinion_lead` marca la mejor fila de cada opinión con valor y
 `stake_quarter_kelly` da una sola apuesta por opinión (el total se acota a `MAX_TOTAL_STAKE`).
 
+Equivalentes: apuestas que pagan en los mismos marcadores (doble oportunidad 1X y hándicap +0.5, 1X2 y hándicap −0.5,
+empate anula y hándicap 0, hándicap de 3 vías y asiático de media línea) comparten `canonical_key` y salen en una sola
+fila: la del mejor precio, con una única probabilidad de mercado (media de todas sus ofertas completas). La columna
+`equivalents` lista los otros mercados y su cuota.
+
 Guardia de mercado (`value_guard`): si el modelo se separa más de 8 puntos del mercado sin margen en el 1X2 o en el
 más/menos 2.5, todas las filas que dependen de esa misma opinión quedan como mucho en Valor posible.
 """
 from __future__ import annotations
 
 import math
+import re
 from typing import Optional, Tuple
 
 import numpy as np
@@ -32,7 +38,7 @@ NICHE_FAMILIES = {"corners", "tarjetas", "faltas", "tiros", "mitades", "equipo",
 VALUE_COLUMNS = ["market_key", "label", "family", "period", "prob", "p05", "p95", "tier", "odd", "house",
                  "odd_rushbet", "odd_betplay", "implied", "fair_market", "overround", "edge", "ev", "ev_low",
                  "prob_blend", "ev_blend", "kelly_quarter", "stake_quarter_kelly", "opinion", "opinion_lead",
-                 "approx", "niche", "flag"]
+                 "approx", "niche", "flag", "equivalents", "required_prob", "cost", "fair_estimated", "margin_used"]
 FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR = "Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor"
 FLAGS = (FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR)
 VALUE_FLAGS = (FIRME, POSIBLE)
@@ -42,10 +48,46 @@ LOGIT_CLIP = (0.01, 0.99)
 BLEND_MIN_EV = 0.02
 GAP_LIMIT = 0.08
 MAX_TOTAL_STAKE = 0.10
+TARGET_MIN_PROB = 0.70          # perfil del apostador: probabilidad mínima deseada
+TARGET_ODD_MIN, TARGET_ODD_MAX = 1.30, 1.60   # rango de cuota deseado
+TARGET_ODD_FLOOR = 1.20         # cuota mínima absoluta
+MAX_STAKE_PER_BET = 0.02       # tope por apuesta que se aplica en la columna del cuarto de Kelly
+DEFAULT_MARGIN = 0.08          # margen típico de una oferta de dos lados cuando el partido no da referencia
+DEFAULT_MARGIN_PLAYER = 0.10   # props de jugador: siempre de un lado, no hay con qué medirlo (supuesto conservador)
 GOAL_OPINIONS = ("Más goles", "Menos goles")
 RESULT_GUARD_FAMILIES = ("resultado", "handicap", "equipo")
 PLAYER_NOUN = {"goal": "gol", "sot": "tiros a puerta", "shots": "remates", "fouls": "faltas", "card": "tarjeta"}
 MARKET_INFO_NOTE = "y lo habitual es que el mercado tenga información que el modelo no (bajas, rotaciones, motivación)"
+
+
+# ----------------------------------------------------------------------------- apuestas equivalentes
+_AH_RE = re.compile(r"^(ft|ht|2h)\.ah\.(-?\d+(?:\.\d+)?)\.(home|away)$")
+_H3W_RE = re.compile(r"^(ft|ht|2h)\.h3w\.(-?\d+(?:\.\d+)?)\.([12])$")
+_AH_SAME_AS = {(-0.5, "home"): "1x2.1", (0.5, "away"): "1x2.2", (0.5, "home"): "dc.1X", (-0.5, "away"): "dc.X2",
+               (0.0, "home"): "dnb.1", (0.0, "away"): "dnb.2"}
+
+
+def canonical_key(market_key: str) -> str:
+    """Clave única para apuestas que pagan exactamente en los mismos marcadores.
+
+    Hándicap asiático −0.5 / +0.5 / 0 = 1X2, doble oportunidad y empate anula; hándicap de 3 vías (gana un equipo)
+    = hándicap asiático de media línea (local con −1 en 3 vías = local −1.5). El resto de claves no cambia.
+    La línea del hándicap va siempre desde el local: "ft.ah.-0.5.away" es el visitante con +0.5.
+    """
+    key = str(market_key)
+    m = _H3W_RE.match(key)
+    if m:
+        line = float(m.group(2))
+        if line != int(line):
+            return key
+        key = (f"{m.group(1)}.ah.{line - 0.5:g}.home" if m.group(3) == "1" else f"{m.group(1)}.ah.{line + 0.5:g}.away")
+    m = _AH_RE.match(key)
+    if m:
+        same = _AH_SAME_AS.get((float(m.group(2)) + 0.0, m.group(3)))
+        if same:
+            return f"{m.group(1)}.{same}"
+        return f"{m.group(1)}.ah.{float(m.group(2)) + 0.0:g}.{m.group(3)}"
+    return key
 
 
 def _empty() -> pd.DataFrame:
@@ -176,8 +218,13 @@ def opinion_of(market_key: str, label: str, home: str, away: str) -> str:
 
 
 # ----------------------------------------------------------------------------- guardia de mercado
+def _rows_for(value: pd.DataFrame, key: str) -> pd.DataFrame:
+    """Fila de `key` o de una apuesta equivalente (la tabla conserva solo la del mejor precio)."""
+    return value[value["market_key"].map(canonical_key) == key]
+
+
 def _gap(value: pd.DataFrame, key: str) -> Optional[float]:
-    row = value[value["market_key"] == key]
+    row = _rows_for(value, key)
     if row.empty:
         return None
     prob = pd.to_numeric(row["prob"], errors="coerce").iloc[0]
@@ -188,7 +235,7 @@ def _gap(value: pd.DataFrame, key: str) -> Optional[float]:
 
 
 def _side_name(value: pd.DataFrame, key: str, default: str) -> str:
-    row = value[value["market_key"] == key]
+    row = _rows_for(value, key)
     if row.empty:
         return default
     op = str(row["opinion"].iloc[0]) if "opinion" in row.columns else ""
@@ -243,13 +290,52 @@ def _apply_guard(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _stakes(df: pd.DataFrame) -> pd.DataFrame:
-    """Una fila líder por opinión (mejor EV pesimista, luego EV mezclado) y una sola apuesta por opinión."""
+def margin_group(market_key: str) -> str:
+    """Familia de mercado para estimar el margen: `ft.ou`, `ht.ah`, `count.corners_total`, `player.goal`..."""
+    return ".".join(str(market_key).split(".")[:2])
+
+
+def typical_margins(od: pd.DataFrame) -> dict:
+    """Margen típico (mediana) por familia, medido en las ofertas completas de este mismo partido.
+
+    Claves: la familia (`margin_group`), `"count"` (todas las de conteo) y `"*"` (todas)."""
+    full = od[pd.to_numeric(od["overround"], errors="coerce").notna()]
+    if full.empty:
+        return {}
+    per_offer = full.drop_duplicates(["house", "offer_id"])
+    grp = per_offer["market_key"].map(margin_group)
+    out = per_offer["overround"].astype(float).groupby(grp).median().to_dict()
+    counts = per_offer[per_offer["market_key"].str.startswith("count.")]
+    if not counts.empty:
+        out["count"] = float(counts["overround"].astype(float).median())
+    out["*"] = float(per_offer["overround"].astype(float).median())
+    return out
+
+
+def estimated_margin(market_key: str, margins: dict) -> float:
+    """Margen para una oferta de un solo lado: el de su familia en este partido; si no hay, el de los conteos (para
+    conteos), el del partido o el valor por defecto. Jugadores: nunca por debajo de `DEFAULT_MARGIN_PLAYER`."""
+    key = str(market_key)
+    grp = margin_group(key)
+    if key.startswith("player."):
+        return max(DEFAULT_MARGIN_PLAYER, float(margins.get("*", 0.0)))
+    if grp in margins:
+        return float(margins[grp])
+    if key.startswith("count.") and "count" in margins:
+        return float(margins["count"])
+    return float(margins.get("*", DEFAULT_MARGIN))
+
+
+def _stakes(df: pd.DataFrame, max_stake: float = MAX_STAKE_PER_BET) -> pd.DataFrame:
+    """Una fila líder por opinión (mejor EV pesimista, luego EV mezclado) y una sola apuesta por opinión.
+    Cada monto se limita a `max_stake` y el total a `MAX_TOTAL_STAKE`."""
     elig = df[df["flag"].isin(VALUE_FLAGS)]
     order = elig.sort_values(["ev_low", "ev_blend"], ascending=[False, False], na_position="last", kind="stable")
     leads = order.drop_duplicates("opinion", keep="first").index
     df["opinion_lead"] = df.index.isin(leads)
     stake = np.where(df["opinion_lead"], df["kelly_quarter"].fillna(0.0), 0.0).astype(float)
+    if max_stake is not None and max_stake > 0:
+        stake = np.minimum(stake, float(max_stake))
     total = float(stake.sum())
     if total > MAX_TOTAL_STAKE:
         stake = stake * (MAX_TOTAL_STAKE / total)
@@ -258,7 +344,7 @@ def _stakes(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: Optional[str] = None,
-                away_name: Optional[str] = None) -> pd.DataFrame:
+                away_name: Optional[str] = None, max_stake: float = MAX_STAKE_PER_BET) -> pd.DataFrame:
     """Una fila por `market_key` con cuota mapeada; la mejor cuota entre casas (se conservan ambas).
 
     `home_name` / `away_name` nombran las opiniones; si faltan se leen de las etiquetas del 1X2.
@@ -271,22 +357,48 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
             mk[col] = default
     od = odds[odds["mapped"].eq(True) & odds["market_key"].notna()].copy()
     od = od[pd.to_numeric(od["odd"], errors="coerce") > 1.0]
+    od = od[od["market_key"].isin(set(mk["market_key"]))]  # solo ofertas que el modelo calcula
     if mk.empty or od.empty:
         return _empty()
     home, away = team_names(mk, home_name, away_name)
     od["odd"] = od["odd"].astype(float)
-    od = od.sort_values(["odd", "house"], ascending=[False, True], kind="stable")
-    best = od.drop_duplicates("market_key", keep="first")
-    by_house = od.pivot_table(index="market_key", columns="house", values="odd", aggfunc="max")
-    # Probabilidad sin margen: media de las casas con oferta completa (la casa de la mejor cuota suele ser la de
-    # probabilidad más baja, así que usar solo la suya inflaría la ventaja). La cuota del EV sigue siendo la mejor.
-    fair_mean = pd.to_numeric(od["fair_market"], errors="coerce").groupby(od["market_key"]).mean()
+    margins = typical_margins(odds[odds["mapped"].eq(True) & odds["market_key"].notna()])
+    # Apuestas equivalentes (misma clave canónica) son una sola fila: la del mejor precio. A igual cuota se
+    # prefiere el mercado sencillo (1X2, doble oportunidad, empate anula) sobre el hándicap.
+    od["_canon"] = od["market_key"].map(canonical_key)
+    od["_plain"] = od["market_key"].eq(od["_canon"])
+    od = od.sort_values(["odd", "_plain", "house"], ascending=[False, False, True], kind="stable")
+    best = od.drop_duplicates("_canon", keep="first")
+    by_house = od.pivot_table(index="_canon", columns="house", values="odd", aggfunc="max")
+    # Probabilidad sin margen: una sola por apuesta, la media de todas las ofertas completas de sus mercados
+    # equivalentes y de ambas casas (la casa de la mejor cuota suele ser la de probabilidad más baja, así que usar
+    # solo la suya inflaría la ventaja). La cuota del EV sigue siendo la mejor.
+    fair_mean = pd.to_numeric(od["fair_market"], errors="coerce").groupby(od["_canon"]).mean()
+    approx_any = od["approx"].eq(True).groupby(od["_canon"]).max()
     best = best.set_index("market_key")
-    best["fair_market"] = fair_mean.reindex(best.index)
-    odd_cols = ["house", "odd", "implied", "fair_market", "overround", "approx"]
+    best["fair_market"] = fair_mean.reindex(best["_canon"]).to_numpy()
+    best["approx"] = approx_any.reindex(best["_canon"]).to_numpy()
+    odd_cols = ["house", "odd", "implied", "fair_market", "overround", "approx", "_canon"]
     df = mk.drop(columns=[c for c in odd_cols if c in mk.columns]).set_index("market_key").join(best[odd_cols], how="inner")
     if df.empty:
         return _empty()
+    # Intervalo y nivel: si la fila del mejor precio no tiene bootstrap (p. ej. hándicap de 3 vías), se toman de un
+    # mercado equivalente que sí lo tenga; la probabilidad del modelo es la misma por construcción.
+    donors = mk.assign(_canon=mk["market_key"].map(canonical_key))
+    donors = donors[pd.to_numeric(donors["p05"], errors="coerce").notna()].drop_duplicates("_canon").set_index("_canon")
+    lacks = pd.to_numeric(df["p05"], errors="coerce").isna() & df["_canon"].isin(donors.index)
+    for col in ("p05", "p95", "tier"):
+        df.loc[lacks, col] = donors[col].reindex(df.loc[lacks, "_canon"]).to_numpy()
+    labels = dict(zip(mk["market_key"], mk["label"].astype(str)))
+    other = od.drop_duplicates(["_canon", "market_key"], keep="first")  # mejor cuota de cada mercado equivalente
+    equivalents = {}
+    for canon, g in other.groupby("_canon", sort=False):
+        chosen = best.index[best["_canon"] == canon][0]
+        rest = [f"{labels.get(k, k)} ({o:.2f} {h})" for k, o, h in zip(g["market_key"], g["odd"], g["house"]) if k != chosen]
+        equivalents[canon] = "; ".join(rest)
+    df["equivalents"] = df["_canon"].map(equivalents).fillna("")
+    by_house = by_house.reindex(df["_canon"])
+    by_house.index = df.index
     for house in HOUSES.values():
         df[f"odd_{house.lower()}"] = by_house[house].reindex(df.index) if house in by_house else np.nan
     df = df.reset_index()
@@ -294,6 +406,15 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
     for col in ("prob", "p05", "p95", "implied", "fair_market", "overround", "odd"):
         df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
     df["approx"] = df["approx"].eq(True)
+    # Oferta de un solo lado: no se puede quitar el margen con la propia oferta; se estima con el margen típico de
+    # su familia en este partido (justa ≈ implícita / (1 + margen)). Queda marcada y nunca es Valor firme.
+    df["fair_estimated"] = df["fair_market"].isna() & df["implied"].notna()
+    df["margin_used"] = df["overround"]
+    est = df["fair_estimated"]
+    df.loc[est, "margin_used"] = [estimated_margin(k, margins) for k in df.loc[est, "market_key"]]
+    df.loc[est, "fair_market"] = df.loc[est, "implied"] / (1.0 + df.loc[est, "margin_used"])
+    df["required_prob"] = 1.0 / df["odd"]
+    df["cost"] = df["fair_market"] * df["odd"] - 1.0
     df["edge"] = df["prob"] - df["fair_market"]
     df["ev"] = df["prob"] * df["odd"] - 1.0
     df["ev_low"] = df["p05"] * df["odd"] - 1.0
@@ -304,8 +425,9 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
     df["kelly_quarter"] = (((b * df["prob_blend"] - (1.0 - df["prob_blend"])) / b).clip(lower=0.0) / 4.0)
     df["niche"] = df["family"].isin(NICHE_FAMILIES)
     df["opinion"] = [opinion_of(k, lab, home, away) for k, lab in zip(df["market_key"], df["label"])]
-    df["flag"] = [_flag(r.prob, r.fair_market, r.p05, r.ev_low, r.ev_blend, r.tier, r.approx) for r in df.itertuples()]
-    df = _stakes(_apply_guard(df))
+    df["flag"] = [_flag(r.prob, r.fair_market, r.p05, r.ev_low, r.ev_blend, r.tier, r.approx or r.fair_estimated)
+                  for r in df.itertuples()]
+    df = _stakes(_apply_guard(df), max_stake)
     return df[VALUE_COLUMNS].reset_index(drop=True)
 
 

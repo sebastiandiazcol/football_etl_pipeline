@@ -72,7 +72,42 @@ def normalize_team(name: str) -> str:
                     if t not in _STOP_TOKENS and (len(t) > 1 or t in _KEEP_SINGLE or t.isdigit()))
 
 
+def _alias_index(groups=None) -> dict:
+    """{nombre normalizado: conjunto de nombres normalizados del mismo club} desde `config.team_aliases`."""
+    if groups is None:
+        try:
+            from config.team_aliases import TEAM_ALIASES as groups
+        except ImportError:  # sin archivo de alias: solo similitud de texto
+            groups = []
+    index: dict = {}
+    for group in groups:
+        names = {normalize_team(n) for n in group if normalize_team(n)}
+        for n in names:
+            index.setdefault(n, set()).update(names)
+    return index
+
+
+_ALIASES: Optional[dict] = None
+
+
+def team_aliases(name: str) -> set:
+    """Nombres alternativos (normalizados) del equipo, incluido el propio."""
+    global _ALIASES
+    if _ALIASES is None:
+        _ALIASES = _alias_index()
+    norm = normalize_team(name)
+    return _ALIASES.get(norm, set()) | {norm}
+
+
 def _team_similarity(a: str, b: str) -> float:
+    """Similitud de nombres; 1.0 si son alias declarados del mismo club (`config/team_aliases.py`)."""
+    na, nb = normalize_team(a), normalize_team(b)
+    if na and nb and na != nb and nb in team_aliases(a):
+        return 1.0
+    return _text_similarity(a, b)
+
+
+def _text_similarity(a: str, b: str) -> float:
     ta, tb = normalize_team(a).split(), normalize_team(b).split()
     if not ta or not tb:
         return 0.0

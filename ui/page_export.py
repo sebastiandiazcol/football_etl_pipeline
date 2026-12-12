@@ -24,7 +24,13 @@ def render_export(result) -> None:
                           help="Completo: todas las escaleras de líneas y las otras cuotas de la casa. Compacto: sin escaleras ni cuotas no modeladas, "
                                "solo los mercados con cuota o entre 55% y 85%; cabe en una IA con contexto corto.")
     include_json = st.checkbox("Incluir apéndice con los datos en JSON dentro del Markdown (más pesado, más exacto)", value=False, key="pkg_json")
-    md = build_markdown(result, include_json=include_json, size=size_label.lower())
+    try:
+        md = build_markdown(result, include_json=include_json, size=size_label.lower())
+    except Exception as exc:  # noqa: BLE001 - mostrar la causa en vez de una pantalla rota
+        st.error(f"No se pudo generar el paquete {size_label.lower()}: {type(exc).__name__}: {exc}. "
+                 "Prueba el otro tamaño y comparte este mensaje para corregirlo.")
+        st.exception(exc)
+        return
     stats = package_stats(md)
     st.download_button("Descargar paquete IA (Markdown)", md.encode("utf-8"), file_name=names["md"], mime="text/markdown",
                        width="stretch", type="primary", icon=":material/smart_toy:")

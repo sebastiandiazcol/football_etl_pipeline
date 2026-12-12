@@ -277,3 +277,33 @@ def test_goal_both_halves_no_and_player_cards_approx():
     card_keys = [k for k in keys.index if str(k).startswith("player.card.")]
     assert card_keys and bool(keys.loc[card_keys[0], "approx"])
     assert not bool(keys.loc["htft.goal_both_halves.no", "approx"])
+
+
+# ----------------------------------------------------------------------------- alias de equipos (punto 14)
+
+def test_team_aliases_match_names_that_text_similarity_misses():
+    from analysis import odds as O
+
+    for stats_name, house_name in (("Inter Milan", "Inter"), ("Brujas", "Club Brugge"), ("Estrella Roja", "Crvena Zvezda"),
+                                   ("Colonia", "FC Köln")):
+        assert O._text_similarity(stats_name, house_name) < O.MIN_TEAM, stats_name   # antes: no emparejaba
+        assert O._team_similarity(stats_name, house_name) == 1.0, stats_name         # ahora: alias declarado
+        assert O._team_similarity(house_name, stats_name) == 1.0
+    # un alias no sube el puntaje de otros clubes ni de otras categorías: queda la similitud de texto de siempre
+    for other in ("Inter Miami", "Inter Club d'Escaldes", "Inter (F)"):
+        assert O._team_similarity("Inter Milan", other) == O._text_similarity("Inter Milan", other) < 1.0
+    assert O._team_similarity("Inter Milan", "Inter (F)") <= 0.5
+
+
+def test_alias_lets_match_event_find_the_game():
+    from datetime import datetime, timezone
+
+    from analysis import odds as O
+
+    start = datetime(2026, 12, 9, 20, 0, tzinfo=timezone.utc)
+    events = [{"id": 1, "name": "Borussia Dortmund - Inter", "homeName": "Borussia Dortmund", "awayName": "Inter",
+               "start": "2026-12-09T20:00:00Z", "state": "NOT_STARTED"},
+              {"id": 2, "name": "Inter Miami - Orlando", "homeName": "Inter Miami", "awayName": "Orlando City",
+               "start": "2026-12-09T20:00:00Z", "state": "NOT_STARTED"}]
+    event, score, _ = O.match_event(events, "Borussia Dortmund", "Inter Milan", start)
+    assert event is not None and event["id"] == 1 and score == 1.0

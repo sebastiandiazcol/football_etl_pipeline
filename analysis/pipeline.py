@@ -64,6 +64,12 @@ class AnalysisSettings:
     fetch_odds: bool = True              # solo para partidos programados
     odds_event_id: Optional[int] = None  # elección manual del partido en la casa
     log_prediction: bool = True          # registro de predicciones (programado + match_id)
+    # Perfil del apostador (prompt del paquete, tope de monto y, más adelante, la sección de candidatas)
+    target_min_prob: float = val.TARGET_MIN_PROB
+    target_odd_min: float = val.TARGET_ODD_MIN
+    target_odd_max: float = val.TARGET_ODD_MAX
+    target_odd_floor: float = val.TARGET_ODD_FLOOR
+    max_stake_per_bet: float = val.MAX_STAKE_PER_BET
 
 
 @dataclass
@@ -315,7 +321,8 @@ def run_analysis(
             elif odds_result.status != od.STATUS_OK:
                 warnings.append("Cuotas: Rushbet / BetPlay no respondieron; el análisis sigue sin cuotas")
     has_odds = odds_result is not None and odds_result.status == od.STATUS_OK
-    value = (val.value_table(markets, odds_result.odds, home_name=home_name, away_name=away_name) if has_odds
+    value = (val.value_table(markets, odds_result.odds, home_name=home_name, away_name=away_name,
+                             max_stake=settings.max_stake_per_bet) if has_odds
              else pd.DataFrame(columns=val.VALUE_COLUMNS))
     blue = val.blue_oceans(value)
     warnings += val.value_guard(value)["warnings"]

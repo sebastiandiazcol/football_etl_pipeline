@@ -199,8 +199,40 @@ def test_prompt_instructions(fixture_json, fresh_dbs):
     from analysis.dossier import SUGGESTED_PROMPT
 
     p = SUGGESTED_PROMPT.lower()
-    for token in ("analista cuantitativo", "solo", "ev pesimista", "revisar", "cuarto de kelly", "2%", "5", "no apostar", "incertidumbre"):
+    for token in ("apostador recreativo", "usa solo", "70% o más", "entre 1.30 y 1.60", "mínimo absoluto 1.20", "costo frente a la casa",
+                  "frecuencia observada", "revisar", "misma apuesta con dos precios", "máximo 4 selecciones", "no apostar",
+                  "no propongas montos"):
         assert token in p, token
+
+
+def test_prompt_uses_settings_thresholds_and_is_fully_quoted(fixture_json, fresh_dbs):
+    from analysis.dossier import build_markdown
+
+    res = _result(fixture_json, fresh_dbs)
+    res.settings.target_min_prob, res.settings.target_odd_min, res.settings.target_odd_max = 0.75, 1.25, 1.50
+    md = build_markdown(res)
+    head = md[:md.find("_Generado")]
+    assert "ideal 75% o más" in head and "entre 1.25 y 1.50" in head
+    body = head.split("\n")[1:]
+    assert all(l.startswith(">") for l in body if l.strip()), "todo el prompt va como cita"
+    assert "> QUÉ ENTREGAR" in head and "> - No propongas montos ni porcentaje de banca." in head
+
+
+def test_broken_section_does_not_break_the_package(fixture_json, fresh_dbs, monkeypatch):
+    from analysis import dossier as D
+
+    res = _result_odds(fixture_json, fresh_dbs)
+
+    def boom(*a, **k):
+        raise KeyError("columna_rara")
+
+    monkeypatch.setattr(D, "_ladders_section", boom)
+    for size in ("completo", "compacto"):
+        md = D.build_markdown(res, size=size)
+        assert "## Cuotas y valor" in md and "## Glosario" in md
+    full = D.build_markdown(res, size="completo")
+    assert "Sección no disponible por un error interno (KeyError" in full
+    assert D.build_zip(res)  # el ZIP usa el completo y tampoco se rompe
 
 
 def test_ladders_and_last_matches_columns(fixture_json, fresh_dbs):
@@ -310,9 +342,10 @@ def test_value_table_order_and_formats(fixture_json, fresh_dbs):
     assert "Gana Real Sociedad" in table[0] and "hándicap +1.5" in table[1] and "Real Madrid" in table[1]
     first = table[0].split(" | ")
     assert "+8.0" in first and "+20.0%" in first and "1.3%" in first and "2.00" in first and "42.0%" in first
-    assert "Revisar" in table[4] and table[4].split(" | ")[11] == "—"  # sin Kelly en Revisar
+    assert "Revisar" in table[4] and table[4].split(" | ")[13] == "—"  # sin Kelly en Revisar
     # una apuesta por opinión: la fila líder lleva monto, la otra fila firme no
-    assert table[1].split(" | ")[11] == "—" and "A favor de Real Sociedad" in table[0]
+    assert table[1].split(" | ")[13] == "—" and "A favor de Real Sociedad" in table[0]
+    assert "Prob. que exige la cuota" in sec and "Costo frente a la casa" in sec
     assert "Cuarto de Kelly (una por opinión)" in sec and "no es una garantía" in sec
     # sin bootstrap: nivel «sin intervalo» y la nota lo explica
     sin = next(l for l in table if "Córners totales" in l)

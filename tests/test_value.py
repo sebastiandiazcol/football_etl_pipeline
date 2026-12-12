@@ -75,7 +75,37 @@ def test_blend_uses_implied_when_no_fair_market():
     markets = _markets([{"market_key": "ft.1x2.1", "prob": .60, "p05": .45}])
     odds = _odds([{"market_key": "ft.1x2.1", "odd": 2.0}])
     row = V.value_table(markets, odds).iloc[0]
-    assert abs(row["prob_blend"] - 0.55) < 1e-9 and np.isnan(row["fair_market"])
+    # oferta de un solo lado: la justa se estima con el margen por defecto y la fila queda marcada
+    fair = 0.5 / (1 + V.DEFAULT_MARGIN)
+    assert row["fair_estimated"] and abs(row["fair_market"] - fair) < 1e-12 and row["margin_used"] == V.DEFAULT_MARGIN
+    assert abs(row["prob_blend"] - (0.60 + fair) / 2) < 1e-9
+    assert row["flag"] != "Valor firme"
+
+
+def test_one_sided_offer_uses_family_margin_of_the_match():
+    markets = _markets([{"market_key": k, "prob": .5, "p05": .45, "family": "goles"}
+                        for k in ("ft.ou.2.5.over", "ft.ou.2.5.under", "ft.ou.5.5.over", "player.goal.x.1")])
+    odds = _odds([
+        {"market_key": "ft.ou.2.5.over", "odd": 1.90, "fair_market": .5, "overround": .06, "offer_id": 1},
+        {"market_key": "ft.ou.2.5.under", "odd": 1.90, "fair_market": .5, "overround": .06, "offer_id": 1},
+        {"market_key": "ft.ou.5.5.over", "odd": 10.0, "offer_id": 2},
+        {"market_key": "player.goal.x.1", "odd": 3.0, "offer_id": 3},
+    ])
+    t = V.value_table(markets, odds).set_index("market_key")
+    assert not t.loc["ft.ou.2.5.over", "fair_estimated"] and t.loc["ft.ou.2.5.over", "margin_used"] == .06
+    assert t.loc["ft.ou.5.5.over", "fair_estimated"] and abs(t.loc["ft.ou.5.5.over", "margin_used"] - .06) < 1e-12
+    assert abs(t.loc["ft.ou.5.5.over", "fair_market"] - 0.1 / 1.06) < 1e-12
+    assert t.loc["player.goal.x.1", "margin_used"] == V.DEFAULT_MARGIN_PLAYER
+
+
+def test_cost_required_prob_and_stake_cap():
+    markets = _markets([{"market_key": "ft.ou.1.5.over", "prob": .80, "p05": .76, "family": "goles"}])
+    odds = _odds([{"market_key": "ft.ou.1.5.over", "odd": 1.40, "fair_market": .69, "overround": .05}])
+    r = V.value_table(markets, odds).iloc[0]
+    assert abs(r["required_prob"] - 1 / 1.40) < 1e-12 and abs(r["cost"] - (.69 * 1.40 - 1)) < 1e-12
+    assert r["kelly_quarter"] > V.MAX_STAKE_PER_BET          # la fórmula pide más del tope
+    assert r["stake_quarter_kelly"] == V.MAX_STAKE_PER_BET   # la columna ya trae el tope aplicado
+    assert V.value_table(markets, odds, max_stake=0.01).iloc[0]["stake_quarter_kelly"] == 0.01
 
 
 def test_best_odd_across_houses():
@@ -182,7 +212,8 @@ def _elche_odds():
 def test_opinion_labels():
     t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla").set_index("market_key")
     op = t["opinion"]
-    for k in ("ft.1x2.1", "ft.dnb.1", "ft.ah.-0.5.home", "2h.1x2.1", "ft.home_totals.1.5.over",
+    assert "ft.ah.-0.5.home" not in t.index  # misma apuesta que ft.1x2.1: una sola fila
+    for k in ("ft.1x2.1", "ft.dnb.1", "2h.1x2.1", "ft.home_totals.1.5.over",
               "ft.away_totals.0.5.under", "htft.ht_ft.X/1"):
         assert op[k] == "A favor de Elche", k
     assert op["ft.1x2.2"] == "A favor de Sevilla"
@@ -310,3 +341,65 @@ def test_fair_market_is_mean_of_houses():
                                         {"market_key": "ft.1x2.1", "odd": 1.95, "house": "BetPlay", "fair_market": .48,
                                          "offer_id": 2}])).iloc[0]
     assert abs(one["fair_market"] - 0.48) < 1e-12  # la casa sin oferta completa no cuenta
+
+
+# ----------------------------------------------------------------------------- apuestas equivalentes (punto 12)
+
+def test_canonical_key_equivalences():
+    c = V.canonical_key
+    assert c("ft.ah.0.5.home") == "ft.dc.1X" and c("ft.ah.-0.5.away") == "ft.dc.X2"
+    assert c("ft.ah.-0.5.home") == "ft.1x2.1" and c("ft.ah.0.5.away") == "ft.1x2.2"
+    assert c("ft.ah.0.home") == "ft.dnb.1" and c("ht.ah.0.away") == "ht.dnb.2"
+    assert c("ft.h3w.-1.1") == c("ft.ah.-1.5.home") == "ft.ah.-1.5.home"
+    assert c("ft.h3w.1.1") == "ft.dc.1X" and c("ft.h3w.-1.2") == "ft.dc.X2"
+    assert c("ft.h3w.-1.X") == "ft.h3w.-1.X" and c("ft.ou.2.5.over") == "ft.ou.2.5.over"
+    assert c("player.goal.juan perez.1") == "player.goal.juan perez.1"
+
+
+def test_equivalent_bets_merge_to_best_price_and_one_market_prob():
+    markets = _markets([
+        {"market_key": "ft.dc.1X", "label": "Elche o empate", "prob": .74, "p05": .70},
+        {"market_key": "ft.ah.0.5.home", "label": "Elche hándicap +0.5", "prob": .74, "p05": .70, "family": "handicap"},
+        {"market_key": "ft.ou.2.5.over", "label": "Más de 2.5 goles", "prob": .50, "p05": .45, "family": "goles"},
+    ])
+    odds = _odds([
+        {"market_key": "ft.dc.1X", "odd": 1.30, "fair_market": .72, "offer_id": 1},
+        {"market_key": "ft.ah.0.5.home", "odd": 1.36, "fair_market": .70, "offer_id": 2, "house": "BetPlay"},
+        {"market_key": "ft.ou.2.5.over", "odd": 1.95, "fair_market": .49, "offer_id": 3},
+    ])
+    t = V.value_table(markets, odds)
+    assert sorted(t["market_key"]) == ["ft.ah.0.5.home", "ft.ou.2.5.over"]
+    r = t.set_index("market_key").loc["ft.ah.0.5.home"]
+    assert r["odd"] == 1.36 and r["house"] == "BetPlay"
+    assert abs(r["fair_market"] - 0.71) < 1e-12          # una sola probabilidad de mercado
+    assert r["odd_rushbet"] == 1.30 and r["odd_betplay"] == 1.36
+    assert r["equivalents"] == "Elche o empate (1.30 Rushbet)"
+    assert t.set_index("market_key").loc["ft.ou.2.5.over", "equivalents"] == ""
+
+
+def test_equal_price_prefers_plain_market_and_borrows_interval():
+    markets = _markets([
+        {"market_key": "ft.dc.X2", "label": "Empate o Sevilla", "prob": .60, "p05": .55},
+        {"market_key": "ft.h3w.-1.2", "label": "Sevilla gana con hándicap +1 (3 vías)", "prob": .60, "family": "handicap"},
+    ])
+    same = _odds([{"market_key": "ft.dc.X2", "odd": 1.60, "fair_market": .60},
+                  {"market_key": "ft.h3w.-1.2", "odd": 1.60, "fair_market": .58, "offer_id": 2}])
+    assert list(V.value_table(markets, same)["market_key"]) == ["ft.dc.X2"]
+    better = _odds([{"market_key": "ft.dc.X2", "odd": 1.60, "fair_market": .60},
+                    {"market_key": "ft.h3w.-1.2", "odd": 1.70, "fair_market": .58, "offer_id": 2}])
+    r = V.value_table(markets, better).iloc[0]
+    assert r["market_key"] == "ft.h3w.-1.2" and r["odd"] == 1.70
+    assert r["p05"] == .55 and abs(r["ev_low"] - (.55 * 1.70 - 1)) < 1e-12  # intervalo del mercado equivalente
+
+
+def test_guard_finds_result_row_under_equivalent_key():
+    markets = _markets([
+        {"market_key": "ft.1x2.1", "label": "Gana Elche", "prob": .60, "p05": .55},
+        {"market_key": "ft.ah.-0.5.home", "label": "Elche hándicap -0.5", "prob": .60, "p05": .55, "family": "handicap"},
+    ])
+    odds = _odds([{"market_key": "ft.1x2.1", "odd": 2.00, "fair_market": .48},
+                  {"market_key": "ft.ah.-0.5.home", "odd": 2.05, "fair_market": .48, "offer_id": 2}])
+    t = V.value_table(markets, odds)
+    assert list(t["market_key"]) == ["ft.ah.-0.5.home"]
+    g = V.value_guard(t)
+    assert g["result"] is not None and abs(g["result"]["gap"] - 0.12) < 1e-9
