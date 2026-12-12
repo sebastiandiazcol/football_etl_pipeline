@@ -24,6 +24,21 @@ _SUFFIXES = ("_ht", "_2h")
 _EPS = 1e-12
 
 
+def _tracking_engine():
+    """Base del registro: Postgres externa (Neon) si está configurada, si no Gold (ver `db.database`)."""
+    from db import database
+
+    return database.engine_tracking
+
+
+def _delete_keys(conn, rows) -> None:
+    """Borra las filas con la misma clave (match_id, market_key) antes de insertar: reemplazo válido en SQLite y Postgres."""
+    keys = {(int(r["match_id"]), str(r["market_key"])) for r in rows}
+    if keys:
+        conn.execute(text("DELETE FROM prediction_log WHERE match_id = :m AND market_key = :k"),
+                     [{"m": m, "k": k} for m, k in keys])
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="microseconds")
 
@@ -254,8 +269,6 @@ def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_
                     markets: pd.DataFrame, value: pd.DataFrame, is_scheduled: bool) -> int:
     """Guarda un lado por mercado (ver `select_log_rows`) de los mercados rankeados y los que tienen cuota.
     Re-analizar reemplaza lo no liquidado del partido."""
-    from db.database import engine_gold
-
     if not is_scheduled or match_id is None or markets is None or markets.empty:
         return 0
     has_value = value is not None and not value.empty
@@ -278,28 +291,27 @@ def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_
             "home_name": home_name, "away_name": away_name, "fixture_date": date_text,
         })
     sql = text(
-        "INSERT OR REPLACE INTO prediction_log (match_id, market_key, label, family, period, prob, p05, p95, tier, odd, "
+        "INSERT INTO prediction_log (match_id, market_key, label, family, period, prob, p05, p95, tier, odd, "
         "house, fair_market, flag, created_at, home_name, away_name, fixture_date, outcome, settled_at) VALUES "
         "(:match_id, :market_key, :label, :family, :period, :prob, :p05, :p95, :tier, :odd, :house, :fair_market, :flag, "
         ":created_at, :home_name, :away_name, :fixture_date, NULL, NULL)"
     )
-    with engine_gold.begin() as conn:
+    with _tracking_engine().begin() as conn:
         conn.execute(text("DELETE FROM prediction_log WHERE match_id = :m AND settled_at IS NULL"), {"m": int(match_id)})
+        _delete_keys(conn, rows)
         conn.execute(sql, rows)
     return len(rows)
 
 
 def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> int:
     """Agrega las cuotas mapeadas actuales (solo inserta). Devuelve las filas escritas."""
-    from db.database import engine_gold
-
     if match_id is None or odds is None or odds.empty:
         return 0
     od = odds[odds["mapped"].eq(True) & odds["market_key"].notna() & odds["odd"].notna()]
     if od.empty:
         return 0
     last = pd.read_sql(text("SELECT house, market_key, odd FROM odds_snapshot WHERE match_id = :m ORDER BY fetched_at, id"),
-                       engine_gold, params={"m": int(match_id)})
+                       _tracking_engine(), params={"m": int(match_id)})
     latest = {(r.house, r.market_key): r.odd for r in last.itertuples(index=False)}
     od = od[[latest.get((r.house, r.market_key)) != float(r.odd) for r in od.itertuples(index=False)]]
     if od.empty:
@@ -307,7 +319,7 @@ def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> 
     now = _now()
     rows = [{"m": int(match_id), "h": r.house, "k": r.market_key, "o": float(r.odd), "t": now}
             for r in od.itertuples(index=False)]
-    with engine_gold.begin() as conn:
+    with _tracking_engine().begin() as conn:
         conn.execute(text("INSERT INTO odds_snapshot (match_id, house, market_key, odd, fetched_at) "
                           "VALUES (:m, :h, :k, :o, :t)"), rows)
     return len(rows)
@@ -315,11 +327,9 @@ def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> 
 
 def odds_movement(match_id: int) -> pd.DataFrame:
     """Primera y última cuota observada por (mercado, casa); `change_pct` en porcentaje."""
-    from db.database import engine_gold
-
     cols = ["market_key", "house", "first_odd", "last_odd", "change_pct"]
     snap = pd.read_sql(text("SELECT market_key, house, odd, fetched_at, id FROM odds_snapshot WHERE match_id = :m "
-                            "ORDER BY fetched_at, id"), engine_gold, params={"m": int(match_id)})
+                            "ORDER BY fetched_at, id"), _tracking_engine(), params={"m": int(match_id)})
     if snap.empty:
         return pd.DataFrame(columns=cols)
     g = snap.groupby(["market_key", "house"], sort=True)["odd"]
@@ -334,7 +344,7 @@ def settle_pending() -> int:
     """Liquida filas del registro cuyo partido ya está en Gold (fila local). Devuelve filas liquidadas."""
     from db.database import engine_gold
 
-    with engine_gold.connect() as conn:
+    with _tracking_engine().connect() as conn:
         pending = conn.execute(text("SELECT DISTINCT match_id FROM prediction_log WHERE settled_at IS NULL")).scalars().all()
     if not pending:
         return 0
@@ -348,7 +358,7 @@ def settle_pending() -> int:
     ids = [int(m) for m in homes.index]
     stmt = text("SELECT match_id, market_key FROM prediction_log WHERE settled_at IS NULL AND match_id IN :ids").bindparams(
         bindparam("ids", expanding=True))
-    keys = pd.read_sql(stmt, engine_gold, params={"ids": ids})
+    keys = pd.read_sql(stmt, _tracking_engine(), params={"ids": ids})
     now = _now()
     try:
         pstats = _player_stats(ids) if keys["market_key"].str.startswith("player.").any() else {}
@@ -363,7 +373,7 @@ def settle_pending() -> int:
 
     updates = [{"o": _settle(r.match_id, r.market_key), "t": now, "m": int(r.match_id), "k": r.market_key}
                for r in keys.itertuples(index=False)]
-    with engine_gold.begin() as conn:
+    with _tracking_engine().begin() as conn:
         conn.execute(text("UPDATE prediction_log SET outcome = :o, settled_at = :t WHERE match_id = :m AND market_key = :k"),
                      updates)
     return len(updates)
@@ -418,8 +428,6 @@ def closing_line(log: pd.DataFrame) -> pd.DataFrame:
     inicio), para las filas del registro. Se usa la primera consulta y no la cuota del registro porque re-analizar
     reemplaza esta por la más reciente. `avg_clv` = primera / cierre − 1 (positivo = el primer precio era mejor que
     el cierre); `beat_close` = fracción de filas con mejor precio que el cierre. Solo mercados con dos consultas o más."""
-    from db.database import engine_gold
-
     empty = pd.DataFrame(columns=CLOSING_COLUMNS)
     if log is None or log.empty or "odd" not in log.columns:
         return empty
@@ -429,7 +437,7 @@ def closing_line(log: pd.DataFrame) -> pd.DataFrame:
     try:
         stmt = text("SELECT match_id, house, market_key, odd, fetched_at, id FROM odds_snapshot WHERE match_id IN :ids "
                     "ORDER BY fetched_at, id").bindparams(bindparam("ids", expanding=True))
-        snap = pd.read_sql(stmt, engine_gold, params={"ids": [int(m) for m in taken["match_id"].unique()]})
+        snap = pd.read_sql(stmt, _tracking_engine(), params={"ids": [int(m) for m in taken["match_id"].unique()]})
     except Exception:  # noqa: BLE001 - sin tabla de cuotas no hay cierre
         return empty
     if snap.empty:
@@ -453,16 +461,13 @@ def closing_line(log: pd.DataFrame) -> pd.DataFrame:
 # ----------------------------------------------------------------------------- exportar / importar
 
 def load_log() -> pd.DataFrame:
-    from db.database import engine_gold
 
     return pd.read_sql(text(f"SELECT {', '.join(LOG_COLUMNS)} FROM prediction_log ORDER BY match_id, market_key"),
-                       engine_gold)
+                       _tracking_engine())
 
 
 def import_log(df: pd.DataFrame) -> int:
     """Inserta o reemplaza filas del registro (clave match_id + market_key). Devuelve filas procesadas."""
-    from db.database import engine_gold
-
     if df is None or df.empty or not {"match_id", "market_key", "prob"} <= set(df.columns):
         return 0
     rows = []
@@ -476,9 +481,10 @@ def import_log(df: pd.DataFrame) -> int:
         rows.append(row)
     if not rows:
         return 0
-    sql = text(f"INSERT OR REPLACE INTO prediction_log ({', '.join(LOG_COLUMNS)}) "
+    sql = text(f"INSERT INTO prediction_log ({', '.join(LOG_COLUMNS)}) "
                f"VALUES ({', '.join(':' + c for c in LOG_COLUMNS)})")
-    with engine_gold.begin() as conn:
+    with _tracking_engine().begin() as conn:
+        _delete_keys(conn, rows)
         conn.execute(sql, rows)
     return len(rows)
 

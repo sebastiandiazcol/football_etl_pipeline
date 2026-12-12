@@ -20,6 +20,7 @@ _TMP_ROOT.mkdir(parents=True, exist_ok=True)
 _SESSION_DIR = _TMP_ROOT / uuid.uuid4().hex
 _SESSION_DIR.mkdir()
 os.environ["FOOTBALL_DATA_DIR"] = str(_SESSION_DIR)
+os.environ["FOOTBALL_TRACKING_LOCAL"] = "1"   # las pruebas nunca escriben en la base externa del registro
 
 FIXTURES = ROOT / "tests" / "fixtures"
 

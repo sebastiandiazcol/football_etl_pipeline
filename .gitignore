@@ -13,3 +13,5 @@ data/*.sqlite
 tests/_tmp/
 .superpowers/
 tests/_shots/
+.neon
+.env.local

@@ -51,7 +51,25 @@ def ensure_schema() -> List[str]:
     added: List[str] = []
     added += _add_missing_columns(database.engine_silver, database.BaseSilver)
     added += _add_missing_columns(database.engine_gold, database.BaseGold)
+    if database.TRACKING_IS_EXTERNAL:
+        ensure_tracking_schema()
     return added
+
+
+def ensure_tracking_schema() -> None:
+    """Crea prediction_log y odds_snapshot en la base externa. Si no responde, el registro sigue en Gold."""
+    import logging
+
+    from db.models.gold_models import OddsSnapshot, PredictionLog
+
+    try:
+        engine = database.tracking_schema_engine()
+        database.BaseGold.metadata.create_all(bind=engine, tables=[PredictionLog.__table__, OddsSnapshot.__table__])
+        if engine is not database.engine_tracking:
+            engine.dispose()
+    except Exception:  # noqa: BLE001 - la app debe abrir aunque la base externa falle
+        logging.getLogger(__name__).exception("Base externa del registro no disponible; se usa Gold")
+        database.use_local_tracking()
 
 
 def get_meta(key: str) -> str | None:

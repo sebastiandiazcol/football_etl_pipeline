@@ -23,6 +23,72 @@ engine_bronze = create_engine(BRONZE_DB_URL, echo=False)
 engine_silver = create_engine(SILVER_DB_URL, echo=False)
 engine_gold   = create_engine(GOLD_DB_URL, echo=False)
 
+# 3b. Registro de predicciones y cuotas guardadas (prediction_log, odds_snapshot).
+#     En Streamlit Community Cloud el disco se borra en cada reinicio: si hay una base Postgres externa (Neon) en
+#     DATABASE_URL (variable de entorno, `.env` local o secreto de Streamlit), esas dos tablas viven allí. Sin ella,
+#     o con FOOTBALL_TRACKING_LOCAL=1 (pruebas), se quedan en Gold como antes.
+def _read_env_file(name: str):
+    """Valor de `name` en `.env.local` (lo escribe `neon init`) o `.env` del proyecto; None si no está."""
+    for fname in (".env.local", ".env"):
+        path = os.path.join(BASE_DIR, fname)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    key, sep, value = line.strip().partition("=")
+                    if sep and key.strip().removeprefix("export ").strip() == name:
+                        return value.strip().strip('"').strip("'")
+        except OSError:
+            continue
+    return None
+
+
+def _streamlit_secret(name: str):
+    try:
+        import streamlit as st
+
+        return st.secrets.get(name)
+    except Exception:  # noqa: BLE001 - sin archivo de secretos o fuera de Streamlit
+        return None
+
+
+def _tracking_url(name: str = "DATABASE_URL"):
+    if os.environ.get("FOOTBALL_TRACKING_LOCAL") == "1":
+        return None
+    url = os.environ.get(name) or _read_env_file(name) or _streamlit_secret(name)
+    url = (url or "").strip()
+    if not url:
+        return None
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+TRACKING_DB_URL = _tracking_url()                       # conexión pooled (PgBouncer): tráfico normal de la app
+TRACKING_DB_URL_DIRECT = _tracking_url("DATABASE_URL_UNPOOLED")  # directa: crear tablas (opcional)
+TRACKING_IS_EXTERNAL = TRACKING_DB_URL is not None
+# pool_pre_ping: Neon suspende la base cuando no se usa y cierra las conexiones abiertas.
+# prepare_threshold=None: sin sentencias preparadas del lado del servidor, que el pooler en modo transacción no garantiza.
+_PG_ARGS = {"prepare_threshold": None}
+engine_tracking = (create_engine(TRACKING_DB_URL, echo=False, pool_pre_ping=True, pool_recycle=300, connect_args=_PG_ARGS)
+                   if TRACKING_IS_EXTERNAL else engine_gold)
+
+
+def tracking_schema_engine():
+    """Motor para crear las tablas del registro: la conexión directa si está configurada, si no la pooled."""
+    if TRACKING_IS_EXTERNAL and TRACKING_DB_URL_DIRECT:
+        return create_engine(TRACKING_DB_URL_DIRECT, echo=False, pool_pre_ping=True, connect_args=_PG_ARGS)
+    return engine_tracking
+
+
+def use_local_tracking() -> None:
+    """Vuelve a guardar el registro en Gold (si la base externa no responde)."""
+    global engine_tracking, TRACKING_IS_EXTERNAL
+    engine_tracking, TRACKING_IS_EXTERNAL = engine_gold, False
+
+
 # 4. Creación de las Sesiones
 SessionBronze = scoped_session(sessionmaker(autocommit=False, autoflush=False, bind=engine_bronze))
 SessionSilver = scoped_session(sessionmaker(autocommit=False, autoflush=False, bind=engine_silver))

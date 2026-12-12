@@ -344,8 +344,8 @@ def run_analysis(
     blue = val.blue_oceans(value)
     warnings += val.value_guard(value)["warnings"]
     if not value.empty and value["approx"].any():
-        warnings.append("Tarjetas: la casa cuenta tarjetas (la roja suele valer 2) y el modelo cuenta amarillas; "
-                        "la comparación es aproximada y nunca se marca como valor firme")
+        warnings.append("Tarjetas: el modelo cuenta amarilla 1 y roja 2; confirma que la casa liquida igual. "
+                        "La comparación se trata como aproximada y nunca se marca como valor firme")
 
     movement = pd.DataFrame(columns=MOVEMENT_COLUMNS)
     if settings.log_prediction and is_scheduled and match_id is not None:
