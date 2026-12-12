@@ -414,9 +414,10 @@ CLOSING_COLUMNS = ["family", "n", "avg_clv", "beat_close", "avg_taken", "avg_clo
 
 
 def closing_line(log: pd.DataFrame) -> pd.DataFrame:
-    """Cuota registrada contra la última cuota guardada del mismo mercado y casa (la de cierre si se reconsultó
-    cerca del inicio). `avg_clv` = cuota tomada / cuota de cierre − 1 (positivo = se tomó mejor precio que el
-    cierre); `beat_close` = fracción de filas con mejor precio que el cierre. Solo filas cuya cuota cambió de fecha."""
+    """Primera cuota guardada contra la última del mismo mercado y casa (la de cierre si se reconsultó cerca del
+    inicio), para las filas del registro. Se usa la primera consulta y no la cuota del registro porque re-analizar
+    reemplaza esta por la más reciente. `avg_clv` = primera / cierre − 1 (positivo = el primer precio era mejor que
+    el cierre); `beat_close` = fracción de filas con mejor precio que el cierre. Solo mercados con dos consultas o más."""
     from db.database import engine_gold
 
     empty = pd.DataFrame(columns=CLOSING_COLUMNS)
@@ -434,11 +435,12 @@ def closing_line(log: pd.DataFrame) -> pd.DataFrame:
     if snap.empty:
         return empty
     g = snap.groupby(["match_id", "house", "market_key"], sort=False)
-    last = g.agg(close=("odd", "last"), n_snap=("odd", "size")).reset_index()
+    last = g.agg(first=("odd", "first"), close=("odd", "last"), n_snap=("odd", "size")).reset_index()
     m = taken.merge(last[last["n_snap"] >= 2], on=["match_id", "house", "market_key"], how="inner")
     if m.empty:
         return empty
-    m["clv"] = pd.to_numeric(m["odd"]) / m["close"] - 1.0
+    m["odd"] = m["first"]
+    m["clv"] = m["odd"] / m["close"] - 1.0
     m["family"] = m["family"].fillna("sin familia")
     recs = [{"family": fam, "n": len(x), "avg_clv": float(x["clv"].mean()), "beat_close": float((x["clv"] > 1e-9).mean()),
              "avg_taken": float(pd.to_numeric(x["odd"]).mean()), "avg_close": float(x["close"].mean())}

@@ -1138,9 +1138,9 @@ def _closing_block() -> str:
     if cl is None or cl.empty:
         return ("**Frente a la cuota de cierre:** sin datos todavía. Hace falta volver a consultar las cuotas de un partido ya registrado "
                 "(idealmente cerca del inicio) para comparar la cuota tomada con la última.\n")
-    return ("**Frente a la cuota de cierre** (cuota registrada contra la última guardada del mismo mercado y casa; "
-            "positivo = se tomó mejor precio que el cierre, que es la mejor señal de que una apuesta tenía valor):\n\n"
-            + _md_table(["Familia", "Filas", "Cuota tomada media", "Cuota de cierre media", "Diferencia media", "Mejor que el cierre"],
+    return ("**Frente a la cuota de cierre** (primera cuota consultada contra la última guardada del mismo mercado y casa; "
+            "positivo = el primer precio era mejor que el cierre, que es la mejor señal de que una apuesta tenía valor):\n\n"
+            + _md_table(["Familia", "Filas", "Primera cuota media", "Cuota de cierre media", "Diferencia media", "Mejor que el cierre"],
                         [[FAMILY_LABEL.get(r.family, r.family), _int(r.n), _num(r.avg_taken), _num(r.avg_close), _ev(r.avg_clv), _pct(r.beat_close)]
                          for r in cl.itertuples(index=False)]))
 
