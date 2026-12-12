@@ -114,7 +114,29 @@ def value_view(value: pd.DataFrame) -> pd.DataFrame:
         "Intervalo 90%": [theme.fmt_band(a, b) for a, b in zip(v["p05"], v["p95"])],
         "Casa": v["house"],
         "Nivel": v["tier"],
+        "Exige": components.x100(_col(v, "required_prob")),
+        "Costo": components.x100(_col(v, "cost")),
+        "Observado": [_observed(r) for r in v.to_dict("records")],
+        "Acuerdo": [_agreement(r) for r in v.to_dict("records")],
     })
+
+
+def _col(v: pd.DataFrame, name: str) -> pd.Series:
+    return pd.to_numeric(v[name], errors="coerce") if name in v.columns else pd.Series(float("nan"), index=v.index)
+
+
+def _observed(r: dict) -> str:
+    """Aciertos en partidos oficiales, local + visitante: «12 de 17 · 9 de 15»."""
+    parts = []
+    for side in ("home", "away"):
+        n = pd.to_numeric(r.get(f"obs_{side}_n"), errors="coerce")
+        parts.append(f"{int(r.get(f'obs_{side}_hits') or 0)} de {int(n)}" if pd.notna(n) and n > 0 else "—")
+    return " · ".join(parts) if any(p != "—" for p in parts) else "—"
+
+
+def _agreement(r: dict) -> str:
+    of = pd.to_numeric(r.get("agreement_of"), errors="coerce")
+    return f"{int(r.get('agreement') or 0)} de {int(of)}" if pd.notna(of) and of > 0 else "—"
 
 
 # Orden pensado para 1024 px: el mercado queda fijo a la izquierda y lo decisivo (bandera, cuota, modelo, mercado,
@@ -133,12 +155,21 @@ VALUE_CONFIG = {
     "Intervalo 90%": components.text_col("Intervalo 90%"),
     "Casa": components.text_col("Casa"),
     "Nivel": components.text_col("Nivel"),
+    "Exige": components.pct_col("Exige", help="Probabilidad que exige la cuota para no perder a la larga: 1 / cuota."),
+    "Costo": components.signed_pct_col("Costo", help="Prob. de la casa sin margen × cuota − 1: lo que cuesta apostar si la casa tiene razón. "
+                                                     "−3% es barato, −10% es caro."),
+    "Observado": components.text_col("Observado", help="Partidos oficiales de la muestra en los que se habría cumplido: local · visitante."),
+    "Acuerdo": components.text_col("Acuerdo", help="Cuántas fuentes (modelo, casa sin margen, observado) superan lo que exige la cuota."),
 }
+
+
+_ORDER = ["Mercado", "Bandera", "Cuota", "Exige", "Modelo", "Casa sin margen", "Observado", "Acuerdo", "Costo"]
+VALUE_CONFIG = {k: VALUE_CONFIG[k] for k in _ORDER + [k for k in VALUE_CONFIG if k not in _ORDER]}
 
 
 def _compact_config() -> dict:
     """Celular: mercado estrecho y, justo al lado, lo que decide (cuota, EV pesimista, bandera); el resto, deslizando."""
-    first = ["Mercado", "Cuota", "EV pesimista", "Bandera", "Modelo", "Casa sin margen", "Ventaja", "Apuesta"]
+    first = ["Mercado", "Cuota", "Costo", "Acuerdo", "EV pesimista", "Bandera", "Modelo", "Casa sin margen", "Ventaja", "Apuesta"]
     cfg = {k: VALUE_CONFIG[k] for k in first + [k for k in VALUE_CONFIG if k not in first]}
     cfg["Mercado"] = components.text_col("Mercado", width=150, help="Los mercados de una mitad llevan delante 1T: o 2T:.", pinned=True)
     cfg["Bandera"] = components.text_col("Bandera", width=96)
