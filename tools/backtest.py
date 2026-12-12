@@ -65,6 +65,22 @@ def db_strength_fetcher(before: pd.Timestamp):
     return fetch
 
 
+def stored_game_json(match_id: int):
+    """Detalle del partido guardado en Bronze (trae alineaciones y bajas registradas); None si no está."""
+    import json
+
+    from db.database import engine_bronze
+
+    with engine_bronze.connect() as conn:
+        row = conn.execute(text("SELECT raw_json FROM raw_match_data WHERE match_id = :m"), {"m": str(int(match_id))}).fetchone()
+    if not row:
+        return None
+    try:
+        return json.loads(row[0]).get("general")
+    except (ValueError, AttributeError):
+        return None
+
+
 def run(n: int = 15, min_prior: int = 8, limit: int = 0, settings_kwargs: dict | None = None) -> pd.DataFrame:
     """Una fila por partido con probabilidades del modelo, goles esperados y resultados."""
     from analysis import tracking
@@ -81,7 +97,7 @@ def run(n: int = 15, min_prior: int = 8, limit: int = 0, settings_kwargs: dict |
                                     fetch_odds=False, log_prediction=False, **(settings_kwargs or {}))
         try:
             res = run_analysis(int(m.team_id), int(m.opponent_id), "Local", "Visitante", settings,
-                               strength_fetcher=db_strength_fetcher(date), competition_name=m.competition_name,
+                               game_json=stored_game_json(int(m.match_id)), strength_fetcher=db_strength_fetcher(date), competition_name=m.competition_name,
                                is_scheduled=False)
         except Exception as e:  # noqa: BLE001 - un partido que no se puede analizar no detiene la prueba
             rows.append({"match_id": int(m.match_id), "error": f"{type(e).__name__}: {e}"})

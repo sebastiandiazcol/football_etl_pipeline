@@ -57,18 +57,25 @@ def league_entry(competition_name: Optional[str]) -> Optional[dict]:
     return None
 
 
-def gold_league_means(competition_name: str, min_matches: int = 40) -> Optional[dict]:
-    """Goles medios de local y visitante en la base (una fila por partido: la del local). None si n < min_matches."""
+def gold_league_means(competition_name: str, min_matches: int = 40, before_date=None) -> Optional[dict]:
+    """Goles medios de local y visitante en la base (una fila por partido: la del local). None si n < min_matches.
+    `before_date` deja solo partidos anteriores a esa fecha (análisis retrospectivo sin mirar al futuro)."""
     from db.database import engine_gold
 
     sql = text(
         "SELECT AVG(f.goals_for), AVG(f.goals_against), COUNT(*) FROM fact_team_match f "
         "JOIN dim_competition c ON c.competition_id = f.competition_id "
         "WHERE c.competition_name = :name AND f.is_home = 1 AND f.goals_for IS NOT NULL AND f.goals_against IS NOT NULL"
+        + (" AND f.date_key < :cutoff" if before_date is not None else "")
     )
+    params = {"name": competition_name}
+    if before_date is not None:
+        import pandas as pd
+
+        params["cutoff"] = int(pd.Timestamp(before_date).strftime("%Y%m%d"))
     try:
         with engine_gold.connect() as conn:
-            row = conn.execute(sql, {"name": competition_name}).fetchone()
+            row = conn.execute(sql, params).fetchone()
     except SQLAlchemyError:
         return None
     if row is None or not row[2] or int(row[2]) < int(min_matches):
@@ -76,9 +83,9 @@ def gold_league_means(competition_name: str, min_matches: int = 40) -> Optional[
     return {"home": float(row[0]), "away": float(row[1]), "n": int(row[2])}
 
 
-def league_prior(competition_name: Optional[str], use_gold: bool = True) -> dict:
+def league_prior(competition_name: Optional[str], use_gold: bool = True, before_date=None) -> dict:
     if use_gold and competition_name:
-        means = gold_league_means(competition_name)
+        means = gold_league_means(competition_name, before_date=before_date)
         if means is not None:
             return {**means, "source": "base propia"}
     entry = league_entry(competition_name)

@@ -178,3 +178,21 @@ def test_competition_tier_second_divisions_are_tier_one():
     from analysis.context import competition_tier
 
     assert competition_tier("España, LaLiga 2") == 1 and competition_tier("Italia, Serie B") == 1
+
+
+def test_gold_league_means_ignores_later_matches(fresh_dbs):
+    from sqlalchemy import text
+    from db.database import engine_gold
+    from analysis import league as L
+
+    with engine_gold.begin() as conn:
+        conn.execute(text("INSERT INTO dim_competition (competition_id, competition_name) VALUES (9, 'Liga Prueba')"))
+        for i in range(50):
+            day = 20260101 + i if i < 28 else 20260201 + i - 28
+            goals = 1 if day < 20260201 else 5
+            conn.execute(text("INSERT INTO fact_team_match (match_id, team_id, opponent_id, is_home, competition_id, date_key, "
+                              "goals_for, goals_against) VALUES (:m, 1, 2, 1, 9, :d, :g, 0)"), {"m": 1000 + i, "d": day, "g": goals})
+    allm = L.gold_league_means("Liga Prueba")
+    assert allm["n"] == 50 and allm["home"] > 2
+    assert L.gold_league_means("Liga Prueba", before_date="2026-02-01") is None            # solo 28 anteriores (< 40)
+    assert L.gold_league_means("Liga Prueba", min_matches=20, before_date="2026-02-01")["home"] == 1.0

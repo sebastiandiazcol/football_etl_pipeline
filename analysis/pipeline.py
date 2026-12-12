@@ -505,7 +505,7 @@ def _league_block(home_sample, away_sample, w_home, w_away, competition_name, se
     away_league = lg.dominant_league(away_sample, w_away["w"])
     prior_competition = competition_name or home_league
     return {
-        "prior": lg.league_prior(prior_competition),
+        "prior": lg.league_prior(prior_competition, before_date=settings.before_date),
         "prior_competition": prior_competition,
         "home_league": home_league,
         "away_league": away_league,
