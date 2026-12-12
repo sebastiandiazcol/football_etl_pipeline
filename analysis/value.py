@@ -461,6 +461,34 @@ def attach_observed(value: pd.DataFrame, observed: Optional[pd.DataFrame]) -> pd
     return _agreement(out)[VALUE_COLUMNS]
 
 
+NEAR_ODD_ABOVE = 0.30   # «cerca del rango»: hasta esta distancia por encima de la cuota máxima
+
+
+def candidates(value: Optional[pd.DataFrame], min_prob: float = TARGET_MIN_PROB, odd_min: float = TARGET_ODD_MIN,
+               odd_max: float = TARGET_ODD_MAX) -> pd.DataFrame:
+    """Filas que cumplen el perfil del apostador: probabilidad del modelo ≥ `min_prob` y cuota en [odd_min, odd_max].
+    Orden: menor costo frente a la casa (costo más cercano a cero primero), luego más acuerdo y más probabilidad."""
+    if value is None or value.empty:
+        return _empty()
+    odd = pd.to_numeric(value["odd"], errors="coerce")
+    prob = pd.to_numeric(value["prob"], errors="coerce")
+    sel = value[(prob >= float(min_prob) - 1e-12) & (odd >= float(odd_min) - 1e-9) & (odd <= float(odd_max) + 1e-9)]
+    return sel.sort_values(["cost", "agreement", "prob"], ascending=[False, False, False], na_position="last",
+                           kind="stable").reset_index(drop=True)
+
+
+def near_candidates(value: Optional[pd.DataFrame], min_prob: float = TARGET_MIN_PROB, odd_min: float = TARGET_ODD_MIN,
+                    odd_max: float = TARGET_ODD_MAX, odd_floor: float = TARGET_ODD_FLOOR) -> pd.DataFrame:
+    """Misma probabilidad mínima pero cuota justo fuera del rango: [odd_floor, odd_min) o (odd_max, odd_max + 0.30]."""
+    if value is None or value.empty:
+        return _empty()
+    low = candidates(value, min_prob, odd_floor, odd_min - 0.005)
+    high = candidates(value, min_prob, odd_max + 0.005, odd_max + NEAR_ODD_ABOVE)
+    both = pd.concat([low, high], ignore_index=True)
+    return both.sort_values(["cost", "agreement", "prob"], ascending=[False, False, False], na_position="last",
+                            kind="stable").reset_index(drop=True)
+
+
 def blue_oceans(value: pd.DataFrame, top: int = 10) -> pd.DataFrame:
     """Una fila por opinión (la líder) en familias nicho, por `ev_low` descendente (NaN al final)."""
     if value is None or value.empty:

@@ -86,7 +86,9 @@ def _S(fn, *args, **kwargs) -> str:
                 "El resto del paquete sigue siendo válido._\n")
 
 
-SIZES = ("completo", "compacto")
+SIZES = ("completo", "compacto", "candidatas")
+MAX_CANDIDATES = 20
+MAX_NEAR_CANDIDATES = 6
 MAX_TOKENS_FULL = 60000
 MAX_TOKENS_COMPACT = 20000
 MAX_COMPACT_MARKET_ROWS = 60
@@ -219,7 +221,8 @@ def _dossier_date(result) -> str:
 
 def dossier_filenames(result) -> Dict[str, str]:
     base = f"{sanitize_filename(result.home.name)}_vs_{sanitize_filename(result.away.name)}_{_dossier_date(result)}"
-    return {"md": f"dossier_{base}.md", "json": f"dossier_{base}.json", "zip": f"datos_{base}.zip"}
+    return {"md": f"dossier_{base}.md", "md_candidatas": f"candidatas_{base}.md", "json": f"dossier_{base}.json",
+            "zip": f"datos_{base}.zip"}
 
 
 # ----------------------------------------------------------------------------
@@ -756,6 +759,100 @@ def _odds_section(result) -> str:
          "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"], rows)
 
 
+def _thresholds(result) -> dict:
+    st = result.settings
+    return {"min_prob": float(getattr(st, "target_min_prob", value_mod.TARGET_MIN_PROB)),
+            "odd_min": float(getattr(st, "target_odd_min", value_mod.TARGET_ODD_MIN)),
+            "odd_max": float(getattr(st, "target_odd_max", value_mod.TARGET_ODD_MAX)),
+            "odd_floor": float(getattr(st, "target_odd_floor", value_mod.TARGET_ODD_FLOOR))}
+
+
+def _player_note(result, market_key: str) -> str:
+    """Minutos esperados y si es titular probable, para filas de jugador."""
+    if not str(market_key).startswith("player."):
+        return ""
+    p = getattr(result, "players", None)
+    parts = str(market_key).split(".")
+    if p is None or p.empty or len(parts) < 4:
+        return "jugador: confirmar alineación"
+    from analysis.odds import normalize_player
+
+    hit = p[p["player_name"].map(lambda n: normalize_player(n) if isinstance(n, str) else "") == parts[2]]
+    if hit.empty:
+        return "jugador: confirmar alineación"
+    r = hit.iloc[0]
+    starter = "titular probable" if bool(r["probable_starter"]) else "no figura como titular probable"
+    return f"jugador: {_num(r['expected_minutes'], 0)} min esperados, {starter}; tasa sin ajustar por rival"
+
+
+def _candidate_rows(result, df: pd.DataFrame) -> list:
+    rows = []
+    for r in df.itertuples(index=False):
+        notes = [n for n in (_player_note(result, r.market_key), _value_note(r) if _value_note(r) != "—" else "") if n]
+        rows.append([r.label, r.period, _num(r.odd), r.house, _pct(r.required_prob), _pct(r.prob), _fair_text(r),
+                     _obs_text(r, "home"), _obs_text(r, "away"), _agreement_text(r), _ev(r.cost), _ev(r.ev), _tier_text(r),
+                     r.flag, _opinion_text(r), "; ".join(notes) or "—"])
+    return rows
+
+
+def _candidates_no_odds(result, th: dict) -> str:
+    """Sin cuotas: mercados con probabilidad del modelo en el rango útil y la cuota mínima a la que valdrían."""
+    from analysis import observed as obs_mod
+    from analysis.confidence import rank_signals
+
+    mk = result.markets
+    if mk is None or mk.empty:
+        return "_Sin cuotas y sin mercados: no hay candidatas._\n"
+    pool = rank_signals(mk, lower=th["min_prob"], upper=min(1.0 / th["odd_floor"], 0.99), top=MAX_CANDIDATES,
+                        max_per_group=1, max_per_family=4)
+    if pool.empty:
+        return f"_Sin cuotas, y ningún mercado del modelo queda entre {_pct(th['min_prob'])} y {_pct(1.0 / th['odd_floor'])}._\n"
+    obs = obs_mod.observed_frequencies(pool["market_key"], result.home.sample, result.away.sample).set_index("market_key")
+    rows = []
+    for r in pool.itertuples(index=False):
+        o = obs.loc[r.market_key]
+        rows.append([r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—", r.tier,
+                     _obs_text(o, "home"), _obs_text(o, "away"), _odd(r.prob)])
+    return ("Sin cuotas de la casa no hay costo ni acuerdo con el mercado. Se listan los mercados cuya probabilidad del modelo queda entre "
+            f"{_pct(th['min_prob'])} y {_pct(1.0 / th['odd_floor'])} (uno por mercado), con lo observado y la **cuota mínima** a la que el modelo "
+            "dejaría de perder (1 / probabilidad): por debajo de esa cuota no vale la pena.\n\n"
+            + _md_table(["Selección", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", f"Observado {result.home.name}",
+                         f"Observado {result.away.name}", "Cuota mínima a tomar"], rows))
+
+
+def _candidates_section(result) -> str:
+    th = _thresholds(result)
+    if not _odds_ok(result):
+        return f"**Sin cuotas:** {_odds_reason(result)}\n\n" + _candidates_no_odds(result, th)
+    v = result.value
+    head = [f"- **Atención, distancia al mercado:** {w}." for w in value_mod.value_guard(v)["warnings"]]
+    odds = result.odds
+    head.append(f"- **Cuotas consultadas:** {_fetched_text(odds)}; partido en la casa: {odds.event_name or 'sin nombre'}.")
+    cand = value_mod.candidates(v, th["min_prob"], th["odd_min"], th["odd_max"])
+    near = value_mod.near_candidates(v, th["min_prob"], th["odd_min"], th["odd_max"], th["odd_floor"])
+    head.append(f"- **Filtro:** probabilidad del modelo ≥ {_pct(th['min_prob'])} y cuota entre {_num(th['odd_min'])} y {_num(th['odd_max'])}. "
+                f"Cumplen {len(cand)} de {0 if v is None else len(v)} filas con cuota. Orden: menor costo frente a la casa "
+                "(costo más cercano a cero primero), luego más acuerdo.")
+    guide = ("\nExige = 1 / cuota. Mercado = probabilidad de la casa sin margen («≈» = estimada, oferta de un solo lado). Observado = aciertos de "
+             "partidos oficiales de cada equipo. Acuerdo = cuántas fuentes (modelo, mercado, observado) superan lo que exige la cuota. "
+             "Costo = prob. mercado × cuota − 1 (lo que cuesta apostar si el mercado tiene razón). Ventaja según modelo = prob. modelo × cuota − 1. "
+             "Filas con la misma Opinión son una sola apuesta. Apuestas equivalentes ya vienen fusionadas con su mejor precio.\n")
+    headers = ["Selección", "Período", "Cuota", "Casa", "Exige", "Modelo", "Mercado", f"Observado {result.home.name}",
+               f"Observado {result.away.name}", "Acuerdo", "Costo", "Ventaja según modelo", "Nivel", "Bandera", "Opinión", "Nota"]
+    parts = ["\n".join(head) + "\n" + guide]
+    if cand.empty:
+        parts.append("_Ninguna fila con cuota cumple el filtro en este partido._\n")
+    else:
+        if len(cand) > MAX_CANDIDATES:
+            parts.append(f"Se muestran las {MAX_CANDIDATES} de menor costo.\n")
+        parts.append(_md_table(headers, _candidate_rows(result, cand.head(MAX_CANDIDATES))))
+    if not near.empty:
+        parts.append(f"**Cerca del rango** (misma probabilidad mínima; cuota de {_num(th['odd_floor'])} a {_num(th['odd_min'])} o hasta "
+                     f"{_num(th['odd_max'] + value_mod.NEAR_ODD_ABOVE)}):\n")
+        parts.append(_md_table(headers, _candidate_rows(result, near.head(MAX_NEAR_CANDIDATES))))
+    return "\n".join(parts)
+
+
 def _blue_oceans_section(result) -> str:
     if not _odds_ok(result):
         return "Sin cuotas no hay océanos azules. " + _odds_reason(result) + "\n"
@@ -1029,14 +1126,16 @@ def _calibration_section(result) -> str:
 
 
 def build_markdown(result, include_json: bool = False, size: str = "completo") -> str:
-    """Paquete IA. `size`: "completo" (con escaleras y otras cuotas) o "compacto". `include_json=True` añade el JSON del análisis."""
+    """Paquete IA. `size`: "completo" (anexo con todo), "compacto" (vista intermedia) o "candidatas" (resumen, bajas,
+    candidatas filtradas por el perfil del apostador y contexto). `include_json=True` añade el JSON del análisis."""
     if size not in SIZES:
         raise ValueError(f"size debe ser uno de {SIZES}, no {size!r}")
     full = size == "completo"
     home, away = result.home.name, result.away.name
 
     payload = json.dumps(build_json(result), ensure_ascii=False, default=str) if include_json else None
-    steps = (["trim", "otras", "2T", "1T", "odd_only"] if full else ["jugadores", "mercados"])
+    short = size == "candidatas"
+    steps = (["trim", "otras", "2T", "1T", "odd_only"] if full else [] if short else ["jugadores", "mercados"])
     step_text = {
         "trim": "escaleras sin cuota fuera del rango 10% a 90%", "otras": "sección «Otras cuotas de la casa»",
         "2T": "escaleras del segundo tiempo", "1T": "escaleras del primer tiempo",
@@ -1049,6 +1148,7 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
             ("Resumen ejecutivo", _S(_exec_summary_section, result)),
             ("Partido y ajustes", _S(_match_section, result)),
             ("Bajas, dudas y alineación probable", _S(_lineups_section, result)),
+            ("Candidatas", _S(_candidates_section, result)),
             ("Cuotas y valor", _S(_odds_section, result)),
             ("Océanos azules", _S(_blue_oceans_section, result)),
             ("Resumen de señales", _S(_signals_section, result)),
@@ -1085,6 +1185,10 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
             ("Advertencias", _S(_warnings_section, result, [step_text[c] for c in steps if c in cuts])),
             ("Glosario", GLOSSARY),
         ]
+        if short:
+            keep = {"Resumen ejecutivo", "Partido y ajustes", "Bajas, dudas y alineación probable", "Candidatas", f"Contexto de {home}",
+                    f"Contexto de {away}", "Impacto de bajas", "Calibración histórica del modelo", "Advertencias", "Glosario"}
+            sections = [(t, b) for t, b in sections if t in keep]
         if payload is not None:
             sections.append(("Apéndice: datos en JSON", "Mismo análisis en formato estructurado (claves en inglés; los identificadores solo bajo `_ids`).\n\n```json\n" + payload + "\n```\n"))
         odds_note = ("las cuotas son las de Rushbet / BetPlay indicadas en «Cuotas y valor»" if _odds_ok(result)
@@ -1102,6 +1206,8 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
         return "\n".join(parts)
 
     limit = MAX_TOKENS_FULL if full else MAX_TOKENS_COMPACT
+    if short:
+        return compose(())
     cuts: tuple = ()
     md = compose(cuts)
     for step in steps:  # recorta de a un paso hasta caber
@@ -1316,5 +1422,6 @@ def build_zip(result) -> bytes:
         for fname, df in files.items():
             z.writestr(fname, _csv_bytes(df if df is not None else pd.DataFrame()))
         z.writestr(names["md"], build_markdown(result).encode("utf-8"))
+        z.writestr(names["md_candidatas"], build_markdown(result, size="candidatas").encode("utf-8"))
         z.writestr(names["json"], json.dumps(build_json(result), ensure_ascii=False, indent=2, default=str).encode("utf-8"))
     return buffer.getvalue()
