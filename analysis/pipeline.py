@@ -293,7 +293,9 @@ def run_analysis(
     players_raw = loaders.load_players([home_id, away_id])
     if not players_raw.empty:
         players_raw = players_raw[players_raw["match_id"].isin(match_ids)]
-    players = plr.player_rates(players_raw, settings.half_life, unavailable, probable)
+    team_factors = _guard("ajuste de jugadores por rival", lambda: _player_team_factors(
+        aux, ((home_id, home_sample, "home"), (away_id, away_sample, "away"))), lambda: {})
+    players = plr.player_rates(players_raw, settings.half_life, unavailable, probable, team_factors=team_factors)
     prop_rows = plr.player_market_rows(players)
     if not prop_rows.empty:
         markets = pd.concat([markets, prop_rows], ignore_index=True, sort=False)
@@ -432,6 +434,17 @@ def run_analysis(
 
 
 PRESET_POOL_TOP = 500
+
+
+def _player_team_factors(aux: dict, teams) -> dict:
+    """Factor por rival y sede de cada equipo para las tasas de jugador (ver `players.team_factors_from_model`)."""
+    lam = aux["lambdas"]["ft"]["mezcla"]
+    counts = (aux.get("counts") or {}).get("ft") or {}
+    out = {}
+    for team_id, sample, side in teams:
+        means = {kind: (counts.get(kind) or {}).get(side, {}).get("mean") for kind in ("sot", "fouls", "cards")}
+        out[int(team_id)] = plr.team_factors_from_model(team_id, sample, float(lam[f"lam_{side}"]), means)
+    return out
 
 
 def build_parlays(markets: pd.DataFrame, aux: dict) -> dict:

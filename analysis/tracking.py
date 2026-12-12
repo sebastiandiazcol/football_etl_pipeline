@@ -18,7 +18,8 @@ from analysis.parlays import parse_key
 LOG_COLUMNS = ["match_id", "market_key", "label", "family", "period", "prob", "p05", "p95", "tier", "odd", "house",
                "fair_market", "flag", "created_at", "home_name", "away_name", "fixture_date", "outcome", "settled_at"]
 _COUNT_BASES = {"sot": "shots_on_target", "shots": "total_shots", "corners": "corners", "fouls": "fouls",
-                "cards": "yellow_cards"}
+                "cards": "card_points"}
+RED_CARD_POINTS = 2.0
 _SUFFIXES = ("_ht", "_2h")
 _EPS = 1e-12
 
@@ -92,6 +93,12 @@ def _outcome_count(key: str, row: pd.Series) -> Optional[int]:
         return None
     base = _COUNT_BASES[fam]
     h, a = _num(row, f"{base}{suffix}_for"), _num(row, f"{base}{suffix}_against")
+    if fam == "cards" and (h is None or a is None):  # fila sin la columna derivada: amarillas + 2 × rojas
+        pts = []
+        for side in ("for", "against"):
+            y = _num(row, f"yellow_cards{suffix}_{side}")
+            pts.append(None if y is None else y + RED_CARD_POINTS * (_num(row, f"red_cards{suffix}_{side}") or 0.0))
+        h, a = pts
     if h is None or a is None:
         return None
     if kind == "1x2":

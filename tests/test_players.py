@@ -87,3 +87,89 @@ def test_player_market_rows_nan_apps_and_fair_odd_cap():
     rows = player_market_rows(players)
     assert list(rows["tier"]) == ["Baja"]
     assert rows["fair_odd"].iloc[0] == fair_odd(0.004) == 100.0
+
+
+# ----------------------------------------------------------------------------- bloque C: gol, minutos, rival, tarjetas
+def _rows(pid, name, team, n, minutes, starter, position="Delantero", **stats):
+    base = dict(total_shots=0, shots_on_target=0, goals=0, xg=0.0, key_passes=0, fouls_committed=0, yellow_cards=0,
+                red_cards=0, rating=7.0)
+    base.update(stats)
+    return [dict(match_id=100 + i, match_date=pd.Timestamp("2026-01-01") + pd.Timedelta(days=7 * i), player_id=pid,
+                 player_name=name, team_id=team, team_name=f"T{team}", minutes_played=minutes, is_starter=starter,
+                 position_name=position, **base) for i in range(n)]
+
+
+def test_goal_probability_blends_xg_and_never_zero():
+    df = pd.DataFrame(_rows(1, "Sin Gol", 1, 10, 90, 1, position="Mediocampista", xg=0.5)      # 0 goles, 0.50 xG/90
+                      + _rows(2, "Defensa", 1, 10, 90, 1, position="Defensa"))                 # 0 goles, 0 xG
+    out = pl.player_rates(df).set_index("player_name")
+    r = out.loc["Sin Gol"]
+    assert r["goals_p90"] == 0 and abs(r["xg_p90"] - 0.5) < 1e-9
+    # mezcla 0.25 con 900 min, encogida hacia 0.10 con 270 min de peso
+    rate = (0.25 * 900 + 0.10 * 270) / 1170
+    assert abs(r["goal_rate_p90"] - rate) < 1e-9 and abs(r["p_goal"] - (1 - np.exp(-rate))) < 1e-9
+    assert r["p_goal_lo"] < r["p_goal"] < r["p_goal_hi"]
+    assert 0 < out.loc["Defensa", "p_goal"] < 0.03        # suelo por posición, no 0.0%
+
+
+def test_goal_rate_without_xg_uses_goals_only():
+    df = pd.DataFrame(_rows(1, "Nueve", 1, 10, 90, 1, goals=1))
+    r = pl.player_rates(df).iloc[0]
+    assert abs(r["goal_rate_p90"] - (1.0 * 900 + 0.30 * 270) / 1170) < 1e-9
+
+
+def test_expected_minutes_follow_probable_lineup():
+    sub_rows = _rows(1, "Suplente Habitual", 1, 10, 12, 0)                       # entra 12 minutos
+    starter_rows = _rows(2, "Titular Fijo", 1, 10, 88, 1)
+    other = _rows(3, "Otro Equipo", 2, 10, 50, 1)
+    df = pd.DataFrame(sub_rows + starter_rows + other)
+    plain = pl.player_rates(df).set_index("player_name")
+    assert abs(plain.loc["Suplente Habitual", "expected_minutes"] - 12) < 1e-9 and plain.loc["Otro Equipo", "minutes_basis"] == "historial"
+    # el suplente habitual sale de titular: ya no 12 minutos sino minutos de titular
+    out = pl.player_rates(df, probable_ids={1}).set_index("player_name")
+    assert out.loc["Suplente Habitual", "expected_minutes"] == pl.STARTER_DEFAULT_MINUTES
+    assert out.loc["Suplente Habitual", "minutes_basis"] == "titular probable"
+    # el titular fijo que no figura en la alineación probable pasa a minutos de suplente
+    assert out.loc["Titular Fijo", "minutes_basis"] == "suplente probable"
+    assert out.loc["Titular Fijo", "expected_minutes"] == pl.SUB_DEFAULT_MINUTES
+    # el otro equipo no tiene alineación: sigue con su historial
+    assert out.loc["Otro Equipo", "minutes_basis"] == "historial" and abs(out.loc["Otro Equipo", "expected_minutes"] - 50) < 1e-9
+
+
+def test_rival_factor_scales_rates_and_is_clipped():
+    df = pd.DataFrame(_rows(1, "Nueve", 1, 10, 90, 1, goals=1, shots_on_target=2, fouls_committed=1))
+    base = pl.player_rates(df).iloc[0]
+    adj = pl.player_rates(df, team_factors={1: {"goals": 1.2, "sot": 0.8, "fouls": 5.0}}).iloc[0]
+    lam = base["goal_rate_p90"]
+    assert abs(adj["p_goal"] - (1 - np.exp(-lam * 1.2))) < 1e-9 and adj["p_goal"] > base["p_goal"]
+    assert adj["p_sot_1"] < base["p_sot_1"] and adj["rival_factor_fouls"] == pl.FACTOR_CLIP[1]
+    sample = pd.DataFrame({"goals_for": [1, 1, 2], "shots_on_target_for": [4, 4, 4], "fouls_for": [10, 10, 10]})
+    f = pl.team_factors_from_model(1, sample, lam_goals=1.6, count_means={"sot": 3.0, "fouls": None})
+    assert abs(f["goals"] - 1.2) < 1e-9 and abs(f["sot"] - 0.75) < 1e-9 and f["fouls"] == 1.0 and f["cards"] == 1.0
+
+
+def test_card_probability_counts_red_and_market_rows_have_interval():
+    df = pd.DataFrame(_rows(1, "Roja Directa", 1, 10, 90, 1, red_cards=1) + _rows(2, "Limpio", 1, 10, 90, 1))
+    out = pl.player_rates(df).set_index("player_name")
+    assert out.loc["Roja Directa", "yellow_cards_p90"] == 0 and abs(out.loc["Roja Directa", "carded_p90"] - 1.0) < 1e-9
+    assert out.loc["Roja Directa", "p_card"] > 0.6 and out.loc["Limpio", "p_card"] == 0
+    rows = pl.player_market_rows(out.reset_index()).set_index("market_key")
+    r = rows.loc["player.card.roja directa.1"]
+    assert r["p05"] < r["prob"] < r["p95"]
+
+
+def test_card_points_red_counts_double():
+    from analysis import models as M
+    from analysis import tracking as T
+
+    df = pd.DataFrame({"yellow_cards_for": [2, 1, np.nan], "red_cards_for": [1, 0, 0], "yellow_cards_against": [3, 0, 1],
+                       "red_cards_against": [0, 0, 0], "yellow_cards_ht_for": [1, 0, 0]})
+    out = M.add_card_points(df)
+    assert list(out["card_points_for"][:2]) == [4, 1] and np.isnan(out["card_points_for"][2])
+    assert list(out["card_points_against"]) == [3, 0, 1] and list(out["card_points_ht_for"]) == [1, 0, 0]
+    assert "card_points_for" not in df.columns and M.add_card_points(out) is out
+    assert M.COUNT_FAMILIES["cards"] == ("card_points_for", "card_points_against")
+    # liquidación: 2 amarillas + 1 roja del local y 3 amarillas del visitante = 7 puntos, aunque la fila no traiga la columna
+    row = pd.Series({"yellow_cards_for": 2, "red_cards_for": 1, "yellow_cards_against": 3, "red_cards_against": 0, "stats_missing": 0})
+    assert T.outcome("count.cards_total.6.5.over", row) == 1 and T.outcome("count.cards_total.7.5.over", row) == 0
+    assert T.outcome("count.cards_home.3.5.over", row) == 1

@@ -77,7 +77,9 @@ def load_team_sample(team_id: int, n: int, exclude_match_id: Optional[int] = Non
     ranks = list(range(len(dated) - 1, -1, -1)) + list(range(len(dated), len(dated) + len(undated)))
     sample["rank_recent"] = ranks
     sample["competition_short"] = sample["competition_name"].map(_short_competition)
-    return sample
+    from analysis.models import add_card_points
+
+    return add_card_points(sample)
 
 
 def existing_match_ids(team_id: int) -> Set[int]:

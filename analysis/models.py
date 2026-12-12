@@ -361,9 +361,32 @@ COUNT_FAMILIES: Dict[str, Tuple[str, str]] = {
     "shots": ("total_shots_for", "total_shots_against"),
     "corners": ("corners_for", "corners_against"),
     "fouls": ("fouls_for", "fouls_against"),
-    "cards": ("yellow_cards_for", "yellow_cards_against"),
+    "cards": ("card_points_for", "card_points_against"),
 }
-COUNT_FAMILY_LABELS = {"sot": "Tiros a puerta", "shots": "Remates", "corners": "Córners", "fouls": "Faltas", "cards": "Tarjetas amarillas"}
+COUNT_FAMILY_LABELS = {"sot": "Tiros a puerta", "shots": "Remates", "corners": "Córners", "fouls": "Faltas",
+                       "cards": "Tarjetas (amarilla 1, roja 2)"}
+RED_CARD_POINTS = 2.0
+
+
+def add_card_points(df: pd.DataFrame) -> pd.DataFrame:
+    """Añade `card_points[_ht|_2h]_for/_against` = amarillas + 2 × rojas (así liquidan las casas el total de tarjetas).
+
+    En los datos la segunda amarilla cuenta como roja y no como amarilla: una expulsión por doble amarilla suma 3.
+    Sin columna de rojas se asume 0; amarillas sin dato dejan el resultado sin dato. No pisa columnas existentes.
+    """
+    if df is None or df.empty and not len(df.columns):
+        return df
+    out = None
+    for suffix in ("", "_ht", "_2h"):
+        for side in ("for", "against"):
+            y, r, target = f"yellow_cards{suffix}_{side}", f"red_cards{suffix}_{side}", f"card_points{suffix}_{side}"
+            if target in df.columns or y not in df.columns:
+                continue
+            if out is None:
+                out = df.copy()
+            red = pd.to_numeric(df[r], errors="coerce").fillna(0) if r in df.columns else 0.0
+            out[target] = pd.to_numeric(df[y], errors="coerce") + RED_CARD_POINTS * red
+    return df if out is None else out
 
 
 def count_pmf(mean: float, var: Optional[float], support: int = SUPPORT) -> Tuple[np.ndarray, str]:
@@ -523,6 +546,7 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
     out = {}
     if home_df.empty or away_df.empty:
         return out
+    home_df, away_df = add_card_points(home_df), add_card_points(away_df)
     for family, (for_col, ag_col) in COUNT_FAMILIES.items():
         base = for_col[: -len("_for")]
         f_col, a_col = f"{base}{suffix}_for", f"{base}{suffix}_against"

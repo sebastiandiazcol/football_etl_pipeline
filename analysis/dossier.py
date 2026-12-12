@@ -105,7 +105,7 @@ FLAG_ORDER = {f: i for i, f in enumerate(value_mod.FLAGS)}
 PERIOD_NAME = {"FT": "Tiempo completo", "1T": "Primer tiempo", "2T": "Segundo tiempo"}
 PERIOD_SEQ = ["FT", "1T", "2T"]
 FULL_MARKET_FAMILIES = {"resultado", "handicap", "mitades"}
-COUNT_LABEL = {"sot": "Tiros a puerta", "shots": "Remates", "corners": "Córners", "fouls": "Faltas", "cards": "Tarjetas amarillas"}
+COUNT_LABEL = {"sot": "Tiros a puerta", "shots": "Remates", "corners": "Córners", "fouls": "Faltas", "cards": "Tarjetas (amarilla 1, roja 2)"}
 LADDER_GOALS_RE = re.compile(r"^(ft|ht|2h)\.(ou|home_totals|away_totals)\.(-?\d+(?:\.\d+)?)\.over$")
 LADDER_COUNT_RE = re.compile(r"^count\.([a-z]+)_(total|home|away)(?:_(?:ht|2h))?\.(-?\d+(?:\.\d+)?)\.over$")
 LADDER_SCOPE = {"ou": "total", "home_totals": "home", "away_totals": "away", "total": "total", "home": "home", "away": "away"}
@@ -511,18 +511,35 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
         show = p.head(limit)
     rows = []
     for r in show.itertuples(index=False):
-        estado = "No disponible (baja)" if not r.available else ("Probable titular" if r.probable_starter else ("Ausente reciente" if r.recent_absent else "Disponible"))
+        basis = getattr(r, "minutes_basis", "historial")
+        estado = "No disponible (baja)" if not r.available else ("Probable titular" if r.probable_starter else (
+            "Suplente probable" if basis == "suplente probable" else ("Ausente reciente" if r.recent_absent else "Disponible")))
         rows.append([
             r.player_name, r.team_name, r.position, _int(r.apps), _int(r.starts), _int(r.minutes), _num(r.expected_minutes, 0),
             _num(r.total_shots_p90), _num(r.shots_on_target_p90), _num(r.goals_p90), _num(r.xg_p90), _num(r.key_passes_p90),
             _num(r.fouls_committed_p90), _num(r.yellow_cards_p90), _num(r.rating_mean, 1),
-            _pct(r.p_sot_1), _pct(r.p_sot_2), _pct(r.p_goal), _pct(r.p_foul_1), _pct(r.p_card), estado,
+            _pct(r.p_sot_1), _pct(r.p_sot_2), _goal_text(r), _pct(r.p_foul_1), _pct(r.p_card), _factor_text(r), estado,
         ])
     return ("Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
-            "(mínimo 2 apariciones).\n\n" + _md_table(
+            "(mínimo 2 apariciones). Minutos esperados: con alineación probable, el titular usa sus minutos como titular y el que no figura "
+            "sus minutos como suplente. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "
+            "(nadie queda en 0%); entre paréntesis, el intervalo 90% según los minutos jugados. Ajuste rival = factor aplicado a goles / tiros a "
+            "puerta / faltas / tarjetas por el rival y la sede de hoy (1.00 = sin cambio). P(tarjeta) = amarilla o roja.\n\n" + _md_table(
         ["Jugador", "Equipo", "Pos.", "PJ", "Titular", "Min", "Min esperados", "Remates/90", "Tiros a puerta/90", "Goles/90", "xG/90",
          "Pases clave/90", "Faltas/90", "Amarillas/90", "Valoración", "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)", "P(gol)",
-         "P(≥1 falta)", "P(amarilla)", "Estado"], rows))
+         "P(≥1 falta)", "P(tarjeta)", "Ajuste rival (gol / tiro / falta / tarjeta)", "Estado"], rows))
+
+
+def _goal_text(r) -> str:
+    lo, hi = getattr(r, "p_goal_lo", np.nan), getattr(r, "p_goal_hi", np.nan)
+    if not (np.isfinite(r.p_goal) and np.isfinite(lo) and np.isfinite(hi)):
+        return _pct(r.p_goal)
+    return f"{_pct(r.p_goal)} ({_pct(lo)} a {_pct(hi)})"
+
+
+def _factor_text(r) -> str:
+    vals = [getattr(r, f"rival_factor_{k}", np.nan) for k in ("goals", "sot", "fouls", "cards")]
+    return "—" if not all(np.isfinite(v) for v in vals) else " / ".join(f"{v:.2f}" for v in vals)
 
 
 def _shots_section(result) -> str:
@@ -782,7 +799,7 @@ def _player_note(result, market_key: str) -> str:
         return "jugador: confirmar alineación"
     r = hit.iloc[0]
     starter = "titular probable" if bool(r["probable_starter"]) else "no figura como titular probable"
-    return f"jugador: {_num(r['expected_minutes'], 0)} min esperados, {starter}; tasa sin ajustar por rival"
+    return f"jugador: {_num(r['expected_minutes'], 0)} min esperados, {starter}"
 
 
 def _candidate_rows(result, df: pd.DataFrame) -> list:

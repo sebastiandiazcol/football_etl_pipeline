@@ -371,6 +371,7 @@ def bootstrap_markets(
     remuestreo evalúa exactamente las mismas líneas y cada clave recibe B muestras.
     """
     home_name, away_name = names.get("home_name", "Local"), names.get("away_name", "Visitante")
+    home_df, away_df = m.add_card_points(home_df), m.add_card_points(away_df)  # una vez, no en cada remuestreo
     n_h, n_a = len(home_df), len(away_df)
     if n_h == 0 or n_a == 0 or B <= 0:
         return pd.DataFrame(columns=["market_key", "p05", "p95", "n_samples"])
