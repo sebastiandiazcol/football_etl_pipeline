@@ -358,6 +358,9 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
                                  help="Si los equipos vienen de ligas de distinto nivel, corrige los goles esperados.")
         adjust_referee = st.toggle("Ajustar por árbitro", value=True, key="sb_referee",
                                    help="Escala tarjetas, faltas y expulsión según el historial del árbitro.")
+        adjust_absences = st.toggle("Descontar bajas de los goles", value=False, key="sb_absences",
+                                    help="Baja los goles esperados de un equipo según lo que aportaban sus jugadores de baja "
+                                         "(la mitad de su parte de goles y xG, tope 20%). Sin medir todavía contra resultados.")
         manual_referee = st.text_input("Árbitro (manual)", "", key="sb_ref_name",
                                        help="Úsalo si la API no trae el árbitro o quieres probar otro.").strip()
         manual_cards = st.number_input("Tarjetas por partido del árbitro", min_value=0.0, max_value=15.0, value=None,
@@ -418,10 +421,10 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
                                 before_date=before_date, use_league_prior=use_league_prior,
                                 adjust_cross_league=adjust_cross, adjust_referee=adjust_referee,
                                 manual_referee=manual_referee or None, manual_referee_cards=manual_cards,
-                                fetch_odds=fetch_odds, odds_event_id=odds_event_id)
+                                fetch_odds=fetch_odds, odds_event_id=odds_event_id, adjust_absences=adjust_absences)
     cache_key = (home_id, away_id, m.get("game_id"), n_matches, float(half_life), outlier_mode, adjust_strength, exclude,
                  before_date, use_league_prior, adjust_cross, adjust_referee, manual_referee, manual_cards, fetch_odds,
-                 odds_event_id)
+                 odds_event_id, adjust_absences)
     cache = st.session_state.get("analysis_cache")
     if cache and cache.get("key") == cache_key and is_scheduled and fetch_odds:
         # Cerca del inicio las cuotas y la alineación envejecen rápido: se reconsultan solas (como mucho cada 10 minutos)

@@ -23,6 +23,9 @@ TEAM_LINES = {"ft": (0.5, 1.5, 2.5, 3.5), "ht": (0.5, 1.5, 2.5), "2h": (0.5, 1.5
 AH_LINES = tuple(x / 2 for x in range(-7, 8))  # -3.5 … +3.5, perspectiva del local
 H3W_LINES = (-3, -2, -1, 1, 2, 3)
 SHRINK_K = 3.0
+# Ajustes del modelo de goles que la prueba retrospectiva (tools/backtest.py) puede variar:
+GOAL_SHRINK_K = SHRINK_K        # peso del promedio de liga en los goles esperados (partidos equivalentes)
+GOAL_COMBINE = "additive"       # "additive": (ataque + defensa rival) / 2; "multiplicative": ataque × defensa rival / media de liga
 XG_MIN_COVERAGE = 0.70
 VENUE_FALLBACK_HOME = 1.10
 VENUE_FALLBACK_AWAY = 0.91
@@ -147,8 +150,14 @@ def estimate_lambdas(
 
     attack_home, defense_home = weighted_mean(h_for, wh), weighted_mean(h_ag, wh)
     attack_away, defense_away = weighted_mean(a_for, wa), weighted_mean(a_ag, wa)
-    lam_home_raw = (attack_home + defense_away) / 2.0
-    lam_away_raw = (attack_away + defense_home) / 2.0
+    league_mean = (prior_home + prior_away) / 2.0
+    if GOAL_COMBINE == "multiplicative" and league_mean > 0:
+        # Un ataque fuerte contra una defensa débil se potencian en vez de promediarse (no comprime a los favoritos)
+        lam_home_raw = attack_home * defense_away / league_mean
+        lam_away_raw = attack_away * defense_home / league_mean
+    else:
+        lam_home_raw = (attack_home + defense_away) / 2.0
+        lam_away_raw = (attack_away + defense_home) / 2.0
 
     venue_fallback = False
     if "is_home" in h_df.columns:
@@ -167,8 +176,8 @@ def estimate_lambdas(
         {
             "available": True,
             "venue_fallback": bool(venue_fallback),
-            "lam_home": max(shrink(lam_home_raw, n_eff, prior_home), MIN_LAMBDA),
-            "lam_away": max(shrink(lam_away_raw, n_eff, prior_away), MIN_LAMBDA),
+            "lam_home": max(shrink(lam_home_raw, n_eff, prior_home, GOAL_SHRINK_K), MIN_LAMBDA),
+            "lam_away": max(shrink(lam_away_raw, n_eff, prior_away, GOAL_SHRINK_K), MIN_LAMBDA),
         }
     )
     return result
@@ -198,6 +207,27 @@ def lambda_variants(
         mezcla = dict(goles)
     out["mezcla"] = mezcla
     return out
+
+
+HALF_SPLIT = "model"            # "model": proporción de los lambdas por mitad; "team": reparto propio de cada equipo
+HALF_SHARE_PRIOR = 0.45         # fracción típica de goles en el primer tiempo
+HALF_SHARE_K = 10.0             # goles equivalentes que pesa ese valor típico
+
+
+def first_half_share(scorer_df: pd.DataFrame, w_scorer, conceder_df: pd.DataFrame, w_conceder) -> float:
+    """Fracción de los goles de un equipo que caen en el primer tiempo: sus goles a favor por mitad y los goles en
+    contra por mitad del rival (ponderados), encogidos hacia el valor típico. Solo partidos con dato por mitad."""
+    first = total = 0.0
+    for df, w, col in ((scorer_df, w_scorer, "for"), (conceder_df, w_conceder, "against")):
+        if df is None or df.empty or f"goals_ht_{col}" not in df.columns or f"goals_2h_{col}" not in df.columns:
+            continue
+        part, wv = _select(df, w, "ht")
+        h1 = pd.to_numeric(part[f"goals_ht_{col}"], errors="coerce")
+        h2 = pd.to_numeric(part[f"goals_2h_{col}"], errors="coerce")
+        ok = (h1.notna() & h2.notna()).to_numpy()
+        first += float(np.sum(wv[ok] * h1.to_numpy()[ok]))
+        total += float(np.sum(wv[ok] * (h1.to_numpy()[ok] + h2.to_numpy()[ok])))
+    return float((first + HALF_SHARE_PRIOR * HALF_SHARE_K) / (total + HALF_SHARE_K))
 
 
 def rescale_halves(ft: Tuple[float, float], ht: Tuple[float, float], h2: Tuple[float, float]) -> Tuple[Tuple[float, float], Tuple[float, float]]:

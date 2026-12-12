@@ -342,9 +342,9 @@ def test_value_table_order_and_formats(fixture_json, fresh_dbs):
     assert "Gana Real Sociedad" in table[0] and "hándicap +1.5" in table[1] and "Real Madrid" in table[1]
     first = table[0].split(" | ")
     assert "+8.0" in first and "+20.0%" in first and "1.3%" in first and "2.00" in first and "42.0%" in first
-    assert "Revisar" in table[4] and table[4].split(" | ")[16] == "—"  # sin Kelly en Revisar
+    assert "Revisar" in table[4] and table[4].split(" | ")[17] == "—"  # sin Kelly en Revisar
     # una apuesta por opinión: la fila líder lleva monto, la otra fila firme no
-    assert table[1].split(" | ")[16] == "—" and "A favor de Real Sociedad" in table[0]
+    assert table[1].split(" | ")[17] == "—" and "A favor de Real Sociedad" in table[0]
     assert "Prob. que exige la cuota" in sec and "Costo frente a la casa" in sec
     assert "Cuarto de Kelly (una por opinión)" in sec and "no es una garantía" in sec
     # sin bootstrap: nivel «sin intervalo» y la nota lo explica

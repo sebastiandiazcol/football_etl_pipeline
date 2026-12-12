@@ -91,3 +91,13 @@ def test_xg_performance():
     assert "en línea" in flat["note"]
     no_xg = extras.xg_performance(pd.DataFrame({"goals_for": [1, 2], "xg_for": [np.nan, np.nan]}))
     assert no_xg["xg"] is None and no_xg["diff"] is None and "Sin xG" in no_xg["note"]
+
+
+def test_absence_lambda_factor():
+    from analysis import extras as ex
+
+    assert ex.absence_lambda_factor({"players": [], "goals_share": 0.3, "xg_share": 0.3}) == 1.0     # sin bajas
+    assert ex.absence_lambda_factor({}) == 1.0
+    f = ex.absence_lambda_factor({"players": ["Nueve"], "goals_share": 0.30, "xg_share": 0.20})
+    assert abs(f - (1 - 0.5 * 0.25)) < 1e-12
+    assert ex.absence_lambda_factor({"players": ["A", "B"], "goals_share": 0.8, "xg_share": 0.7}) == 1 - ex.ABSENCE_MAX_CUT

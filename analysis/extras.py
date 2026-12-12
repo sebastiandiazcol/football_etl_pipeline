@@ -138,6 +138,20 @@ def absence_impact(players_raw: pd.DataFrame, unavailable_ids: set, team_id: int
     return out
 
 
+ABSENCE_LOSS = 0.5       # parte de la producción del ausente que el reemplazo no recupera
+ABSENCE_MAX_CUT = 0.20   # recorte máximo de los goles esperados del equipo por bajas
+
+
+def absence_lambda_factor(impact: dict) -> float:
+    """Factor sobre los goles esperados de un equipo por sus bajas: 1 − 0.5 × (parte de goles y xG que aportaban),
+    con un recorte máximo del 20%. Sin bajas o sin datos: 1.0."""
+    shares = [float(impact[k]) for k in ("goals_share", "xg_share")
+              if impact and impact.get(k) is not None and np.isfinite(float(impact[k]))]
+    if not shares or not (impact.get("players") or []):
+        return 1.0
+    return float(1.0 - min(ABSENCE_MAX_CUT, ABSENCE_LOSS * float(np.mean(shares))))
+
+
 def xg_performance(sample: pd.DataFrame) -> dict:
     """Goles − xG acumulado en los partidos con ambos datos (riesgo de regresión a la media)."""
     out = {"goals": None, "xg": None, "diff": None, "matches": 0,

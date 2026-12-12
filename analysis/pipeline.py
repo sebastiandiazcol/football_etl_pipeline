@@ -64,6 +64,7 @@ class AnalysisSettings:
     manual_referee_cards: Optional[float] = None
     fetch_odds: bool = True              # solo para partidos programados
     odds_event_id: Optional[int] = None  # elección manual del partido en la casa
+    adjust_absences: bool = False        # descuenta de los goles esperados la producción de los jugadores de baja
     log_prediction: bool = True          # registro de predicciones (programado + match_id)
     # Perfil del apostador (prompt del paquete, tope de monto y, más adelante, la sección de candidatas)
     target_min_prob: float = val.TARGET_MIN_PROB
@@ -252,6 +253,15 @@ def run_analysis(
     lam_factors = ((cross["factor_home"], cross["factor_away"])
                    if settings.adjust_cross_league and cross["applied"] else (1.0, 1.0))
     tier_cap = "Media" if cross["differs"] else None
+    absence_factors = (1.0, 1.0)
+    if settings.adjust_absences and match_info:
+        def _absence_factors():
+            raw = loaders.load_players([home_id, away_id])
+            raw = raw[raw["match_id"].isin(match_ids)] if not raw.empty else raw
+            out_ids = mi.unavailable_player_ids(match_info)
+            return tuple(ex.absence_lambda_factor(ex.absence_impact(raw, out_ids, tid)) for tid in (home_id, away_id))
+        absence_factors = _guard("bajas en goles esperados", _absence_factors, lambda: (1.0, 1.0))
+        lam_factors = (lam_factors[0] * absence_factors[0], lam_factors[1] * absence_factors[1])
     referee = _guard("árbitro", lambda: _referee_block(settings, match_info, competition_name or league["home_league"]),
                      lambda: _default_referee(settings, match_info))
     factors = referee["factors"]
@@ -358,6 +368,9 @@ def run_analysis(
               "away": _guard("splits", lambda: ex.splits(away_sample, w_away["w"]), empty_splits)}
     absence = {"home": _guard("bajas", lambda: ex.absence_impact(players_raw, unavailable, home_id), empty_absence),
                "away": _guard("bajas", lambda: ex.absence_impact(players_raw, unavailable, away_id), empty_absence)}
+    for side, factor in zip(("home", "away"), absence_factors):
+        absence[side]["lam_factor"] = float(factor)
+        absence[side]["applied"] = bool(settings.adjust_absences)
     xg_perf = {"home": _guard("xG", lambda: ex.xg_performance(home_sample), empty_xg),
                "away": _guard("xG", lambda: ex.xg_performance(away_sample), empty_xg)}
 

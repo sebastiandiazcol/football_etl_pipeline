@@ -286,6 +286,11 @@ def compute_all_markets(
         (ht_h, ht_a), (h2_h, h2_a) = m.rescale_halves(
             (ft["lam_home"], ft["lam_away"]), (ht["lam_home"], ht["lam_away"]), (h2["lam_home"], h2["lam_away"])
         )
+        if m.HALF_SPLIT == "team":
+            share_h = m.first_half_share(home_df, wh["w_goals"], away_df, wa["w_goals"])
+            share_a = m.first_half_share(away_df, wa["w_goals"], home_df, wh["w_goals"])
+            ht_h, h2_h = ft["lam_home"] * share_h, ft["lam_home"] * (1.0 - share_h)
+            ht_a, h2_a = ft["lam_away"] * share_a, ft["lam_away"] * (1.0 - share_a)
         ht["lam_home"], ht["lam_away"], h2["lam_home"], h2["lam_away"] = ht_h, ht_a, h2_h, h2_a
 
     rows: List[dict] = []

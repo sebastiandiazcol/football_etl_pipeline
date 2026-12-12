@@ -742,7 +742,7 @@ def _odds_section(result) -> str:
     for r in _sorted_value(v).itertuples(index=False):
         rows.append([
             r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—", _tier_text(r),
-            _num(r.odd), r.house, _pct(getattr(r, "required_prob", r.implied)), _fair_text(r), _ev(getattr(r, "cost", np.nan)),
+            _num(r.odd), r.house, _pct(getattr(r, "required_prob", r.implied)), _fair_text(r), _pct(getattr(r, "prob_blend", np.nan)), _ev(getattr(r, "cost", np.nan)),
             _obs_text(r, "home"), _obs_text(r, "away"), _agreement_text(r),
             _pts(r.edge), _ev(r.ev), _ev(r.ev_low), _stake_text(r), _opinion_text(r), r.flag, _value_note(r),
         ])
@@ -771,7 +771,7 @@ def _odds_section(result) -> str:
         "Ordenada por bandera y EV pesimista.\n"
     )
     return "\n".join(head) + guide + "\n" + _md_table(
-        ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. que exige la cuota", "Prob. mercado sin margen",
+        ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. que exige la cuota", "Prob. mercado sin margen", "Prob. modelo + mercado",
          "Costo frente a la casa", f"Observado {result.home.name}", f"Observado {result.away.name}", "Acuerdo", "Ventaja (pts)", "EV",
          "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"], rows)
 
@@ -815,7 +815,7 @@ def _candidate_rows(result, df: pd.DataFrame) -> list:
     rows = []
     for r in df.itertuples(index=False):
         notes = [n for n in (_player_note(result, r.market_key), _value_note(r) if _value_note(r) != "—" else "") if n]
-        rows.append([r.label, r.period, _num(r.odd), r.house, _pct(r.required_prob), _pct(r.prob), _fair_text(r),
+        rows.append([r.label, r.period, _num(r.odd), r.house, _pct(r.required_prob), _pct(r.prob), _fair_text(r), _pct(getattr(r, "prob_blend", np.nan)),
                      _obs_text(r, "home"), _obs_text(r, "away"), _agreement_text(r), _ev(r.cost), _ev(r.ev), _tier_text(r),
                      r.flag, _opinion_text(r), "; ".join(notes) or "—"])
     return rows
@@ -862,11 +862,12 @@ def _candidates_section(result) -> str:
     head.append(f"- **Filtro:** probabilidad del modelo ≥ {_pct(th['min_prob'])} y cuota entre {_num(th['odd_min'])} y {_num(th['odd_max'])}. "
                 f"Cumplen {len(cand)} de {0 if v is None else len(v)} filas con cuota. Orden: menor costo frente a la casa "
                 "(costo más cercano a cero primero), luego más acuerdo.")
-    guide = ("\nExige = 1 / cuota. Mercado = probabilidad de la casa sin margen («≈» = estimada, oferta de un solo lado). Observado = aciertos de "
+    guide = ("\nExige = 1 / cuota. Mercado = probabilidad de la casa sin margen («≈» = estimada, oferta de un solo lado). Modelo + mercado = promedio de las dos: "
+             "es la estimación más prudente cuando el modelo y la casa no coinciden; si esa mezcla no supera lo que exige la cuota, la ventaja depende solo del modelo. Observado = aciertos de "
              "partidos oficiales de cada equipo. Acuerdo = cuántas fuentes (modelo, mercado, observado) superan lo que exige la cuota. "
              "Costo = prob. mercado × cuota − 1 (lo que cuesta apostar si el mercado tiene razón). Ventaja según modelo = prob. modelo × cuota − 1. "
              "Filas con la misma Opinión son una sola apuesta. Apuestas equivalentes ya vienen fusionadas con su mejor precio.\n")
-    headers = ["Selección", "Período", "Cuota", "Casa", "Exige", "Modelo", "Mercado", f"Observado {result.home.name}",
+    headers = ["Selección", "Período", "Cuota", "Casa", "Exige", "Modelo", "Mercado", "Modelo + mercado", f"Observado {result.home.name}",
                f"Observado {result.away.name}", "Acuerdo", "Costo", "Ventaja según modelo", "Nivel", "Bandera", "Opinión", "Nota"]
     parts = ["\n".join(head) + "\n" + guide]
     if cand.empty:
@@ -933,14 +934,19 @@ def _splits_section(result) -> str:
 
 def _absence_section(result) -> str:
     ab = result.absence_impact or {}
+    applied = any((ab.get(k) or {}).get("applied") for k in ("home", "away"))
     rows = []
     for key, name in (("home", result.home.name), ("away", result.away.name)):
         d = ab.get(key) or {}
         players = d.get("players") or []
-        rows.append([name, ", ".join(players) if players else "ninguno marcado como baja", _pct(d.get("goals_share")), _pct(d.get("xg_share")), _pct(d.get("minutes_share"))])
+        cut = d.get("lam_factor")
+        rows.append([name, ", ".join(players) if players else "ninguno marcado como baja", _pct(d.get("goals_share")), _pct(d.get("xg_share")), _pct(d.get("minutes_share")),
+                     f"×{_num(cut)}" if applied and cut is not None else "no aplicado"])
+    note = ("El modelo **ya descontó** estas bajas de los goles esperados (mitad de lo que aportaban, con tope del 20%): no las descuentes otra vez."
+            if applied else "El modelo **no** descuenta estas bajas de los goles esperados (ajuste apagado): tenlo en cuenta a criterio.")
     return ("Parte de los goles, xG y minutos de la muestra que aportaron los jugadores marcados como baja. Un porcentaje alto significa que el equipo "
-            "pierde producción reciente; el modelo no lo descuenta de las lambdas, ajústalo a criterio.\n\n"
-            + _md_table(["Equipo", "Bajas consideradas", "% de los goles", "% del xG", "% de los minutos"], rows))
+            f"pierde producción reciente. {note}\n\n"
+            + _md_table(["Equipo", "Bajas consideradas", "% de los goles", "% del xG", "% de los minutos", "Ajuste a sus goles esperados"], rows))
 
 
 def _xg_section(result) -> str:
