@@ -38,7 +38,8 @@ NICHE_FAMILIES = {"corners", "tarjetas", "faltas", "tiros", "mitades", "equipo",
 VALUE_COLUMNS = ["market_key", "label", "family", "period", "prob", "p05", "p95", "tier", "odd", "house",
                  "odd_rushbet", "odd_betplay", "implied", "fair_market", "overround", "edge", "ev", "ev_low",
                  "prob_blend", "ev_blend", "kelly_quarter", "stake_quarter_kelly", "opinion", "opinion_lead",
-                 "approx", "niche", "flag", "equivalents", "required_prob", "cost", "fair_estimated", "margin_used"]
+                 "approx", "niche", "flag", "equivalents", "required_prob", "cost", "fair_estimated", "margin_used",
+                 "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate", "agreement", "agreement_of"]
 FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR = "Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor"
 FLAGS = (FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR)
 VALUE_FLAGS = (FIRME, POSIBLE)
@@ -52,6 +53,7 @@ TARGET_MIN_PROB = 0.70          # perfil del apostador: probabilidad mínima des
 TARGET_ODD_MIN, TARGET_ODD_MAX = 1.30, 1.60   # rango de cuota deseado
 TARGET_ODD_FLOOR = 1.20         # cuota mínima absoluta
 MAX_STAKE_PER_BET = 0.02       # tope por apuesta que se aplica en la columna del cuarto de Kelly
+OBS_MIN_N = 8                  # partidos oficiales (ambos equipos sumados) para que lo observado cuente en el acuerdo
 DEFAULT_MARGIN = 0.08          # margen típico de una oferta de dos lados cuando el partido no da referencia
 DEFAULT_MARGIN_PLAYER = 0.10   # props de jugador: siempre de un lado, no hay con qué medirlo (supuesto conservador)
 GOAL_OPINIONS = ("Más goles", "Menos goles")
@@ -428,7 +430,35 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
     df["flag"] = [_flag(r.prob, r.fair_market, r.p05, r.ev_low, r.ev_blend, r.tier, r.approx or r.fair_estimated)
                   for r in df.itertuples()]
     df = _stakes(_apply_guard(df), max_stake)
+    for col in ("obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n"):
+        df[col] = 0
+    df["obs_rate"] = np.nan
+    df = _agreement(df)
     return df[VALUE_COLUMNS].reset_index(drop=True)
+
+
+def _agreement(df: pd.DataFrame) -> pd.DataFrame:
+    """`agreement` = cuántas fuentes (modelo, mercado sin margen, observado) superan la probabilidad que exige la
+    cuota; `agreement_of` = cuántas fuentes había (lo observado solo cuenta con `OBS_MIN_N` partidos o más)."""
+    req = pd.to_numeric(df["required_prob"], errors="coerce")
+    n_obs = pd.to_numeric(df["obs_home_n"], errors="coerce").fillna(0) + pd.to_numeric(df["obs_away_n"], errors="coerce").fillna(0)
+    sources = [pd.to_numeric(df["prob"], errors="coerce"), pd.to_numeric(df["fair_market"], errors="coerce"),
+               pd.to_numeric(df["obs_rate"], errors="coerce").where(n_obs >= OBS_MIN_N)]
+    df["agreement"] = sum(((s > req) & s.notna()).astype(int) for s in sources)
+    df["agreement_of"] = sum(s.notna().astype(int) for s in sources)
+    return df
+
+
+def attach_observed(value: pd.DataFrame, observed: Optional[pd.DataFrame]) -> pd.DataFrame:
+    """Añade la frecuencia observada (`analysis.observed.observed_frequencies`) y recalcula el acuerdo."""
+    if value is None or value.empty or observed is None or observed.empty:
+        return value
+    obs = observed.drop_duplicates("market_key").set_index("market_key")
+    out = value.copy()
+    for col in ("obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n"):
+        out[col] = out["market_key"].map(obs[col]).fillna(0).astype(int)
+    out["obs_rate"] = out["market_key"].map(obs["obs_rate"]).astype(float)
+    return _agreement(out)[VALUE_COLUMNS]
 
 
 def blue_oceans(value: pd.DataFrame, top: int = 10) -> pd.DataFrame:

@@ -43,7 +43,7 @@ OBJETIVO
 Quiero selecciones con alta probabilidad de acierto (ideal {min_prob * 100:.0f}% o más), con cuota entre {_q(odd_min)} y {_q(odd_max)} (mínimo absoluto {_q(odd_floor)}), que pierdan el menor valor posible frente a la casa. Apuesto poco, por diversión.
 
 CÓMO EVALUAR CADA SELECCIÓN
-1. Calcula tres números: probabilidad del modelo, probabilidad del mercado sin margen y frecuencia observada contando los partidos oficiales en las tablas de contexto (di cuántos de cuántos; ignora amistosos).
+1. Usa tres números: probabilidad del modelo, probabilidad del mercado sin margen y frecuencia observada (columnas «Observado» de «Cuotas y valor»: aciertos de partidos oficiales de cada equipo; di cuántos de cuántos). Si una fila no la trae, cuéntala tú en las tablas de contexto ignorando amistosos.
 2. Calcula el costo frente a la casa: prob. mercado × cuota − 1. Y la ventaja según el modelo: prob. modelo × cuota − 1.
 3. Prefiere selecciones donde modelo, mercado y frecuencia observada coinciden. Si solo el modelo la respalda, dilo.
 4. Si hay aviso de distancia al mercado en el resultado, no recomiendes nada que dependa de quién gana a favor del modelo sin que los partidos observados lo respalden. Explica en una línea por qué falla el modelo (por ejemplo: atenúa goleadas de un equipo fuerte, encoge hacia el promedio de liga, no descuenta bajas).
@@ -564,6 +564,8 @@ GLOSSARY = (
     "- **Opinión**: la idea de fondo de una fila (por ejemplo «A favor de Elche», «Más córners»). Filas con la misma opinión son una sola apuesta.\n"
     "- **Cuarto de Kelly (una por opinión)**: fracción de la banca que maximiza el crecimiento, dividida entre 4 y calculada sobre la media entre modelo y mercado; solo la mejor fila de cada opinión lleva monto, con tope de 2% por apuesta y 10% en total.\n"
     "- **Prob. que exige la cuota**: 1 / cuota; si el evento ocurre menos que eso, la apuesta pierde a la larga.\n"
+    "- **Observado**: aciertos de partidos oficiales de la muestra de cada equipo en los que la apuesta se habría cumplido (conteo simple, sin amistosos).\n"
+    "- **Acuerdo**: cuántas fuentes (modelo, mercado sin margen, observado) superan la probabilidad que exige la cuota.\n"
     "- **Costo frente a la casa**: probabilidad de mercado sin margen × cuota − 1; el precio medio de apostar ese mercado.\n"
     "- **Hándicap asiático**: se suma una ventaja o desventaja de goles a un equipo; con línea entera, si el resultado ajustado empata la apuesta se devuelve.\n"
     "- **Nula (push)**: probabilidad de que el hándicap de línea entera termine empatado y se devuelva la apuesta; el 'Probabilidad' del hándicap ya la excluye.\n"
@@ -651,6 +653,21 @@ def _opinion_text(r) -> str:
     return "—" if op is None or (isinstance(op, float) and not np.isfinite(op)) else str(op)
 
 
+def _obs_text(r, side: str) -> str:
+    """«12 de 17 (70.6%)» para el equipo `side` (home / away); «—» sin partidos válidos."""
+    n = pd.to_numeric(getattr(r, f"obs_{side}_n", 0), errors="coerce")
+    hits = pd.to_numeric(getattr(r, f"obs_{side}_hits", 0), errors="coerce")
+    if not np.isfinite(n) or n <= 0 or not np.isfinite(hits):
+        return "—"
+    return f"{int(hits)} de {int(n)} ({_pct(hits / n)})"
+
+
+def _agreement_text(r) -> str:
+    of = pd.to_numeric(getattr(r, "agreement_of", np.nan), errors="coerce")
+    ag = pd.to_numeric(getattr(r, "agreement", np.nan), errors="coerce")
+    return "—" if not np.isfinite(of) or of <= 0 or not np.isfinite(ag) else f"{int(ag)} de {int(of)}"
+
+
 def _fair_text(r) -> str:
     """Probabilidad de mercado sin margen; «≈» y el margen usado cuando es estimada (oferta de un solo lado)."""
     if not np.isfinite(r.fair_market):
@@ -706,6 +723,7 @@ def _odds_section(result) -> str:
         rows.append([
             r.label, r.period, _pct(r.prob), f"{_pct(r.p05)} a {_pct(r.p95)}" if np.isfinite(r.p05) else "—", _tier_text(r),
             _num(r.odd), r.house, _pct(getattr(r, "required_prob", r.implied)), _fair_text(r), _ev(getattr(r, "cost", np.nan)),
+            _obs_text(r, "home"), _obs_text(r, "away"), _agreement_text(r),
             _pts(r.edge), _ev(r.ev), _ev(r.ev_low), _stake_text(r), _opinion_text(r), r.flag, _value_note(r),
         ])
     guide = (
@@ -713,7 +731,11 @@ def _odds_section(result) -> str:
         "Prob. mercado sin margen = probabilidad implícita de la cuota tras quitar el margen de la casa; si la oferta es de un solo lado se marca con «≈» y "
         "se estima con el margen típico de esa familia en este mismo partido (jugadores: al menos 10%), y esa fila nunca es Valor firme. "
         "Costo frente a la casa = Prob. mercado × cuota − 1: lo que se pierde en promedio por unidad apostada si el mercado tiene razón "
-        "(−3% es barato, −10% es caro). Ventaja = Prob. modelo − Prob. mercado, en puntos. EV = Prob. modelo × cuota − 1. "
+        "(−3% es barato, −10% es caro). Observado = en cuántos partidos oficiales de la muestra de cada equipo se habría cumplido la apuesta "
+        "(aciertos de partidos válidos; sin amistosos ni partidos sin el dato; el visitante se mira desde su papel de visitante del mercado). "
+        "Son conteos sin ponderar y sin ajustar por rival: sirven para contrastar al modelo, no para sustituirlo. "
+        f"Acuerdo = cuántas de las fuentes disponibles (modelo, mercado sin margen, observado de ambos equipos sumados) superan la probabilidad que exige la cuota; "
+        f"lo observado solo cuenta con {value_mod.OBS_MIN_N} partidos o más, y los mercados de jugador no tienen observado. Ventaja = Prob. modelo − Prob. mercado, en puntos. EV = Prob. modelo × cuota − 1. "
         "EV pesimista = lo mismo con el extremo inferior (P05) del intervalo del modelo. Apuestas equivalentes (doble oportunidad y hándicap +0.5, 1X2 y hándicap −0.5, empate anula y hándicap 0) salen en una sola fila: "
         "la del mejor precio, con una única probabilidad de mercado; la Nota indica el otro mercado y su cuota. **Opinión** = la idea de fondo de la fila: varias filas con la "
         "misma opinión (Gana X, X empate anula, X hándicap −0.5, 2T Gana X…) son una sola apuesta, no varias. **Cuarto de Kelly (una por opinión)** = % de la banca "
@@ -730,7 +752,7 @@ def _odds_section(result) -> str:
     )
     return "\n".join(head) + guide + "\n" + _md_table(
         ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. que exige la cuota", "Prob. mercado sin margen",
-         "Costo frente a la casa", "Ventaja (pts)", "EV",
+         "Costo frente a la casa", f"Observado {result.home.name}", f"Observado {result.away.name}", "Acuerdo", "Ventaja (pts)", "EV",
          "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"], rows)
 
 

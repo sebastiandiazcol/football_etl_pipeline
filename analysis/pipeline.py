@@ -21,6 +21,7 @@ from analysis import extras as ex
 from analysis import league as lg
 from analysis import loaders
 from analysis import match_info as mi
+from analysis import observed as obs
 from analysis import odds as od
 from analysis import parlays as pl
 from analysis import players as plr
@@ -324,6 +325,10 @@ def run_analysis(
     value = (val.value_table(markets, odds_result.odds, home_name=home_name, away_name=away_name,
                              max_stake=settings.max_stake_per_bet) if has_odds
              else pd.DataFrame(columns=val.VALUE_COLUMNS))
+    if not value.empty:
+        value = _guard("frecuencia observada",
+                       lambda: val.attach_observed(value, obs.observed_frequencies(value["market_key"], home_sample, away_sample)),
+                       lambda: value)
     blue = val.blue_oceans(value)
     warnings += val.value_guard(value)["warnings"]
     if not value.empty and value["approx"].any():
