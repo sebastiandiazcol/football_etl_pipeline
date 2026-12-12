@@ -73,10 +73,15 @@ def _family_table(cal: dict) -> None:
         fam["hit_rate"] = fam["hit_rate"] * 100
         fam["avg_prob"] = fam["avg_prob"] * 100
         fam["roi"] = fam["roi"] * 100
+        fam["gap"] = fam["gap"] * 100
+    fam = fam[["family", "n", "avg_prob", "hit_rate", "gap", "brier", "brier_model_priced", "brier_market", "roi"]]
     components.section("Por familia", help="Acierto real frente a la probabilidad media que dio el modelo; ROI apostando 1 a la cuota registrada (solo filas con cuota).")
     components.data_table(fam, {
         "family": components.text_col("Familia"), "n": st.column_config.NumberColumn("Predicciones", format="%d"),
         "avg_prob": components.pct_col("Modelo (media)"), "hit_rate": components.pct_col("Acierto"),
+        "gap": components.signed_pct_col("Diferencia"), "brier": st.column_config.NumberColumn("Brier", format="%.3f"),
+        "brier_model_priced": st.column_config.NumberColumn("Brier modelo (con cuota)", format="%.3f"),
+        "brier_market": st.column_config.NumberColumn("Brier mercado", format="%.3f"),
         "roi": components.signed_pct_col("ROI"),
     })
 

@@ -776,6 +776,15 @@ def _odds_section(result) -> str:
          "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"], rows)
 
 
+def _freshness(result) -> str:
+    try:
+        from analysis import freshness
+
+        return freshness.check_result(result)["message"]
+    except Exception:  # noqa: BLE001 - un aviso nunca rompe el paquete
+        return ""
+
+
 def _thresholds(result) -> dict:
     st = result.settings
     return {"min_prob": float(getattr(st, "target_min_prob", value_mod.TARGET_MIN_PROB)),
@@ -843,6 +852,9 @@ def _candidates_section(result) -> str:
         return f"**Sin cuotas:** {_odds_reason(result)}\n\n" + _candidates_no_odds(result, th)
     v = result.value
     head = [f"- **Atención, distancia al mercado:** {w}." for w in value_mod.value_guard(v)["warnings"]]
+    fresh = _freshness(result)
+    if fresh:
+        head.insert(0, f"- **Atención, datos por refrescar:** {fresh}")
     odds = result.odds
     head.append(f"- **Cuotas consultadas:** {_fetched_text(odds)}; partido en la casa: {odds.event_name or 'sin nombre'}.")
     cand = value_mod.candidates(v, th["min_prob"], th["odd_min"], th["odd_max"])
@@ -1118,6 +1130,21 @@ def _calibration_data():
     return cal, 0 if log is None else len(log), pending
 
 
+def _closing_block() -> str:
+    try:
+        cl = tracking.closing_line(tracking.load_log())
+    except Exception:  # noqa: BLE001
+        cl = None
+    if cl is None or cl.empty:
+        return ("**Frente a la cuota de cierre:** sin datos todavía. Hace falta volver a consultar las cuotas de un partido ya registrado "
+                "(idealmente cerca del inicio) para comparar la cuota tomada con la última.\n")
+    return ("**Frente a la cuota de cierre** (cuota registrada contra la última guardada del mismo mercado y casa; "
+            "positivo = se tomó mejor precio que el cierre, que es la mejor señal de que una apuesta tenía valor):\n\n"
+            + _md_table(["Familia", "Filas", "Cuota tomada media", "Cuota de cierre media", "Diferencia media", "Mejor que el cierre"],
+                        [[FAMILY_LABEL.get(r.family, r.family), _int(r.n), _num(r.avg_taken), _num(r.avg_close), _ev(r.avg_clv), _pct(r.beat_close)]
+                         for r in cl.itertuples(index=False)]))
+
+
 def _calibration_section(result) -> str:
     cal, total, pending = _calibration_data()
     if cal is None or not cal.get("n"):
@@ -1133,8 +1160,15 @@ def _calibration_section(result) -> str:
         _md_table(["Tramo", "Predicciones", "Esperada", "Observada"],
                   [[f"{_pct(r.bin_low)} a {_pct(r.bin_high)}", _int(r.n), _pct(r.expected), _pct(r.observed)] for r in cal["bins"].itertuples(index=False)]),
         "**Acierto por familia**",
-        _md_table(["Familia", "Predicciones", "Acierto", "Prob. media", "ROI"],
-                  [[FAMILY_LABEL.get(r.family, r.family), _int(r.n), _pct(r.hit_rate), _pct(r.avg_prob), _ev(r.roi)] for r in cal["by_family"].itertuples(index=False)]),
+        "Diferencia = acierto − probabilidad media (positiva: el modelo se queda corto en esa familia; negativa: promete de más). "
+        "Brier del modelo frente al Brier del mercado sin margen, medidos sobre las mismas filas con cuota: si el del mercado es menor, "
+        "en esa familia la casa predice mejor que el modelo.\n",
+        _md_table(["Familia", "Predicciones", "Acierto", "Prob. media", "Diferencia", "Brier", "Filas con cuota", "Brier modelo (con cuota)",
+                   "Brier mercado", "ROI"],
+                  [[FAMILY_LABEL.get(r.family, r.family), _int(r.n), _pct(r.hit_rate), _pct(r.avg_prob), _pts(r.gap),
+                    _num(r.brier, 3), _int(r.n_market), _num(r.brier_model_priced, 3), _num(r.brier_market, 3), _ev(r.roi)]
+                   for r in cal["by_family"].itertuples(index=False)]),
+        _closing_block(),
         "**Rendimiento por bandera**",
         _md_table(["Bandera", "Predicciones", "Acierto", "ROI"],
                   [[r.flag, _int(r.n), _pct(r.hit_rate), _ev(r.roi)] for r in cal["by_flag"].itertuples(index=False)]),

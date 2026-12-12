@@ -51,8 +51,18 @@ def entry_from_result(result, top: int = TOP_PER_MATCH) -> dict:
         "n_candidates": int(total),
         "candidates": cand[[c for c in ENTRY_COLUMNS if c in cand.columns]].reset_index(drop=True),
         "guard": list(val.value_guard(result.value)["warnings"]),
+        "freshness": _fresh_message(result),
         "thresholds": th,
     }
+
+
+def _fresh_message(result) -> str:
+    try:
+        from analysis import freshness
+
+        return freshness.check_result(result)["message"]
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def doubles(entries: Iterable[dict], per_match: int = LEGS_PER_MATCH_FOR_DOUBLES, top: int = TOP_DOUBLES) -> pd.DataFrame:
@@ -134,6 +144,8 @@ def build_jornada_markdown(entries: Iterable[dict], prompt: Optional[str] = None
     for e in entries:
         head = f"### {e['match']}" + (f" — {e['competition']}" if e.get("competition") else "") + (f" — {str(e['start'])[:16]}" if e.get("start") else "")
         parts.append(head)
+        if e.get("freshness"):
+            parts.append(f"- **Atención, datos por refrescar:** {e['freshness']}")
         for w in e.get("guard") or []:
             parts.append(f"- **Atención, distancia al mercado:** {w}.")
         c = e["candidates"]

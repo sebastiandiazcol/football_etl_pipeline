@@ -423,6 +423,20 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
                  before_date, use_league_prior, adjust_cross, adjust_referee, manual_referee, manual_cards, fetch_odds,
                  odds_event_id)
     cache = st.session_state.get("analysis_cache")
+    if cache and cache.get("key") == cache_key and is_scheduled and fetch_odds:
+        # Cerca del inicio las cuotas y la alineación envejecen rápido: se reconsultan solas (como mucho cada 10 minutos)
+        # y cada consulta queda guardada, así el movimiento de cuotas se ve en el paquete.
+        from analysis import freshness
+
+        state = freshness.check_result(cache["result"])
+        last_auto = st.session_state.get("auto_refresh_at")
+        waited = last_auto is None or (datetime.now() - last_auto).total_seconds() > 600
+        if (state["stale"] or state["lineup_pending"]) and waited:
+            st.session_state["auto_refresh_at"] = datetime.now()
+            cached_game_detail.clear()
+            refresh_odds()
+            st.toast("Cuotas y alineación reconsultadas: la consulta anterior ya era vieja para la hora del partido.")
+            st.rerun()
     if cache and cache.get("key") == cache_key:
         result = cache["result"]
     else:

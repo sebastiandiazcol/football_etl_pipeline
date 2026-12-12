@@ -227,3 +227,57 @@ def test_calibration_flags_in_flag_order():
     flags = list(T.calibration(log)["by_flag"]["flag"])
     assert flags == ["Valor posible", "Sin intervalo", "Sin valor", "Sin cuota"]
     assert T.FLAG_ORDER[:-1] == V.FLAGS
+
+
+# ----------------------------------------------------------------------------- punto 24: Brier por familia, cierre, jugadores
+def test_calibration_by_family_brier_vs_market():
+    log = pd.DataFrame({
+        "match_id": [1, 1, 2, 2], "market_key": ["a", "b", "c", "d"], "family": ["goles", "goles", "goles", "corners"],
+        "prob": [0.8, 0.6, 0.7, 0.5], "fair_market": [0.9, 0.5, None, None], "odd": [1.2, 1.9, None, None],
+        "flag": ["Sin valor"] * 4, "outcome": [1, 0, 1, 1]})
+    fam = T.calibration(log)["by_family"].set_index("family")
+    g = fam.loc["goles"]
+    assert g["n"] == 3 and abs(g["gap"] - (2 / 3 - 0.7)) < 1e-9
+    assert abs(g["brier"] - (0.04 + 0.36 + 0.09) / 3) < 1e-9
+    # modelo y mercado sobre las mismas dos filas con cuota
+    assert g["n_market"] == 2 and abs(g["brier_model_priced"] - 0.20) < 1e-9 and abs(g["brier_market"] - 0.13) < 1e-9
+    assert fam.loc["corners", "n_market"] == 0 and np.isnan(fam.loc["corners", "brier_market"])
+
+
+def test_player_outcome():
+    played = {"minutes_played": 80, "goals": 1, "shots_on_target": 2, "fouls_committed": 0, "yellow_cards": 0, "red_cards": 1}
+    assert T.player_outcome("player.goal.juan perez.1", played) == 1
+    assert T.player_outcome("player.sot.juan perez.2", played) == 1 and T.player_outcome("player.sot.juan perez.3", played) == 0
+    assert T.player_outcome("player.fouls.juan perez.1", played) == 0
+    assert T.player_outcome("player.card.juan perez.1", played) == 1          # la roja cuenta como tarjeta
+    assert T.player_outcome("player.goal.juan perez.1", dict(played, minutes_played=0)) is None   # no jugó: nula
+    assert T.player_outcome("player.goal.juan perez.1", None) is None
+
+
+def test_closing_line_and_player_settlement(fresh_dbs):
+    from sqlalchemy import text
+    from db.database import engine_gold
+
+    log = pd.DataFrame([
+        {"match_id": 7, "market_key": "ft.ou.2.5.over", "family": "goles", "prob": .6, "odd": 2.00, "house": "Rushbet"},
+        {"match_id": 7, "market_key": "ft.1x2.1", "family": "goles", "prob": .5, "odd": 1.80, "house": "Rushbet"},
+        {"match_id": 7, "market_key": "ft.btts.yes", "family": "goles", "prob": .5, "odd": 1.70, "house": "Rushbet"},
+        {"match_id": 7, "market_key": "player.goal.juan perez.1", "family": "jugadores", "prob": .3, "odd": 3.0, "house": "Rushbet"},
+    ])
+    assert T.import_log(log) == 4
+    with engine_gold.begin() as conn:
+        for key, odds in (("ft.ou.2.5.over", (2.00, 1.80)), ("ft.1x2.1", (1.80, 2.00)), ("ft.btts.yes", (1.70,))):
+            for i, o in enumerate(odds):
+                conn.execute(text("INSERT INTO odds_snapshot (match_id, house, market_key, odd, fetched_at) VALUES (7, 'Rushbet', :k, :o, :t)"),
+                             {"k": key, "o": o, "t": f"2026-01-0{i + 1}T00:00:00"})
+        conn.execute(text("INSERT INTO fact_team_match (match_id, team_id, opponent_id, is_home, goals_for, goals_against) VALUES (7, 1, 2, 1, 2, 1)"))
+        conn.execute(text("INSERT INTO dim_player (player_id, player_name) VALUES (55, 'Juan Pérez')"))
+        conn.execute(text("INSERT INTO fact_player_match (match_id, player_id, team_id, minutes_played, goals, shots_on_target, "
+                          "fouls_committed, yellow_cards, red_cards) VALUES (7, 55, 1, 90, 1, 2, 0, 0, 0)"))
+    cl = T.closing_line(T.load_log()).set_index("family")
+    # 2.00 tomada y cerró en 1.80 (+11.1%); 1.80 tomada y cerró en 2.00 (-10%); la de una sola consulta no cuenta
+    assert cl.loc["goles", "n"] == 2 and abs(cl.loc["goles", "avg_clv"] - ((2 / 1.8 - 1) + (1.8 / 2 - 1)) / 2) < 1e-9
+    assert cl.loc["goles", "beat_close"] == 0.5 and cl.loc["Todas", "n"] == 2
+    assert T.settle_pending() == 4
+    out = T.load_log().set_index("market_key")["outcome"]
+    assert out["player.goal.juan perez.1"] == 1 and out["ft.ou.2.5.over"] == 1 and out["ft.btts.yes"] == 1

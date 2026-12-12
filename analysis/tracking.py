@@ -350,12 +350,102 @@ def settle_pending() -> int:
         bindparam("ids", expanding=True))
     keys = pd.read_sql(stmt, engine_gold, params={"ids": ids})
     now = _now()
-    updates = [{"o": outcome(r.market_key, homes.loc[r.match_id]), "t": now, "m": int(r.match_id), "k": r.market_key}
+    try:
+        pstats = _player_stats(ids) if keys["market_key"].str.startswith("player.").any() else {}
+    except Exception:  # noqa: BLE001 - sin planilla de jugadores, sus filas quedan nulas
+        pstats = {}
+
+    def _settle(match_id, key):
+        if key.startswith("player."):
+            parts = key.split(".")
+            return player_outcome(key, pstats.get((int(match_id), ".".join(parts[2:-1]))))
+        return outcome(key, homes.loc[match_id])
+
+    updates = [{"o": _settle(r.match_id, r.market_key), "t": now, "m": int(r.match_id), "k": r.market_key}
                for r in keys.itertuples(index=False)]
     with engine_gold.begin() as conn:
         conn.execute(text("UPDATE prediction_log SET outcome = :o, settled_at = :t WHERE match_id = :m AND market_key = :k"),
                      updates)
     return len(updates)
+
+
+# ----------------------------------------------------------------------------- jugadores y cuota de cierre
+
+_PLAYER_STAT = {"goal": ("goals",), "sot": ("shots_on_target",), "fouls": ("fouls_committed",), "card": ("yellow_cards", "red_cards")}
+
+
+def player_outcome(market_key: str, stats: Optional[dict]) -> Optional[int]:
+    """Liquida `player.<tipo>.<nombre>.<n>` con las estadísticas del jugador en el partido. None (nula) si no jugó
+    o no aparece en la planilla."""
+    parts = str(market_key).split(".")
+    if len(parts) < 4 or parts[0] != "player" or parts[1] not in _PLAYER_STAT or not stats:
+        return None
+    minutes = pd.to_numeric(stats.get("minutes_played"), errors="coerce")
+    if not np.isfinite(minutes) or minutes <= 0:
+        return None
+    try:
+        n = int(float(parts[-1]))
+    except ValueError:
+        return None
+    total = sum(float(pd.to_numeric(stats.get(c), errors="coerce") or 0.0) for c in _PLAYER_STAT[parts[1]])
+    return int(total >= n)
+
+
+def _player_stats(match_ids) -> dict:
+    """{(match_id, nombre normalizado): estadísticas} de los partidos dados."""
+    from analysis.odds import normalize_player
+    from db.database import engine_gold
+
+    if not match_ids:
+        return {}
+    stmt = text("SELECT fp.match_id, dp.player_name, fp.minutes_played, fp.goals, fp.shots_on_target, fp.fouls_committed, "
+                "fp.yellow_cards, fp.red_cards FROM fact_player_match fp JOIN dim_player dp ON dp.player_id = fp.player_id "
+                "WHERE fp.match_id IN :ids").bindparams(bindparam("ids", expanding=True))
+    df = pd.read_sql(stmt, engine_gold, params={"ids": [int(m) for m in match_ids]})
+    out = {}
+    for rec in df.to_dict("records"):
+        name = rec.get("player_name")
+        if isinstance(name, str):
+            out[(int(rec["match_id"]), normalize_player(name))] = rec
+    return out
+
+
+CLOSING_COLUMNS = ["family", "n", "avg_clv", "beat_close", "avg_taken", "avg_close"]
+
+
+def closing_line(log: pd.DataFrame) -> pd.DataFrame:
+    """Cuota registrada contra la última cuota guardada del mismo mercado y casa (la de cierre si se reconsultó
+    cerca del inicio). `avg_clv` = cuota tomada / cuota de cierre − 1 (positivo = se tomó mejor precio que el
+    cierre); `beat_close` = fracción de filas con mejor precio que el cierre. Solo filas cuya cuota cambió de fecha."""
+    from db.database import engine_gold
+
+    empty = pd.DataFrame(columns=CLOSING_COLUMNS)
+    if log is None or log.empty or "odd" not in log.columns:
+        return empty
+    taken = log[pd.to_numeric(log["odd"], errors="coerce") > 1].copy()
+    if taken.empty:
+        return empty
+    try:
+        stmt = text("SELECT match_id, house, market_key, odd, fetched_at, id FROM odds_snapshot WHERE match_id IN :ids "
+                    "ORDER BY fetched_at, id").bindparams(bindparam("ids", expanding=True))
+        snap = pd.read_sql(stmt, engine_gold, params={"ids": [int(m) for m in taken["match_id"].unique()]})
+    except Exception:  # noqa: BLE001 - sin tabla de cuotas no hay cierre
+        return empty
+    if snap.empty:
+        return empty
+    g = snap.groupby(["match_id", "house", "market_key"], sort=False)
+    last = g.agg(close=("odd", "last"), n_snap=("odd", "size")).reset_index()
+    m = taken.merge(last[last["n_snap"] >= 2], on=["match_id", "house", "market_key"], how="inner")
+    if m.empty:
+        return empty
+    m["clv"] = pd.to_numeric(m["odd"]) / m["close"] - 1.0
+    m["family"] = m["family"].fillna("sin familia")
+    recs = [{"family": fam, "n": len(x), "avg_clv": float(x["clv"].mean()), "beat_close": float((x["clv"] > 1e-9).mean()),
+             "avg_taken": float(pd.to_numeric(x["odd"]).mean()), "avg_close": float(x["close"].mean())}
+            for fam, x in m.groupby("family", sort=True)]
+    recs.append({"family": "Todas", "n": len(m), "avg_clv": float(m["clv"].mean()), "beat_close": float((m["clv"] > 1e-9).mean()),
+                 "avg_taken": float(pd.to_numeric(m["odd"]).mean()), "avg_close": float(m["close"].mean())})
+    return pd.DataFrame(recs, columns=CLOSING_COLUMNS)
 
 
 # ----------------------------------------------------------------------------- exportar / importar
@@ -414,7 +504,8 @@ def calibration(log: pd.DataFrame, bins: int = 5) -> dict:
     `n` = predicciones liquidadas; `n_matches` = partidos distintos entre ellas (las filas de un partido no son
     independientes: el tamaño real de la muestra se parece más a `n_matches`)."""
     bin_cols = ["bin_low", "bin_high", "n", "expected", "observed"]
-    fam_cols, flag_cols = ["family", "n", "hit_rate", "avg_prob", "roi"], ["flag", "n", "hit_rate", "roi"]
+    fam_cols = ["family", "n", "hit_rate", "avg_prob", "roi", "gap", "brier", "n_market", "brier_model_priced", "brier_market"]
+    flag_cols = ["flag", "n", "hit_rate", "roi"]
     empty = {"n": 0, "n_matches": 0, "brier": None, "log_loss": None, "bins": pd.DataFrame(columns=bin_cols),
              "by_family": pd.DataFrame(columns=fam_cols), "by_flag": pd.DataFrame(columns=flag_cols)}
     if log is None or log.empty:
@@ -440,6 +531,7 @@ def calibration(log: pd.DataFrame, bins: int = 5) -> dict:
                          "expected": float(p[m].mean()), "observed": float(y[m].mean())})
     odd = pd.to_numeric(df["odd"], errors="coerce") if "odd" in df.columns else pd.Series(np.nan, index=df.index)
     df["_odd"] = odd
+    df["_fair"] = pd.to_numeric(df["fair_market"], errors="coerce") if "fair_market" in df.columns else np.nan
 
     def summarize(group_col: str, with_prob: bool) -> pd.DataFrame:
         recs = []
@@ -447,6 +539,12 @@ def calibration(log: pd.DataFrame, bins: int = 5) -> dict:
             rec = {group_col: key, "n": len(g), "hit_rate": float(g["outcome"].mean())}
             if with_prob:
                 rec["avg_prob"] = float(g["prob"].mean())
+                rec["gap"] = rec["hit_rate"] - rec["avg_prob"]            # > 0: el modelo se queda corto en esta familia
+                rec["brier"] = float(((g["prob"].clip(0, 1) - g["outcome"]) ** 2).mean())
+                priced = g[g["_fair"].notna()]                               # mismas filas para modelo y mercado
+                rec["n_market"] = len(priced)
+                rec["brier_model_priced"] = float(((priced["prob"].clip(0, 1) - priced["outcome"]) ** 2).mean()) if len(priced) else float("nan")
+                rec["brier_market"] = float(((priced["_fair"].clip(0, 1) - priced["outcome"]) ** 2).mean()) if len(priced) else float("nan")
             rec["roi"] = _roi(g["outcome"], g["_odd"])
             recs.append(rec)
         return pd.DataFrame(recs, columns=fam_cols if with_prob else flag_cols)
