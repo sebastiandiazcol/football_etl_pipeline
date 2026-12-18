@@ -14,7 +14,7 @@ from sports.http import ApiClient, StopRun
 from ui import components
 from ui.page_fixtures import render_fixtures
 
-PHASE_NOTE = "Modelo, cuotas y dossier llegan en las fases 2 a 5."
+PHASE_NOTE = "Cuotas, valor y dossier llegan en las fases 3 a 5. El modelo NHL y el ajuste por bajas, en la 2B y la 2A-2."
 INJURY_COLUMNS = {"team": "Equipo", "player": "Jugador", "status": "Estado", "reason": "Motivo",
                   "expected_return": "Regreso estimado", "checked_at": "Consultado"}
 
@@ -40,6 +40,57 @@ def _cached_game(sport: str, game_id: int):
     except StopRun:
         data = None
     return data, datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _cached_projection(sport: str, home_id: int, away_id: int, start_iso: str) -> dict:
+    return service.project_game(load_sport(sport), home_id, away_id, start_iso)
+
+
+def _pct(p: float) -> str:
+    return f"{p * 100:.1f} %"
+
+
+def _render_projection(cfg: SportConfig, view: dict) -> None:
+    """Probabilidades del modelo NBA para un partido por jugar. Siempre «EN PRUEBA» y sin ajuste por bajas."""
+    if cfg.key != "nba" or view.get("status_group") != 2 or not view.get("start_local"):
+        return
+    home, away = view["home"], view["away"]
+    components.section("Proyección del modelo", help="Modelo de equipo de la temporada actual: posesiones × eficiencia, "
+                       "ajustado por rival, ventaja local y back-to-back, con 20.000 simulaciones (incluye prórroga).")
+    try:
+        p = _cached_projection(cfg.key, int(home["id"]), int(away["id"]), view["start_local"])
+    except Exception:  # noqa: BLE001 - el modelo nunca rompe la vista del partido
+        st.warning("No se pudo calcular la proyección en este momento.")
+        return
+    if p.get("status") == "sin_datos":
+        st.info("Sin datos para proyectar todavía: usa «Descargar datos de ambos equipos».", icon=":material/insights:")
+        return
+    if p.get("status") == "pocos_datos":
+        st.info(f"Hay pocos partidos de estos equipos (el modelo pide {p.get('min_prior')} de cada uno; hay "
+                f"{p.get('n_home')} y {p.get('n_away')}). Usa «Descargar datos de ambos equipos».", icon=":material/insights:")
+        return
+    hn, an = home["name"], away["name"]
+    sl = p["spread_line"]
+    rows = [
+        ("Gana " + hn, "—", _pct(p["p_home"])),
+        ("Gana " + an, "—", _pct(p["p_away"])),
+        ("Hándicap " + hn, f"{sl:+.1f}", _pct(p["p_cover"])),
+        ("Hándicap " + an, f"{-sl:+.1f}", _pct(1 - p["p_cover"])),
+        ("Total: más de", f"{p['total_line']:.1f}", _pct(p["p_over"])),
+        ("Total: menos de", f"{p['total_line']:.1f}", _pct(1 - p["p_over"])),
+        ("Puntos " + hn + ": más de", f"{p['home_total_line']:.1f}", _pct(p["p_home_over"])),
+        ("Puntos " + an + ": más de", f"{p['away_total_line']:.1f}", _pct(p["p_away_over"])),
+    ]
+    st.markdown(f"**Marcador esperado:** {components.esc(hn)} {p['exp_home']:.0f} – {p['exp_away']:.0f} "
+                f"{components.esc(an)} · total {p['exp_total']:.1f} · prórroga {p['p_overtime']:.0%}")
+    st.dataframe(pd.DataFrame(rows, columns=["Mercado", "Línea", "Probabilidad"]), hide_index=True, width="stretch")
+    b2b = [n for n, f in ((hn, p.get("home_b2b")), (an, p.get("away_b2b"))) if f]
+    st.caption("EN PRUEBA: sin cuotas históricas todavía no se ha medido contra el mercado · sin ajuste por bajas · "
+               f"{p['simulations']:,} simulaciones · vida media {p['half_life']:g} días · "
+               f"{p['n_games']} partidos de entrenamiento"
+               + (f" · back-to-back: {', '.join(b2b)}" if b2b else "")
+               + ". Las líneas son las del propio modelo; compáralas con las de tu casa de apuestas.")
 
 
 def _match_card(cfg: SportConfig, view: dict) -> None:
@@ -71,6 +122,8 @@ def _render_match(cfg: SportConfig, m: dict) -> None:
     if view["periods"]:
         st.dataframe(pd.DataFrame(view["periods"], columns=["Período", view["home"]["name"], view["away"]["name"]]),
                      hide_index=True, width="stretch")
+
+    _render_projection(cfg, view)
 
     components.section("Bajas y dudas", help="Lo que informa la API, con la hora de la consulta (Colombia).")
     if view["injuries"]:

@@ -119,3 +119,60 @@ def fetch_game(cfg: SportConfig, game_id: int, client) -> Optional[dict]:
     """Detalle del partido (`game/`); None si la API no responde."""
     _, data = client.get_json(f"{BASE}/game/", dict(BASE_PARAMS, gameId=int(game_id)))
     return data
+
+
+def _last_game_day(tg: pd.DataFrame, team_id: int, as_of: pd.Timestamp, tz: str):
+    rows = tg[(tg["team_id"].astype(int) == int(team_id)) & (pd.to_datetime(tg["start_utc"]) < as_of)]
+    if rows.empty:
+        return None
+    last = rows.sort_values("start_utc").iloc[-1]
+    if "start_local" in rows.columns and isinstance(last.get("start_local"), str) and len(last["start_local"]) >= 10:
+        return pd.Timestamp(last["start_local"][:10]).date()
+    return (pd.Timestamp(last["start_utc"]).tz_localize("UTC").tz_convert(tz)).date()
+
+
+def project_game(cfg: SportConfig, home_id: int, away_id: int, start_utc) -> dict:
+    """Proyección NBA del partido con el modelo de equipo (EN PRUEBA, sin ajuste por bajas).
+    `status`: "ok", "sin_datos" (no hay Gold) o "pocos_datos" (algún equipo con menos de `min_prior_games`)."""
+    import math
+
+    import numpy as np
+
+    from sports import remote
+    from sports.basketball.model import expected_points, fit_ratings, simulate
+
+    mc = cfg.raw.get("model", {})
+    tg = remote.read_all_team_games(cfg)
+    if tg is None or tg.empty:
+        return {"status": "sin_datos"}
+    as_of = pd.Timestamp(start_utc)
+    if as_of.tzinfo is not None:
+        as_of = as_of.tz_convert("UTC").tz_localize(None)
+    hl, ridge = float(mc["default_half_life_days"]), float(mc["default_ridge"])
+    r = fit_ratings(tg, as_of, hl, ridge)
+    h, a = int(home_id), int(away_id)
+    need = int(mc["min_prior_games"])
+    if r.games_by_team.get(h, 0) < need or r.games_by_team.get(a, 0) < need:
+        return {"status": "pocos_datos", "min_prior": need, "n_home": r.games_by_team.get(h, 0),
+                "n_away": r.games_by_team.get(a, 0)}
+    game_day = as_of.tz_localize("UTC").tz_convert(cfg.timezone).date()
+    flags = {}
+    for side, team in (("home", h), ("away", a)):
+        last = _last_game_day(tg, team, as_of, cfg.timezone)
+        flags[side] = None if last is None else (game_day - last).days == 1
+    mh, ma, poss = expected_points(r, h, a, flags["home"], flags["away"])
+    n = int(mc["simulations"])
+    sim = simulate(mh, ma, r.cov, n, int(mc["seed"]) + h * 1000 + a,
+                   cfg.ot_minutes / (cfg.regulation_periods * cfg.period_minutes))
+    half = lambda x: math.floor(float(x)) + 0.5  # noqa: E731
+    spread_line = -half(np.median(sim.margin))
+    total_line = half(np.median(sim.total))
+    home_line, away_line = half(np.median(sim.home_pts)), half(np.median(sim.away_pts))
+    return {"status": "ok", "p_home": sim.p_home, "p_away": sim.p_away, "exp_home": float(sim.home_pts.mean()),
+            "exp_away": float(sim.away_pts.mean()), "exp_total": float(sim.total.mean()), "exp_poss": float(poss),
+            "spread_line": spread_line, "p_cover": sim.prob_cover(spread_line),
+            "total_line": total_line, "p_over": sim.prob_over(total_line),
+            "home_total_line": home_line, "p_home_over": sim.prob_team_over("home", home_line),
+            "away_total_line": away_line, "p_away_over": sim.prob_team_over("away", away_line),
+            "p_overtime": sim.p_overtime, "home_b2b": flags["home"], "away_b2b": flags["away"], "simulations": n,
+            "half_life": hl, "n_games": r.n_games}

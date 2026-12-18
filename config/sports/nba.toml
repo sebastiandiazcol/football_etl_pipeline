@@ -48,8 +48,8 @@ plus_minus = "Plus/Minus"
 [model]
 half_life_days = [7.0, 14.0, 21.0, 30.0, 45.0, 60.0, 1000.0]
 ridge = [1.0, 5.0, 20.0, 50.0]
-default_half_life_days = 30.0
-default_ridge = 20.0
+default_half_life_days = 14.0   # elegido en el backtest del 2026-12-18
+default_ridge = 5.0             # elegido en el backtest del 2026-12-18
 min_prior_games = 5
 simulations = 20000
 backtest_simulations = 4000

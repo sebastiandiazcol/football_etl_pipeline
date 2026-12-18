@@ -84,3 +84,53 @@ def test_inicio_button_returns_home(fresh_dbs, sport_dbs, monkeypatch):
     at.button(key="go_home").click().run()
     assert {"Fútbol", "Baloncesto", "Hockey"} <= set(_labels(at))
     assert at.session_state["sport"] is None
+
+
+PROJECTION = {"status": "ok", "p_home": 0.71, "p_away": 0.29, "exp_home": 116.2, "exp_away": 109.4, "exp_total": 225.6,
+              "spread_line": -6.5, "p_cover": 0.50, "total_line": 225.5, "p_over": 0.50, "home_total_line": 115.5,
+              "p_home_over": 0.52, "away_total_line": 109.5, "p_away_over": 0.49, "p_overtime": 0.05,
+              "home_b2b": False, "away_b2b": True, "simulations": 20000, "half_life": 14.0, "n_games": 398}
+
+
+def _scheduled_game(monkeypatch):
+    from sports import service
+
+    g = _fix("NBA_4812554_game.json")
+    g["game"]["statusGroup"] = 2
+    monkeypatch.setattr(service, "fetch_game", lambda cfg, game_id, client: g)
+
+
+def _open_nba_match(at):
+    at.session_state["sport"] = "nba"
+    at.session_state["sport_match"] = {"game_id": 4812554, "home_id": 1311, "away_id": 1326, "home_name": "Charlotte Hornets",
+                                       "away_name": "Los Angeles Clippers", "Torneo": "NBA", "Hora": "19:00",
+                                       "Estado": "Por jugar", "Categoría": "Por jugar", "start_time": "2026-12-16T19:00:00-05:00"}
+
+
+def test_match_view_shows_projection_en_prueba(fresh_dbs, sport_dbs, monkeypatch):
+    from sports import service
+
+    _patch(monkeypatch)
+    _scheduled_game(monkeypatch)
+    monkeypatch.setattr(service, "project_game", lambda cfg, h, a, start: PROJECTION)
+    at = _app()
+    _open_nba_match(at)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    text = " ".join(m.value for m in at.markdown) + " ".join(c.value for c in at.caption)
+    assert "EN PRUEBA" in text and "sin ajuste por bajas" in text
+    tables = " ".join(df.value.to_string() for df in at.dataframe)
+    assert "71.0 %" in tables and "-6.5" in tables and "225.5" in tables
+
+
+def test_match_view_projection_without_data(fresh_dbs, sport_dbs, monkeypatch):
+    from sports import service
+
+    _patch(monkeypatch)
+    _scheduled_game(monkeypatch)
+    monkeypatch.setattr(service, "project_game", lambda cfg, h, a, start: {"status": "pocos_datos"})
+    at = _app()
+    _open_nba_match(at)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("pocos partidos" in i.value for i in at.info)
