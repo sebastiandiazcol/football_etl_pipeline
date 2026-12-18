@@ -246,13 +246,24 @@ def _outcome_value(outcome: dict, key: str) -> Optional[float]:
     return None if value is None else value / 1000.0
 
 
-def _map_offer(offer: dict, home: str, away: str, player_names: Optional[list]):
+def english_names(event: dict) -> Tuple[Optional[str], Optional[str]]:
+    """Local y visitante en inglés desde `englishName` ("Nice - Toulouse"). Con `lang=es_CO`, `homeName` llega en
+    español ("Niza") pero las etiquetas `englishLabel` usan el nombre inglés: sin esto el mercado del equipo se pierde."""
+    parts = (event.get("englishName") or "").split(" - ")
+    if len(parts) != 2 or not all(x.strip() for x in parts):
+        return None, None
+    return parts[0].strip(), parts[1].strip()
+
+
+def _map_offer(offer: dict, home: str, away: str, player_names: Optional[list],
+               home_en: Optional[str] = None, away_en: Optional[str] = None):
     """Devuelve (lista de (clave | None) por resultado, approx) para una oferta. Clave None = sin mapear."""
     criterion = offer.get("criterion") or {}
     outcomes = offer.get("outcomes") or []
     none = [None] * len(outcomes)
     label = _SETTLED_RE.sub("", criterion.get("englishLabel") or "").strip()
-    for name, token in sorted(((home, "{home}"), (away, "{away}")), key=lambda p: -len(p[0] or "")):
+    names = [(home, "{home}"), (away, "{away}"), (home_en, "{home}"), (away_en, "{away}")]
+    for name, token in sorted(names, key=lambda p: -len(p[0] or "")):
         if name:
             label = label.replace(name, token)
     low = label.lower()
@@ -350,11 +361,12 @@ def _display(offer: dict, outcome: dict) -> str:
 
 
 def parse_offers(offers: list, home_kambi: str, away_kambi: str, house: str,
-                 player_names: Optional[list] = None) -> pd.DataFrame:
+                 player_names: Optional[list] = None, home_en: Optional[str] = None,
+                 away_en: Optional[str] = None) -> pd.DataFrame:
     """Una fila por resultado abierto con cuota. `fair_market` queda NaN si a la oferta le falta algún resultado."""
     rows, incomplete = [], set()
     for offer in offers or []:
-        keys, approx = _map_offer(offer, home_kambi, away_kambi, player_names)
+        keys, approx = _map_offer(offer, home_kambi, away_kambi, player_names, home_en, away_en)
         for outcome, key in zip(offer.get("outcomes") or [], keys):
             if outcome.get("status") != "OPEN" or not outcome.get("odds"):
                 incomplete.add(offer.get("id"))
@@ -448,11 +460,12 @@ def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", 
             return OddsResult(STATUS_NO_MATCH, match_score=score, candidates=candidates)
 
     home_k, away_k = event.get("homeName") or home, event.get("awayName") or away
+    home_en, away_en = english_names(event)
     frames = []
     for op in ops:
         offers = _safe(offers_fetcher, op, event["id"])
         if offers:
-            frames.append(parse_offers(offers, home_k, away_k, HOUSES.get(op, op), player_names))
+            frames.append(parse_offers(offers, home_k, away_k, HOUSES.get(op, op), player_names, home_en, away_en))
     if not frames:
         return OddsResult(STATUS_NO_RESPONSE, event["id"], event.get("name"), score, candidates)
     return OddsResult(STATUS_OK, event["id"], event.get("name"), score, candidates,

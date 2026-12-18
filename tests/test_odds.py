@@ -307,3 +307,27 @@ def test_alias_lets_match_event_find_the_game():
                "start": "2026-12-09T20:00:00Z", "state": "NOT_STARTED"}]
     event, score, _ = O.match_event(events, "Borussia Dortmund", "Inter Milan", start)
     assert event is not None and event["id"] == 1 and score == 1.0
+
+
+def _team_total_offer(label, offer_id):
+    return {"id": offer_id, "criterion": {"englishLabel": label, "label": label},
+            "outcomes": [{"type": "OT_OVER", "line": 1500, "odds": 2100, "status": "OPEN"},
+                         {"type": "OT_UNDER", "line": 1500, "odds": 1700, "status": "OPEN"}]}
+
+
+def test_team_totals_mapped_when_kambi_localizes_names():
+    """Niza-Toulouse: homeName llega en español ('Niza') y la etiqueta inglesa dice 'Nice'."""
+    event = {"id": 77, "name": "Niza - Toulouse", "englishName": "Nice - Toulouse", "homeName": "Niza",
+             "awayName": "Toulouse", "start": "2026-12-20T20:00:00Z", "state": "NOT_STARTED"}
+    offers = [_team_total_offer("Total Goals by Nice", 1), _team_total_offer("Total Goals by Toulouse", 2)]
+    res = odds.get_odds("Nice", "Toulouse", None, ops=("rsico",), event_id=77,
+                        list_fetcher=lambda op: [event], offers_fetcher=lambda op, i: offers)
+    keys = set(res.odds.loc[res.odds["mapped"], "market_key"])
+    assert any(k.startswith("ft.home_totals") for k in keys), keys
+    assert any(k.startswith("ft.away_totals") for k in keys), keys
+
+
+def test_english_names_split_from_event():
+    assert odds.english_names({"englishName": "Nice - Toulouse"}) == ("Nice", "Toulouse")
+    assert odds.english_names({"englishName": "Sin separador"}) == (None, None)
+    assert odds.english_names({}) == (None, None)
