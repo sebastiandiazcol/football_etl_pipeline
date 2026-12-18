@@ -116,3 +116,9 @@ def ensure_teams_history(cfg: SportConfig, team_ids: List[int], last_n: int, cli
             if int(g["id"]) not in ids:
                 ids.append(int(g["id"]))
     return run_ingest(cfg, ids, client, progress)
+
+
+def fetch_game(cfg: SportConfig, game_id: int, client) -> Optional[dict]:
+    """Detalle del partido (`game/`); None si la API no responde."""
+    _, data = client.get_json(f"{BASE}/game/", dict(BASE_PARAMS, gameId=int(game_id)))
+    return data

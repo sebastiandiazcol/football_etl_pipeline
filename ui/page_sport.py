@@ -1,0 +1,122 @@
+# ui/page_sport.py
+"""NBA / NHL en la app: cartelera del día y vista del partido con bajas, descarga de datos y últimos partidos.
+Modelo, cuotas y dossier llegan en las fases 2 a 5."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pandas as pd
+import streamlit as st
+
+from sports import service
+from sports.config import SportConfig, load_sport
+from sports.http import ApiClient, StopRun
+from ui import components
+from ui.page_fixtures import render_fixtures
+
+PHASE_NOTE = "Modelo, cuotas y dossier llegan en las fases 2 a 5."
+INJURY_COLUMNS = {"team": "Equipo", "player": "Jugador", "status": "Estado", "reason": "Motivo",
+                  "expected_return": "Regreso estimado", "checked_at": "Consultado"}
+
+
+def _client(cfg: SportConfig) -> ApiClient:
+    return ApiClient(cfg.ui_pause_s, cfg.max_requests)
+
+
+@st.cache_data(ttl=180, show_spinner=False)
+def _cached_fixtures(sport: str, date_str: str) -> list:
+    cfg = load_sport(sport)
+    try:
+        return service.day_fixtures(cfg, date_str, _client(cfg))
+    except StopRun:
+        return []
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _cached_game(sport: str, game_id: int):
+    cfg = load_sport(sport)
+    try:
+        data = service.fetch_game(cfg, game_id, _client(cfg))
+    except StopRun:
+        data = None
+    return data, datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _match_card(cfg: SportConfig, view: dict) -> None:
+    e = components.esc
+    start = (view.get("start_local") or "")[:16].replace("T", " ")
+    home, away = view["home"], view["away"]
+    score = (f"{int(home['score'])} - {int(away['score'])}" if home.get("score") is not None and away.get("score") is not None
+             else "vs")
+    rec = lambda s: f" <span style='color:var(--ink2);font-size:0.8rem'>({e(s['record'])})</span>" if s.get("record") else ""
+    st.markdown(
+        f"<div class='match-card'><div class='meta'><span>{e(cfg.label)} · {e(view.get('game_type') or '')}</span>"
+        f"<span>{e(start)} (Colombia) · {e(view.get('venue') or 'Sede sin dato')} · {e(view.get('status_text') or '')}</span></div>"
+        f"<div class='vs'><span class='team-title'>{e(home['name'])}</span>{rec(home)}"
+        f"<span style='margin:0 18px;color:var(--home);font-weight:800'>{e(score)}</span>"
+        f"<span class='team-title'>{e(away['name'])}</span>{rec(away)}</div></div>",
+        unsafe_allow_html=True)
+
+
+def _render_match(cfg: SportConfig, m: dict) -> None:
+    if st.button("Volver a la cartelera", key="sp_back"):
+        st.session_state["sport_match"] = None
+        st.rerun()
+    game_json, fetched_at = _cached_game(cfg.key, int(m["game_id"]))
+    if not game_json:
+        st.error("No se pudo leer el partido en la API. Vuelve a intentarlo en unos minutos.")
+        return
+    view = service.match_view(cfg, game_json, fetched_at)
+    _match_card(cfg, view)
+    if view["periods"]:
+        st.dataframe(pd.DataFrame(view["periods"], columns=["Período", view["home"]["name"], view["away"]["name"]]),
+                     hide_index=True, width="stretch")
+
+    components.section("Bajas y dudas", help="Lo que informa la API, con la hora de la consulta (Colombia).")
+    if view["injuries"]:
+        st.dataframe(pd.DataFrame(view["injuries"]).rename(columns=INJURY_COLUMNS), hide_index=True, width="stretch")
+    else:
+        st.caption("La API no informa bajas ni dudas para este partido.")
+
+    components.section("Datos de los equipos", help="Descarga a la base propia del deporte los últimos partidos de cada "
+                       "equipo (todas las estadísticas de equipo y jugador, por período y jugada a jugada).")
+    c1, c2 = st.columns([2, 1.4], vertical_alignment="bottom")
+    with c1:
+        n = st.slider("Partidos por equipo", 5, 40, 20, key="sp_n")
+    with c2:
+        go = st.button("Descargar datos de ambos equipos", type="primary", width="stretch", key="sp_download")
+    if go:
+        bar = st.progress(0, text="Buscando partidos...")
+
+        def progress(i, total, text):
+            bar.progress(min(int(i / max(total, 1) * 100), 100), text=f"[{i}/{total}] {text}")
+
+        try:
+            rep = service.ensure_teams_history(cfg, [m["home_id"], m["away_id"]], n, _client(cfg), progress)
+        except StopRun as exc:
+            st.warning(f"Descarga detenida: {exc}. Lo ya bajado quedó guardado; intenta más tarde.")
+        else:
+            bar.empty()
+            msg = f"{rep.downloaded} partidos nuevos, {rep.skipped} ya estaban, {rep.failed} sin datos completos."
+            (st.warning(f"Descarga detenida: {rep.stopped}. {msg}") if rep.stopped else st.success(msg))
+    for side in ("home", "away"):
+        team = view[side]
+        st.markdown(f"**Últimos partidos de {components.esc(team['name'])}**")
+        recent = service.team_recent(cfg, int(team["id"]), int(st.session_state.get("sp_n", 20)))
+        if recent.empty:
+            st.caption("Sin datos todavía: usa «Descargar datos de ambos equipos».")
+        else:
+            st.dataframe(recent, hide_index=True, width="stretch")
+    st.info(PHASE_NOTE, icon=":material/construction:")
+
+
+def render_sport_app(cfg: SportConfig) -> None:
+    m = st.session_state.get("sport_match")
+    if m:
+        _render_match(cfg, m)
+        return
+    st.markdown(f"### {components.esc(cfg.label)}")
+    picked = render_fixtures(lambda date_str: _cached_fixtures(cfg.key, date_str))
+    if picked:
+        st.session_state["sport_match"] = picked
+        st.rerun()

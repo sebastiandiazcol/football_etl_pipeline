@@ -52,6 +52,9 @@ from ui.page_overview import render_overview  # noqa: E402
 from ui.page_parlays import render_parlays  # noqa: E402
 from ui.page_players import render_players  # noqa: E402
 from ui.page_value import render_value  # noqa: E402
+from ui.page_home import render_home  # noqa: E402
+from ui.page_sport import render_sport_app  # noqa: E402
+from sports.config import load_sport  # noqa: E402
 
 OUTLIER_LABELS = {"marcar": "Marcar", "atenuar": "Atenuar (recomendado)", "excluir": "Excluir"}
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -250,13 +253,43 @@ apply_deep_link()
 
 
 # ==============================================================================
+# DEPORTE (inicio con botones; fútbol sigue su flujo de siempre)
+# ==============================================================================
+SPORT_KEYS = ("futbol", "nba", "nhl")
+
+
+def resolve_sport():
+    """Deporte activo: un partido de fútbol elegido (o un enlace directo) manda; si no, la sesión o `?sport=`."""
+    if st.session_state.get("selected_match"):
+        st.session_state["sport"] = "futbol"
+    elif not st.session_state.get("sport") and st.query_params.get("sport") in SPORT_KEYS:
+        st.session_state["sport"] = st.query_params.get("sport")
+    return st.session_state.get("sport")
+
+
+def go_home() -> None:
+    for k in ("selected_match", "sport_match", "odds_event_id"):
+        st.session_state[k] = None
+    st.session_state["sport"] = None
+    st.session_state["analysis_confirmed"] = False
+    st.query_params.clear()
+
+
+SPORT = resolve_sport()
+
+
+# ==============================================================================
 # ENCABEZADO
 # ==============================================================================
 h1, h2 = st.columns([2.6, 1.8])  # a 1024 px el botón "Volver a la cartelera" cabe sin recortarse
 with h1:
     st.markdown("<div class='brand'><b>Football Analytics</b> · probabilidades con intervalo, atípicos marcados, contexto de equipos, dossier para IA</div>", unsafe_allow_html=True)
 with h2:
-    b1, b2 = st.columns([1.6, 1])
+    b0, b1, b2 = st.columns([1, 1.6, 1])
+    with b0:
+        if SPORT and st.button("Inicio", key="go_home", width="stretch"):
+            go_home()
+            st.rerun()
     with b1:
         if st.session_state.selected_match and st.button("Volver a la cartelera", width="stretch"):
             st.session_state.selected_match = None
@@ -269,6 +302,18 @@ with h2:
             for k in ("authenticated", "selected_match", "analysis_confirmed", "analysis_cache"):
                 st.session_state.pop(k, None)
             st.rerun()
+
+
+if not SPORT:
+    picked_sport = render_home()
+    if picked_sport:
+        st.session_state["sport"] = picked_sport
+        st.query_params["sport"] = picked_sport
+        st.rerun()
+    st.stop()
+if SPORT in ("nba", "nhl"):
+    render_sport_app(load_sport(SPORT))
+    st.stop()
 
 
 # ==============================================================================
