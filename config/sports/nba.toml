@@ -77,3 +77,19 @@ validation_share = 0.5
 [odds]
 closing_window_minutes = 15    # captura a 15 min o menos del inicio = «cierre»; si no, «última cuota guardada»
 houses = ["rsico", "betplay"]
+
+# Comparación de modelos (paso 2): método simple con contracción vs modelo construido vs liga + ventaja local.
+# Valores de k y vidas medias: sin validar; se eligen en el tramo de validación de la temporada actual.
+[compare]
+score_final = ["pts", "opp_pts"]          # ganador y mercados NBA incluyen prórroga
+score_reg = ["pts_reg", "opp_pts_reg"]
+evaluate_totals_on = "final"              # mercados NBA de total/hándicap incluyen prórroga
+distribution = "normal"
+half_life_games = [5.0, 10.0, 20.0]
+k = [0.0, 2.0, 5.0, 10.0, 20.0]           # partidos «de liga» que se suman al equipo (sin validar)
+prior_sd_margin = 14.0                    # desviación típica del margen reglamentario antes de tener residuos
+prior_sd_games = 30.0
+ot_home_prior_games = 10.0
+min_prior_games = 5
+validation_share = 0.5
+bootstrap = 2000

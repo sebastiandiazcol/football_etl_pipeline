@@ -58,3 +58,19 @@ toi = "Time On Ice"
 [odds]
 closing_window_minutes = 15
 houses = ["rsico", "betplay"]
+
+# Comparación de modelos (paso 2): método simple con contracción vs liga + ventaja local (no hay modelo construido).
+# Valores de k y vidas medias: sin validar; se eligen en el tramo de validación de la temporada actual.
+[compare]
+score_final = ["goals_final", "opp_goals_final"]   # ganador con prórroga y penaltis
+score_reg = ["goals_reg", "opp_goals_reg"]
+evaluate_totals_on = "regulation"                   # total y margen a 60 minutos: no se mezclan con prórroga
+distribution = "poisson"
+half_life_games = [5.0, 10.0, 20.0]
+k = [0.0, 2.0, 5.0, 10.0, 20.0]
+prior_sd_margin = 2.3
+prior_sd_games = 30.0
+ot_home_prior_games = 10.0
+min_prior_games = 5
+validation_share = 0.5
+bootstrap = 2000
