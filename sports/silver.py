@@ -207,9 +207,9 @@ def game_to_silver(cfg: SportConfig, session, game_json: dict, stats_by_period: 
     return game_id
 
 
-def rebuild_silver_from_bronze(cfg: SportConfig) -> int:
+def rebuild_silver_from_bronze(cfg: SportConfig, game_ids: Optional[Iterable[int]] = None) -> int:
     """Reconstruye Silver con lo guardado en Bronze (último payload de cada endpoint; las bajas, de todas las
-    consultas del partido). Devuelve cuántos partidos se cargaron."""
+    consultas del partido). `game_ids` limita a esos partidos. Devuelve cuántos partidos se cargaron."""
     from sqlalchemy.orm import Session
 
     from sports.models import RawPayload
@@ -217,8 +217,10 @@ def rebuild_silver_from_bronze(cfg: SportConfig) -> int:
 
     eng = get_engines(cfg.key)
     with Session(eng.bronze) as b:
-        rows = (b.query(RawPayload).filter(RawPayload.game_id.isnot(None), RawPayload.status_code == 200)
-                .order_by(RawPayload.fetched_at).all())
+        query = b.query(RawPayload).filter(RawPayload.game_id.isnot(None), RawPayload.status_code == 200)
+        if game_ids is not None:
+            query = query.filter(RawPayload.game_id.in_([int(g) for g in game_ids]))
+        rows = query.order_by(RawPayload.fetched_at, RawPayload.id).all()
         by_game: Dict[int, Dict[str, List[RawPayload]]] = {}
         for r in rows:
             by_game.setdefault(r.game_id, {}).setdefault(r.endpoint, []).append(r)
