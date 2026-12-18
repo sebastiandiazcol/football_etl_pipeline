@@ -26,3 +26,20 @@ q4 = 19
 [stage_types]
 "1" = "pretemporada"
 "2" = "regular"
+
+# Nombre exacto de cada estadística en la API (langId 14) -> columna de Gold. Los de tipo «hechos/intentos» van en ratio_stats.
+[stat_names]
+fg = "Tiro de campo"
+fg3 = "Triples"
+ft = "Tiros Libres"
+oreb = "Rebotes Ofensivos"
+dreb = "Rebotes Defensivos"
+reb = "Rebotes"
+ast = "Asistencias"
+stl = "Robos"
+blk = "Bloqueos"
+tov = "Pérdida de balón"
+pf = "FP"
+pts = "Puntos"
+min = "Minutos"
+plus_minus = "Plus/Minus"
