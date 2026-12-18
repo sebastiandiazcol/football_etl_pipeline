@@ -43,3 +43,15 @@ pf = "FP"
 pts = "Puntos"
 min = "Minutos"
 plus_minus = "Plus/Minus"
+
+# Modelo de equipo (Fase 2A-1). La vida media y el ridge se eligen en el backtest entre estos candidatos.
+[model]
+half_life_days = [7.0, 14.0, 21.0, 30.0, 45.0, 60.0, 1000.0]
+ridge = [1.0, 5.0, 20.0, 50.0]
+default_half_life_days = 30.0
+default_ridge = 20.0
+min_prior_games = 5
+simulations = 20000
+backtest_simulations = 4000
+seed = 20261218
+validation_share = 0.5
