@@ -99,6 +99,9 @@ def _render_match(cfg: SportConfig, m: dict) -> None:
             bar.empty()
             msg = f"{rep.downloaded} partidos nuevos, {rep.skipped} ya estaban, {rep.failed} sin datos completos."
             (st.warning(f"Descarga detenida: {rep.stopped}. {msg}") if rep.stopped else st.success(msg))
+            if rep.published is False:
+                st.warning("No se pudo guardar en la base externa: estos datos se pierden si la app se reinicia. "
+                           "Vuelve a descargar más tarde.")
     for side in ("home", "away"):
         team = view[side]
         st.markdown(f"**Últimos partidos de {components.esc(team['name'])}**")

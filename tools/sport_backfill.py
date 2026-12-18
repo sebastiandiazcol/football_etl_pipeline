@@ -71,7 +71,9 @@ def main(argv=None) -> int:
     rep = run_ingest(cfg, ids, client, progress)
     print(f"Fin: {rep.downloaded} descargados, {rep.skipped} ya estaban, {rep.failed} sin datos completos, "
           f"{client.count} peticiones, {(time.monotonic() - start) / 60:.1f} min"
-          + (f". Detenido: {rep.stopped}" if rep.stopped else ""), flush=True)
+          + (f". Detenido: {rep.stopped}" if rep.stopped else "")
+          + {None: "", True: ". Subido a la base externa", False: ". NO se pudo subir a la base externa "
+             "(relanza tools/sport_publish.py)"}[rep.published], flush=True)
     return 2 if rep.stopped else 0
 
 

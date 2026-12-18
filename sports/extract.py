@@ -3,6 +3,8 @@
 ingesta reanudable (lo ya descargado no se vuelve a pedir)."""
 from __future__ import annotations
 
+import logging
+
 import json
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
@@ -18,6 +20,9 @@ FINISHED = 4
 MAX_TEAM_PAGES = 6
 
 
+log = logging.getLogger(__name__)
+
+
 @dataclass
 class IngestReport:
     downloaded: int = 0
@@ -25,6 +30,7 @@ class IngestReport:
     failed: int = 0
     stopped: Optional[str] = None
     requests: int = 0
+    published: Optional[bool] = None   # None: sin base externa; False: no se pudo subir (queda en local)
 
 
 def _save(session, game_id, endpoint: str, url: str, params: Optional[dict], status: int, data) -> None:
@@ -173,20 +179,30 @@ def already_downloaded(bronze_session, game_id: int) -> bool:
 def run_ingest(cfg: SportConfig, game_ids: List[int], client,
                progress: Optional[Callable[[int, int, str], None]] = None) -> IngestReport:
     """Descarga los partidos que falten y pasa cada uno a Silver apenas queda en Bronze (así un corte de cualquier
-    tipo no deja partidos varados). Antes carga lo que una corrida anterior dejó en Bronze sin Silver. Al final
-    reconstruye Gold (también si se detuvo a mitad)."""
+    tipo no deja partidos varados). Antes carga lo que una corrida anterior dejó en Bronze sin Silver. Salta también
+    los partidos que ya están en la base externa. Al final reconstruye Gold (también si se detuvo a mitad) y sube a la
+    base externa los partidos tocados; si eso falla, todo queda en local y `published` es False."""
+    from sports import remote
     from sports.gold import build_gold
     from sports.silver import rebuild_silver_from_bronze, stranded_game_ids
 
     ensure_sport_schema(cfg.key)
     eng = get_engines(cfg.key)
     rep = IngestReport()
-    stranded = stranded_game_ids(cfg)
-    if stranded:
-        rebuild_silver_from_bronze(cfg, stranded)
+    touched: List[int] = list(stranded_game_ids(cfg))
+    if touched:
+        rebuild_silver_from_bronze(cfg, touched)
+    try:
+        published_ids = remote.remote_game_ids(cfg)
+    except Exception:  # noqa: BLE001 - base externa caída: se decide solo con lo local
+        log.exception("No se pudo leer la base externa")
+        published_ids = set()
     total = len(game_ids)
     try:
         for i, gid in enumerate(game_ids, 1):
+            if int(gid) in published_ids:
+                rep.skipped += 1
+                continue
             with Session(eng.bronze) as b:
                 if already_downloaded(b, gid):
                     rep.skipped += 1
@@ -200,6 +216,7 @@ def run_ingest(cfg: SportConfig, game_ids: List[int], client,
                 b.commit()
             if ok:
                 rebuild_silver_from_bronze(cfg, [gid])
+                touched.append(int(gid))
                 rep.downloaded += 1
             else:
                 rep.failed += 1
@@ -208,4 +225,12 @@ def run_ingest(cfg: SportConfig, game_ids: List[int], client,
     finally:
         build_gold(cfg)
         rep.requests = getattr(client, "count", 0)
+        if remote.remote_engine() is not None:
+            try:
+                if touched:
+                    remote.publish(cfg, touched)
+                rep.published = True
+            except Exception:  # noqa: BLE001 - Neon caído: lo local queda y se puede volver a publicar
+                log.exception("No se pudo subir %s a la base externa", cfg.key)
+                rep.published = False
     return rep

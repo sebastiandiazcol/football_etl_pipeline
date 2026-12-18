@@ -71,19 +71,14 @@ def match_view(cfg: SportConfig, game_json: dict, fetched_at: datetime) -> dict:
 
 
 def team_recent(cfg: SportConfig, team_id: int, n: int) -> pd.DataFrame:
-    """Últimos `n` partidos del equipo en Gold, listos para mostrar. Vacío si todavía no hay datos."""
-    from sqlalchemy import inspect
+    """Últimos `n` partidos del equipo en Gold (la base externa si hay, si no la local), listos para mostrar.
+    Vacío si todavía no hay datos."""
+    from sports.remote import read_team_games, team_names
 
-    from sports.storage import ensure_sport_schema, get_engines
-
-    ensure_sport_schema(cfg.key)
-    eng = get_engines(cfg.key)
-    if "team_game" not in inspect(eng.gold).get_table_names():
-        return pd.DataFrame()
-    tg = pd.read_sql("select * from team_game where team_id = ?", eng.gold, params=(int(team_id),))
+    tg = read_team_games(cfg, int(team_id))
     if tg.empty:
         return pd.DataFrame()
-    teams = pd.read_sql("select team_id, name from team", eng.silver).set_index("team_id")["name"]
+    teams = team_names(cfg)
     tg = tg.sort_values("start_utc", ascending=False).head(int(n))
     own, opp = ("pts", "opp_pts") if cfg.key == "nba" else ("goals_final", "opp_goals_final")
 
@@ -93,7 +88,7 @@ def team_recent(cfg: SportConfig, team_id: int, n: int) -> pd.DataFrame:
         return f"{int(r[own])}-{int(r[opp])} {'G' if r[own] > r[opp] else 'P'}"
 
     out = pd.DataFrame({
-        "Fecha": tg["start_local"].str[:10], "Rival": tg["opp_id"].map(teams), "Sede": tg["is_home"].map(lambda h: "Casa" if h else "Fuera"),
+        "Fecha": tg["start_local"].str[:10], "Rival": tg["opp_id"].map(teams), "Sede": tg["is_home"].map(lambda h: "Casa" if bool(h) else "Fuera"),
         "Resultado": tg.apply(result, axis=1), "Tipo": tg["game_type"],
     })
     if cfg.key == "nba":

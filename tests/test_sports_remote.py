@@ -94,3 +94,71 @@ def test_without_remote_reads_local(sport_dbs, sport_json):
     assert remote_engine() is None
     assert publish(cfg) == {}
     assert len(read_team_games(cfg, 1311)) == 1
+
+
+# ----------------------------------------------------------------------------- ingesta y app
+
+def test_ingest_skips_games_already_remote_and_publishes_new(sport_dbs, sport_json, remote_db):
+    from sports.config import load_sport
+    from sports.extract import run_ingest
+    from tests.test_sports_extract import FakeClient, _routes
+
+    nba = load_sport("nba")
+    rep = run_ingest(nba, [4812554], FakeClient(_routes(sport_json, "NBA", 4812554)))
+    assert rep.downloaded == 1 and rep.published is True
+    assert _count(remote_db, "nba_team_game") == 2
+    for t in ("bronze", "silver"):                                    # Cloud reiniciado: disco local vacío
+        with getattr(sport_dbs("nba"), t).begin() as c:
+            for table in ("raw_payload",) if t == "bronze" else ("game", "team_stat", "player_stat"):
+                c.execute(text(f"delete from {table}"))
+    client = FakeClient(lambda u, p: None)
+    rep2 = run_ingest(nba, [4812554], client)
+    assert rep2.skipped == 1 and rep2.downloaded == 0 and client.count == 0
+    assert _count(remote_db, "nba_team_game") == 2                    # nada se borró en la base externa
+
+
+def test_ingest_survives_remote_failure(sport_dbs, sport_json, remote_db, monkeypatch):
+    from sports import remote
+    from sports.config import load_sport
+    from sports.extract import run_ingest
+    from tests.test_sports_extract import FakeClient, _routes
+
+    def broken(cfg, game_ids=None):
+        raise ConnectionError("Neon no responde")
+
+    monkeypatch.setattr(remote, "publish", broken)
+    rep = run_ingest(load_sport("nba"), [4812554], FakeClient(_routes(sport_json, "NBA", 4812554)))
+    assert rep.downloaded == 1 and rep.published is False
+    assert len(pd.read_sql("select * from team_game", sport_dbs("nba").gold)) == 2
+
+
+def test_ingest_without_remote_reports_not_applicable(sport_dbs, sport_json):
+    from sports.config import load_sport
+    from sports.extract import run_ingest
+    from tests.test_sports_extract import FakeClient, _routes
+
+    rep = run_ingest(load_sport("nba"), [4812554], FakeClient(_routes(sport_json, "NBA", 4812554)))
+    assert rep.published is None
+
+
+def test_team_recent_after_cloud_restart(sport_dbs, sport_json, remote_db):
+    from sports.remote import publish
+    from sports.service import team_recent
+
+    cfg = _nba_gold(sport_dbs, sport_json)
+    publish(cfg)
+    with sport_dbs("nba").gold.begin() as c:
+        c.execute(text("drop table team_game"))
+    with sport_dbs("nba").silver.begin() as c:
+        c.execute(text("delete from team"))
+    df = team_recent(cfg, 1311, 10)
+    assert len(df) == 1 and df.iloc[0]["Resultado"] == "109-86 G" and "Clippers" in df.iloc[0]["Rival"]
+
+
+def test_publish_cli(sport_dbs, sport_json, remote_db, capsys):
+    from tools.sport_publish import main
+
+    _nba_gold(sport_dbs, sport_json)
+    assert main(["--sport", "nba"]) == 0
+    assert _count(remote_db, "nba_team_game") == 2
+    assert "team_game" in capsys.readouterr().out
