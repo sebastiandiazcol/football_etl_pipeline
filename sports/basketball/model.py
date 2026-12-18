@@ -125,8 +125,8 @@ def fit_ratings(team_game: pd.DataFrame, as_of, half_life: float, ridge: float) 
     if len(home):
         away = tg[tg["is_home"].astype(float) == 0][["game_id", "b2b"]].rename(columns={"b2b": "away_b2b"})
         g = home.merge(away, on="game_id", how="left")
-        exp = np.array([expected_points(r, h, a, hb, ab)[:2]
-                        for h, a, hb, ab in zip(g["team_id"], g["opp_id"], g["b2b"], g["away_b2b"])])
+        eh, ea, _ = expected_points_vec(r, g["team_id"], g["opp_id"], g["b2b"], g["away_b2b"])
+        exp = np.c_[eh, ea]
         res = np.c_[g["pts_reg"].to_numpy(float), g["opp_pts_reg"].to_numpy(float)] - exp
         wg = _weights(g["age_days"].to_numpy(float), half_life)
         cov = np.cov(res.T, aweights=wg) if len(g) > 2 else np.array([[150.0, 40.0], [40.0, 150.0]])
@@ -145,6 +145,19 @@ def expected_points(r: Ratings, home_id: int, away_id: int, home_b2b=None, away_
     poss = r.pace_mu + r.pace.get(h, 0.0) + r.pace.get(a, 0.0)
     eff_h = r.mu + r.off.get(h, 0.0) + r.deff.get(a, 0.0) + r.hca / 2 + r.b2b * hb + r.opp_b2b * ab
     eff_a = r.mu + r.off.get(a, 0.0) + r.deff.get(h, 0.0) - r.hca / 2 + r.b2b * ab + r.opp_b2b * hb
+    return poss * eff_h / 100, poss * eff_a / 100, poss
+
+
+def expected_points_vec(r: Ratings, home_ids, away_ids, home_b2b, away_b2b):
+    """Versión vectorizada de `expected_points` (mismas reglas)."""
+    h = np.asarray([int(x) for x in home_ids])
+    a = np.asarray([int(x) for x in away_ids])
+    hb = np.array([_flag(v) for v in home_b2b])
+    ab = np.array([_flag(v) for v in away_b2b])
+    get = lambda d, ids: np.array([d.get(int(i), 0.0) for i in ids])  # noqa: E731
+    poss = r.pace_mu + get(r.pace, h) + get(r.pace, a)
+    eff_h = r.mu + get(r.off, h) + get(r.deff, a) + r.hca / 2 + r.b2b * hb + r.opp_b2b * ab
+    eff_a = r.mu + get(r.off, a) + get(r.deff, h) - r.hca / 2 + r.b2b * ab + r.opp_b2b * hb
     return poss * eff_h / 100, poss * eff_a / 100, poss
 
 

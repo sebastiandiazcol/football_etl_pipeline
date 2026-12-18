@@ -291,3 +291,25 @@ def team_names(cfg: SportConfig) -> pd.Series:
         return pd.Series(dtype=object)
     df = pd.concat(parts).drop_duplicates("team_id", keep="last")
     return df.set_index("team_id")["name"]
+
+
+def read_all_team_games(cfg: SportConfig) -> pd.DataFrame:
+    """Todo `team_game`: base externa más Gold local (gana la local si un partido está en ambas)."""
+    from sports.storage import get_engines
+
+    parts = []
+    eng = remote_engine()
+    name = remote_table(cfg, "team_game")
+    if eng is not None and _remote_has(eng, name):
+        df = _safe_read(eng, f"SELECT * FROM {name}")
+        if df is not None:
+            parts.append(df)
+    local = get_engines(cfg.key).gold
+    if inspect(local).has_table("team_game"):
+        parts.append(pd.read_sql(text("SELECT * FROM team_game"), local))
+    parts = [p for p in parts if not p.empty]
+    if not parts:
+        return pd.DataFrame()
+    df = pd.concat(parts, ignore_index=True).drop_duplicates(["game_id", "team_id"], keep="last")
+    df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
+    return df.reset_index(drop=True)

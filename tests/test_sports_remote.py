@@ -251,3 +251,13 @@ def test_remote_read_failure_falls_back_to_local(sport_dbs, sport_json, remote_d
 
     monkeypatch.setattr(remote.pd, "read_sql", flaky)
     assert len(read_team_games(cfg, 1311)) == 1
+
+
+def test_read_all_team_games_merges_remote_and_local(sport_dbs, sport_json, remote_db):
+    from sports.remote import publish, read_all_team_games
+
+    cfg = _nba_gold(sport_dbs, sport_json)
+    publish(cfg)
+    with sport_dbs("nba").gold.begin() as c:
+        c.execute(text("drop table team_game"))
+    assert len(read_all_team_games(cfg)) == 2
