@@ -99,14 +99,17 @@ STATUS_GROUP_LIVE = 3
 STATUS_GROUP_FINISHED = 4
 
 
-def parse_fixtures(data: Optional[dict]) -> List[dict]:
-    """Cartelera del día a partir del JSON de `games/`. La categoría se decide por `statusGroup`, no por texto."""
+def parse_fixtures(data: Optional[dict], sport_id: int = 1, competition_ids: Optional[Set[int]] = None) -> List[dict]:
+    """Cartelera del día a partir del JSON de `games/`. La categoría se decide por `statusGroup`, no por texto.
+    `sport_id` 1 = fútbol (por defecto); `competition_ids` limita a esas competiciones."""
     data = data or {}
     competitions = {c.get("id"): c.get("name") for c in data.get("competitions", []) or []}
     popularity = {c.get("id"): c.get("popularityRank") or 0 for c in data.get("competitions", []) or []}
     games: List[dict] = []
     for g in data.get("games", []) or []:
-        if g.get("sportId") != 1:
+        if g.get("sportId") != sport_id:
+            continue
+        if competition_ids is not None and g.get("competitionId") not in competition_ids:
             continue
         home, away = g.get("homeCompetitor") or {}, g.get("awayCompetitor") or {}
         if not home.get("id") or not away.get("id"):
