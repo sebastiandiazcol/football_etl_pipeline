@@ -30,7 +30,7 @@ def synthetic(days=80, seed=1, noise=8.0, b2b_effect=0.0):
                 rows.append(dict(game_id=gid, team_id=team, opp_id=opp, is_home=home, start_utc=when, in_model=1,
                                  pts_reg=me, opp_pts_reg=them, pts=me + (1 if me == them and home else 0),
                                  opp_pts=them + (1 if me == them and not home else 0), went_ot=int(me == them),
-                                 poss=poss, opp_poss=poss, minutes=48.0, b2b=b2b))
+                                 poss=poss, opp_poss=poss, minutes=240.0, b2b=b2b))
             gid += 1
     return pd.DataFrame(rows)
 
@@ -113,3 +113,25 @@ def test_residual_covariance_is_positive_definite():
     r = fit_ratings(synthetic(days=60), as_of=datetime(2027, 6, 1), half_life=30.0, ridge=5.0)
     assert np.all(np.linalg.eigvalsh(r.cov) > 0)
     assert 30 < r.cov[0, 0] < 200
+
+
+def test_possessions_use_team_minutes_like_gold():
+    """Gold guarda minutos de equipo (5 × 48 = 240): el ritmo queda en posesiones reales (~98)."""
+    from sports.basketball.model import fit_ratings
+
+    tg = synthetic(days=40)
+    r = fit_ratings(tg, as_of=datetime(2027, 6, 1), half_life=1000.0, ridge=5.0)
+    assert 90 < r.pace_mu < 110 and 100 < r.mu < 125
+    ot = tg.copy()
+    ot.loc[ot.index[:2], "minutes"] = 265.0                    # un partido con una prórroga
+    r2 = fit_ratings(ot, as_of=datetime(2027, 6, 1), half_life=1000.0, ridge=5.0)
+    assert 90 < r2.pace_mu < 110
+
+
+def test_dispersion_stays_sane_with_few_games():
+    """Con pocos partidos de liga la corrección por grados de libertad no explota."""
+    from sports.basketball.model import fit_ratings
+
+    tg = synthetic(days=4)                                     # 20 partidos, 10 equipos
+    r = fit_ratings(tg, as_of=datetime(2027, 6, 1), half_life=14.0, ridge=5.0)
+    assert r.cov[0, 0] < 400 and r.cov[1, 1] < 400

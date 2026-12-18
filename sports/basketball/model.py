@@ -8,8 +8,9 @@ Ajuste (solo partidos que empezaron antes de `as_of`, con `in_model`):
 - Regresión ridge ponderada: peso 0,5^(días de antigüedad / vida media); el ridge contrae ataque, defensa y ritmo de
   cada equipo hacia la media de liga (sin temporada previa descargada, la media de liga es el único ancla). Ventaja
   local y back-to-back se estiman desde los datos (penalización mínima).
-- Dispersión: covarianza 2×2 de los residuos de los marcadores de tiempo reglamentario (local, visitante) frente a lo
-  esperado antes del partido, ponderada igual, corregida por grados de libertad.
+- Dispersión: covarianza 2×2 de los residuos (dentro de la muestra) de los marcadores de tiempo reglamentario, con la
+  misma ponderación, corregida por grados de libertad efectivos (traza del ridge, n de Kish; tope ×1,5) y mezclada con
+  una dispersión NBA típica que pesa como 30 partidos, para que pocos datos no den intervalos absurdos.
 
 Simulación: marcadores reglamentarios normales correlacionados, redondeados; empate → prórrogas de 5 minutos (media y
 varianza escaladas por 5/48) hasta desempatar. Ganador, hándicap y totales incluyen la prórroga, como en las casas.
@@ -24,8 +25,12 @@ import numpy as np
 import pandas as pd
 
 REG_MINUTES = 48.0
+ON_COURT = 5           # Gold guarda minutos de equipo: 5 jugadores × minutos de partido (240 sin prórroga)
 FIXED_PENALTY = 1e-3   # ventaja local y back-to-back: casi sin contracción
 MAX_OT = 8
+PRIOR_COV = np.array([[150.0, 40.0], [40.0, 150.0]])   # dispersión típica NBA (puntos reglamentarios) si hay pocos datos
+PRIOR_GAMES = 30.0     # peso, en partidos, de esa dispersión a priori
+MAX_DOF_FACTOR = 1.5
 
 
 @dataclass
@@ -64,8 +69,8 @@ def training_frame(team_game: pd.DataFrame, as_of) -> pd.DataFrame:
     tg = tg[keep].copy()
     opp_b2b = tg[["game_id", "team_id", "b2b"]].rename(columns={"team_id": "opp_id", "b2b": "opp_b2b"})
     tg = tg.merge(opp_b2b, on=["game_id", "opp_id"], how="left")
-    full = tg["minutes"].astype(float).where(tg["minutes"].notna() & (tg["minutes"] > 0), REG_MINUTES)
-    tg["poss_reg"] = (tg["poss"].astype(float) + tg["opp_poss"].astype(float)) / 2 * REG_MINUTES / full
+    game_minutes = (tg["minutes"].astype(float) / ON_COURT).where(tg["minutes"].notna() & (tg["minutes"] > 0), REG_MINUTES)
+    tg["poss_reg"] = (tg["poss"].astype(float) + tg["opp_poss"].astype(float)) / 2 * REG_MINUTES / game_minutes
     tg["eff"] = 100 * tg["pts_reg"].astype(float) / tg["poss_reg"]
     tg["age_days"] = (as_of - tg["start_utc"]).dt.total_seconds() / 86400
     return tg.reset_index(drop=True)
@@ -88,7 +93,7 @@ def fit_ratings(team_game: pd.DataFrame, as_of, half_life: float, ridge: float) 
     k = len(teams)
     if tg.empty:
         return Ratings(mu=112.0, pace_mu=99.0, hca=0.0, b2b=0.0, opp_b2b=0.0, off={}, deff={}, pace={},
-                       cov=np.array([[150.0, 40.0], [40.0, 150.0]]), n_games=0, as_of=pd.Timestamp(as_of))
+                       cov=PRIOR_COV.copy(), n_games=0, as_of=pd.Timestamp(as_of))
     w = _weights(tg["age_days"].to_numpy(float), half_life)
 
     # eficiencia: [ataque k | defensa k | local | b2b | b2b rival]
@@ -104,6 +109,10 @@ def fit_ratings(team_game: pd.DataFrame, as_of, half_life: float, ridge: float) 
     mu = float(np.average(y, weights=w))
     pen = np.r_[np.full(2 * k, float(ridge)), np.full(3, FIXED_PENALTY)]
     beta = _solve(X, y - mu, w, pen)
+    # parámetros efectivos (traza de la matriz sombrero del ridge) y filas efectivas (Kish)
+    A_inv = np.linalg.inv(X.T @ (X * w[:, None]) + np.diag(pen))
+    p_eff = float(np.einsum("ij,jk,ik->", X * w[:, None], A_inv, X)) + 1.0
+    n_eff = float(w.sum() ** 2 / (w ** 2).sum())
 
     # ritmo: una fila por partido (la del local)
     home = tg[tg["is_home"].astype(float) == 1].reset_index(drop=True)
@@ -129,9 +138,11 @@ def fit_ratings(team_game: pd.DataFrame, as_of, half_life: float, ridge: float) 
         exp = np.c_[eh, ea]
         res = np.c_[g["pts_reg"].to_numpy(float), g["opp_pts_reg"].to_numpy(float)] - exp
         wg = _weights(g["age_days"].to_numpy(float), half_life)
-        cov = np.cov(res.T, aweights=wg) if len(g) > 2 else np.array([[150.0, 40.0], [40.0, 150.0]])
-        dof = len(g) / max(len(g) - (3 * k + 3) / 2, 1.0)
-        cov = cov * dof + np.eye(2) * 1e-6
+        cov = np.cov(res.T, aweights=wg) if len(g) > 2 else PRIOR_COV.copy()
+        dof = n_eff / (n_eff - p_eff) if n_eff > p_eff else MAX_DOF_FACTOR
+        cov = cov * min(max(dof, 1.0), MAX_DOF_FACTOR)
+        games_eff = n_eff / 2
+        cov = (games_eff * cov + PRIOR_GAMES * PRIOR_COV) / (games_eff + PRIOR_GAMES) + np.eye(2) * 1e-6
         if not np.all(np.linalg.eigvalsh(cov) > 0):
             cov = np.diag(np.diag(cov)) + np.eye(2) * 1e-3
         r.cov = cov

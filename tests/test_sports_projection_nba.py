@@ -51,3 +51,15 @@ def test_project_game_without_enough_data(monkeypatch):
     tg = synthetic(days=2)
     _with(monkeypatch, tg)
     assert project_game(load_sport("nba"), 10, 1, datetime(2027, 1, 1))["status"] == "pocos_datos"
+
+
+def test_project_game_needs_league_wide_data(monkeypatch):
+    """Solo los partidos de los dos equipos (caso típico en la nube) no alcanzan para proyectar."""
+    from sports.config import load_sport
+    from sports.service import project_game
+
+    tg = synthetic(days=40)
+    games = tg[tg["team_id"].isin([1, 10])]["game_id"].unique()[:12]
+    _with(monkeypatch, tg[tg["game_id"].isin(games)])
+    p = project_game(load_sport("nba"), 10, 1, tg["start_utc"].max() + timedelta(days=1))
+    assert p["status"] == "pocos_datos"

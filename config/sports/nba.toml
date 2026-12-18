@@ -51,6 +51,7 @@ ridge = [1.0, 5.0, 20.0, 50.0]
 default_half_life_days = 14.0   # elegido en el backtest del 2026-12-18
 default_ridge = 5.0             # elegido en el backtest del 2026-12-18
 min_prior_games = 5
+min_league_games = 150   # sin esto (p. ej. solo los partidos de los dos equipos) no se proyecta
 simulations = 20000
 backtest_simulations = 4000
 seed = 20261218

@@ -56,7 +56,7 @@ def _render_projection(cfg: SportConfig, view: dict) -> None:
     if cfg.key != "nba" or view.get("status_group") != 2 or not view.get("start_local"):
         return
     home, away = view["home"], view["away"]
-    components.section("Proyección del modelo", help="Modelo de equipo de la temporada actual: posesiones × eficiencia, "
+    components.section("Proyección del modelo · EN PRUEBA", help="Modelo de equipo de la temporada actual: posesiones × eficiencia, "
                        "ajustado por rival, ventaja local y back-to-back, con 20.000 simulaciones (incluye prórroga).")
     try:
         p = _cached_projection(cfg.key, int(home["id"]), int(away["id"]), view["start_local"])
@@ -65,6 +65,10 @@ def _render_projection(cfg: SportConfig, view: dict) -> None:
         return
     if p.get("status") == "sin_datos":
         st.info("Sin datos para proyectar todavía: usa «Descargar datos de ambos equipos».", icon=":material/insights:")
+        return
+    if p.get("status") == "pocos_datos" and p.get("league_games") is not None:
+        st.info(f"Hay pocos partidos de la liga cargados ({p['league_games']}; el modelo pide {p['min_league_games']}). "
+                "Hace falta la temporada descargada en la base, no solo los dos equipos.", icon=":material/insights:")
         return
     if p.get("status") == "pocos_datos":
         st.info(f"Hay pocos partidos de estos equipos (el modelo pide {p.get('min_prior')} de cada uno; hay "
@@ -86,8 +90,9 @@ def _render_projection(cfg: SportConfig, view: dict) -> None:
                 f"{components.esc(an)} · total {p['exp_total']:.1f} · prórroga {p['p_overtime']:.0%}")
     st.dataframe(pd.DataFrame(rows, columns=["Mercado", "Línea", "Probabilidad"]), hide_index=True, width="stretch")
     b2b = [n for n, f in ((hn, p.get("home_b2b")), (an, p.get("away_b2b"))) if f]
+    sims = f"{p['simulations']:,}".replace(",", ".")
     st.caption("EN PRUEBA: sin cuotas históricas todavía no se ha medido contra el mercado · sin ajuste por bajas · "
-               f"{p['simulations']:,} simulaciones · vida media {p['half_life']:g} días · "
+               f"{sims} simulaciones · vida media {p['half_life']:g} días · "
                f"{p['n_games']} partidos de entrenamiento"
                + (f" · back-to-back: {', '.join(b2b)}" if b2b else "")
                + ". Las líneas son las del propio modelo; compáralas con las de tu casa de apuestas.")
@@ -152,6 +157,7 @@ def _render_match(cfg: SportConfig, m: dict) -> None:
             bar.empty()
             msg = f"{rep.downloaded} partidos nuevos, {rep.skipped} ya estaban, {rep.failed} sin datos completos."
             (st.warning(f"Descarga detenida: {rep.stopped}. {msg}") if rep.stopped else st.success(msg))
+            _cached_projection.clear()        # la proyección debe ver lo recién descargado
             if rep.published is False:
                 st.warning("No se pudo guardar en la base externa: estos datos se pierden si la app se reinicia. "
                            "Vuelve a descargar más tarde.")

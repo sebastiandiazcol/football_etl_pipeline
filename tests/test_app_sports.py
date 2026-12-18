@@ -119,6 +119,8 @@ def test_match_view_shows_projection_en_prueba(fresh_dbs, sport_dbs, monkeypatch
     assert not at.exception, [e.value for e in at.exception]
     text = " ".join(m.value for m in at.markdown) + " ".join(c.value for c in at.caption)
     assert "EN PRUEBA" in text and "sin ajuste por bajas" in text
+    captions = " ".join(c.value for c in at.caption)
+    assert "{" not in captions and "20.000 simulaciones" in captions and "14 días" in captions
     tables = " ".join(df.value.to_string() for df in at.dataframe)
     assert "71.0 %" in tables and "-6.5" in tables and "225.5" in tables
 

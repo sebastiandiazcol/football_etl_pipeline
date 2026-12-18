@@ -152,6 +152,10 @@ def project_game(cfg: SportConfig, home_id: int, away_id: int, start_utc) -> dic
     r = fit_ratings(tg, as_of, hl, ridge)
     h, a = int(home_id), int(away_id)
     need = int(mc["min_prior_games"])
+    if r.n_games < int(mc.get("min_league_games", 0)):
+        return {"status": "pocos_datos", "min_prior": need, "n_home": r.games_by_team.get(h, 0),
+                "n_away": r.games_by_team.get(a, 0), "league_games": r.n_games,
+                "min_league_games": int(mc.get("min_league_games", 0))}
     if r.games_by_team.get(h, 0) < need or r.games_by_team.get(a, 0) < need:
         return {"status": "pocos_datos", "min_prior": need, "n_home": r.games_by_team.get(h, 0),
                 "n_away": r.games_by_team.get(a, 0)}
