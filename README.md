@@ -31,6 +31,37 @@ Modo claro y oscuro: tiles y tarjetas siguen el tema activo al instante; los gr�
 análisis, así que tras cambiar el tema en el menú de Streamlit conviene tocar cualquier control para que se
 redibujen con los colores correctos.
 
+## Baloncesto (NBA) y hockey (NHL)
+
+La app abre con tres botones: **Fútbol**, **Baloncesto** y **Hockey**. Fútbol sigue igual. En NBA y NHL se ve la
+cartelera del día y, al elegir un partido, la tarjeta, las bajas y dudas con la hora de consulta, un botón para
+descargar los últimos partidos de los dos equipos y sus últimos resultados. Modelo, cuotas y dossier llegan en las
+fases 2 a 5 (ver `docs/superpowers/specs/2026-12-18-multideporte-nba-nhl-design.md`).
+
+Datos en bases propias por deporte: `data/nba/` y `data/nhl/` (`bronze.db`, `silver.db`, `gold.db`).
+
+| Capa | Contenido |
+|---|---|
+| Bronze `raw_payload` | JSON crudo de cada respuesta: partido, estadísticas del partido y de cada cuarto (NBA), jugada a jugada, listados |
+| Silver | `game` (fecha con zona, temporada, tipo, sede, prórroga y penales), `game_period`, `team_stat` y `player_stat` en formato largo (toda estadística entra), `availability` (bajas y dudas con hora de consulta, se acumulan), `pbp_event`, `shot_chart`, `game_event`, `team`, `player`, `alias` |
+| Gold NBA | `team_game` (posesiones, ritmo, ratings, cuatro factores, puntos por cuarto, descanso, back-to-back, 3 en 4 noches) y `player_game` (minutos, tiro, rebotes, asistencias, +/-, uso) |
+| Gold NHL | `team_game` (60 minutos y final, períodos, superioridad e inferioridad, intentos, faceoffs, porteros, tiempo con portero retirado, descanso) y `player_game` (jugadores y porteros) |
+
+La pretemporada y las etapas sin mapear se guardan con `in_model = 0`; los playoffs llevan `is_playoffs`. Un dato
+que la API no trae queda vacío, nunca en 0. Todos los parámetros están en `config/sports/nba.toml` y `nhl.toml`.
+
+Descarga por consola (pausada, se detiene ante 403/429 y se puede relanzar sin repetir lo ya bajado):
+
+```bash
+python tools/sport_backfill.py --sport nba                    # temporada actual y anterior
+python tools/sport_backfill.py --sport nhl --seasons 1
+python tools/sport_backfill.py --sport nba --team 1311 --last 20
+python tools/sport_backfill.py --sport nba --dry-run          # solo lista los partidos
+```
+
+Lo que la API no trae (Fase 0): quintetos NBA, árbitros, xG NHL, líneas NHL, portero titular antes del partido,
+portería vacía como dato y cuotas históricas.
+
 ## Cómo se usa
 
 1. **Cartelera**: elige fecha, filtra por estado o torneo y haz clic en un partido.
