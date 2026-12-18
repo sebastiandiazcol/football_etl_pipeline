@@ -205,3 +205,13 @@ def test_match_view_exports_dossier_saves_odds_and_predictions(fresh_dbs, sport_
     assert len(read_log(cfg)) > 0
     captions = " ".join(c.value for c in at.caption)
     assert "KB" in captions and "de 200" in captions
+
+
+def test_nba_nhl_marked_en_prueba(fresh_dbs, sport_dbs, monkeypatch):
+    _patch(monkeypatch)
+    at = _app()
+    at.run()
+    at.button(key="home_nhl").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    warn = " ".join(w.value for w in at.warning)
+    assert "EN PRUEBA" in warn and "modelo sin ventaja demostrada" in warn

@@ -116,11 +116,9 @@ def test_overtime_and_regulation_markets_never_mixed(sport_json):
 def test_size_prompt_and_files(sport_json):
     for sport, (_, d) in (("nhl", _nhl(sport_json)), ("nba", _nba(sport_json))):
         assert len(d["md"].encode("utf-8")) <= 60000
-        add = ("Confirma el portero titular de ambos equipos y las líneas. Si un portero no está confirmado, el veredicto "
-               "es ESPERAR ALINEACIÓN." if sport == "nhl" else
-               "Revisa el reporte oficial de lesiones, titulares, restricción de minutos y descanso. Si una estrella está "
-               "en duda, espera.")
-        assert add in d["md"].replace("\n> ", " ").replace("\n", " ")
+        add = ("NHL: portero titular de ambos equipos. Sin confirmar, el veredicto es" if sport == "nhl" else
+               "NBA: reporte oficial de lesiones y restricciones de minutos. Si una")
+        assert add in d["md"]
         assert d["filenames"]["json"] == "datos_completos.json" and d["filenames"]["md"].endswith(".md")
         assert "Doubtful" in d["md"] and "no cuenta como ausencia" in d["md"]
 
@@ -190,3 +188,78 @@ def test_player_rate_shrinks_toward_position_and_goalie_untouched():
     plist = {p["player_id"]: p for p in players(cfg, pg, tg, 10, "Local")}
     assert plist[1001]["stats"]["goals"]["proj"] > 0                  # contraído hacia su posición, no 0
     assert plist[1002]["stats"]["sog"]["season"] is None and "portero" in plist[1002]["mark"]
+
+
+def test_zero_deduced_only_when_team_total_matches():
+    from sports.config import load_sport
+    from sports.dossier import fill_omitted_zeros
+
+    cfg = load_sport("nhl")
+    pg = pd.DataFrame([
+        dict(game_id=1, team_id=5, player_id=1, toi_s=900.0, is_goalie=0, sog=3.0, goals=0.0, assists=0.0, points=None),
+        dict(game_id=1, team_id=5, player_id=2, toi_s=800.0, is_goalie=0, sog=None, goals=1.0, assists=0.0, points=1.0),
+        dict(game_id=2, team_id=5, player_id=1, toi_s=900.0, is_goalie=0, sog=2.0, goals=0.0, assists=1.0, points=1.0),
+        dict(game_id=2, team_id=5, player_id=2, toi_s=800.0, is_goalie=0, sog=None, goals=0.0, assists=0.0, points=None),
+        dict(game_id=2, team_id=5, player_id=9, toi_s=3600.0, is_goalie=1, sog=None, goals=0.0, assists=0.0, points=None),
+    ])
+    tg = pd.DataFrame([dict(game_id=1, team_id=5, sog=3.0), dict(game_id=2, team_id=5, sog=4.0)])   # partido 2 no cuadra
+    out = fill_omitted_zeros(cfg, pg, tg).set_index(["game_id", "player_id"])
+    assert out.loc[(1, 2), "sog"] == 0.0 and bool(out.loc[(1, 2), "sog_deduced"])
+    assert pd.isna(out.loc[(2, 2), "sog"]) and not bool(out.loc[(2, 2), "sog_deduced"])          # «sin dato»
+    assert pd.isna(out.loc[(2, 9), "sog"])                                                         # portero
+    assert out.loc[(1, 1), "points"] == 0.0 and bool(out.loc[(1, 1), "points_deduced"])
+
+
+def test_deduced_zeros_are_marked_in_markdown(sport_json):
+    tg, d = _nhl(sport_json)
+    assert "0 deducido" in d["md"] or all(
+        not (p["stats"].get("sog") or {}).get("deduced") for p in d["json"]["players"])
+
+
+USER_PROMPT_START = "Actúa como analista de apuestas deportivas, escéptico y prudente. Apuesto poco\ny por diversión."
+USER_PROMPT_END = "Cuotas y estadísticas: solo las de este documento. No inventes datos ni\nfuentes. Di cuándo algo es " \
+                  "diversión y no valor. No propongas montos."
+
+
+def test_new_prompt_first_and_verbatim(sport_json):
+    from sports.dossier import PROMPT
+
+    assert PROMPT.startswith(USER_PROMPT_START) and PROMPT.endswith(USER_PROMPT_END)
+    assert "ESPERAR ALINEACIÓN" in PROMPT and "PARA COMBINAR" not in PROMPT
+    for _, d in (_nhl(sport_json), _nba(sport_json)):
+        md = d["md"]
+        assert md.startswith("## PROMPT PARA LA IA") and PROMPT in md
+
+
+def test_nhl_selections_never_con_valor_and_goal_hidden(sport_json):
+    _, d = _nhl(sport_json)
+    j = d["json"]
+    assert j["selections"] and all(s["column"] != "CON VALOR" for s in j["selections"])
+    assert all("modelo sin ventaja demostrada" in s["failed_value"] for s in j["selections"] if s["failed_value"])
+    assert all(p["family"] != "player_goal" for p in j["props"])
+    assert "modelo sin ventaja demostrada" in d["md"]
+
+
+def test_selection_rows_show_failed_filter(sport_json):
+    _, d = _nba(sport_json)
+    sel = d["json"]["selections"]
+    assert {"mix", "value", "cost", "obs_total", "obs_venue", "value_simple", "column", "failed_value",
+            "failed_fun"} <= set(sel[0])
+    assert "## Selecciones que PASAN" in d["md"] and "Fallan un solo filtro" in d["md"]
+
+
+def test_calibration_test_half_with_bins(sport_json):
+    for _, d in (_nhl(sport_json), _nba(sport_json)):
+        cal = d["json"]["calibration"]
+        assert cal["split"] == "segunda mitad" and cal["n"] == sum(b["n"] for b in cal["bins"])
+        assert {"tramo", "n", "esperado", "observado"} <= set(cal["bins"][0])
+        assert "| Tramo | n | Esperado | Observado |" in d["md"]
+    assert "empates a 60 min" in _nhl(sport_json)[1]["md"]
+
+
+def test_model_version_in_meta(sport_json):
+    from sports.config import load_sport
+
+    _, d = _nhl(sport_json)
+    assert d["json"]["meta"]["model_version"] == load_sport("nhl").raw["dossier"]["model_version"]
+    assert d["json"]["projection"]["tie_ratio"] is not None

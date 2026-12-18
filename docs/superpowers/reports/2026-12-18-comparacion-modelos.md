@@ -6,50 +6,6 @@ elección. Regla aprobada: se queda el mejor; si empatan (intervalo del 95 % de 
 el método simple. Sin cuotas históricas: la prueba contra la casa (B) empieza con las cuotas guardadas desde hoy.
 
 
-## Hockey · NHL
-
-Partidos de temporada regular de la temporada actual: 558. Con predicción de todos los candidatos: 473. Prueba (desde 15/11/2026): n = 237.
-
-Método simple elegido en validación: vida media 20 partidos, k = 10 (k sin validar fuera de esta muestra).
-
-| Vida media (partidos) | k | Log loss validación | n |
-|---|---|---|---|
-| 20 | 10 | 0.6691 | 236 |
-| 10 | 10 | 0.6693 | 236 |
-| 20 | 20 | 0.6694 | 236 |
-| 10 | 20 | 0.6698 | 236 |
-| 5 | 10 | 0.6709 | 236 |
-| 5 | 20 | 0.6718 | 236 |
-| 10 | 5 | 0.6754 | 236 |
-| 20 | 5 | 0.6756 | 236 |
-| 5 | 5 | 0.6768 | 236 |
-| 10 | 2 | 0.6895 | 236 |
-| 20 | 2 | 0.6898 | 236 |
-| 5 | 2 | 0.6915 | 236 |
-| 10 | 0 | 0.7146 | 236 |
-| 20 | 0 | 0.7149 | 236 |
-| 5 | 0 | 0.7188 | 236 |
-
-### Ganador (con prórroga y penaltis) · n = 237
-
-| | Brier | Log loss | Favoritos ≥70 %: n · prob. media · acierto (IC 95 %) |
-|---|---|---|---|
-| Liga + ventaja local | 0.2512 | 0.6955 | 0 |
-| Método simple | 0.2484 | 0.6915 | 26 · 74.4% · 61.5% (42%–81%) |
-
-### Total y margen (60 minutos, sin prórroga ni penaltis) · error absoluto medio en goles · n = 237
-
-| | Total | Margen (local − visitante) |
-|---|---|---|
-| Liga + ventaja local | 1.97 | 2.02 |
-| Método simple | 2.00 | 2.04 |
-
-### Decisión (se queda el simple salvo mejora con IC 95 % por debajo de 0)
-
-- **Ganador (log loss):** se queda **Método simple**. Liga + ventaja local − simple: +0.0040 (IC 95 % [-0.0291, +0.0356]).
-- **Total (error absoluto):** se queda **Método simple**. Liga + ventaja local − simple: -0.0366 (IC 95 % [-0.0990, +0.0266]).
-- **Margen (error absoluto):** se queda **Método simple**. Liga + ventaja local − simple: -0.0172 (IC 95 % [-0.1198, +0.0800]).
-
 ## Baloncesto · NBA
 
 Partidos de temporada regular de la temporada actual: 398. Con predicción de todos los candidatos: 320. Prueba (desde 22/11/2026): n = 161.
@@ -98,12 +54,43 @@ Modelo construido elegido en validación: vida media 7 días, ridge 5.
 - **Total (error absoluto):** se queda **Método simple**. Liga + ventaja local − simple: -0.2408 (IC 95 % [-1.2094, +0.7270]); Modelo construido (2A-1) − simple: -0.3126 (IC 95 % [-0.8122, +0.1870]).
 - **Margen (error absoluto):** se queda **Método simple**. Liga + ventaja local − simple: +0.6540 (IC 95 % [-0.2537, +1.5694]); Modelo construido (2A-1) − simple: +0.3273 (IC 95 % [-0.2336, +0.8523]).
 
-## Notas
+## Hockey · NHL
 
-- NBA: con la vida media de la elección anterior (14 días, ridge 5) el modelo construido da log loss 0.6583 en la
-  misma prueba: tampoco supera al método simple (0.6511). El modelo construido sigue en la app como «EN PRUEBA»
-  hasta que apruebes reemplazarlo.
-- NHL: los favoritos del método simple con 70 % o más (26 partidos) ganaron 61.5 % (IC 95 % 42–81 %): con esta
-  muestra no se puede decir que esas probabilidades altas estén bien calibradas. Se muestran con su n.
-- NHL: goles con Poisson por equipo; la binomial negativa no se probó (dispersión de goles NHL cercana a Poisson).
-- Los k elegidos (NHL 10, NBA 5) salen de esta temporada; quedan marcados «sin validar» fuera de esta muestra.
+Partidos de temporada regular de la temporada actual: 558. Con predicción de todos los candidatos: 473. Prueba (desde 15/11/2026): n = 237.
+
+Método simple elegido en validación: vida media 20 partidos, k = 10 (k sin validar fuera de esta muestra).
+
+| Vida media (partidos) | k | Log loss validación | n |
+|---|---|---|---|
+| 20 | 10 | 0.6661 | 236 |
+| 10 | 10 | 0.6662 | 236 |
+| 20 | 20 | 0.6670 | 236 |
+| 10 | 20 | 0.6674 | 236 |
+| 5 | 10 | 0.6678 | 236 |
+| 5 | 20 | 0.6694 | 236 |
+| 10 | 5 | 0.6713 | 236 |
+| 20 | 5 | 0.6715 | 236 |
+| 20 | 40 | 0.6723 | 236 |
+| 5 | 5 | 0.6726 | 236 |
+| 10 | 40 | 0.6728 | 236 |
+| 5 | 40 | 0.6748 | 236 |
+
+### Ganador (con prórroga y penaltis) · n = 237
+
+| | Brier | Log loss | Favoritos ≥70 %: n · prob. media · acierto (IC 95 %) |
+|---|---|---|---|
+| Liga + ventaja local | 0.2512 | 0.6955 | 0 |
+| Método simple | 0.2474 | 0.6892 | 28 · 73.9% · 60.7% (43%–79%) |
+
+### Total y margen (60 minutos, sin prórroga ni penaltis) · error absoluto medio en goles · n = 237
+
+| | Total | Margen (local − visitante) |
+|---|---|---|
+| Liga + ventaja local | 1.97 | 2.02 |
+| Método simple | 2.00 | 2.04 |
+
+### Decisión (se queda el simple salvo mejora con IC 95 % por debajo de 0)
+
+- **Ganador (log loss):** se queda **Método simple**. Liga + ventaja local − simple: +0.0063 (IC 95 % [-0.0257, +0.0373]).
+- **Total (error absoluto):** se queda **Método simple**. Liga + ventaja local − simple: -0.0336 (IC 95 % [-0.1004, +0.0350]).
+- **Margen (error absoluto):** se queda **Método simple**. Liga + ventaja local − simple: -0.0144 (IC 95 % [-0.1187, +0.0851]).

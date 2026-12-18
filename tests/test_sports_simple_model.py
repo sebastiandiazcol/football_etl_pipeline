@@ -61,3 +61,20 @@ def test_interval_width_matches_standard_error_of_margin():
     d = p.mu_h - p.mu_a
     widest = market_prob(p, "moneyline", "game", "home", None, p.mu_h + 1.645 * se_d / 2, p.mu_a - 1.645 * se_d / 2)
     assert hi == pytest.approx(widest, abs=1e-9) and lo < market_prob(p, "moneyline", "game", "home", None) < hi
+
+
+def test_projection_applies_tie_correction_and_rest():
+    from sports.config import load_sport
+    from sports.simple_model import market_prob, project
+    from tests.test_sports_compare import _nhl_with_ties
+
+    cfg = load_sport("nhl")
+    tg = _nhl_with_ties(days=80)
+    when = pd.Timestamp(tg.start_utc.max()) + pd.Timedelta(days=1)
+    base = project(cfg, tg, 10, 1, when, 20.0, 20.0, features=())
+    adj = project(cfg, tg, 10, 1, when, 20.0, 20.0, features=("tie",))
+    assert adj.tie_ratio > 1.1
+    assert market_prob(adj, "match_3way", "regulation", "draw", None) > market_prob(base, "match_3way", "regulation", "draw", None)
+    tired = project(cfg, tg, 10, 1, when, 20.0, 20.0, features=("tie", "b2b"), b2b_h=True, b2b_a=False)
+    rested = project(cfg, tg, 10, 1, when, 20.0, 20.0, features=("tie", "b2b"), b2b_h=False, b2b_a=False)
+    assert tired.mu_h != rested.mu_h and rested.b2b_h is False

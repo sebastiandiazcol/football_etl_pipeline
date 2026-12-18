@@ -87,6 +87,7 @@ evaluate_totals_on = "final"              # mercados NBA de total/hándicap incl
 distribution = "normal"
 half_life_games = [5.0, 10.0, 20.0]
 k = [0.0, 2.0, 5.0, 10.0, 20.0]           # partidos «de liga» que se suman al equipo (sin validar)
+features = []
 prior_sd_margin = 14.0                    # desviación típica del margen reglamentario antes de tener residuos
 prior_sd_games = 30.0
 ot_home_prior_games = 10.0
@@ -96,9 +97,13 @@ bootstrap = 2000
 
 # Dossier (paso 3). Método simple elegido en el paso 2 (comparación del 2026-12-18).
 [dossier]
+model_version = "nba-simple-v2"       # se guarda en cada predicción; la prueba B cuenta 200 partidos por versión
+features = []             # hockey: "tie" corrección de empate a 60 min, "b2b" descanso (elegidos en la 1.ª mitad)
+hidden_props = ["player_goal"]
+starter_from = "started"          # titular: "started" (3 de los últimos 5) o "minutes" (minutos esperados ≥ player_min_minutes) # «anotará»: oculto hasta que apruebes su calibración
 half_life_games = 10.0
 k = 5.0                      # sin validar fuera de la temporada actual
-player_k_minutes = 150.0     # minutos «de temporada» que se suman a los últimos 15 (sin validar)
+player_k_minutes = { pts = 240.0, reb = 60.0, ast = 120.0, fg3m = 120.0 }   # elegido por estadística el 2026-12-18 (1.ª mitad), ver informe
 player_minutes_window = 4.0  # «minutos similares»: ± minutos respecto a los esperados hoy
 trend_z = 2.0                # alerta «cambio de tendencia» si |últimos 5 − temporada| ≥ 2 errores estándar
 outlier_sd = 2.5             # atípico si el margen se aleja ≥ 2,5 desviaciones de la media del equipo
@@ -111,3 +116,15 @@ player_stats = [["pts", "Puntos"], ["reb", "Rebotes"], ["ast", "Asistencias"], [
 minutes_col = "seconds"
 prop_stats = { player_points = ["pts"], player_rebounds = ["reb"], player_assists = ["ast"], player_threes = ["fg3m"], player_pra = ["pts", "reb", "ast"], player_pr = ["pts", "reb"], player_pa = ["pts", "ast"], player_ra = ["reb", "ast"] }
 normal_props = ["player_points", "player_pra", "player_pr", "player_pa", "player_ra"]
+
+# Selecciones (B3). Umbrales por deporte. mezcla = (modelo + mercado sin margen) / 2; valor = mezcla × cuota − 1;
+# costo = 1 − mercado × cuota. MISMO SESGO: modelo a más de `same_bias` del mercado en ganador o total.
+[selection]
+value_enabled = true       # NBA
+disabled_note = "modelo sin ventaja demostrada"
+same_bias = 0.08
+main_families = ["moneyline", "match_3way", "spread", "total"]
+player_min_minutes = 28.0     # DIVERSIÓN en jugadores: titular con minutos altos para el deporte
+con_valor = { min_value = 0.03, max_cost = 0.08, max_diff = 0.15, min_odds = 1.50, max_odds = 2.35, max_odds_main = 3.50, min_value_main = 0.05, min_simple_value = 0.0 }
+diversion = { min_value = 0.0, max_cost = 0.11, max_diff = 0.20, min_odds = 1.50, max_odds = 3.50 }
+max_failing_shown = 20

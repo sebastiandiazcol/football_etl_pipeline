@@ -47,12 +47,17 @@ def season_games(cfg, tg: pd.DataFrame) -> pd.DataFrame:
     t = tg[tg["in_model"].astype(float) == 1].copy()
     if "season_num" in t.columns and t["season_num"].notna().any():
         t = t[t["season_num"] == t["season_num"].max()]
+    away = t[t["is_home"].astype(float) == 0]
     t = t[t["is_home"].astype(float) == 1]
     t = t.dropna(subset=[hf, af, hr, ar])
     g = pd.DataFrame({"game_id": t["game_id"].astype(int), "start_utc": pd.to_datetime(t["start_utc"]),
                       "home_id": t["team_id"].astype(int), "away_id": t["opp_id"].astype(int),
                       "hf": t[hf].astype(float), "af": t[af].astype(float),
                       "hr": t[hr].astype(float), "ar": t[ar].astype(float)})
+    for col, short in (("b2b", "b2b"), ("starting_goalie_id", "goalie")):     # opcionales (descanso, portero)
+        if col in t.columns:
+            g[f"{short}_h"] = t[col].to_numpy()
+            g = g.merge(away[["game_id", col]].rename(columns={col: f"{short}_a"}), on="game_id", how="left")
     g["day"] = (g["start_utc"] - pd.Timedelta(hours=5)).dt.date
     return g.sort_values("start_utc").reset_index(drop=True)
 
@@ -72,21 +77,77 @@ def _team_strength(train: pd.DataFrame, lh: float, la: float, half_life: float, 
     return out
 
 
-def _poisson_probs(lh: float, la: float):
+def poisson_grid(lh: float, la: float, tie_ratio: float = 1.0) -> np.ndarray:
+    """Marcadores a 60 minutos: Poisson independiente; `tie_ratio` escala los empates (corrección aprendida de los
+    partidos anteriores) y reparte el resto en proporción, sin cambiar la relación local/visitante."""
     x = np.arange(MAX_GOALS + 1)
-    ph, pa = poisson.pmf(x, lh), poisson.pmf(x, la)
-    m = np.outer(ph, pa)
+    m = np.outer(poisson.pmf(x, max(lh, 0.05)), poisson.pmf(x, max(la, 0.05)))
+    m = m / m.sum()
+    if tie_ratio != 1.0:
+        t = float(np.trace(m))
+        new = min(t * tie_ratio, 0.6)
+        diag = np.eye(len(x), dtype=bool)
+        m = np.where(diag, m * new / t, m * (1 - new) / (1 - t))
+    return m
+
+
+def _poisson_probs(lh: float, la: float, tie_ratio: float = 1.0):
+    m = poisson_grid(lh, la, tie_ratio)
     return float(np.tril(m, -1).sum()), float(np.trace(m))
 
 
-def walk_simple(cfg, tg: pd.DataFrame, half_life: float, k: float) -> pd.DataFrame:
-    """Predicción del método simple y de la liga para cada partido con `min_prior_games` previos por equipo."""
+def calibration_bins(p, y, bins=(0.0, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0001)) -> pd.DataFrame:
+    """Calibración por tramos: probabilidad esperada media, frecuencia observada y n (tramos vacíos fuera)."""
+    p, y = np.asarray(p, float), np.asarray(y, float)
+    labels = [f"{int(a * 100)}–{int(min(b, 1) * 100)} %" for a, b in zip(bins, bins[1:])]
+    cats = pd.cut(p, list(bins), right=False, labels=labels)
+    t = (pd.DataFrame({"tramo": cats, "p": p, "y": y}).groupby("tramo", observed=True)
+         .agg(n=("p", "size"), esperado=("p", "mean"), observado=("y", "mean")).reset_index())
+    t["tramo"] = t["tramo"].astype(str)
+    return t[t["n"] > 0].reset_index(drop=True)
+
+
+def _rest_effects(train: pd.DataFrame, lh: float, la: float, kb: float) -> tuple:
+    """Efecto del back-to-back en goles a favor y en contra (residuo frente a la liga), contraído con `kb` partidos."""
+    if "b2b_h" not in train.columns:
+        return 0.0, 0.0
+    rows = pd.concat([
+        pd.DataFrame({"b": train["b2b_h"], "f": train["hr"] - lh, "a": train["ar"] - la}),
+        pd.DataFrame({"b": train["b2b_a"], "f": train["ar"] - la, "a": train["hr"] - lh})]).dropna()
+    on, off = rows[rows["b"] == 1], rows[rows["b"] == 0]
+    if on.empty or off.empty:
+        return 0.0, 0.0
+    w = len(on) / (len(on) + kb)
+    return w * float(on["f"].mean() - off["f"].mean()), w * float(on["a"].mean() - off["a"].mean())
+
+
+def _goalie_factors(pg: Optional[pd.DataFrame], before, k_shots: float) -> Dict[int, float]:
+    """Por portero: (1 − % de paradas contraído) / (1 − % de la liga), con lo jugado antes de `before`."""
+    if pg is None or pg.empty:
+        return {}
+    g = pg[(pd.to_datetime(pg["start_utc"]) < before) & (pd.to_numeric(pg["is_goalie"], errors="coerce") == 1)]
+    g = g.dropna(subset=["saves", "shots_against"])
+    shots = float(g["shots_against"].sum())
+    if shots <= 0:
+        return {}
+    lg = float(g["saves"].sum()) / shots
+    by = g.groupby("player_id")[["saves", "shots_against"]].sum()
+    sv = (by["saves"] + k_shots * lg) / (by["shots_against"] + k_shots)
+    return ((1 - sv) / (1 - lg)).to_dict()
+
+
+def walk_simple(cfg, tg: pd.DataFrame, half_life: float, k: float, features: tuple = (),
+                pg: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """Predicción del método simple y de la liga para cada partido con `min_prior_games` previos por equipo.
+    `features` (hockey): "tie" corrige los empates a 60 min con lo observado antes; "b2b" descanso; "goalie" portero."""
     c = cfg.raw["compare"]
     games = season_games(cfg, tg)
     on_final = c["evaluate_totals_on"] == "final"
     min_prior, g0 = int(c["min_prior_games"]), float(c["ot_home_prior_games"])
     prior_sd, prior_n = float(c["prior_sd_margin"]), float(c["prior_sd_games"])
     resid: List[float] = []
+    tie_obs, tie_pred = 0.0, 0.0
+    tie_prior = float(c.get("tie_prior", 10.0))
     out: List[dict] = []
     for day, block in games.groupby("day", sort=True):
         train = games[games["start_utc"] < block["start_utc"].min()]
@@ -100,14 +161,28 @@ def walk_simple(cfg, tg: pd.DataFrame, half_life: float, k: float) -> pd.DataFra
         ev_t = (train["hf"] + train["af"]) if on_final else (train["hr"] + train["ar"])
         ev_m = (train["hf"] - train["af"]) if on_final else (train["hr"] - train["ar"])
         day_resid = []
+        ratio = (tie_obs + tie_prior) / (tie_pred + tie_prior) if "tie" in features else 1.0
+        eff_f, eff_a = _rest_effects(train, lh, la, float(c.get("rest_k", 30.0))) if "b2b" in features else (0.0, 0.0)
+        gf = _goalie_factors(pg, block["start_utc"].min(), float(c.get("goalie_k_shots", 600.0))) \
+            if "goalie" in features else {}
+        day_ties = []
         for g in block.itertuples(index=False):
             sh, sa = strength.get(g.home_id), strength.get(g.away_id)
             if sh is None or sa is None or sh[2] < min_prior or sa[2] < min_prior:
                 continue
             mu_h, mu_a = lh + sh[0] + sa[1], la + sa[0] + sh[1]
+            if eff_f or eff_a:
+                bh, ba = float(getattr(g, "b2b_h", 0) or 0), float(getattr(g, "b2b_a", 0) or 0)
+                mu_h += eff_f * bh + eff_a * ba
+                mu_a += eff_f * ba + eff_a * bh
+            if gf:
+                mu_a *= gf.get(getattr(g, "goalie_h", None), 1.0)
+                mu_h *= gf.get(getattr(g, "goalie_a", None), 1.0)
             if c["distribution"] == "poisson":
                 mu_h, mu_a = max(mu_h, 0.1), max(mu_a, 0.1)
-                p_reg, p_tie = _poisson_probs(mu_h, mu_a)
+                p_reg, p_tie = _poisson_probs(mu_h, mu_a, ratio)
+                base_tie = p_tie if ratio == 1.0 else _poisson_probs(mu_h, mu_a)[1]
+                day_ties.append((base_tie, float(g.hr == g.ar)))       # se acumula la predicción SIN corregir
             else:
                 sd = math.sqrt((sum(r * r for r in resid) + prior_n * prior_sd ** 2) / (len(resid) + prior_n))
                 d = mu_h - mu_a
@@ -117,12 +192,15 @@ def walk_simple(cfg, tg: pd.DataFrame, half_life: float, k: float) -> pd.DataFra
             total = (g.hf + g.af) if on_final else (g.hr + g.ar)
             margin = (g.hf - g.af) if on_final else (g.hr - g.ar)
             out.append(dict(game_id=int(g.game_id), start_utc=g.start_utc, home_id=g.home_id, away_id=g.away_id,
+                            tie_ratio=ratio, p_tie_base=(base_tie if c["distribution"] == "poisson" else p_tie),
                             n_home=sh[2], n_away=sa[2], p_home=p_reg + p_tie * q, p_tie_reg=p_tie,
                             exp_total=exp_total, exp_margin=mu_h - mu_a, y=float(g.hf > g.af), total=total,
                             margin=margin, liga_p=float((train["hf"] > train["af"]).mean()),
                             liga_total=float(ev_t.mean()), liga_margin=float(ev_m.mean())))
             day_resid.append((g.hr - g.ar) - (mu_h - mu_a))
         resid.extend(day_resid)                       # residuos de este día solo cuentan desde el día siguiente
+        tie_pred += sum(p for p, _ in day_ties)       # cociente observado / previsto sin corregir
+        tie_obs += sum(o for _, o in day_ties)
     return pd.DataFrame(out)
 
 
@@ -189,7 +267,7 @@ def choose_simple(cfg, tg: pd.DataFrame):
     rows, cut, walks = [], None, {}
     for hl in c["half_life_games"]:
         for k in c["k"]:
-            wf = walk_simple(cfg, tg, float(hl), float(k))
+            wf = walk_simple(cfg, tg, float(hl), float(k), features=tuple(c.get("features", [])))
             if wf.empty:
                 continue
             if cut is None:

@@ -5,6 +5,7 @@ los promedios; cada mercado dice si incluye prórroga; sin IA dentro de la app (
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import re
@@ -16,81 +17,43 @@ import pandas as pd
 from scipy.stats import norm, poisson
 
 from analysis.odds import normalize_player
-from sports.compare import season_games, walk_simple
+from sports.compare import calibration_bins, season_games, walk_simple
+from sports.selection import bias_sides, classify, favours, observed_team
 from sports.service import ODDS_MARKETS, _scope_text
 from sports.simple_model import market_interval, market_prob, project
 
 SIN = "sin dato"
-SPORT_NOUN = {"nba": "baloncesto (NBA)", "nhl": "hockey (NHL)"}
-SPORT_RULE = {
-    "nba": "Revisa el reporte oficial de lesiones, titulares, restricción de minutos y descanso. Si una estrella está "
-           "en duda, espera.",
-    "nhl": "Confirma el portero titular de ambos equipos y las líneas. Si un portero no está confirmado, el veredicto "
-           "es ESPERAR ALINEACIÓN.",
-}
-SPORT_NEWS = {
-    "nba": "a) Reporte oficial de lesiones (out, doubtful, questionable) y restricciones de minutos.\n"
-           "b) Titulares probables: compara al menos 3 medios.\n"
-           "c) Descanso: back-to-back, viajes, partidos seguidos.\n"
-           "d) Declaraciones del entrenador y rotación.",
-    "nhl": "a) Portero titular confirmado de ambos equipos.\n"
-           "b) Líneas y unidades de superioridad: compara al menos 3 medios.\n"
-           "c) Bajas, dudas y regresos de lesión.\n"
-           "d) Descanso: back-to-back y viajes.",
-}
-PROMPT = """Actúa como analista de apuestas de {noun}, escéptico y prudente. Apuesto
-poco y por diversión. Prefiero "no apostar" a una selección forzada.
-
-FUENTES
-- Cuotas, probabilidades y estadísticas: SOLO las del documento.
-- Noticias: búscalas en la web. Nunca inventes datos, cuotas ni fuentes.
-
-PASO 1. NOTICIAS (antes de mirar las cuotas)
-Toma equipos, liga y fecha del documento. Prioridad a las últimas 24 horas:
-{news}
-Orden de confianza: web oficial de la liga o del equipo > prensa deportiva
-nacional > prensa local > agregadores. No uses pronósticos como evidencia.
-Entrega una tabla: noticia | fuente y fecha | confirmada, probable o
-contradictoria | qué dato del documento cambia | mercados afectados.
-Si algo no aparece, escribe "no encontrado".
-{rule}
-
-PASO 2. REVISA EL DOCUMENTO
-- Señala bajas, dudas o titulares que las noticias contradigan.
-- Cada probabilidad trae su n y su intervalo; con "muestra insuficiente", no la uses.
-- Cada mercado dice si incluye prórroga. No mezcles mercados con y sin prórroga.
-- Si la cuota no es "cuota de cierre", es la última guardada: revisa la actual.
-
-PASO 3. EVALÚA
-1. Mezcla = (prob. modelo + prob. mercado sin margen) / 2.
-2. Valor = mezcla × cuota − 1. Exige +3% o más.
-3. Si modelo y mercado difieren más de 15 puntos, la confianza máxima es
-   BAJA y debes explicar qué puede saber el mercado.
-4. Las noticias sirven para descartar o bajar la confianza. No inventes un
-   ajuste numérico ni subas una probabilidad por una noticia.
-5. Jugadores: solo si es titular confirmado. Usa los minutos esperados y los
-   aciertos contra la línea de hoy. Si hay duda, descarta.
-6. Las alertas de "cambio de tendencia" son avisos: no cambian la probabilidad.
-
-RANGO
-Cuota de 1.30 a 2.35. No rellenes para llegar a una cuota objetivo.
-
-ENTREGA
-1. Veredicto en una línea: APOSTAR, ESPERAR ALINEACIÓN o NO APOSTAR.
-2. Tabla de noticias.
-3. Máximo 3 selecciones: selección | cuota | casa | modelo | mercado |
-   mezcla | valor | confianza.
-4. Favorita: 2 o 3 razones, riesgo principal, cuota mínima aceptable y qué
-   noticia la anularía.
-5. Descartadas tentadoras, una línea cada una.
-6. Línea final: PARA COMBINAR: partido | selección | cuota | mezcla |
-   confianza. Solo UNA por partido, o "ninguna".
-No propongas montos."""
+PROMPT = """Actúa como analista de apuestas deportivas, escéptico y prudente. Apuesto poco
+y por diversión. Las cuentas ya están hechas en este documento: úsalas y avisa
+si alguna no cuadra.
+1. NOTICIAS. Búscalas en la web, en el idioma local, con prioridad a las
+   últimas 48 horas: alineación oficial, bajas, sanciones, rotación y
+   descanso. Web oficial > prensa nacional > prensa local > agregadores. No
+   uses pronósticos como evidencia.
+   - NBA: reporte oficial de lesiones y restricciones de minutos. Si una
+     estrella está en duda, espera.
+   - NHL: portero titular de ambos equipos. Sin confirmar, el veredicto es
+     ESPERAR ALINEACIÓN.
+2. CONTRASTE. Señala lo que las noticias contradigan y cuotas de más de 6
+   horas.
+3. DECISIÓN. Parte solo de las filas que PASAN. Las noticias descartan o bajan
+   la confianza, nunca suben una probabilidad. Filas con la misma opinión son
+   una sola apuesta.
+4. ENTREGA
+   - Veredicto: APOSTAR, ESPERAR ALINEACIÓN, SOLO DIVERSIÓN o NO APOSTAR.
+   - Noticias que afecten una decisión, con fuente y fecha.
+   - Hasta 2 CON VALOR y 2 de DIVERSIÓN: selección | cuota | casa | mezcla |
+     observado | valor | costo | confianza.
+   - Favorita: razones, riesgo, cuota mínima y qué la anularía.
+   - Hasta 5 descartadas, una línea cada una.
+   - REGISTRO: fecha | partido | selección | cuota | mezcla | confianza.
+Cuotas y estadísticas: solo las de este documento. No inventes datos ni
+fuentes. Di cuándo algo es diversión y no valor. No propongas montos."""
 
 
 def sport_prompt(cfg) -> str:
-    return PROMPT.format(noun=SPORT_NOUN.get(cfg.key, cfg.label), news=SPORT_NEWS.get(cfg.key, ""),
-                         rule=SPORT_RULE.get(cfg.key, ""))
+    """El mismo prompt para fútbol, NBA y NHL (texto del usuario, literal)."""
+    return PROMPT
 
 
 # ----------------------------------------------------------------------------- formato
@@ -176,20 +139,33 @@ def outliers(cfg, tg: pd.DataFrame, team_id: int, names: pd.Series) -> List[dict
 
 # ----------------------------------------------------------------------------- jugadores
 
-def fill_omitted_zeros(cfg, pg: pd.DataFrame) -> pd.DataFrame:
-    """Estadísticas que la API omite cuando valen 0 (verificado contra totales de equipo, ver TOML): 0 si el jugador
-    jugó. Puntos = goles + asistencias. El resto de nulos sigue nulo («sin dato»)."""
+def fill_omitted_zeros(cfg, pg: pd.DataFrame, tg: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """La API omite algunas estadísticas NHL cuando valen 0. Se deduce el 0 («0 deducido», columna `<stat>_deduced`)
+    solo para jugadores de campo con minutos y solo si, en ese partido, la suma de los jugadores cuadra con el total del
+    equipo. Si no cuadra, queda nulo («sin dato»). Puntos = goles + asistencias."""
     d = cfg.raw["dossier"]
     p = pg.copy()
     played = pd.to_numeric(p[d["minutes_col"]], errors="coerce") > 0
     if "is_goalie" in p.columns:
-        played &= pd.to_numeric(p["is_goalie"], errors="coerce").fillna(0) != 1     # porteros: no se rellenan
-    for col in d.get("zero_omitted", []):
-        if col in p.columns:
-            p.loc[played & p[col].isna(), col] = 0.0
+        played &= pd.to_numeric(p["is_goalie"], errors="coerce").fillna(0) != 1
+    for col, team_col in dict(d.get("zero_omitted", {})).items():
+        if col not in p.columns:
+            continue
+        p[f"{col}_deduced"] = False
+        if tg is None or team_col not in tg.columns:
+            continue
+        sums = p.groupby(["game_id", "team_id"])[col].sum(min_count=0).rename("_sum").reset_index()
+        tot = tg[["game_id", "team_id", team_col]].rename(columns={team_col: "_tot"})
+        ok = sums.merge(tot, on=["game_id", "team_id"], how="left")
+        ok = ok[ok["_tot"].notna() & (ok["_sum"] == ok["_tot"])][["game_id", "team_id"]]
+        match = p.set_index(["game_id", "team_id"]).index.isin(pd.MultiIndex.from_frame(ok))
+        fill = played & p[col].isna() & match
+        p.loc[fill, col] = 0.0
+        p.loc[fill, f"{col}_deduced"] = True
     parts = d.get("points_from")
     if parts and all(c in p.columns for c in parts) and "points" in p.columns:
         ok = played & p[parts].notna().all(axis=1)
+        p["points_deduced"] = ok & p["points"].isna()
         p.loc[ok, "points"] = p.loc[ok, parts].sum(axis=1)
     return p
 
@@ -197,7 +173,7 @@ def fill_omitted_zeros(cfg, pg: pd.DataFrame) -> pd.DataFrame:
 def _player_frame(cfg, pg: pd.DataFrame, tg: pd.DataFrame, team_id: int) -> pd.DataFrame:
     d = cfg.raw["dossier"]
     t = _team_rows(cfg, tg, team_id)
-    p = fill_omitted_zeros(cfg, pg[(pg["team_id"].astype(int) == int(team_id)) & pg["game_id"].isin(t["game_id"])])
+    p = fill_omitted_zeros(cfg, pg[(pg["team_id"].astype(int) == int(team_id)) & pg["game_id"].isin(t["game_id"])], tg)
     p["start_utc"] = pd.to_datetime(p["start_utc"])
     p["min"] = pd.to_numeric(p[d["minutes_col"]], errors="coerce") / 60.0
     return p.sort_values("start_utc")
@@ -248,6 +224,7 @@ def players(cfg, pg: pd.DataFrame, tg: pd.DataFrame, team_id: int, team_name: st
         if "is_goalie" in g.columns and float(g["is_goalie"].iloc[-1] or 0) == 1:
             mark = "portero" + (f"; {mark}" if mark else "")
         row = dict(team=team_name, player_id=int(pid), name=str(g["name"].iloc[-1]), mark=mark, exp_minutes=exp_min,
+                   starter=_starter(cfg, g, exp_min),
                    n_5=int(len(l5)), n_15=int(len(l15)), n_season=int(len(g)),
                    played_last5_team=int(len(set(g["game_id"]) & recent)), stats={})
         for col, label in d["player_stats"]:
@@ -262,18 +239,32 @@ def players(cfg, pg: pd.DataFrame, tg: pd.DataFrame, team_id: int, team_name: st
                 continue
             m15, r15 = float(l15.loc[ok15, "min"].sum()), float(l15.loc[ok15, col].sum())
             ms, rs = float(g.loc[okall, "min"].sum()), float(s_all[okall].sum())
-            kmin = float(d["player_k_minutes"])
+            kmin = _player_k(d, col)
             # temporada contraída hacia su posición (o rol), y los últimos 15 contraídos hacia esa temporada
             group = g[group_col].mode().iloc[0] if g[group_col].notna().any() else None
             prate = pos_rate.get(col, {}).get(group, rs / ms if ms > 0 else 0.0)
             season_rate = (rs + kmin * prate) / (ms + kmin)
             rate = (r15 + kmin * season_rate) / (m15 + kmin)
             row["stats"][col] = dict(label=label, proj=rate * exp_min, n=int(ok15.sum()), last5=_mean(l5[col]),
+                                     deduced=int(g[f"{col}_deduced"].sum()) if f"{col}_deduced" in g.columns else 0,
                                      last10=_mean(use.tail(10)[col]), season=_mean(s_all),
                                      sd=float(s_all.std(ddof=1)) if s_all.notna().sum() >= 5 else None,
                                      count15=r15)
         out.append(row)
     return sorted(out, key=lambda r: -r["exp_minutes"])
+
+
+def _player_k(d: dict, col: str) -> float:
+    """k (minutos «de previa») por estadística, elegido con la primera mitad de la temporada (`player_backtest`)."""
+    k = d["player_k_minutes"]
+    return float(k.get(col, max(k.values()))) if isinstance(k, dict) else float(k)
+
+
+def _starter(cfg, g: pd.DataFrame, exp_min: float) -> bool:
+    """NBA: titular en al menos 3 de sus últimos 5. NHL (todos juegan): minutos esperados altos para el deporte."""
+    if cfg.raw["dossier"].get("starter_from", "started") == "started" and "started" in g.columns:
+        return bool(pd.to_numeric(g["started"].tail(5), errors="coerce").fillna(0).sum() >= 3)
+    return exp_min >= float(cfg.raw["selection"]["player_min_minutes"])
 
 
 def _mean(s) -> Optional[float]:
@@ -286,7 +277,8 @@ def player_props(cfg, odds, plist: List[dict], pg: pd.DataFrame, tg: pd.DataFram
     d = cfg.raw["dossier"]
     if odds is None or odds.status != "ok" or odds.markets is None or odds.markets.empty:
         return []
-    m = odds.markets[odds.markets["family"].isin(d["prop_stats"])]
+    m = odds.markets[odds.markets["family"].isin(d["prop_stats"])
+                     & ~odds.markets["family"].isin(d.get("hidden_props", []))]
     by_name = {normalize_player(p["name"]): p for p in plist}
     out = []
     for (fam, part), g in m.groupby(["family", "participant"], sort=False):
@@ -321,7 +313,16 @@ def player_props(cfg, odds, plist: List[dict], pg: pd.DataFrame, tg: pd.DataFram
                 sf = lambda mu: float(poisson.sf(math.floor(line), mu))
                 prob, ci = sf(proj), (sf(lo), sf(hi))
         hits = _hits(cfg, pg, p, cols, line, tg)
-        out.append(dict(team=p["team"], name=p["name"], family=fam, line=line,
+        p_simple = None
+        if all(s is not None and s.get("season") is not None for s in stats):
+            mu_s = sum(s["season"] for s in stats)
+            if fam in d["normal_props"]:
+                sd = max(math.sqrt(sum((s.get("sd") or 0) ** 2 for s in stats)), 1.0)
+                p_simple = float(1 - norm.cdf((line - mu_s) / sd))
+            else:
+                p_simple = float(poisson.sf(math.floor(line), max(mu_s, 1e-6)))
+        out.append(dict(team=p["team"], name=p["name"], family=fam, line=line, p_simple=p_simple,
+                        starter=p.get("starter"), exp_minutes=p["exp_minutes"], has_history=proj is not None,
                         kambi_line=None if _missing(kambi_line) else float(kambi_line), proj=proj, n=n, model=prob, ci90=ci,
                         fair=float(over["fair"].iloc[0]) if len(over) and not _missing(over["fair"].iloc[0]) else None,
                         best_odds=float(over["best_odds"].iloc[0]) if len(over) else None,
@@ -333,19 +334,26 @@ def _hits(cfg, pg: pd.DataFrame, p: dict, cols: List[str], line: float, tg: pd.D
     """Aciertos contra la línea de hoy en partidos de la temporada actual (sin pretemporada)."""
     d = cfg.raw["dossier"]
     season = season_games(cfg, tg)["game_id"]
-    g = fill_omitted_zeros(cfg, pg[(pg["player_id"].astype(int) == p["player_id"]) & pg["game_id"].isin(season)])
+    g = fill_omitted_zeros(cfg, pg[pg["game_id"].isin(season) & pg["team_id"].isin(pg.loc[
+        pg["player_id"].astype(int) == p["player_id"], "team_id"].unique())], tg)
+    g = g[g["player_id"].astype(int) == p["player_id"]].copy()
     g["start_utc"] = pd.to_datetime(g["start_utc"])
     g = g.sort_values("start_utc")
     g["min"] = pd.to_numeric(g[d["minutes_col"]], errors="coerce") / 60.0
     if any(c not in g.columns for c in cols):
-        return dict(hits15=None, n15=0, hits_season=None, n_season_lines=0, hits_similar=None, n_similar=0)
+        return dict(hits15=None, n15=0, hits_season=None, n_season_lines=0, hits_similar=None, n_similar=0,
+                    hits_venue=None, n_venue=0)
+    venue = g[["game_id", "team_id"]].merge(tg[["game_id", "team_id", "is_home"]].drop_duplicates(["game_id", "team_id"]),
+                                            on=["game_id", "team_id"], how="left")["is_home"].to_numpy()
     val = g[cols].apply(pd.to_numeric, errors="coerce").sum(axis=1, min_count=len(cols))
     ok = val.notna()
     v, mn = val[ok], g.loc[ok, "min"]
     w = float(d["player_minutes_window"])
     sim = (mn - p["exp_minutes"]).abs() <= w
+    same = pd.Series(pd.to_numeric(venue, errors="coerce") == (1.0 if p.get("is_home") else 0.0), index=g.index)[ok]
     return dict(hits15=int((v.tail(15) > line).sum()), n15=int(len(v.tail(15))), hits_season=int((v > line).sum()),
-                n_season_lines=int(len(v)), hits_similar=int((v[sim] > line).sum()), n_similar=int(sim.sum()))
+                n_season_lines=int(len(v)), hits_similar=int((v[sim] > line).sum()), n_similar=int(sim.sum()),
+                hits_venue=int((v[same] > line).sum()), n_venue=int(same.sum()))
 
 
 def _threshold(line: Optional[float], side: str) -> float:
@@ -382,17 +390,86 @@ def market_rows(cfg, proj, odds, home: str, away: str) -> List[dict]:
     return sorted(rows, key=lambda x: (order.get(x["scope"], 2), x["scope"], list(ODDS_MARKETS).index(x["family"])))
 
 
-def calibration(cfg, tg: pd.DataFrame, half_life: float, k: float) -> dict:
-    """Calibración del método simple en la temporada (cada partido con datos anteriores a su día)."""
-    wf = walk_simple(cfg, tg, half_life, k)
+def calibration(cfg, tg: pd.DataFrame, half_life: float, k: float, features: tuple = ()) -> dict:
+    """Calibración del método SOLO en la segunda mitad de la temporada (los parámetros se eligieron con la primera):
+    Brier, favoritos ≥ 70 %, tramos (esperado, observado, n) y, en hockey, empates a 60 minutos previstos vs reales."""
+    wf = walk_simple(cfg, tg, half_life, k, features=tuple(features))
     if wf.empty:
-        return {"n": 0}
-    p, y = wf["p_home"].to_numpy(float), wf["y"].to_numpy(float)
+        return {"n": 0, "split": "segunda mitad", "bins": [], "walk": wf}
+    # mismo corte que la comparación (paso 2): mitad de los partidos evaluables
+    cut = wf["start_utc"].sort_values().iloc[int(len(wf) * float(cfg.raw["compare"]["validation_share"]))]
+    t = wf[wf["start_utc"] >= cut]
+    if t.empty:
+        return {"n": 0, "split": "segunda mitad", "cut": cut, "bins": [], "walk": wf}
+    p, y = t["p_home"].to_numpy(float), t["y"].to_numpy(float)
     fav_p, fav_won = np.maximum(p, 1 - p), np.where(p >= 0.5, y, 1 - y)
     sel = fav_p >= 0.70
-    return {"n": int(len(wf)), "brier": float(((p - y) ** 2).mean()),
-            "fav70_n": int(sel.sum()), "fav70_prob": float(fav_p[sel].mean()) if sel.any() else None,
-            "fav70_hit": float(fav_won[sel].mean()) if sel.any() else None, "walk": wf}
+    out = {"n": int(len(t)), "split": "segunda mitad", "cut": cut, "brier": float(((p - y) ** 2).mean()),
+           "fav70_n": int(sel.sum()), "fav70_prob": float(fav_p[sel].mean()) if sel.any() else None,
+           "fav70_hit": float(fav_won[sel].mean()) if sel.any() else None,
+           "bins": calibration_bins(p, y).to_dict("records"), "walk": wf}
+    if cfg.raw["compare"]["distribution"] == "poisson" and "p_tie_reg" in t.columns:
+        out.update(tie_pred=float(t["p_tie_reg"].mean()), tie_obs=float((t["margin"] == 0).mean()))
+    return out
+
+
+def _b2b(cfg, tg: pd.DataFrame, team_id: int, start) -> Optional[bool]:
+    """¿Jugó el día anterior (hora local)? None si no hay partidos previos."""
+    t = tg[(tg["team_id"].astype(int) == int(team_id))]
+    st = pd.to_datetime(t["start_utc"])
+    ts = pd.Timestamp(start)
+    ts = ts.tz_convert("UTC").tz_localize(None) if ts.tzinfo else ts
+    prev = st[st < ts]
+    if prev.empty:
+        return None
+    day = lambda x: x.tz_localize("UTC").tz_convert(cfg.timezone).date()  # noqa: E731
+    return (day(ts) - day(prev.max())).days == 1
+
+
+def _simple_projection(cfg, tg: pd.DataFrame, proj, h: int, a: int):
+    """Mismo cálculo con promedios simples de la temporada (sin recencia ni contracción)."""
+    if proj.status != "ok":
+        return None
+    own, opp = cfg.raw["compare"]["score_reg"]
+    g = tg[tg["game_id"].isin(season_games(cfg, tg)["game_id"])]
+    m = lambda team, col: float(pd.to_numeric(g.loc[g["team_id"].astype(int) == team, col], errors="coerce").mean())  # noqa
+    return dataclasses.replace(proj, mu_h=(m(h, own) + m(a, opp)) / 2, mu_a=(m(a, own) + m(h, opp)) / 2)
+
+
+def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict], h: int, a: int) -> List[dict]:
+    """Cada fila con modelo: mezcla, valor, costo, observado (total y sede), valor con promedio simple, MISMO SESGO,
+    columna (CON VALOR / DIVERSIÓN / ninguna) y los filtros que falla."""
+    c = cfg.raw["selection"]
+    sides = bias_sides(mkts, float(c["same_bias"]))
+    simple = _simple_projection(cfg, tg, proj, h, a)
+    out = []
+    for r in mkts:
+        if r["model"] is None:
+            continue
+        obs = observed_team(cfg, tg, h, a, r)
+        ps = market_prob(simple, r["family"], r["scope"], r["side"], r["line"]) if simple is not None else None
+        vs = ((ps + r["fair"]) / 2 * r["best_odds"] - 1) if ps is not None and r["fair"] is not None else None
+        line = "" if r["line"] is None else f" {f(r['line'])}"
+        sel = dict(kind="team", family=r["family"], side=r["side"], scope=r["scope"],
+                   label=f"{r['market']} · {r['side_text']}{line} ({r['scope_text']})", model=r["model"],
+                   fair=r["fair"], odds=r["best_odds"], house=r["best_house"], value_simple=vs, p_simple=ps,
+                   same_bias=favours(r, sides), **obs)
+        out.append({**sel, **classify(cfg, sel)})
+    for r in props:
+        if r["model"] is None or r["fair"] is None or r["best_odds"] is None:
+            continue
+        tot = r["hits_season"] / r["n_season_lines"] if r.get("n_season_lines") else None
+        ven = r["hits_venue"] / r["n_venue"] if r.get("n_venue") else None
+        vs = ((r["p_simple"] + r["fair"]) / 2 * r["best_odds"] - 1) if r.get("p_simple") is not None else None
+        sel = dict(kind="player", family=r["family"], side="over", scope="game",
+                   label=f"{r['name']} ({r['team']}) · {r['family']} más de {f(r['line'])}", model=r["model"],
+                   fair=r["fair"], odds=r["best_odds"], house=r["best_house"], obs_total=tot,
+                   n_total=r.get("n_season_lines", 0), obs_venue=ven, n_venue=r.get("n_venue", 0), value_simple=vs,
+                   p_simple=r.get("p_simple"), same_bias=False, starter=r.get("starter"),
+                   has_history=r.get("has_history"), exp_minutes=r.get("exp_minutes"))
+        out.append({**sel, **classify(cfg, sel)})
+    rank = {"CON VALOR": 0, "DIVERSIÓN": 1, None: 2}
+    return sorted(out, key=lambda x: (rank[x["column"]], -(x["value"] if x["value"] is not None else -9)))
 
 
 # ----------------------------------------------------------------------------- armado
@@ -406,13 +483,17 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     home, away = view["home"]["name"], view["away"]["name"]
     h, a = int(view["home"]["id"]), int(view["away"]["id"])
     hl, k = float(d["half_life_games"]), float(d["k"])
-    cal = calibration(cfg, tg, hl, k)
-    proj = project(cfg, tg, h, a, view["start_utc"], hl, k, walk=cal.get("walk"))
+    feats = tuple(d.get("features", []))
+    cal = calibration(cfg, tg, hl, k, feats)
+    proj = project(cfg, tg, h, a, view["start_utc"], hl, k, walk=cal.get("walk"), features=feats,
+                   b2b_h=_b2b(cfg, tg, h, view["start_utc"]), b2b_a=_b2b(cfg, tg, a, view["start_utc"]))
     ctx = {"home": team_context(cfg, tg, h), "away": team_context(cfg, tg, a)}
     outs = outliers(cfg, tg, h, names) + outliers(cfg, tg, a, names)
-    plist = players(cfg, pg, tg, h, home) + players(cfg, pg, tg, a, away)
+    plist = [{**p, "is_home": True} for p in players(cfg, pg, tg, h, home)] + \
+            [{**p, "is_home": False} for p in players(cfg, pg, tg, a, away)]
     props = player_props(cfg, odds, plist, pg, tg)
     mkts = market_rows(cfg, proj, odds, home, away)
+    sels = selections(cfg, tg, proj, mkts, props, h, a)
     from sports.odds_store import price_label
 
     window = float(cfg.odds.get("closing_window_minutes", 15))
@@ -422,14 +503,18 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     base = re.sub(r"[^0-9A-Za-z]+", "_", f"dossier_{cfg.key}_{date:%Y-%m-%d}_{home}_vs_{away}").strip("_")
     games = season_games(cfg, tg)
     last_data = games["start_utc"].max() if len(games) else None
-    md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names, include_all=True)
+    md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
+                   include_all=True, sels=sels)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
-                       include_all=False)
+                       include_all=False, sels=sels)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
-                 "method": {"half_life_games": hl, "k": k, "k_status": "sin validar", "distribution": proj.dist}},
+                 "model_version": str(d["model_version"]),
+                 "method": {"half_life_games": hl, "k": k, "features": list(feats),
+                            "player_k_minutes": d["player_k_minutes"],
+                            "k_status": "elegidos con la primera mitad de la temporada", "distribution": proj.dist}},
         "projection": {k2: _clean(v) for k2, v in proj.__dict__.items()},
         "markets": [{k2: _clean(v) for k2, v in r.items()} for r in mkts],
         "team_context": ctx, "outliers": outs,
@@ -437,7 +522,9 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
                      "n": p["n_15"], "stats": {s: ({k3: _clean(v3) for k3, v3 in v.items()} if v else None)
                                                for s, v in p["stats"].items()}} for p in plist],
         "props": [{k2: _clean(v) for k2, v in r.items()} for r in props],
-        "calibration": {k2: _clean(v) for k2, v in cal.items() if k2 != "walk"},
+        "selections": [{k2: (v if isinstance(v, list) else _clean(v)) for k2, v in r.items()} for r in sels],
+        "calibration": {k2: ([{k3: _clean(v3) for k3, v3 in b.items()} for b in v] if k2 == "bins" else _clean(v))
+                        for k2, v in cal.items() if k2 != "walk"},
         "odds_by_house": ([] if odds is None or odds.status != "ok" else
                           [{k2: _clean(v) for k2, v in r.items()} for r in odds.by_house.to_dict("records")]),
         "injuries": view.get("injuries", []),
@@ -455,20 +542,46 @@ def _ci_text(ci) -> str:
     return SIN if ci is None else f"{ci[0] * 100:.0f}–{ci[1] * 100:.0f} %"
 
 
+def _sel_rows(rows: List[dict], failed: bool) -> str:
+    head = ["Selección", "Cuota", "Casa", "Columna", "Modelo", "Mercado", "Mezcla", "Observado total (n)",
+            "Observado sede (n)", "Valor", "Valor prom. simple", "Costo"] + (["Filtro que falla"] if failed else
+                                                                            ["Por qué no CON VALOR"])
+    body = []
+    for r in rows:
+        fails = r["failed_fun"] if r["column"] is None else r["failed_value"]
+        body.append([r["label"], f(r["odds"], 2), r["house"], r["column"] or "ninguna", pct(r["model"]), pct(r["fair"]),
+                     pct(r["mix"]), f"{pct(r.get('obs_total'))} ({r.get('n_total', 0)})",
+                     f"{pct(r.get('obs_venue'))} ({r.get('n_venue', 0)})", _pp(r["value"]), _pp(r.get("value_simple")),
+                     _pp(r["cost"]), ", ".join(fails) or "—"])
+    return _table(head, body)
+
+
+def _yn(x) -> str:
+    return SIN if x is None else ("sí" if x else "no")
+
+
+def _pp(x) -> str:
+    return SIN if _missing(x) else f"{x * 100:+.1f} %"
+
+
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
-              include_all: bool) -> str:
+              include_all: bool, sels: Optional[List[dict]] = None) -> str:
     d = cfg.raw["dossier"]
     home, away = view["home"]["name"], view["away"]["name"]
     start = (view.get("start_local") or "")[:16].replace("T", " ")
     fetched = (pd.Timestamp(odds.fetched_at).tz_convert(cfg.timezone).strftime("%d/%m %H:%M")
                if odds is not None and odds.status == "ok" else None)
-    L = [f"# {cfg.label}: {home} vs {away}", "",
+    sels = sels or []
+    sc = cfg.raw["selection"]
+    L = ["## PROMPT PARA LA IA", "", "```", sport_prompt(cfg), "```", "",
+         f"# {cfg.label}: {home} vs {away} · EN PRUEBA", "",
          f"Inicio: {start} (Colombia) · Sede: {view.get('venue') or SIN} · Tipo: {view.get('game_type') or SIN} · "
          f"Generado: {pd.Timestamp(now).tz_convert(cfg.timezone):%d/%m/%Y %H:%M} · Datos hasta: "
          + (f"{pd.Timestamp(last_data):%d/%m/%Y}" if last_data is not None else SIN), "",
-         "## Prompt sugerido", "", "> " + sport_prompt(cfg).replace("\n", "\n> "), "",
-         "## Índice", "", "1. Resumen ejecutivo · 2. Partido y ajustes · 3. Bajas y dudas · 4. Cuotas y valor · "
-         "5. Contexto de equipos · 6. Atípicos · 7. Jugadores · 8. Metodología · 9. Calibración · 10. Advertencias", ""]
+         f"Versión del modelo: {cfg.raw['dossier']['model_version']}.", "",
+         "## Índice", "", "1. Resumen ejecutivo · 2. Partido y ajustes · 3. Bajas y dudas · Selecciones que PASAN · "
+         "Fallan un solo filtro · 4. Cuotas y valor · 5. Contexto de equipos · 6. Atípicos · 7. Jugadores · "
+         "8. Metodología · 9. Calibración · 10. Advertencias", ""]
     # 1. resumen
     L += ["## 1. Resumen ejecutivo", ""]
     if proj.status != "ok":
@@ -494,6 +607,26 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     L.append(_table(["Equipo", "Jugador", "Estado", "Motivo", "Consultado"],
                     [[i.get("team") or SIN, i.get("player") or SIN, i.get("status") or SIN, i.get("reason") or SIN,
                       i.get("checked_at") or SIN] for i in inj]) if inj else "La API no informa bajas ni dudas.")
+    # selecciones
+    passing = [r for r in sels if r["column"] is not None]
+    one = [r for r in sels if r["column"] is None and len(r["failed_fun"]) == 1][:int(sc["max_failing_shown"])]
+    cv, dv = sc["con_valor"], sc["diversion"]
+    L += ["", "## Selecciones que PASAN", "",
+          "mezcla = (modelo + mercado sin margen) / 2 · valor = mezcla × cuota − 1 · costo = 1 − mercado × cuota · "
+          "observado = frecuencia en la temporada contra la línea de hoy (total y en la sede de hoy) · valor prom. "
+          "simple = valor usando promedios simples de la temporada en vez del modelo.",
+          f"CON VALOR: valor ≥ {cv['min_value'] * 100:g} %, costo ≤ {cv['max_cost'] * 100:g} %, diferencia "
+          f"modelo-mercado ≤ {cv['max_diff'] * 100:g} puntos, ambos observados > 1/cuota, valor prom. simple ≥ 0, sin "
+          f"MISMO SESGO, cuota {cv['min_odds']:.2f}–{cv['max_odds']:.2f} (hasta {cv['max_odds_main']:.2f} en ganador, "
+          f"empate, hándicap y total con valor ≥ {cv['min_value_main'] * 100:g} %); jugadores titulares y con historial.",
+          f"DIVERSIÓN: valor ≥ {dv['min_value'] * 100:g} %, costo ≤ {dv['max_cost'] * 100:g} %, diferencia ≤ "
+          f"{dv['max_diff'] * 100:g} puntos, sin MISMO SESGO, cuota {dv['min_odds']:.2f}–{dv['max_odds']:.2f}; jugadores "
+          f"titulares con {sc['player_min_minutes']:g}+ minutos esperados.", ""]
+    if not sc.get("value_enabled", True):
+        L += [f"**CON VALOR desactivado en {cfg.label}: {sc.get('disabled_note')}.** Solo DIVERSIÓN.", ""]
+    L.append(_sel_rows(passing, failed=False) if passing else "Ninguna selección pasa los filtros.")
+    L += ["", f"### Fallan un solo filtro (hasta {sc['max_failing_shown']})", ""]
+    L.append(_sel_rows(one, failed=True) if one else "Ninguna.")
     # 4. cuotas
     L += ["", "## 4. Cuotas y valor", "",
           f"Rushbet y BetPlay = una referencia (mismo proveedor). {price[:1].upper() + price[1:]}"
@@ -524,7 +657,9 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     L += ["", "## 7. Jugadores", "",
           f"Minutos esperados = media de los últimos 5 partidos jugados. Producción por minuto de los últimos 15, "
           f"contraída hacia su temporada, y la temporada hacia su posición o rol (los jugadores de ambos equipos), "
-          f"con {d['player_k_minutes']:g} minutos (sin validar). Si cambió de rol o volvió "
+          f"con k minutos por estadística elegido con la primera mitad de la temporada ("
+          + ", ".join(f"{labels_k}: {_player_k(d, c):g}" for c, labels_k in d["player_stats"]) + "). "
+          "«Anotará» oculto hasta aprobar su calibración. Si cambió de rol o volvió "
           "de una ausencia, solo se usan los partidos desde ese cambio.", ""]
     stat_cols = [c for c, _ in d["player_stats"]]
     labels = dict((c, lab) for c, lab in d["player_stats"])
@@ -534,7 +669,8 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
         for c in stat_cols:
             s = p["stats"].get(c)
             cells.append(SIN if s is None else
-                         f"{f(s.get('proj'))} · {f(s.get('last5'))}/{f(s.get('last10'))}/{f(s.get('season'))}")
+                         f"{f(s.get('proj'))} · {f(s.get('last5'))}/{f(s.get('last10'))}/{f(s.get('season'))}"
+                         + (f" ({s['deduced']} «0 deducido»)" if s.get("deduced") else ""))
         rows.append(cells)
     L.append(_table(["Equipo", "Jugador", "Marca", "Min. esperados"] + [f"{labels[c]}: proy · Últimos 5/Últimos 10/Temporada"
                                                                           for c in stat_cols], rows)
@@ -555,22 +691,32 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     # 8-10
     unit = "normal sobre margen y total reglamentarios" if proj.dist == "normal" else "Poisson por equipo (60 minutos)"
     L += ["", "## 8. Metodología y supuestos", "",
-          f"- Método simple (elegido en la comparación del paso 2): estimado = (n × promedio del equipo + k × promedio de "
-          f"la liga) / (n + k), con k = {proj.k:g} (sin validar) y recencia de vida media {proj.half_life:g} partidos.",
+          f"- Método simple: estimado = (n × promedio del equipo + k × promedio de la liga) / (n + k), con k = "
+          f"{proj.k:g} y recencia de vida media {proj.half_life:g} partidos, elegidos con la primera mitad de la "
+          f"temporada." + (f" Corrección de empates a 60 min aprendida de partidos anteriores (× {proj.tie_ratio:.2f})."
+                           if "tie" in proj.features else "")
+          + (f" Descanso: back-to-back local {_yn(proj.b2b_h)}, visitante {_yn(proj.b2b_a)}."
+             if "b2b" in proj.features else ""),
           f"- Distribución: {unit}. Empate reglamentario repartido con la tasa de la liga de victorias locales en "
           f"prórroga ({pct(proj.q_ot_home)}).",
           "- Solo temporada actual, sin pretemporada. Liga: " + f"{proj.n_league} partidos.",
           "- IC 90 % aprox.: mueve las medias ±1,645 errores estándar; no incluye errores del método.",
-          "- Sin ajuste por bajas, portero, viajes ni minutos sin un compañero (aproximaciones pendientes, paso 5).", "",
-          "## 9. Calibración del método (temporada actual, cada partido con datos previos)", ""]
+          "- Sin ajuste por bajas, portero (probado: no mejora en hockey), viajes ni minutos sin un compañero.", "",
+          "## 9. Calibración del método (segunda mitad de la temporada; parámetros elegidos con la primera)", ""]
     if cal.get("n"):
         L.append(f"n = {cal['n']} partidos · Brier {f(cal['brier'], 4)} · favoritos ≥70 %: {cal['fav70_n']} partidos, "
-                 f"probabilidad media {pct(cal.get('fav70_prob'))}, ganaron {pct(cal.get('fav70_hit'))}. "
-                 "Menos de 200 partidos con cuota: calibración contra el mercado pendiente.")
+                 f"probabilidad media {pct(cal.get('fav70_prob'))}, ganaron {pct(cal.get('fav70_hit'))}.")
+        L += ["", "Probabilidad del local (ganador):", "",
+              _table(["Tramo", "n", "Esperado", "Observado"],
+                     [[b["tramo"], b["n"], pct(b["esperado"]), pct(b["observado"])] for b in cal["bins"]])]
+        if cal.get("tie_pred") is not None:
+            L += ["", f"Empates a 60 min: previstos {pct(cal['tie_pred'])}, reales {pct(cal['tie_obs'])} (n = {cal['n']})."]
+        L.append("\nMenos de 200 partidos con cuota: calibración contra el mercado pendiente.")
     else:
         L.append("muestra insuficiente")
     L += ["", "## 10. Advertencias", "",
-          "- EN PRUEBA: el método no se ha medido contra la casa (se necesitan 200 partidos con cuota y resultado).",
+          "- EN PRUEBA: el método no se ha medido contra la casa (se necesitan 200 partidos con cuota y resultado, "
+          "por versión del modelo).",
           "- Nunca se apuesta automáticamente. Las cuotas guardadas no son «cuota de cierre» salvo que se indique.",
           ("" if include_all else "- Recortado para no pasar de 60 KB: el detalle completo está en datos_completos.json.")]
     return "\n".join(L).rstrip() + "\n"

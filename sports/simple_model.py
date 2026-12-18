@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm, poisson
 
-from sports.compare import MAX_GOALS, recency_weights, season_games, shrink, walk_simple
+from sports.compare import _rest_effects, poisson_grid, recency_weights, season_games, shrink, walk_simple
 
 Z90 = 1.645
 
@@ -37,6 +37,10 @@ class Projection:
     half_life: float = float("nan")
     k: float = float("nan")
     min_prior: int = 5
+    tie_ratio: float = 1.0
+    b2b_h: Optional[bool] = None
+    b2b_a: Optional[bool] = None
+    features: tuple = ()
 
 
 def _team(train: pd.DataFrame, team: int, lh: float, la: float, half_life: float, k: float):
@@ -53,8 +57,10 @@ def _team(train: pd.DataFrame, team: int, lh: float, la: float, half_life: float
 
 
 def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life: float, k: float,
-            walk: Optional[pd.DataFrame] = None) -> Projection:
-    """Medias esperadas (tiempo reglamentario) y su error estándar con los partidos de la temporada antes de `as_of`."""
+            walk: Optional[pd.DataFrame] = None, features: tuple = (), b2b_h: Optional[bool] = None,
+            b2b_a: Optional[bool] = None) -> Projection:
+    """Medias esperadas (tiempo reglamentario) y su error estándar con los partidos de la temporada antes de `as_of`.
+    `features`: "tie" (corrección de empates aprendida), "b2b" (descanso; solo si `b2b_h`/`b2b_a` no son None)."""
     c = cfg.raw["compare"]
     games = season_games(cfg, tg)
     as_of = pd.Timestamp(as_of).tz_localize(None) if pd.Timestamp(as_of).tzinfo else pd.Timestamp(as_of)
@@ -73,7 +79,16 @@ def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life:
     q = (float((ties["hf"] > ties["af"]).sum()) + g0 * 0.5) / (len(ties) + g0)
     ot_pts = float(((ties["hf"] + ties["af"]) - (ties["hr"] + ties["ar"])).mean()) if len(ties) else 0.0
     if walk is None:
-        walk = walk_simple(cfg, tg[pd.to_datetime(tg["start_utc"]) < as_of], half_life, k)
+        walk = walk_simple(cfg, tg[pd.to_datetime(tg["start_utc"]) < as_of], half_life, k, features=tuple(features))
+    ratio = 1.0
+    if "tie" in features and len(walk) and "p_tie_base" in walk.columns:
+        prior = float(c.get("tie_prior", 10.0))
+        ratio = (float((walk["margin"] == 0).sum()) + prior) / (float(walk["p_tie_base"].sum()) + prior)
+    mu_h, mu_a = lh + ah + da, la + aa + dh
+    if "b2b" in features and (b2b_h is not None or b2b_a is not None):
+        eff_f, eff_a = _rest_effects(train, lh, la, float(c.get("rest_k", 30.0)))
+        bh, ba = float(bool(b2b_h)), float(bool(b2b_a))
+        mu_h, mu_a = mu_h + eff_f * bh + eff_a * ba, mu_a + eff_f * ba + eff_a * bh
     prior_sd, prior_n = float(c["prior_sd_margin"]), float(c["prior_sd_games"])
     if len(walk):
         rm = (walk["margin"] - walk["exp_margin"]).to_numpy(float)
@@ -83,16 +98,14 @@ def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life:
     else:
         sd_m, sd_t = prior_sd, prior_sd * 1.3
     status = "ok" if nh >= min_prior and na >= min_prior else "muestra_insuficiente"
-    return Projection(status, c["distribution"], lh + ah + da, la + aa + dh, math.hypot(se(eh), se(ea)),
-                      math.hypot(se(ea), se(eh)), nh, na, len(train), q, ot_pts, sd_m, sd_t, half_life, k, min_prior)
+    return Projection(status, c["distribution"], mu_h, mu_a, math.hypot(se(eh), se(ea)),
+                      math.hypot(se(ea), se(eh)), nh, na, len(train), q, ot_pts, sd_m, sd_t, half_life, k, min_prior,
+                      ratio, b2b_h, b2b_a, tuple(features))
 
 
 # ----------------------------------------------------------------------------- probabilidades por mercado
 
-def _grid(mh: float, ma: float):
-    x = np.arange(MAX_GOALS + 1)
-    m = np.outer(poisson.pmf(x, max(mh, 0.05)), poisson.pmf(x, max(ma, 0.05)))
-    return m / m.sum()                                        # la cola por encima de MAX_GOALS se reparte
+
 
 
 def market_prob(p: Projection, family: str, scope: str, side: str, line: Optional[float],
@@ -104,7 +117,7 @@ def market_prob(p: Projection, family: str, scope: str, side: str, line: Optiona
         return None                                           # mitades, cuartos y períodos: sin modelo
     with_ot = scope == "game"
     if p.dist == "poisson":
-        m = _grid(mh, ma)
+        m = poisson_grid(mh, ma, p.tie_ratio)
         h, a = np.indices(m.shape)
         tie = h == a
         win_reg, p_tie = float(m[h > a].sum()), float(m[tie].sum())

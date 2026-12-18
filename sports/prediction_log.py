@@ -1,5 +1,7 @@
 """Registro de predicciones NBA/NHL para la prueba B (modelo vs casa): cada exportación guarda la predicción del
-modelo, la cuota y la hora; el resultado se cruza después con Gold. Aviso al llegar a 200 partidos liquidados."""
+modelo, la cuota, la hora y la versión del modelo; el resultado se cruza después con Gold. La prueba cuenta 200 partidos
+liquidados POR VERSIÓN (no se mezclan antes y después de una corrección) y, si un partido se exportó varias veces, solo
+la última exportación anterior al inicio."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -15,7 +17,7 @@ from sports.remote import read_all_team_games, remote_engine, remote_table
 TABLE = "prediction_log"
 TARGET_GAMES = 200
 COLUMNS = ["created_at", "game_id", "start_utc", "family", "scope", "side", "line", "model", "fair", "mix",
-           "best_odds", "best_house", "n", "price_label", "odds_fetched_at"]
+           "best_odds", "best_house", "n", "price_label", "odds_fetched_at", "model_version", "column"]
 
 
 def _target(cfg):
@@ -24,7 +26,7 @@ def _target(cfg):
 
 
 def log_predictions(cfg, game_id: int, start_utc, rows: Iterable[dict], price_label: str, odds_fetched_at,
-                    now: Optional[datetime] = None) -> int:
+                    now: Optional[datetime] = None, version: Optional[str] = None) -> int:
     """Guarda las filas con probabilidad del modelo (las «sin modelo» no). Devuelve cuántas guardó."""
     keep = [r for r in rows if r.get("model") is not None]
     if not keep:
@@ -35,12 +37,39 @@ def log_predictions(cfg, game_id: int, start_utc, rows: Iterable[dict], price_la
     df["start_utc"] = _iso(start_utc)
     df["price_label"] = price_label
     df["odds_fetched_at"] = _iso(odds_fetched_at)
+    df["model_version"] = version or str(cfg.raw["dossier"]["model_version"])
     for c in COLUMNS:
         if c not in df.columns:
             df[c] = None
     eng, table = _target(cfg)
+    _ensure_columns(eng, table)
     df[COLUMNS].to_sql(table, eng, if_exists="append", index=False)
     return len(df)
+
+
+def _ensure_columns(eng, table: str) -> None:
+    """Tablas creadas antes de la versión del modelo: añade las columnas que falten (filas viejas = «sin versión»)."""
+    if not inspect(eng).has_table(table):
+        return
+    have = {c["name"] for c in inspect(eng).get_columns(table)}
+    with eng.begin() as conn:
+        for c in ("model_version", "column"):
+            if c not in have:
+                conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "{c}" TEXT'))
+
+
+def scored_log(log: pd.DataFrame) -> pd.DataFrame:
+    """Por partido y versión, solo la última exportación anterior al inicio (las posteriores no cuentan)."""
+    if log.empty:
+        return log
+    t = log.copy()
+    t["model_version"] = t["model_version"].fillna("sin versión") if "model_version" in t else "sin versión"
+    created, start = pd.to_datetime(t["created_at"], utc=True), pd.to_datetime(t["start_utc"], utc=True)
+    t = t[created < start]
+    if t.empty:
+        return t
+    last = t.groupby(["game_id", "model_version"])["created_at"].transform("max")
+    return t[t["created_at"] == last].reset_index(drop=True)
 
 
 def _results(cfg) -> pd.DataFrame:
@@ -83,10 +112,15 @@ def read_log(cfg, settle: bool = False) -> pd.DataFrame:
 
 
 def progress(cfg) -> dict:
-    """Partidos con predicción y cuota (`games_logged`) y con resultado (`games_settled`); `ready` a los 200."""
-    log = read_log(cfg, settle=True)
-    if log.empty:
-        return {"games_logged": 0, "games_settled": 0, "target": TARGET_GAMES, "ready": False}
-    settled = int(log.loc[log["hf"].notna(), "game_id"].nunique())
-    return {"games_logged": int(log["game_id"].nunique()), "games_settled": settled, "target": TARGET_GAMES,
-            "ready": settled >= TARGET_GAMES}
+    """Versión actual del modelo: partidos con predicción (`games_logged`) y con resultado (`games_settled`); `ready` a
+    los 200. `by_version` da lo mismo para cada versión registrada (nunca se suman entre versiones)."""
+    version = str(cfg.raw["dossier"]["model_version"])
+    log = scored_log(read_log(cfg, settle=True))
+    by = {}
+    if not log.empty:
+        for v, g in log.groupby("model_version"):
+            settled = int(g.loc[g["hf"].notna(), "game_id"].nunique()) if "hf" in g else 0
+            by[str(v)] = {"games_logged": int(g["game_id"].nunique()), "games_settled": settled}
+    cur = by.get(version, {"games_logged": 0, "games_settled": 0})
+    return {**cur, "version": version, "target": TARGET_GAMES, "ready": cur["games_settled"] >= TARGET_GAMES,
+            "by_version": by}

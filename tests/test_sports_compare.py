@@ -116,3 +116,72 @@ def test_compare_report_nhl_has_all_candidates_and_n():
     md, res = run_compare(_cfg("nhl"), nhl_synthetic())
     assert set(res["test"]["winner"]) >= {"liga", "simple"} and res["test"]["n"] > 50
     assert "60 minutos" in md and "n =" in md and res["decision"]["winner"]["keep"] in ("simple", "liga")
+
+
+def _nhl_with_ties(days=70, extra_tie=0.08, seed=4):
+    """Liga con más empates a 60 minutos que los que da Poisson independiente, b2b y porteros."""
+    tg = nhl_synthetic(days=days, seed=seed)
+    rng = np.random.default_rng(seed)
+    home = tg[tg.is_home == 1].game_id.unique()
+    force = set(rng.choice(home, int(len(home) * extra_tie), replace=False))
+    for gid in force:
+        sel = tg.game_id == gid
+        g = int(tg.loc[sel, "goals_reg"].min())
+        tg.loc[sel, ["goals_reg", "opp_goals_reg"]] = g
+        hw = bool(rng.random() < 0.5)
+        tg.loc[sel & (tg.is_home == 1), ["goals_final", "opp_goals_final"]] = [g + hw, g + (not hw)]
+        tg.loc[sel & (tg.is_home == 0), ["goals_final", "opp_goals_final"]] = [g + (not hw), g + hw]
+        tg.loc[sel, "went_ot"] = 1
+    tg["b2b"] = (rng.random(len(tg)) < 0.15).astype(int)
+    tg["starting_goalie_id"] = tg["team_id"] * 10
+    return tg
+
+
+def test_tie_correction_learns_from_past_underprediction():
+    from sports.compare import walk_simple
+
+    tg = _nhl_with_ties()
+    base = walk_simple(_cfg("nhl"), tg, 20.0, 10.0)
+    adj = walk_simple(_cfg("nhl"), tg, 20.0, 10.0, features=("tie",))
+    late = base.start_utc >= base.start_utc.quantile(0.5)
+    obs = ((base.margin == 0)[late]).mean()
+    assert base.p_tie_reg[late].mean() < obs                       # Poisson independiente se queda corto
+    assert abs(adj.p_tie_reg[late].mean() - obs) < abs(base.p_tie_reg[late].mean() - obs)
+    assert np.allclose(adj.p_home + adj.p_away, 1.0) if "p_away" in adj else True
+
+
+def test_features_accept_rest_and_goalie_without_leakage():
+    from sports.compare import walk_simple
+
+    tg = _nhl_with_ties()
+    pg = tg[["game_id", "start_utc"]].drop_duplicates().merge(
+        tg[["game_id", "team_id", "starting_goalie_id", "opp_goals_reg"]], on="game_id")
+    pg = pg.assign(player_id=pg.starting_goalie_id, is_goalie=1, shots_against=30.0,
+                   saves=30.0 - pg.opp_goals_reg, toi_s=3600.0)
+    wf = walk_simple(_cfg("nhl"), tg, 20.0, 10.0, features=("b2b", "goalie"), pg=pg)
+    assert wf.p_home.between(0, 1).all() and len(wf) > 100
+    cut = pd.to_datetime(tg.start_utc).min() + pd.Timedelta(days=40)
+    tg2, pg2 = tg.copy(), pg.copy()
+    tg2.loc[pd.to_datetime(tg2.start_utc) >= cut, ["goals_reg", "opp_goals_reg", "goals_final", "opp_goals_final"]] = 8
+    pg2.loc[pd.to_datetime(pg2.start_utc) >= cut, "saves"] = 0.0
+    wf2 = walk_simple(_cfg("nhl"), tg2, 20.0, 10.0, features=("b2b", "goalie"), pg=pg2)
+    assert np.allclose(wf[wf.start_utc < cut].p_home, wf2[wf2.start_utc < cut].p_home)
+
+
+def test_calibration_bins_expected_observed_n():
+    from sports.compare import calibration_bins
+
+    p = np.array([0.2, 0.25, 0.55, 0.6, 0.8, 0.85])
+    y = np.array([0, 1, 1, 0, 1, 1.0])
+    t = calibration_bins(p, y)
+    assert list(t.columns) == ["tramo", "n", "esperado", "observado"] and t.n.sum() == 6
+    row = t[t.tramo == "80–100 %"].iloc[0]
+    assert row.n == 2 and row.esperado == pytest.approx(0.825) and row.observado == 1.0
+
+
+def test_tie_ratio_does_not_decay_back_to_one():
+    from sports.compare import walk_simple
+
+    adj = walk_simple(_cfg("nhl"), _nhl_with_ties(days=90), 20.0, 10.0, features=("tie",))
+    late = adj[adj.start_utc >= adj.start_utc.quantile(0.7)]
+    assert late.tie_ratio.mean() > 1.15                  # sigue corrigiendo (base sin corregir)

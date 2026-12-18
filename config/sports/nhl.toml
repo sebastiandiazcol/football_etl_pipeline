@@ -67,7 +67,11 @@ score_reg = ["goals_reg", "opp_goals_reg"]
 evaluate_totals_on = "regulation"                   # total y margen a 60 minutos: no se mezclan con prórroga
 distribution = "poisson"
 half_life_games = [5.0, 10.0, 20.0]
-k = [0.0, 2.0, 5.0, 10.0, 20.0]
+k = [5.0, 10.0, 20.0, 40.0]
+features = ["tie", "b2b"]
+tie_prior = 10.0
+rest_k = 30.0
+goalie_k_shots = 600.0
 prior_sd_margin = 2.3
 prior_sd_games = 30.0
 ot_home_prior_games = 10.0
@@ -77,9 +81,14 @@ bootstrap = 2000
 
 # Dossier (paso 3). Método simple elegido en el paso 2 (comparación del 2026-12-18).
 [dossier]
+model_version = "nhl-simple-v2"       # se guarda en cada predicción; la prueba B cuenta 200 partidos por versión
+features = ["tie", "b2b"]             # hockey: "tie" corrección de empate a 60 min, "b2b" descanso (elegidos en la 1.ª mitad)
+hidden_props = ["player_goal"]
+starter_from = "minutes"          # titular: "started" (3 de los últimos 5) o "minutes" (minutos esperados ≥ player_min_minutes) # «anotará»: oculto hasta que apruebes su calibración
 half_life_games = 20.0
-k = 10.0                     # sin validar fuera de la temporada actual
-player_k_minutes = 60.0
+k = 20.0                     # validación elige 10 (0,6661) y 20 queda a +0,0009 (empate): se usa 20 por la
+                             # instrucción de encoger más (CON VALOR desactivado); decisión del usuario, no de los datos
+player_k_minutes = { goals = 960.0, assists = 480.0, points = 480.0, sog = 480.0 }   # elegido por estadística el 2026-12-18 (1.ª mitad), ver informe
 player_minutes_window = 3.0
 trend_z = 2.0
 outlier_sd = 2.5
@@ -96,6 +105,19 @@ prop_stats = { player_sog = ["sog"], player_goal = ["goals"], player_points_1plu
 normal_props = []
 # 365scores omite el valor cuando es 0. Verificado el 2026-12-18 con los totales de equipo (nulo = 0):
 # tiros 1162/1168, golpes 1167/1168, bloqueos 1167/1168, robos 1159/1159; puntos = goles + asistencias siempre.
+# Se deduce el 0 solo en los partidos donde la suma de los jugadores cuadra con el total del equipo; si no, «sin dato».
 # Pérdidas (giveaways) NO cuadran (721/1168): siguen como «sin dato».
-zero_omitted = ["sog", "hits", "blocks", "takeaways"]
+zero_omitted = { sog = "sog", hits = "hits", blocks = "blocks", takeaways = "takeaways" }   # estadística -> columna del equipo
 points_from = ["goals", "assists"]
+
+# Selecciones (B3). Umbrales por deporte. mezcla = (modelo + mercado sin margen) / 2; valor = mezcla × cuota − 1;
+# costo = 1 − mercado × cuota. MISMO SESGO: modelo a más de `same_bias` del mercado en ganador o total.
+[selection]
+value_enabled = false       # NHL: CON VALOR desactivado (log loss 0,686 ≈ moneda 0,693)
+disabled_note = "modelo sin ventaja demostrada"
+same_bias = 0.08
+main_families = ["moneyline", "match_3way", "spread", "total"]
+player_min_minutes = 15.0     # DIVERSIÓN en jugadores: titular con minutos altos para el deporte
+con_valor = { min_value = 0.03, max_cost = 0.08, max_diff = 0.15, min_odds = 1.50, max_odds = 2.35, max_odds_main = 3.50, min_value_main = 0.05, min_simple_value = 0.0 }
+diversion = { min_value = 0.0, max_cost = 0.11, max_diff = 0.20, min_odds = 1.50, max_odds = 3.50 }
+max_failing_shown = 20

@@ -167,7 +167,9 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
     pr = res["progress"]
     st.caption(f"Resumen {len(md.encode('utf-8')) / 1024:.0f} KB · {res['saved_odds']} cuotas guardadas · "
                f"{res['saved_predictions']} predicciones registradas · prueba B: {pr['games_settled']} de "
-               f"{pr['target']} partidos con predicción, cuota y resultado ({pr['games_logged']} con predicción).")
+               f"{pr['target']} partidos con predicción, cuota y resultado ({pr['games_logged']} con predicción), "
+               f"versión del modelo {pr['version']}; cada versión cuenta aparte y, si exportas varias veces, "
+               "solo cuenta la última exportación antes del inicio.")
     if pr["ready"]:
         st.success("Ya hay 200 partidos con predicción, cuota y resultado: se puede hacer la prueba B (modelo vs casa).")
 
@@ -248,7 +250,12 @@ def _render_match(cfg: SportConfig, m: dict) -> None:
     st.info(PHASE_NOTE, icon=":material/construction:")
 
 
+TESTING_NOTE = ("{label} EN PRUEBA: modelo sin ventaja demostrada contra la casa. Úsalo solo para diversión; "
+                "las probabilidades no son una recomendación de apuesta.")
+
+
 def render_sport_app(cfg: SportConfig) -> None:
+    st.warning(TESTING_NOTE.format(label=cfg.label))
     m = st.session_state.get("sport_match")
     if m:
         _render_match(cfg, m)
