@@ -3,10 +3,12 @@
 
 - Tiempo reglamentario (60 min) y final van separados: `goals_reg` suma P1 a P3; los penales nunca suman a
   `goals_reg` ni a los períodos.
-- pp_goals / pp_opps salen de «Power Play» («1/6»); sh_goals de «Short Handed Goals»; ev_goals = goals_reg − pp − sh.
+- pp_goals / pp_opps salen de «Power Play» («1/6»); sh_goals de «Short Handed Goals»; ev_goals = goles sin penales (reglamentario + prórroga) − pp − sh,
+  porque pp y sh de la API cuentan la prórroga.
 - attempts = tiros a puerta + tiros fallados («Miss» del jugada a jugada) + tiros propios bloqueados por el rival
   («Blocked Shots» del rival). Nulo sin jugada a jugada.
-- goalie_pulled_s = 3600 − minutos en hielo del portero titular, en partidos sin prórroga y solo si es mayor que 0.
+- goalie_pulled_s = 3600 − minutos en hielo de todos los porteros del equipo, en partidos sin prórroga y solo si es
+  mayor que 0 (si el titular sale, el suplente no cuenta como portería vacía).
 """
 from __future__ import annotations
 
@@ -51,7 +53,8 @@ def build_nhl_gold(cfg: SportConfig) -> Dict[str, int]:
     wide = _ensure(wide, ["fom", "foa", "ppm", "ppa"] + [k for k in TEAM_KEYS if k not in ("fo", "pp")])
     wide = wide.rename(columns={"fom": "fo_won", "foa": "fo_total", "ppm": "pp_goals", "ppa": "pp_opps"})
     tg = tg.merge(wide, on=["game_id", "team_id"], how="left")
-    tg["ev_goals"] = tg["goals_reg"] - tg["pp_goals"] - tg["sh_goals"]
+    so_bonus = (tg["went_so"].astype(bool) & (tg["goals_final"] > tg["opp_goals_final"])).astype(int)
+    tg["ev_goals"] = tg["goals_final"] - so_bonus - tg["pp_goals"] - tg["sh_goals"]
     for i in range(1, cfg.regulation_periods + 1):
         p = periods[periods["period_key"] == f"p{i}"][["game_id", "home", "away"]]
         tg = tg.merge(p, on="game_id", how="left")
@@ -83,13 +86,16 @@ def build_nhl_gold(cfg: SportConfig) -> Dict[str, int]:
         pg = pg.merge(players[["player_id", "name"]], on="player_id", how="left").drop(columns="status_text")
         starters = pg[pg["is_goalie"] & pg["started"]].drop_duplicates(["game_id", "team_id"])
         tg = tg.merge(starters[["game_id", "team_id", "player_id", "toi_s"]].rename(
-            columns={"player_id": "starting_goalie_id", "toi_s": "_g_toi"}), on=["game_id", "team_id"], how="left")
+            columns={"player_id": "starting_goalie_id", "toi_s": "_starter_toi"}), on=["game_id", "team_id"], how="left")
+        all_toi = (pg[pg["is_goalie"]].groupby(["game_id", "team_id"])["toi_s"].sum(min_count=1)
+                   .rename("_g_toi").reset_index())
+        tg = tg.merge(all_toi, on=["game_id", "team_id"], how="left")
         pulled = REGULATION_S - tg["_g_toi"]
-        tg["goalie_pulled_s"] = pulled.where((pulled > 0) & (~tg["went_ot"].astype(bool)))
-        tg = tg.drop(columns="_g_toi")
+        tg["goalie_pulled_s"] = pulled.where((pulled > 0) & tg["_starter_toi"].notna() & (~tg["went_ot"].astype(bool)))
+        tg = tg.drop(columns=["_g_toi", "_starter_toi"])
         pg = pg.merge(tg[["game_id", "team_id", "in_model", "start_utc"]], on=["game_id", "team_id"], how="left")
     else:
         tg["starting_goalie_id"], tg["goalie_pulled_s"] = np.nan, np.nan
         pg = pd.DataFrame(columns=["game_id", "team_id", "player_id", "name", "is_goalie", "started", "toi_s"])
-    tg = add_rest(tg)
+    tg = add_rest(tg, read_silver(eng.silver, "schedule_game"), read_silver(eng.silver, "schedule_coverage"))
     return write_gold(eng.gold, {"team_game": tg, "player_game": pg})

@@ -40,7 +40,7 @@ def _local_hhmm(ts: datetime, tz: str) -> str:
 def match_view(cfg: SportConfig, game_json: dict, fetched_at: datetime) -> dict:
     """Datos del partido para la tarjeta: equipos, récord, hora local, sede, estado, tipo, bajas con hora de consulta
     y marcador por período si ya empezó. `fetched_at` en UTC."""
-    from sports.silver import _parse_start
+    from sports.silver import _parse_start, score_value
 
     game = (game_json or {}).get("game") or {}
     names = {m.get("id"): m.get("name") for m in game.get("members") or []}
@@ -50,7 +50,7 @@ def match_view(cfg: SportConfig, game_json: dict, fetched_at: datetime) -> dict:
     for key, side in (("home", "homeCompetitor"), ("away", "awayCompetitor")):
         comp = game.get(side) or {}
         sides[key] = {"id": comp.get("id"), "name": comp.get("name"), "record": _record(comp),
-                      "score": comp.get("score") if game.get("statusGroup") != 2 else None}
+                      "score": score_value(comp.get("score")) if game.get("statusGroup") != 2 else None}
         for m in (comp.get("lineups") or {}).get("members") or []:
             status = STATUS_ES.get(m.get("statusText"))
             if not status:
@@ -61,7 +61,7 @@ def match_view(cfg: SportConfig, game_json: dict, fetched_at: datetime) -> dict:
                              "checked_at": checked})
     stage = game.get("stageNum")
     _, start_local = _parse_start(game.get("startTime") or "", cfg.timezone)
-    periods = [(st.get("name"), st.get("homeCompetitorScore"), st.get("awayCompetitorScore"))
+    periods = [(st.get("name"), score_value(st.get("homeCompetitorScore")), score_value(st.get("awayCompetitorScore")))
                for st in game.get("stages") or [] if st.get("name") and st.get("name") != "Resultado"]
     return {"game_id": game.get("id"), "home": sides["home"], "away": sides["away"], "start_local": start_local,
             "venue": (game.get("venue") or {}).get("name"), "status_text": game.get("statusText"),
@@ -108,11 +108,13 @@ def team_recent(cfg: SportConfig, team_id: int, n: int) -> pd.DataFrame:
 def ensure_teams_history(cfg: SportConfig, team_ids: List[int], last_n: int, client,
                          progress: Optional[Callable[[int, int, str], None]] = None):
     """Descarga los últimos `last_n` partidos de cada equipo que falten y actualiza Silver y Gold."""
-    from sports.extract import list_team_games, run_ingest
+    from sports.extract import fetch_team_schedule, latest_finished, record_schedule, run_ingest
 
     ids: List[int] = []
     for tid in team_ids:
-        for g in list_team_games(client, cfg, int(tid), int(last_n)):
+        schedule = fetch_team_schedule(client, cfg, int(tid), int(last_n))
+        record_schedule(cfg, schedule, coverage_team_ids=[int(tid)], source="team")
+        for g in latest_finished(cfg, schedule, int(last_n)):
             if int(g["id"]) not in ids:
                 ids.append(int(g["id"]))
     return run_ingest(cfg, ids, client, progress)

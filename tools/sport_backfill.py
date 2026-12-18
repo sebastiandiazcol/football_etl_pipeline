@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def main(argv=None) -> int:
     from sports.config import SPORTS, load_sport
-    from sports.extract import list_competition_games, list_team_games, run_ingest
+    from sports.extract import fetch_team_schedule, latest_finished, list_competition_games, record_schedule, run_ingest
     from sports.http import ApiClient, StopRun
     from sports.storage import ensure_sport_schema, get_engines
 
@@ -42,13 +42,18 @@ def main(argv=None) -> int:
     start = time.monotonic()
     try:
         if args.team:
-            games = list_team_games(client, cfg, args.team, args.last)
+            schedule = fetch_team_schedule(client, cfg, args.team, args.last)
+            if not args.dry_run:
+                record_schedule(cfg, schedule, coverage_team_ids=[args.team], source="team")
+            games = latest_finished(cfg, schedule, args.last)
         else:
             from sqlalchemy.orm import Session
 
             with Session(get_engines(cfg.key).bronze) as b:
                 games = list_competition_games(client, cfg, args.seasons or cfg.seasons_back, bronze_session=b)
                 b.commit()
+            if not args.dry_run:
+                record_schedule(cfg, games, coverage_team_ids=None, source="competition")
     except StopRun as exc:
         print(f"Detenido al listar: {exc}", flush=True)
         return 2

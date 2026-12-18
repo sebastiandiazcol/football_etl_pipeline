@@ -40,3 +40,13 @@ def test_long_date_in_spanish():
     from datetime import date
 
     assert pf.long_date(date(2026, 12, 11)) == "viernes 11 de diciembre"
+# La fecha por defecto de la cartelera es la de Colombia, no la del reloj del servidor (UTC en la nube).
+from datetime import date, datetime, timezone
+
+
+def test_local_today_uses_colombia_time():
+    from ui.page_fixtures import local_today
+
+    late_night_utc = datetime(2026, 12, 19, 1, 30, tzinfo=timezone.utc)   # 20:30 del 18 en Bogotá
+    assert local_today(now=late_night_utc) == date(2026, 12, 18)
+    assert local_today(now=datetime(2026, 12, 19, 5, 30, tzinfo=timezone.utc)) == date(2026, 12, 19)

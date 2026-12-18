@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from typing import Callable, Dict, List, Optional, Tuple
 
 import streamlit as st
@@ -100,6 +101,14 @@ def _save_filters() -> None:
     st.session_state["fx_saved"] = {k: st.session_state[k] for k in _FILTER_KEYS if k in st.session_state}
 
 
+LOCAL_TZ = "America/Bogota"
+
+
+def local_today(now: Optional[datetime] = None, tz: str = LOCAL_TZ) -> date:
+    """Hoy en Colombia: el servidor en la nube corre en UTC y a las 19:00 de Bogotá ya sería mañana."""
+    return (now or datetime.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz)).date()
+
+
 def render_fixtures(fetch: Callable[[str], List[dict]]) -> Optional[dict]:
     """Dibuja la cartelera y devuelve el partido elegido en este rerun (o None)."""
     _restore_filters()
@@ -108,7 +117,7 @@ def render_fixtures(fetch: Callable[[str], List[dict]]) -> Optional[dict]:
         query = st.text_input("Buscar equipo o torneo", key="fx_q", placeholder="Buscar equipo o torneo",
                               icon=":material/search:", label_visibility="collapsed")
     with c2:
-        day = st.date_input("Fecha", date.today(), key="fx_date", format="DD/MM/YYYY", label_visibility="collapsed")
+        day = st.date_input("Fecha", local_today(), key="fx_date", format="DD/MM/YYYY", label_visibility="collapsed")
     fixtures = fetch(day.strftime("%d/%m/%Y")) or []
 
     counts = status_counts(fixtures)
@@ -126,7 +135,7 @@ def render_fixtures(fetch: Callable[[str], List[dict]]) -> Optional[dict]:
 
     shown = filter_fixtures(fixtures, status, league, query)
     groups = group_by_league(shown)
-    title = "Partidos de hoy" if day == date.today() else f"Partidos del {long_date(day)}"
+    title = "Partidos de hoy" if day == local_today() else f"Partidos del {long_date(day)}"
     summary = f"{plural(len(shown), 'partido', 'partidos')} en {plural(len(groups), 'torneo', 'torneos')}" if shown else "Sin partidos"
     hint = " · toca un partido para analizarlo" if shown else ""
     st.markdown(f"<div class='fx-head'><h2>{title}</h2><p>{summary}{hint}</p></div>", unsafe_allow_html=True)

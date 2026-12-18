@@ -118,3 +118,40 @@ def test_list_team_games_filters_competition(sport_json):
     games = list_team_games(FakeClient(lambda u, p: page if "results" in u else {"games": []}), load_sport("nba"), 1311, 5)
     assert len(games) == 5 and all(g["competitionId"] == 103 and g["statusGroup"] == 4 for g in games)
     assert [g["startTime"] for g in games] == sorted((g["startTime"] for g in games), reverse=True)
+
+
+# ----------------------------------------------------------------------------- revisión final: ingesta interrumpida
+
+def test_interrupted_ingest_is_recovered(sport_dbs, sport_json):
+    """Un corte que no es StopRun (Ctrl-C, rerun de Streamlit) no deja partidos en Bronze sin Silver."""
+    from sports.config import load_sport
+    from sports.extract import run_ingest
+
+    nba = load_sport("nba")
+
+    def boom(i, total, text):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_ingest(nba, [4812554], FakeClient(_routes(sport_json, "NBA", 4812554)), boom)
+    rep = run_ingest(nba, [4812554], FakeClient(_routes(sport_json, "NBA", 4812554)))
+    with sport_dbs("nba").silver.connect() as c:
+        assert c.execute(text("select count(*) from game")).scalar() == 1
+    assert len(pd.read_sql("select * from team_game", sport_dbs("nba").gold)) == 2
+    assert rep.downloaded == 0
+
+
+def test_stranded_bronze_games_are_loaded(sport_dbs, sport_json):
+    """Partidos que quedaron en Bronze sin pasar a Silver (corrida anterior cortada) se cargan en la siguiente."""
+    from sports.config import load_sport
+    from sports.extract import fetch_game_bundle, run_ingest
+
+    nba = load_sport("nba")
+    with Session(sport_dbs("nba").bronze) as b:
+        fetch_game_bundle(FakeClient(_routes(sport_json, "NBA", 4812554)), nba, 4812554, b)
+        b.commit()
+    client = FakeClient(lambda u, p: None)
+    rep = run_ingest(nba, [4812554], client)
+    assert rep.skipped == 1 and client.count == 0
+    with sport_dbs("nba").silver.connect() as c:
+        assert c.execute(text("select count(*) from game")).scalar() == 1

@@ -68,7 +68,7 @@ def build_nba_gold(cfg: SportConfig) -> Dict[str, int]:
         tg[f"q{i}"] = np.where(tg["is_home"], tg["home"], tg["away"])
         tg[f"opp_q{i}"] = np.where(tg["is_home"], tg["away"], tg["home"])
         tg = tg.drop(columns=["home", "away"])
-    tg = add_rest(tg)
+    tg = add_rest(tg, read_silver(eng.silver, "schedule_game"), read_silver(eng.silver, "schedule_coverage"))
 
     # jugadores
     pnames = {k: cfg.stat_names[k] for k in PLAYER_KEYS}

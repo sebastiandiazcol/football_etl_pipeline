@@ -48,16 +48,26 @@ def _synthetic(sport_dbs, days, team=1, opp=2, base_id=100, stage=2):
         s.commit()
 
 
+def _cover(sport_dbs, team, first_day, last_day):
+    from sports.models import ScheduleCoverage
+
+    with Session(sport_dbs("nba").silver) as s:
+        s.add(ScheduleCoverage(team_id=team, start_utc=datetime(2026, 12, first_day), end_utc=datetime(2026, 12, last_day, 23)))
+        s.commit()
+
+
 def test_rest_and_b2b_use_only_past(sport_dbs):
     _synthetic(sport_dbs, [1, 2, 4])
+    _cover(sport_dbs, 1, 1, 10)
     tg = _gold(sport_dbs)
     t = tg[tg.team_id == 1].sort_values("start_utc")
     assert pd.isna(t.rest_days.iloc[0]) and list(t.rest_days.iloc[1:]) == [0, 1]
-    assert list(t.b2b.astype(bool)) == [False, True, False] and bool(t.three_in_four.iloc[2])
+    assert pd.isna(t.b2b.iloc[0]) and list(t.b2b.iloc[1:].astype(bool)) == [True, False] and bool(t.three_in_four.iloc[2])
     _synthetic(sport_dbs, [5], base_id=200)
     t2 = _gold(sport_dbs)
     t2 = t2[(t2.team_id == 1) & (t2.game_id < 200)].sort_values("start_utc")
-    assert list(t2.rest_days.iloc[1:]) == [0, 1] and list(t2.three_in_four.astype(bool)) == list(t.three_in_four.astype(bool))
+    opt = lambda col: [None if pd.isna(x) else bool(x) for x in col]
+    assert list(t2.rest_days.iloc[1:]) == [0, 1] and opt(t2.three_in_four) == opt(t.three_in_four)
 
 
 def test_preseason_not_in_model(sport_dbs):
@@ -80,3 +90,21 @@ def test_player_usage_and_null(sport_dbs, sport_json):
     assert 15 < miller.usage < 45 and miller["name"] == "Brandon Miller"
     starters = pg[(pg.team_id == 1311) & (pg.started.astype(bool)) & (pg.player_id != 67210274)]
     assert starters.tov.isna().sum() == 1 and starters[starters.tov.isna()].usage.isna().all()
+
+
+def test_rest_is_null_when_schedule_has_gaps(sport_dbs):
+    """Sin calendario completo del equipo, el descanso es nulo, no un número inventado con los partidos bajados."""
+    from sports.extract import record_schedule
+    from sports.config import load_sport
+
+    _synthetic(sport_dbs, [3], team=1, opp=3, base_id=300)          # en Silver solo está este partido (1 vs 3)
+    games = [{"id": 299, "competitionId": 103, "seasonNum": 87, "stageNum": 2, "statusGroup": 4,
+              "startTime": "2026-12-02T19:00:00-05:00", "homeCompetitor": {"id": 1}, "awayCompetitor": {"id": 9}},
+             {"id": 300, "competitionId": 103, "seasonNum": 87, "stageNum": 2, "statusGroup": 4,
+              "startTime": "2026-12-03T19:00:00-05:00", "homeCompetitor": {"id": 1}, "awayCompetitor": {"id": 3}}]
+    record_schedule(load_sport("nba"), games, coverage_team_ids=[1])   # se listó el calendario del equipo 1, no el del 3
+    tg = _gold(sport_dbs)
+    own = tg[(tg.team_id == 1) & (tg.game_id == 300)].iloc[0]
+    rival = tg[(tg.team_id == 3) & (tg.game_id == 300)].iloc[0]
+    assert own.rest_days == 0 and bool(own.b2b)                      # jugó el día 2 (partido 299, no descargado)
+    assert pd.isna(rival.rest_days) and pd.isna(rival.b2b) and pd.isna(rival.three_in_four)

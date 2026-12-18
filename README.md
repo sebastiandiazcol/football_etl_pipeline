@@ -59,6 +59,15 @@ python tools/sport_backfill.py --sport nba --team 1311 --last 20
 python tools/sport_backfill.py --sport nba --dry-run          # solo lista los partidos
 ```
 
+Cuánto tarda: NBA pide 7 respuestas por partido (partido, estadísticas totales, cuatro cuartos y jugada a jugada) y
+NHL 3; a la pausa de 2 s sale cerca de 2,5 s por respuesta. Dos temporadas son unas 12.600 respuestas en NBA (≈ 9 h) y
+unas 5.800 en NHL (≈ 4 h). Cada corrida se detiene sola a las 3.000 respuestas (`max_requests`, código de salida 2):
+vuelve a lanzar el mismo comando y sigue donde iba, sin repetir lo ya bajado (NBA ≈ 5 corridas, NHL ≈ 2). Si una
+corrida se corta a mitad (Ctrl-C, sin internet), los partidos ya guardados en Bronze se pasan a Silver en la siguiente.
+
+El descanso (`rest_days`, `b2b`, `three_in_four`) se calcula con el calendario completo del equipo que traen los
+listados; si ese tramo del calendario no se conoce, queda vacío.
+
 Lo que la API no trae (Fase 0): quintetos NBA, árbitros, xG NHL, líneas NHL, portero titular antes del partido,
 portería vacía como dato y cuotas históricas.
 

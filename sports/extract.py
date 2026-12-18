@@ -91,20 +91,66 @@ def list_competition_games(client, cfg: SportConfig, seasons_back: int, bronze_s
     return sorted(found.values(), key=lambda g: g.get("startTime") or "")
 
 
-def list_team_games(client, cfg: SportConfig, team_id: int, last_n: int) -> List[dict]:
-    """Los `last_n` partidos finalizados más recientes del equipo en la competición, del más nuevo al más viejo."""
-    found: Dict[int, dict] = {}
+def fetch_team_schedule(client, cfg: SportConfig, team_id: int, last_n: int) -> List[dict]:
+    """Todos los partidos del equipo que aparecen en sus listados (cualquier competición y estado), retrocediendo
+    hasta reunir `last_n` finalizados de la competición. Es un tramo contiguo de su calendario."""
+    seen: Dict[int, dict] = {}
+    finished = set()
     url, params = f"{BASE}/games/results/", dict(BASE_PARAMS, competitors=int(team_id))
     for _ in range(MAX_TEAM_PAGES):
         status, data = client.get_json(url, params)
         for g in (data or {}).get("games") or []:
+            if g.get("id") is None:
+                continue
+            seen[int(g["id"])] = g
             if _wanted(cfg, g) and g.get("statusGroup") == FINISHED:
-                found[int(g["id"])] = g
+                finished.add(int(g["id"]))
         prev = ((data or {}).get("paging") or {}).get("previousPage")
-        if len(found) >= last_n or not prev or not (data or {}).get("games"):
+        if len(finished) >= last_n or not prev or not (data or {}).get("games"):
             break
         url, params = SITE + prev, None
-    return sorted(found.values(), key=lambda g: g.get("startTime") or "", reverse=True)[: int(last_n)]
+    return list(seen.values())
+
+
+def latest_finished(cfg: SportConfig, games: List[dict], last_n: int) -> List[dict]:
+    done = [g for g in games if _wanted(cfg, g) and g.get("statusGroup") == FINISHED]
+    return sorted(done, key=lambda g: g.get("startTime") or "", reverse=True)[: int(last_n)]
+
+
+def list_team_games(client, cfg: SportConfig, team_id: int, last_n: int) -> List[dict]:
+    """Los `last_n` partidos finalizados más recientes del equipo en la competición, del más nuevo al más viejo."""
+    return latest_finished(cfg, fetch_team_schedule(client, cfg, team_id, last_n), last_n)
+
+
+def record_schedule(cfg: SportConfig, games: List[dict], coverage_team_ids: Optional[List[int]] = None,
+                    source: str = "list") -> int:
+    """Guarda en Silver el calendario visto y el tramo en que se conoce completo para `coverage_team_ids` (todos los
+    equipos del listado si es None). El descanso en Gold solo se calcula dentro de esos tramos."""
+    from sports.models import ScheduleCoverage, ScheduleGame
+    from sports.silver import _parse_start
+
+    rows = []
+    for g in games or []:
+        if g.get("id") is None or not g.get("startTime"):
+            continue
+        start_utc, start_local = _parse_start(g["startTime"], cfg.timezone)
+        rows.append(ScheduleGame(game_id=int(g["id"]), competition_id=g.get("competitionId"), season_num=g.get("seasonNum"),
+                                 stage_num=g.get("stageNum"), start_utc=start_utc, start_local=start_local,
+                                 home_id=(g.get("homeCompetitor") or {}).get("id"),
+                                 away_id=(g.get("awayCompetitor") or {}).get("id"), status_group=g.get("statusGroup")))
+    if not rows:
+        return 0
+    ensure_sport_schema(cfg.key)
+    teams = coverage_team_ids if coverage_team_ids is not None else sorted(
+        {t for r in rows for t in (r.home_id, r.away_id) if t is not None})
+    lo, hi = min(r.start_utc for r in rows), max(r.start_utc for r in rows)
+    with Session(get_engines(cfg.key).silver) as s:
+        for r in rows:
+            s.merge(r)
+        for t in teams:
+            s.add(ScheduleCoverage(team_id=int(t), start_utc=lo, end_utc=hi, source=source))
+        s.commit()
+    return len(rows)
 
 
 def already_downloaded(bronze_session, game_id: int) -> bool:
@@ -126,36 +172,40 @@ def already_downloaded(bronze_session, game_id: int) -> bool:
 
 def run_ingest(cfg: SportConfig, game_ids: List[int], client,
                progress: Optional[Callable[[int, int, str], None]] = None) -> IngestReport:
-    """Descarga los partidos que falten, los pasa a Silver y reconstruye Gold (también si se detuvo a mitad)."""
+    """Descarga los partidos que falten y pasa cada uno a Silver apenas queda en Bronze (así un corte de cualquier
+    tipo no deja partidos varados). Antes carga lo que una corrida anterior dejó en Bronze sin Silver. Al final
+    reconstruye Gold (también si se detuvo a mitad)."""
     from sports.gold import build_gold
-    from sports.silver import rebuild_silver_from_bronze
+    from sports.silver import rebuild_silver_from_bronze, stranded_game_ids
 
     ensure_sport_schema(cfg.key)
     eng = get_engines(cfg.key)
     rep = IngestReport()
-    loaded: List[int] = []
+    stranded = stranded_game_ids(cfg)
+    if stranded:
+        rebuild_silver_from_bronze(cfg, stranded)
     total = len(game_ids)
-    with Session(eng.bronze) as b:
+    try:
         for i, gid in enumerate(game_ids, 1):
-            if already_downloaded(b, gid):
-                rep.skipped += 1
-                continue
-            try:
-                ok = fetch_game_bundle(client, cfg, gid, b)
-            except StopRun as exc:
-                b.rollback()
-                rep.stopped = str(exc)
-                break
-            b.commit()
+            with Session(eng.bronze) as b:
+                if already_downloaded(b, gid):
+                    rep.skipped += 1
+                    continue
+                try:
+                    ok = fetch_game_bundle(client, cfg, gid, b)
+                except StopRun as exc:
+                    b.rollback()
+                    rep.stopped = str(exc)
+                    break
+                b.commit()
             if ok:
+                rebuild_silver_from_bronze(cfg, [gid])
                 rep.downloaded += 1
-                loaded.append(gid)
             else:
                 rep.failed += 1
             if progress:
                 progress(i, total, f"partido {gid}")
-    if loaded:
-        rebuild_silver_from_bronze(cfg, loaded)
-    build_gold(cfg)
-    rep.requests = getattr(client, "count", 0)
+    finally:
+        build_gold(cfg)
+        rep.requests = getattr(client, "count", 0)
     return rep

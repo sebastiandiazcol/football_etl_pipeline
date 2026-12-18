@@ -3,7 +3,7 @@
 ancho y descanso (solo con partidos anteriores: nunca se usa información posterior al partido)."""
 from __future__ import annotations
 
-from typing import Dict, Iterable
+from typing import Dict, Iterable, Optional
 
 import numpy as np
 import pandas as pd
@@ -46,22 +46,54 @@ def wide_stats(stats: pd.DataFrame, id_cols: list, names: Dict[str, str], ratio_
     return out
 
 
-def add_rest(df: pd.DataFrame) -> pd.DataFrame:
+def _team_calendar(df: pd.DataFrame, schedule: Optional[pd.DataFrame]) -> Dict[int, pd.DataFrame]:
+    """Partidos conocidos de cada equipo: los de Gold más los del calendario listado (sin repetir partido)."""
+    parts = [df[["team_id", "game_id", "start_utc", "start_local"]]]
+    if schedule is not None and len(schedule):
+        for side in ("home_id", "away_id"):
+            parts.append(schedule[[side, "game_id", "start_utc", "start_local"]].rename(columns={side: "team_id"}))
+    cal = pd.concat(parts, ignore_index=True).dropna(subset=["team_id", "start_utc"])
+    cal["start_utc"] = pd.to_datetime(cal["start_utc"])
+    cal = cal.drop_duplicates(["team_id", "game_id"], keep="first")
+    cal["date"] = pd.to_datetime(cal["start_local"].astype(str).str[:10], errors="coerce")
+    return {int(t): g.sort_values("start_utc") for t, g in cal.groupby("team_id")}
+
+
+def add_rest(df: pd.DataFrame, schedule: Optional[pd.DataFrame] = None, coverage: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     """rest_days (días completos desde el partido anterior del equipo), b2b y three_in_four (3+ partidos en las 4
-    noches que terminan en esta). Fechas locales del partido; solo mira hacia atrás."""
+    noches que terminan en esta). Solo mira hacia atrás y solo responde si se conoce el calendario completo del
+    equipo en ese tramo (`schedule_coverage`); si no, nulo: nunca un número sacado de los partidos que se bajaron."""
     df = df.copy()
-    df["_date"] = pd.to_datetime(df["start_local"].str[:10])
-    df = df.sort_values(["team_id", "_date", "game_id"])
-    prev = df.groupby("team_id")["_date"].shift(1)
-    df["rest_days"] = (df["_date"] - prev).dt.days - 1
-    df["b2b"] = df["rest_days"] == 0
-    counts = []
-    for _, grp in df.groupby("team_id", sort=False):
-        dates = grp["_date"].to_numpy()
-        for d in dates:
-            counts.append(int(((dates <= d) & (dates >= d - np.timedelta64(3, "D"))).sum()))
-    df["three_in_four"] = np.array(counts) >= 3
-    return df.drop(columns="_date")
+    cal = _team_calendar(df, schedule)
+    cov = {}
+    if coverage is not None and len(coverage):
+        c = coverage.assign(start_utc=pd.to_datetime(coverage["start_utc"]), end_utc=pd.to_datetime(coverage["end_utc"]))
+        cov = {int(t): list(zip(g["start_utc"], g["end_utc"])) for t, g in c.groupby("team_id")}
+
+    def covered(team, a, b) -> bool:
+        return any(s <= a and e >= b for s, e in cov.get(int(team), []))
+
+    rest, b2b, three = [], [], []
+    for team, gid, start, local in zip(df["team_id"], df["game_id"], pd.to_datetime(df["start_utc"]), df["start_local"]):
+        games = cal.get(int(team))
+        day = pd.to_datetime(str(local)[:10], errors="coerce")
+        prev = games[(games["start_utc"] < start) & (games["game_id"] != gid)] if games is not None else None
+        if prev is not None and len(prev) and covered(team, prev["start_utc"].iloc[-1], start) and pd.notna(day):
+            r = int((day - prev["date"].iloc[-1]).days - 1)
+            rest.append(r)
+            b2b.append(r == 0)
+        else:
+            rest.append(None)
+            b2b.append(None)
+        if games is not None and pd.notna(day) and covered(team, start - pd.Timedelta(days=3, hours=12), start):
+            window = games[(games["date"] <= day) & (games["date"] >= day - pd.Timedelta(days=3)) & (games["start_utc"] <= start)]
+            three.append(len(window) >= 3)
+        else:
+            three.append(None)
+    df["rest_days"] = pd.array(rest, dtype="Int64")
+    df["b2b"] = pd.array(b2b, dtype="boolean")
+    df["three_in_four"] = pd.array(three, dtype="boolean")
+    return df
 
 
 def write_gold(engine, frames: Dict[str, pd.DataFrame]) -> Dict[str, int]:

@@ -25,6 +25,12 @@ AVAILABILITY_STATUSES = {"Missing", "Doubtful"}
 STRENGTH_PREFIX = {"superioridad numérica": "pp", "power play": "pp", "inferioridad numérica": "sh", "shorthanded": "sh"}
 
 
+def score_value(value) -> Optional[float]:
+    """Marcador de la API: -1 (período sin jugar, partido aplazado) y vacíos son nulos."""
+    v = _num(value)
+    return v if v is not None and v >= 0 else None
+
+
 def period_key(name: str) -> Optional[str]:
     """«1C» → q1, «P2» → p2, «OT» → ot1, «OT2» → ot2, «Penalti» → so; «Resultado» → None (no es un período)."""
     raw = str(name or "").strip()
@@ -108,7 +114,7 @@ def game_to_silver(cfg: SportConfig, session, game_json: dict, stats_by_period: 
         key = period_key(st.get("name"))
         if key is None:
             continue
-        h, a = _num(st.get("homeCompetitorScore")), _num(st.get("awayCompetitorScore"))
+        h, a = score_value(st.get("homeCompetitorScore")), score_value(st.get("awayCompetitorScore"))
         periods[key] = (h, a)
         session.add(GamePeriod(game_id=game_id, period_key=key, period_raw=st.get("name"), home=h, away=a))
     prefix = "q" if any(k.startswith("q") for k in periods) else "p"
@@ -126,8 +132,8 @@ def game_to_silver(cfg: SportConfig, session, game_json: dict, stats_by_period: 
         start_utc=start_utc, start_local=start_local, venue_name=venue.get("name"),
         attendance=venue.get("attendance"), home_id=home.get("id"), away_id=away.get("id"),
         status_group=game.get("statusGroup"), status_text=game.get("statusText"),
-        home_score=_num(home.get("score")) if game.get("statusGroup") != 2 else None,
-        away_score=_num(away.get("score")) if game.get("statusGroup") != 2 else None,
+        home_score=score_value(home.get("score")) if game.get("statusGroup") != 2 else None,
+        away_score=score_value(away.get("score")) if game.get("statusGroup") != 2 else None,
         home_reg=sum(r[0] for r in reg) if complete else None, away_reg=sum(r[1] for r in reg) if complete else None,
         went_ot=bool(ot_keys) or "so" in periods, ot_periods=len(ot_keys), went_so="so" in periods, fetched_at=fetched_at,
     ))
@@ -209,7 +215,10 @@ def game_to_silver(cfg: SportConfig, session, game_json: dict, stats_by_period: 
 
 def rebuild_silver_from_bronze(cfg: SportConfig, game_ids: Optional[Iterable[int]] = None) -> int:
     """Reconstruye Silver con lo guardado en Bronze (último payload de cada endpoint; las bajas, de todas las
-    consultas del partido). `game_ids` limita a esos partidos. Devuelve cuántos partidos se cargaron."""
+    consultas del partido). `game_ids` limita a esos partidos. Cada partido va en su propia transacción: uno roto se
+    registra en el log y no impide cargar los demás. Devuelve cuántos partidos se cargaron."""
+    import logging
+
     from sqlalchemy.orm import Session
 
     from sports.models import RawPayload
@@ -217,26 +226,46 @@ def rebuild_silver_from_bronze(cfg: SportConfig, game_ids: Optional[Iterable[int
 
     eng = get_engines(cfg.key)
     with Session(eng.bronze) as b:
-        query = b.query(RawPayload).filter(RawPayload.game_id.isnot(None), RawPayload.status_code == 200)
+        query = b.query(RawPayload.game_id).filter(RawPayload.game_id.isnot(None), RawPayload.status_code == 200,
+                                                   RawPayload.endpoint == "game")
         if game_ids is not None:
             query = query.filter(RawPayload.game_id.in_([int(g) for g in game_ids]))
-        rows = query.order_by(RawPayload.fetched_at, RawPayload.id).all()
-        by_game: Dict[int, Dict[str, List[RawPayload]]] = {}
-        for r in rows:
-            by_game.setdefault(r.game_id, {}).setdefault(r.endpoint, []).append(r)
-        n = 0
-        with Session(eng.silver) as s:
-            for gid, eps in by_game.items():
+        ids = sorted({r[0] for r in query.all()})
+    n = 0
+    for gid in ids:
+        try:
+            with Session(eng.bronze) as b:
+                rows = (b.query(RawPayload).filter(RawPayload.game_id == gid, RawPayload.status_code == 200)
+                        .order_by(RawPayload.fetched_at, RawPayload.id).all())
+                eps: Dict[str, List[RawPayload]] = {}
+                for r in rows:
+                    eps.setdefault(r.endpoint, []).append(r)
                 games = eps.get("game") or []
-                if not games:
-                    continue
-                s.query(Availability).filter(Availability.game_id == gid).delete(synchronize_session=False)
-                for older in games[:-1]:
-                    s.add_all(availability_rows(json.loads(older.raw_json).get("game") or {}, older.fetched_at))
-                latest = games[-1]
-                stats = {k[len("stats_"):]: json.loads(v[-1].raw_json) for k, v in eps.items() if k.startswith("stats_")}
-                pbp = json.loads(eps["pbp"][-1].raw_json) if eps.get("pbp") else None
-                game_to_silver(cfg, s, json.loads(latest.raw_json), stats, pbp, latest.fetched_at)
-                n += 1
-            s.commit()
+                with Session(eng.silver) as s:
+                    s.query(Availability).filter(Availability.game_id == gid).delete(synchronize_session=False)
+                    for older in games[:-1]:
+                        s.add_all(availability_rows(json.loads(older.raw_json).get("game") or {}, older.fetched_at))
+                    latest = games[-1]
+                    stats = {k[len("stats_"):]: json.loads(v[-1].raw_json) for k, v in eps.items() if k.startswith("stats_")}
+                    pbp = json.loads(eps["pbp"][-1].raw_json) if eps.get("pbp") else None
+                    game_to_silver(cfg, s, json.loads(latest.raw_json), stats, pbp, latest.fetched_at)
+                    s.commit()
+            n += 1
+        except Exception:  # noqa: BLE001 - un partido roto no detiene la carga del resto
+            logging.getLogger(__name__).exception("No se pudo pasar a Silver el partido %s", gid)
     return n
+
+
+def stranded_game_ids(cfg: SportConfig) -> List[int]:
+    """Partidos con `game` en Bronze que no están en Silver (por ejemplo, una corrida cortada a mitad)."""
+    from sqlalchemy import text
+
+    from sports.storage import get_engines
+
+    eng = get_engines(cfg.key)
+    with eng.bronze.connect() as c:
+        bronze = {r[0] for r in c.execute(text(
+            "select distinct game_id from raw_payload where endpoint = 'game' and status_code = 200 and game_id is not null"))}
+    with eng.silver.connect() as c:
+        silver = {r[0] for r in c.execute(text("select game_id from game"))}
+    return sorted(bronze - silver)

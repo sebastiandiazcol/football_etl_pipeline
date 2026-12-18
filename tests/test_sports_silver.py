@@ -175,3 +175,48 @@ def test_rebuild_from_bronze_keeps_injury_history(sport_dbs, sport_json):
     times = {r["fetched_at"] for r in _q(sport_dbs, "nba", "select distinct fetched_at from availability")}
     assert len(times) == 2
     assert _q(sport_dbs, "nba", "select count(*) n from team_stat where period_key='full'")[0]["n"] > 0
+
+
+def test_rebuild_skips_a_broken_game(sport_dbs, sport_json):
+    """Un payload roto no tumba la reconstrucción del resto."""
+    import json as _json
+
+    from sports.config import load_sport
+    from sports.models import RawPayload
+    from sports.silver import rebuild_silver_from_bronze
+
+    good = sport_json("NBA_4812554_game.json")
+    bad = sport_json("NBA_OT_4812441_game.json")
+    bad["game"]["startTime"] = "no-es-una-fecha"
+    with Session(sport_dbs("nba").bronze) as b:
+        for gid, payload in ((4812441, bad), (4812554, good)):
+            b.add(RawPayload(game_id=gid, endpoint="game", url="u", status_code=200, raw_json=_json.dumps(payload),
+                             fetched_at=datetime(2026, 12, 16, 10)))
+        b.commit()
+    assert rebuild_silver_from_bronze(load_sport("nba")) == 1
+    assert [r["game_id"] for r in _q(sport_dbs, "nba", "select game_id from game")] == [4812554]
+
+
+def test_placeholder_minus_one_scores_are_null(sport_dbs, sport_json):
+    """La API pone -1 en períodos sin jugar y en marcadores de partidos aplazados: eso es nulo, no un número."""
+    from sports.config import load_sport
+    from sports.service import match_view
+    from sports.silver import game_to_silver
+
+    g = sport_json("NBA_4812554_game.json")
+    g["game"]["statusGroup"] = 4
+    g["game"]["homeCompetitor"]["score"] = -1
+    g["game"]["awayCompetitor"]["score"] = -1
+    for st in g["game"]["stages"]:
+        if st.get("name") in ("4C", "4Q"):
+            st["homeCompetitorScore"] = st["awayCompetitorScore"] = -1
+    nba = load_sport("nba")
+    with Session(sport_dbs("nba").silver) as s:
+        game_to_silver(nba, s, g, {}, None, datetime(2026, 12, 16, 10))
+        s.commit()
+    row = _q(sport_dbs, "nba", "select home_score, away_score, home_reg, away_reg from game")[0]
+    assert all(row[k] is None for k in ("home_score", "away_score", "home_reg", "away_reg"))
+    q4 = _q(sport_dbs, "nba", "select home, away from game_period where period_key = 'q4'")[0]
+    assert q4["home"] is None and q4["away"] is None
+    view = match_view(nba, g, datetime(2026, 12, 16, 10))
+    assert view["home"]["score"] is None and all(h is None or h >= 0 for _, h, _ in view["periods"])

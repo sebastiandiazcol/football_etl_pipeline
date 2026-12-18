@@ -187,3 +187,28 @@ class Alias(SportSilver):
     alias = Column(String)
     normalized = Column(String, index=True)
     source = Column(String)
+
+
+class ScheduleGame(SportSilver):
+    """Calendario visto en los listados (todas las competiciones y estados), aunque el partido no se haya descargado."""
+    __tablename__ = "schedule_game"
+    game_id = Column(Integer, primary_key=True)
+    competition_id = Column(Integer)
+    season_num = Column(Integer)
+    stage_num = Column(Integer)
+    start_utc = Column(DateTime, index=True)
+    start_local = Column(String)
+    home_id = Column(Integer, index=True)
+    away_id = Column(Integer, index=True)
+    status_group = Column(Integer)
+
+
+class ScheduleCoverage(SportSilver):
+    """Tramo de tiempo en el que se conoce el calendario completo de un equipo (sale de un listado contiguo)."""
+    __tablename__ = "schedule_coverage"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    team_id = Column(Integer, index=True)
+    start_utc = Column(DateTime)
+    end_utc = Column(DateTime)
+    source = Column(String)
+    recorded_at = Column(DateTime, default=utcnow)

@@ -49,3 +49,32 @@ def test_goalie_row(sport_dbs, sport_json):
     assert bool(w.is_goalie) and bool(w.started) and w.toi_s == 3600 and w.saves == 25
     skater = pg[(~pg.is_goalie.astype(bool)) & (pg.goals > 0)]
     assert len(skater) > 0 and skater.toi_s.notna().all()
+
+
+def test_goalie_pulled_counts_every_goalie(sport_dbs, sport_json):
+    """Si el titular sale a mitad de partido, el tiempo del suplente no cuenta como portería vacía."""
+    from sqlalchemy import text
+
+    _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json")
+    with sport_dbs("nhl").silver.begin() as c:
+        starter = c.execute(text("select player_id from player_stat where team_id = 6393 and category_id = 2 "
+                                 "and stat_name = 'Time On Ice' and status_text = 'Starting'")).scalar()
+        c.execute(text("update player_stat set raw_value = '37:49', seconds = 2269 "
+                       "where player_id = :p and stat_name = 'Time On Ice'"), {"p": starter})
+        c.execute(text("insert into player_stat (game_id, player_id, stat_key, team_id, status_text, category_id, "
+                       "stat_name, raw_value, seconds) values (4774892, 999001, '2:11', 6393, 'Substitute', 2, "
+                       "'Time On Ice', '20:00', 1200)"))
+    assert starter is not None
+    r = _gold(sport_dbs).query("team_id == 6393").iloc[0]
+    assert r.starting_goalie_id == starter and r.goalie_pulled_s == 131
+
+
+def test_even_strength_goals_count_overtime(sport_dbs, sport_json):
+    """pp y sh incluyen la prórroga: los goles con igualdad se restan de reglamentario + prórroga (sin penales)."""
+    from sqlalchemy import text
+
+    _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json")
+    with sport_dbs("nhl").silver.begin() as c:   # Rangers: 4 en los 60 minutos y 1 en la prórroga, 2 de ellos en superioridad
+        c.execute(text("update game set away_score = 5, away_reg = 4, home_reg = 4, went_ot = 1, ot_periods = 1"))
+    r = _gold(sport_dbs).query("team_id == 6393").iloc[0]
+    assert r.pp_goals == 2 and r.ev_goals == 3
