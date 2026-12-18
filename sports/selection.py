@@ -65,6 +65,8 @@ def classify(cfg, s: dict) -> dict:
     if not in_range:
         fv.append("cuota fuera de rango")
     if player:
+        if not c.get("player_value_enabled", True):
+            fv.append(c.get("player_disabled_note", "props sin calibración medida"))
         if not s.get("starter"):
             fv.append("no titular")
         if not s.get("has_history"):

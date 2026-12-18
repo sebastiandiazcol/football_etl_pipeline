@@ -115,6 +115,8 @@ points_from = ["goals", "assists"]
 [selection]
 value_enabled = false       # NHL: CON VALOR desactivado (log loss 0,686 ≈ moneda 0,693)
 disabled_note = "modelo sin ventaja demostrada"
+player_value_enabled = true   # aprobado 2026-12-18: props NBA fuera de CON VALOR hasta medir su calibración
+player_disabled_note = "props sin calibración medida"
 same_bias = 0.08
 main_families = ["moneyline", "match_3way", "spread", "total"]
 player_min_minutes = 15.0     # DIVERSIÓN en jugadores: titular con minutos altos para el deporte

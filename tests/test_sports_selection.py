@@ -106,3 +106,13 @@ def test_observed_team_rates_total_and_venue():
     assert (o["obs_total"], o["n_total"], o["obs_venue"], o["n_venue"]) == (0.5, 4, 0.5, 2)
     o = observed_team(cfg, tg, 1, 2, dict(family="total", scope="game", side="over", line=205.5))
     assert o["n_total"] == 4 and o["obs_total"] == 0.5
+
+
+def test_nba_player_props_blocked_from_con_valor():
+    from sports.config import load_sport
+    from sports.selection import classify
+
+    cfg = load_sport("nba")
+    r = classify(cfg, _sel(kind="player", family="player_points", starter=True, has_history=True, exp_minutes=34))
+    assert r["column"] == "DIVERSIÓN" and cfg.raw["selection"]["player_disabled_note"] in r["failed_value"]
+    assert classify(cfg, _sel())["column"] == "CON VALOR"                 # equipo: sin cambio

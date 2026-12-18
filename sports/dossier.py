@@ -624,6 +624,8 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           f"titulares con {sc['player_min_minutes']:g}+ minutos esperados.", ""]
     if not sc.get("value_enabled", True):
         L += [f"**CON VALOR desactivado en {cfg.label}: {sc.get('disabled_note')}.** Solo DIVERSIÓN.", ""]
+    elif not sc.get("player_value_enabled", True):
+        L += [f"**Jugadores fuera de CON VALOR: {sc.get('player_disabled_note')}.** Solo DIVERSIÓN en props.", ""]
     L.append(_sel_rows(passing, failed=False) if passing else "Ninguna selección pasa los filtros.")
     L += ["", f"### Fallan un solo filtro (hasta {sc['max_failing_shown']})", ""]
     L.append(_sel_rows(one, failed=True) if one else "Ninguna.")

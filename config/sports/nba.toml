@@ -122,6 +122,8 @@ normal_props = ["player_points", "player_pra", "player_pr", "player_pa", "player
 [selection]
 value_enabled = true       # NBA
 disabled_note = "modelo sin ventaja demostrada"
+player_value_enabled = false   # aprobado 2026-12-18: props NBA fuera de CON VALOR hasta medir su calibración
+player_disabled_note = "props NBA sin calibración medida (modelo +3 puntos sobre el mercado en «más de»)"
 same_bias = 0.08
 main_families = ["moneyline", "match_3way", "spread", "total"]
 player_min_minutes = 28.0     # DIVERSIÓN en jugadores: titular con minutos altos para el deporte
