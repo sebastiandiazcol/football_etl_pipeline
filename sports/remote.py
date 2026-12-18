@@ -1,0 +1,248 @@
+# sports/remote.py
+"""Gold de NBA/NHL en la base externa (Neon), para que sobreviva a los reinicios de Streamlit Cloud.
+
+Solo sube lo que la app usa: `team_game` y `player_game` (Gold), los equipos y el historial de bajas. Bronze y Silver
+(el detalle completo, ~600 MB por dos temporadas) se quedan en SQLite local. Tablas remotas con prefijo del deporte
+(`nba_team_game`, ...). Publicar es idempotente: borra por `game_id` (o `team_id`) e inserta, en una transacción; las
+bajas solo se agregan si esa consulta no estaba. Sin base externa (pruebas, uso local sin Neon) no hace nada y la
+lectura sale del Gold local."""
+from __future__ import annotations
+
+import logging
+import math
+from datetime import datetime
+from typing import Dict, Iterable, List, Optional, Set
+
+import pandas as pd
+from sqlalchemy import Column, MetaData, Table, inspect, text
+from sqlalchemy import types as sqltypes
+from sqlalchemy.engine import Engine
+
+from sports.config import SportConfig
+
+log = logging.getLogger(__name__)
+
+_UNSET = object()
+_override = _UNSET
+GOLD_TABLES = ("team_game", "player_game")
+CHUNK = 500
+
+
+def set_remote_engine(engine: Optional[Engine]) -> None:
+    """Pruebas: usar `engine` como base externa; None vuelve a la configuración normal."""
+    global _override
+    _override = _UNSET if engine is None else engine
+
+
+def remote_engine() -> Optional[Engine]:
+    """La base externa del registro (Neon) si está configurada; None si no."""
+    if _override is not _UNSET:
+        return _override
+    from db import database
+
+    return database.engine_tracking if database.TRACKING_IS_EXTERNAL else None
+
+
+def remote_table(cfg: SportConfig, name: str) -> str:
+    return f"{cfg.key}_{name}"
+
+
+# ----------------------------------------------------------------------------- tipos
+
+def _kind(col_type) -> str:
+    try:
+        aff = col_type._type_affinity
+    except Exception:  # noqa: BLE001 - tipo raro: texto
+        return "text"
+    if aff is not None and issubclass(aff, sqltypes.Boolean):
+        return "bool"
+    if aff is not None and issubclass(aff, sqltypes.Integer):
+        return "int"
+    if aff is not None and issubclass(aff, (sqltypes.Float, sqltypes.Numeric)):
+        return "float"
+    if aff is not None and issubclass(aff, sqltypes.DateTime):
+        return "datetime"
+    return "text"
+
+
+_GENERIC = {"bool": sqltypes.Boolean, "int": sqltypes.BigInteger, "float": sqltypes.Float,
+            "datetime": sqltypes.DateTime, "text": sqltypes.Text}
+
+
+def _missing(value) -> bool:
+    if value is None or value is pd.NA or value is pd.NaT:
+        return True
+    return isinstance(value, float) and math.isnan(value)
+
+
+def _py(value, kind: str):
+    """Valor de pandas → Python con el tipo de la columna remota; faltante → None."""
+    if _missing(value):
+        return None
+    if kind == "bool":
+        return bool(int(value)) if not isinstance(value, str) else value.strip().lower() in ("1", "true", "t")
+    if kind == "int":
+        return int(round(float(value)))
+    if kind == "float":
+        return float(value)
+    if kind == "datetime":
+        ts = pd.Timestamp(value)
+        if ts.tzinfo is not None:
+            ts = ts.tz_convert("UTC").tz_localize(None)
+        return ts.to_pydatetime()
+    return str(value)
+
+
+def _local_kinds(engine: Engine, table: str) -> Dict[str, str]:
+    return {c["name"]: _kind(c["type"]) for c in inspect(engine).get_columns(table)}
+
+
+# ----------------------------------------------------------------------------- escritura
+
+def _ensure_table(conn, name: str, kinds: Dict[str, str], key: str) -> Dict[str, str]:
+    """Crea la tabla remota o le agrega las columnas que falten. Devuelve los tipos de la tabla remota."""
+    insp = inspect(conn)
+    q = conn.dialect.identifier_preparer.quote
+    if not insp.has_table(name):
+        Table(name, MetaData(), *[Column(c, _GENERIC[k]()) for c, k in kinds.items()]).create(conn)
+        conn.execute(text(f"CREATE INDEX IF NOT EXISTS {q('ix_' + name + '_' + key)} ON {q(name)} ({q(key)})"))
+        return dict(kinds)
+    remote = {c["name"]: _kind(c["type"]) for c in insp.get_columns(name)}
+    for col, kind in kinds.items():
+        if col not in remote:
+            ddl = _GENERIC[kind]().compile(dialect=conn.dialect)
+            conn.execute(text(f"ALTER TABLE {q(name)} ADD COLUMN {q(col)} {ddl}"))
+            remote[col] = kind
+    return remote
+
+
+def _insert(conn, name: str, df: pd.DataFrame, remote_kinds: Dict[str, str]) -> int:
+    if df.empty:
+        return 0
+    cols = [c for c in df.columns if c in remote_kinds]
+    table = Table(name, MetaData(), *[Column(c, _GENERIC[remote_kinds[c]]()) for c in cols])
+    records = [{c: _py(v, remote_kinds[c]) for c, v in zip(cols, row)} for row in df[cols].itertuples(index=False, name=None)]
+    for i in range(0, len(records), CHUNK):
+        conn.execute(table.insert(), records[i:i + CHUNK])
+    return len(records)
+
+
+def _delete_keys(conn, name: str, key: str, values: List[int]) -> None:
+    q = conn.dialect.identifier_preparer.quote
+    for i in range(0, len(values), CHUNK):
+        part = values[i:i + CHUNK]
+        params = {f"k{j}": int(v) for j, v in enumerate(part)}
+        conn.execute(text(f"DELETE FROM {q(name)} WHERE {q(key)} IN ({', '.join(':' + p for p in params)})"), params)
+
+
+def _read_local(engine: Engine, table: str, game_ids: Optional[List[int]]) -> pd.DataFrame:
+    if not inspect(engine).has_table(table):
+        return pd.DataFrame()
+    df = pd.read_sql(f"select * from {table}", engine)
+    if game_ids is not None and "game_id" in df.columns:
+        df = df[df["game_id"].isin(game_ids)]
+    return df.reset_index(drop=True)
+
+
+def _stamp(value) -> str:
+    return "" if _missing(value) else pd.Timestamp(value).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def publish(cfg: SportConfig, game_ids: Optional[Iterable[int]] = None) -> Dict[str, int]:
+    """Sube a la base externa el Gold local de `game_ids` (todo si es None), los equipos y las bajas de esos partidos.
+    Devuelve filas subidas por tabla; {} si no hay base externa."""
+    eng = remote_engine()
+    if eng is None:
+        return {}
+    from sports.storage import ensure_sport_schema, get_engines
+
+    ensure_sport_schema(cfg.key)
+    local = get_engines(cfg.key)
+    ids = None if game_ids is None else sorted({int(g) for g in game_ids})
+    out: Dict[str, int] = {}
+    with eng.begin() as conn:
+        for name in GOLD_TABLES:
+            df = _read_local(local.gold, name, ids)
+            if df.empty:
+                continue
+            remote = _ensure_table(conn, remote_table(cfg, name), _local_kinds(local.gold, name), "game_id")
+            _delete_keys(conn, remote_table(cfg, name), "game_id", sorted(df["game_id"].dropna().astype(int).unique()))
+            out[name] = _insert(conn, remote_table(cfg, name), df, remote)
+
+        teams = _read_local(local.silver, "team", None)
+        if not teams.empty:
+            remote = _ensure_table(conn, remote_table(cfg, "team"), _local_kinds(local.silver, "team"), "team_id")
+            _delete_keys(conn, remote_table(cfg, "team"), "team_id", sorted(teams["team_id"].astype(int).unique()))
+            out["team"] = _insert(conn, remote_table(cfg, "team"), teams, remote)
+
+        av = _read_local(local.silver, "availability", ids).drop(columns=["id"], errors="ignore")
+        if not av.empty:
+            kinds = {k: v for k, v in _local_kinds(local.silver, "availability").items() if k != "id"}
+            name = remote_table(cfg, "availability")
+            remote = _ensure_table(conn, name, kinds, "game_id")
+            gids = sorted(av["game_id"].dropna().astype(int).unique())
+            seen = set()
+            for i in range(0, len(gids), CHUNK):
+                part = gids[i:i + CHUNK]
+                params = {f"k{j}": int(v) for j, v in enumerate(part)}
+                rows = conn.execute(text(f"SELECT game_id, player_id, fetched_at FROM {name} WHERE game_id IN "
+                                         f"({', '.join(':' + p for p in params)})"), params).all()
+                seen |= {(int(g), None if _missing(p) else int(p), _stamp(f)) for g, p, f in rows}
+            keys = [(int(g), None if _missing(p) else int(p), _stamp(f))
+                    for g, p, f in zip(av["game_id"], av["player_id"], av["fetched_at"])]
+            new = av[[k not in seen for k in keys]].drop_duplicates(["game_id", "player_id", "fetched_at"])
+            out["availability"] = _insert(conn, name, new, remote)
+    return out
+
+
+# ----------------------------------------------------------------------------- lectura
+
+def _remote_has(eng: Engine, table: str) -> bool:
+    try:
+        return inspect(eng).has_table(table)
+    except Exception:  # noqa: BLE001 - base externa caída: se usa lo local
+        log.warning("No se pudo consultar la base externa (%s)", table)
+        return False
+
+
+def remote_game_ids(cfg: SportConfig) -> Set[int]:
+    """Partidos que ya están completos (sus dos filas) en la base externa."""
+    eng = remote_engine()
+    name = remote_table(cfg, "team_game")
+    if eng is None or not _remote_has(eng, name):
+        return set()
+    with eng.connect() as c:
+        rows = c.execute(text(f"SELECT game_id FROM {name} GROUP BY game_id HAVING COUNT(*) >= 2")).all()
+    return {int(r[0]) for r in rows}
+
+
+def read_team_games(cfg: SportConfig, team_id: int) -> pd.DataFrame:
+    """Filas de `team_game` del equipo: de la base externa si existe, si no del Gold local."""
+    eng = remote_engine()
+    name = remote_table(cfg, "team_game")
+    if eng is not None and _remote_has(eng, name):
+        return pd.read_sql(text(f"SELECT * FROM {name} WHERE team_id = :t"), eng, params={"t": int(team_id)})
+    from sports.storage import get_engines
+
+    local = get_engines(cfg.key).gold
+    if not inspect(local).has_table("team_game"):
+        return pd.DataFrame()
+    return pd.read_sql(text("SELECT * FROM team_game WHERE team_id = :t"), local, params={"t": int(team_id)})
+
+
+def team_names(cfg: SportConfig) -> pd.Series:
+    """team_id → nombre, de la base externa y del Silver local (gana el local si está en ambos)."""
+    from sports.storage import get_engines
+
+    parts = []
+    eng = remote_engine()
+    name = remote_table(cfg, "team")
+    if eng is not None and _remote_has(eng, name):
+        parts.append(pd.read_sql(text(f"SELECT team_id, name FROM {name}"), eng))
+    local = get_engines(cfg.key).silver
+    if inspect(local).has_table("team"):
+        parts.append(pd.read_sql(text("SELECT team_id, name FROM team"), local))
+    if not parts:
+        return pd.Series(dtype=object)
+    df = pd.concat(parts).drop_duplicates("team_id", keep="last")
+    return df.set_index("team_id")["name"]

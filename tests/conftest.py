@@ -80,3 +80,18 @@ def sport_json():
             return json.load(fh)
 
     return _load
+
+
+@pytest.fixture
+def remote_db():
+    """Base externa de mentira (SQLite) en lugar de Neon; al terminar, la app vuelve a no tener base externa."""
+    from sqlalchemy import create_engine
+
+    from sports import remote
+
+    path = _SESSION_DIR / f"remote_{uuid.uuid4().hex}.db"
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    remote.set_remote_engine(engine)
+    yield engine
+    remote.set_remote_engine(None)
+    engine.dispose()
