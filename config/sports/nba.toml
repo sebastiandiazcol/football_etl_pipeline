@@ -1,0 +1,28 @@
+# Parámetros de NBA (365scores + Kambi). Ver docs/superpowers/specs/2026-12-18-multideporte-nba-nhl-design.md
+key = "nba"
+label = "Baloncesto · NBA"
+sport_id = 2
+competition_ids = [103]
+regulation_periods = 4
+period_minutes = 12.0
+ot_minutes = 5.0
+timezone = "America/Bogota"
+pause_s = 2.0
+ui_pause_s = 0.6
+max_requests = 3000
+seasons_back = 2
+kambi_path = "basketball/nba"
+model_types = ["regular", "play_in", "playoffs"]
+
+# Período -> filterId de game/stats ("full" va sin filtro)
+[stats_filters]
+full = -1
+q1 = 16
+q2 = 17
+q3 = 18
+q4 = 19
+
+# stageNum -> tipo de partido. Play-in y playoffs se agregan cuando se observen; lo no mapeado es "desconocido".
+[stage_types]
+"1" = "pretemporada"
+"2" = "regular"

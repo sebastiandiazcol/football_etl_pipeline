@@ -1,0 +1,23 @@
+# Parámetros de NHL (365scores + Kambi). Ver docs/superpowers/specs/2026-12-18-multideporte-nba-nhl-design.md
+key = "nhl"
+label = "Hockey · NHL"
+sport_id = 4
+competition_ids = [366]
+regulation_periods = 3
+period_minutes = 20.0
+ot_minutes = 5.0
+timezone = "America/Bogota"
+pause_s = 2.0
+ui_pause_s = 0.6
+max_requests = 3000
+seasons_back = 2
+kambi_path = "ice_hockey/nhl"
+model_types = ["regular", "play_in", "playoffs"]
+
+# NHL solo publica estadísticas del partido completo
+[stats_filters]
+full = -1
+
+[stage_types]
+"1" = "pretemporada"
+"2" = "regular"
