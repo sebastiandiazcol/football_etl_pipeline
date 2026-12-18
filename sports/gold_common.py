@@ -27,16 +27,19 @@ def team_rows(games: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([home, away], ignore_index=True)
 
 
-def wide_stats(stats: pd.DataFrame, id_cols: list, names: Dict[str, str], ratio_keys: Iterable[str]) -> pd.DataFrame:
-    """Formato largo → ancho. `names`: columna → nombre de la API. Ratios («7/22») dan `<k>m` y `<k>a`."""
+def wide_stats(stats: pd.DataFrame, id_cols: list, names: Dict[str, str], ratio_keys: Iterable[str],
+               clock_keys: Dict[str, str] = None) -> pd.DataFrame:
+    """Formato largo → ancho. `names`: columna → nombre de la API. Ratios («7/22») dan `<k>m` y `<k>a`; los relojes
+    («31:43») van en segundos con el nombre de `clock_keys` (por defecto `min` → `seconds`)."""
+    clock_keys = {"min": "seconds"} if clock_keys is None else clock_keys
     ratio_keys = set(ratio_keys)
     out = stats[id_cols].drop_duplicates().reset_index(drop=True)
     for key, api_name in names.items():
         sub = stats[stats["stat_name"] == api_name].drop_duplicates(subset=id_cols)
         if key in ratio_keys:
             cols = sub[id_cols + ["made", "attempted"]].rename(columns={"made": f"{key}m", "attempted": f"{key}a"})
-        elif key == "min":
-            cols = sub[id_cols + ["seconds"]]
+        elif key in clock_keys:
+            cols = sub[id_cols + ["seconds"]].rename(columns={"seconds": clock_keys[key]})
         else:
             cols = sub[id_cols + ["num"]].rename(columns={"num": key})
         out = out.merge(cols, on=id_cols, how="left")

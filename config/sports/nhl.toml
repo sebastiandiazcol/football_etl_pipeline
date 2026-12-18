@@ -21,3 +21,23 @@ full = -1
 [stage_types]
 "1" = "pretemporada"
 "2" = "regular"
+
+# Nombre exacto de cada estadística en la API (langId 14) -> columna de Gold.
+[stat_names]
+goals = "Goals"
+assists = "Asistencias"
+points = "Puntos"
+sog = "Shots On Goal"
+shots_against = "Shots Against"
+fo = "Faceoff %"
+pp = "Power Play"
+sh_goals = "Short Handed Goals"
+pim = "Penalty Minutes"
+penalties = "Total Penalties"
+hits = "Hits"
+blocks = "Blocked Shots"
+giveaways = "Giveaways"
+takeaways = "Takeaways"
+saves = "Salvadas"
+save_pct = "Save %"
+toi = "Time On Ice"
