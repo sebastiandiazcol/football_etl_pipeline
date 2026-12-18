@@ -21,9 +21,9 @@ def render_export(result) -> None:
              "conteos, jugadores, tiros por jugador, otras cuotas de la casa, movimiento de cuota, calibración histórica, advertencias y glosario. "
              "Nombres reales, sin identificadores. Pégalo directo en una IA: el prompt sugerido va al inicio.",
     )
-    size_label = st.radio("Archivo", ["Candidatas", "Completo", "Compacto"], horizontal=True, key="pkg_size",
-                          help="Candidatas (recomendado para pegar en una IA): resumen, bajas, candidatas filtradas por tu perfil y contexto de los "
-                               "dos equipos. Completo: el anexo con todas las tablas, escaleras y otras cuotas. Compacto: vista intermedia anterior.")
+    size_label = st.radio("Archivo", ["Completo", "Candidatas", "Compacto"], horizontal=True, key="pkg_size",
+                          help="Completo (por defecto): el anexo con todas las tablas, escaleras y otras cuotas. Candidatas: resumen, bajas, "
+                               "candidatas filtradas por tu perfil y contexto de los dos equipos. Compacto: vista intermedia anterior.")
     include_json = st.checkbox("Incluir apéndice con los datos en JSON dentro del Markdown (más pesado, más exacto)", value=False, key="pkg_json")
     size = size_label.lower()
     try:
@@ -104,8 +104,7 @@ def _render_jornada(result) -> None:
     with_cand = sum(1 for e in entries if e["n_candidates"] > 0)
     st.caption(f"{len(entries)} partidos en la jornada ({with_cand} con candidatas): " + " · ".join(e["match"] for e in entries)
                + ". Analiza otro partido y vuelve a esta pestaña para sumarlo.")
-    th = entries[0]["thresholds"]
-    md = jornada.build_jornada_markdown(entries, prompt=suggested_prompt(th["min_prob"], th["odd_min"], th["odd_max"], th["odd_floor"]))
+    md = jornada.build_jornada_markdown(entries, prompt=suggested_prompt())
     c1, c2 = st.columns([3, 1])
     with c1:
         st.download_button("Descargar archivo de jornada (Markdown)", md.encode("utf-8"), file_name=jornada.jornada_filename(entries),

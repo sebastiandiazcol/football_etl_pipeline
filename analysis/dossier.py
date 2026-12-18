@@ -29,51 +29,76 @@ from analysis.text import plural
 
 log = logging.getLogger(__name__)
 
-def _q(x: float) -> str:
-    return f"{float(x):.2f}"
+SUGGESTED_PROMPT = """Actúa como analista de apuestas de fútbol, escéptico y prudente. Apuesto
+poco y por diversión. Prefiero "no apostar" a una selección forzada.
+
+FUENTES
+- Cuotas, probabilidades y estadísticas: SOLO las del documento.
+- Noticias: búscalas en la web. Nunca inventes datos, cuotas ni fuentes.
+
+PASO 1. NOTICIAS (antes de mirar las cuotas)
+Toma equipos, liga y fecha del documento. Busca en el idioma local de cada
+equipo, con prioridad a las últimas 48 horas:
+a) Convocados, bajas, sanciones y dudas.
+b) Alineación probable: compara al menos 3 medios.
+c) Rueda de prensa de ambos entrenadores.
+d) Rotación: partidos anteriores y siguientes, viajes, copas.
+e) Motivación: tabla, crisis, cambio de técnico.
+f) Árbitro, clima y estado del campo.
+Orden de confianza: web oficial del club o liga > prensa deportiva
+nacional > prensa local > agregadores. No uses pronósticos como evidencia.
+Descarta páginas con jugadores que ya no están en el equipo.
+Entrega una tabla: noticia | fuente y fecha | confirmada, probable o
+contradictoria | qué dato del documento cambia | mercados afectados.
+Si algo no aparece, escribe "no encontrado".
+
+PASO 2. REVISA EL DOCUMENTO
+- Señala bajas, dudas o titulares que las noticias contradigan.
+- Señala errores de cálculo, nombres sin cruzar y cuotas de más de 6 horas.
+- Lee la calibración. Con menos de 50 partidos, trátala como insuficiente.
+
+PASO 3. EVALÚA
+1. Mezcla = (prob. modelo + prob. mercado sin margen) / 2.
+2. Valor = mezcla × cuota − 1. Exige +3% o más.
+3. Observado: suma ambos equipos (X de Y) y cuenta aparte local en casa y
+   visitante fuera. Debe superar 1 / cuota.
+4. Si modelo y mercado difieren más de 15 puntos, la confianza máxima es
+   BAJA y debes explicar qué puede saber el mercado.
+5. Si el documento avisa distancia al mercado, descarta lo que dependa de
+   esa misma opinión.
+6. Las noticias sirven para descartar o bajar la confianza. No inventes un
+   ajuste numérico ni subas una probabilidad por una noticia.
+7. Jugadores: solo si es titular en la mayoría de los medios. Indica
+   minutos esperados. Si hay duda, descarta.
+8. Filas con la misma Opinión son una sola apuesta. Si dos filas son la
+   misma apuesta, usa la que paga más.
+
+RANGO
+Cuota de 1.30 a 2.35. No rellenes para llegar a una cuota objetivo.
+
+ENTREGA
+1. Veredicto en una línea: APOSTAR, ESPERAR ALINEACIÓN o NO APOSTAR.
+2. Tabla de noticias.
+3. Máximo 3 selecciones: selección | cuota | casa | modelo | mercado |
+   mezcla | observado | valor | confianza.
+4. Favorita: 2 o 3 razones, riesgo principal, cuota mínima aceptable y qué
+   noticia la anularía.
+5. Descartadas tentadoras, una línea cada una.
+6. Qué revisar cuando salga la alineación oficial.
+7. Línea final: PARA COMBINAR: partido | selección | cuota | mezcla |
+   confianza. Solo UNA por partido, o "ninguna".
+No propongas montos."""
 
 
-def suggested_prompt(min_prob: float = value_mod.TARGET_MIN_PROB, odd_min: float = value_mod.TARGET_ODD_MIN,
-                     odd_max: float = value_mod.TARGET_ODD_MAX, odd_floor: float = value_mod.TARGET_ODD_FLOOR) -> str:
-    """Prompt inicial del paquete; los umbrales del apostador son parámetros (ver `AnalysisSettings.target_*`)."""
-    return f"""Actúa como analista de apuestas de fútbol para un apostador recreativo.
-Usa solo los datos y cuotas de este documento; nunca inventes cuotas, alineaciones ni datos externos.
-
-OBJETIVO
-Quiero selecciones con alta probabilidad de acierto (ideal {min_prob * 100:.0f}% o más), con cuota entre {_q(odd_min)} y {_q(odd_max)} (mínimo absoluto {_q(odd_floor)}), que pierdan el menor valor posible frente a la casa. Apuesto poco, por diversión.
-
-CÓMO EVALUAR CADA SELECCIÓN
-1. Usa tres números: probabilidad del modelo, probabilidad del mercado sin margen y frecuencia observada (columnas «Observado» de «Cuotas y valor»: aciertos de partidos oficiales de cada equipo; di cuántos de cuántos). Si una fila no la trae, cuéntala tú en las tablas de contexto ignorando amistosos.
-2. Calcula el costo frente a la casa: prob. mercado × cuota − 1. Y la ventaja según el modelo: prob. modelo × cuota − 1.
-3. Prefiere selecciones donde modelo, mercado y frecuencia observada coinciden. Si solo el modelo la respalda, dilo.
-4. Si hay aviso de distancia al mercado en el resultado, no recomiendes nada que dependa de quién gana a favor del modelo sin que los partidos observados lo respalden. Explica en una línea por qué falla el modelo (por ejemplo: atenúa goleadas de un equipo fuerte, encoge hacia el promedio de liga, no descuenta bajas).
-5. La bandera Revisar es una alerta, no una exclusión: puedes incluir esas filas si la frecuencia observada las respalda, y lo señalas.
-6. Incluye mercados de jugador y filas sin intervalo. Para cada una indica minutos esperados y si es titular probable, y recuerda que la tasa no se ajusta por rival y que hay que confirmar la alineación.
-7. Busca la misma apuesta con dos precios (por ejemplo doble oportunidad frente a hándicap +0.5, o 1T empate o X frente a 1T hándicap +0.5) y usa siempre la que paga más.
-8. Verifica los mercados por mitad contra los goles por mitad observados.
-9. Varias filas con la misma Opinión son una sola apuesta: elige una.
-
-QUÉ ENTREGAR
-- Una tabla con máximo 4 selecciones: selección, cuota, casa, prob. modelo, prob. mercado, frecuencia observada, ventaja según modelo.
-- Tu favorita, con 2 o 3 razones basadas en datos y su riesgo principal.
-- Aparte, hasta 2 selecciones fuera del rango de cuota que valgan la pena.
-- Las descartadas más tentadoras y por qué, en una línea cada una.
-- Si el paquete no trae cuotas, da la cuota mínima a la que tomarías cada selección.
-- Si nada cumple, responde "no apostar" y explica por qué.
-- No propongas montos ni porcentaje de banca."""
-
-
-SUGGESTED_PROMPT = suggested_prompt()
+def suggested_prompt() -> str:
+    """Prompt de salida del paquete: texto fijo definido por el apostador (rango 1.30 a 2.35, valor con la mezcla
+    modelo + mercado). No depende de `AnalysisSettings.target_*`, que siguen filtrando las candidatas."""
+    return SUGGESTED_PROMPT
 
 
 def _prompt_block(result) -> str:
-    """El prompt como cita Markdown (cada línea con «> »), con los umbrales de los ajustes del análisis."""
-    st = result.settings
-    text = suggested_prompt(getattr(st, "target_min_prob", value_mod.TARGET_MIN_PROB),
-                            getattr(st, "target_odd_min", value_mod.TARGET_ODD_MIN),
-                            getattr(st, "target_odd_max", value_mod.TARGET_ODD_MAX),
-                            getattr(st, "target_odd_floor", value_mod.TARGET_ODD_FLOOR))
-    return "\n".join(f"> {line}" if line else ">" for line in text.split("\n")) + "\n"
+    """El prompt como cita Markdown (cada línea con «> »)."""
+    return "\n".join(f"> {line}" if line else ">" for line in suggested_prompt().split("\n")) + "\n"
 
 
 def _S(fn, *args, **kwargs) -> str:

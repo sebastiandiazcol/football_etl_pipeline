@@ -83,6 +83,14 @@ def test_page_renders_without_exception(page, fn, scenario, fixture_json, fresh_
     _run_page(page, fn)
 
 
+def test_export_defaults_to_full_package(fixture_json, fresh_dbs):
+    STATE["result"] = _result(fixture_json, fresh_dbs, "con_cuotas")
+    at = _run_page("ui.page_export", "render_export")
+    assert at.radio(key="pkg_size").value == "Completo"
+    assert set(at.radio(key="pkg_size").options) == {"Completo", "Candidatas", "Compacto"}  # no se quita ninguna opción
+    assert any(c.value.startswith("Archivo completo:") for c in at.caption)
+
+
 def test_value_rows_join_many_families(fixture_json, fresh_dbs):
     res = _result(fixture_json, fresh_dbs, "con_cuotas")
     assert len(res.value) > 50

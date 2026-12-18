@@ -198,24 +198,28 @@ def test_compact_size_drops_ladders_and_extra_odds(fixture_json, fresh_dbs):
 def test_prompt_instructions(fixture_json, fresh_dbs):
     from analysis.dossier import SUGGESTED_PROMPT
 
-    p = SUGGESTED_PROMPT.lower()
-    for token in ("apostador recreativo", "usa solo", "70% o más", "entre 1.30 y 1.60", "mínimo absoluto 1.20", "costo frente a la casa",
-                  "frecuencia observada", "revisar", "misma apuesta con dos precios", "máximo 4 selecciones", "no apostar",
-                  "no propongas montos"):
-        assert token in p, token
+    assert SUGGESTED_PROMPT.startswith("Actúa como analista de apuestas de fútbol, escéptico y prudente.")
+    assert SUGGESTED_PROMPT.endswith("No propongas montos.")
+    for token in ("FUENTES", "PASO 1. NOTICIAS", "PASO 2. REVISA EL DOCUMENTO", "PASO 3. EVALÚA", "RANGO", "ENTREGA",
+                  "Mezcla = (prob. modelo + prob. mercado sin margen) / 2.", "Valor = mezcla × cuota − 1. Exige +3% o más.",
+                  "Con menos de 50 partidos", "Cuota de 1.30 a 2.35.", "APOSTAR, ESPERAR ALINEACIÓN o NO APOSTAR",
+                  "Máximo 3 selecciones", "PARA COMBINAR: partido | selección | cuota | mezcla |"):
+        assert token in SUGGESTED_PROMPT, token
+    for old in ("apostador recreativo", "máximo 4 selecciones", "mínimo absoluto"):  # el prompt anterior ya no está
+        assert old not in SUGGESTED_PROMPT.lower(), old
 
 
-def test_prompt_uses_settings_thresholds_and_is_fully_quoted(fixture_json, fresh_dbs):
-    from analysis.dossier import build_markdown
+def test_prompt_is_fixed_text_and_fully_quoted(fixture_json, fresh_dbs):
+    from analysis.dossier import SUGGESTED_PROMPT, build_markdown
 
     res = _result(fixture_json, fresh_dbs)
     res.settings.target_min_prob, res.settings.target_odd_min, res.settings.target_odd_max = 0.75, 1.25, 1.50
-    md = build_markdown(res)
-    head = md[:md.find("_Generado")]
-    assert "ideal 75% o más" in head and "entre 1.25 y 1.50" in head
-    body = head.split("\n")[1:]
-    assert all(l.startswith(">") for l in body if l.strip()), "todo el prompt va como cita"
-    assert "> QUÉ ENTREGAR" in head and "> - No propongas montos ni porcentaje de banca." in head
+    for size in ("completo", "candidatas"):
+        md = build_markdown(res, size=size)
+        head = md[md.find("\n") + 1:md.find("_Generado")].strip()
+        assert head == "\n".join(f"> {line}" if line else ">" for line in SUGGESTED_PROMPT.split("\n")), size
+        assert "Cuota de 1.30 a 2.35." in head and "1.25" not in head  # el texto no depende de los ajustes
+        assert "> ENTREGA" in head and head.endswith("> No propongas montos.")
 
 
 def test_broken_section_does_not_break_the_package(fixture_json, fresh_dbs, monkeypatch):
