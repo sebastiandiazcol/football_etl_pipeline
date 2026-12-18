@@ -75,6 +75,7 @@ def sport_dbs():
 
         with _local_engine(load_sport(sport)).begin() as conn:
             conn.exec_driver_sql("DROP TABLE IF EXISTS odds_snapshot")
+            conn.exec_driver_sql("DROP TABLE IF EXISTS prediction_log")
     yield get_engines
 
 

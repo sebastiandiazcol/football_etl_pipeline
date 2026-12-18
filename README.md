@@ -33,6 +33,18 @@ redibujen con los colores correctos.
 
 ## Baloncesto (NBA) y hockey (NHL)
 
+**Cuotas, comparación y dossier (paso 1 a 3, 2026-12-18).**
+- Cuotas Kambi (Rushbet y BetPlay = una referencia): `sports/odds.py`. El alcance de cada mercado (con prórroga, con
+  prórroga y penaltis, 60 minutos, mitad, cuarto, período) sale del `englishLabel`; si no se reconoce, el mercado no
+  sale. Cada consulta se guarda con su hora (`sports/odds_store.py`, tabla `<deporte>_odds_snapshot` en Neon o
+  `data/<deporte>/odds.db`). «Cuota de cierre» solo si se tomó a 15 minutos o menos del inicio.
+- Comparación de modelos con la temporada actual: `python tools/sport_compare.py --sports nba nhl --out <informe.md>`.
+  Resultado del 2026-12-18 en `docs/superpowers/reports/2026-12-18-comparacion-modelos.md`: se queda el método simple.
+- Dossier: botón «Exportar dossier» en un partido por jugar (`sports/dossier.py`). Cada exportación guarda la cuota y
+  las predicciones (`sports/prediction_log.py`) para la prueba B a 200 partidos con resultado.
+- Estadísticas NHL que 365scores omite cuando valen 0 (tiros, golpes, bloqueos, robos; puntos = goles + asistencias):
+  se cuentan como 0 solo si el jugador jugó; verificado contra los totales de equipo (ver `config/sports/nhl.toml`).
+
 La app abre con tres botones: **Fútbol**, **Baloncesto** y **Hockey**. Fútbol sigue igual. En NBA y NHL se ve la
 cartelera del día y, al elegir un partido, la tarjeta, las bajas y dudas con la hora de consulta, un botón para
 descargar los últimos partidos de los dos equipos y sus últimos resultados. Modelo, cuotas y dossier llegan en las

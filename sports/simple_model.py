@@ -1,0 +1,166 @@
+"""Método simple aplicado a un partido por jugar: medias contraídas, probabilidades por mercado con su n e intervalo.
+
+Mismo método que `sports.compare.walk_simple` (elegido en el paso 2). Intervalo «IC 90 % aprox.»: se mueven las medias
+esperadas ±1,645 errores estándar de las medias de los equipos y se recalcula la probabilidad. Mide la incertidumbre de
+las medias, no la del método.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Optional, Tuple
+
+import numpy as np
+import pandas as pd
+from scipy.stats import norm, poisson
+
+from sports.compare import MAX_GOALS, recency_weights, season_games, shrink, walk_simple
+
+Z90 = 1.645
+
+
+@dataclass
+class Projection:
+    status: str                  # ok | muestra_insuficiente | sin_datos
+    dist: str = "normal"
+    mu_h: float = float("nan")
+    mu_a: float = float("nan")
+    se_h: float = float("nan")
+    se_a: float = float("nan")
+    n_h: int = 0
+    n_a: int = 0
+    n_league: int = 0
+    q_ot_home: float = 0.5
+    ot_pts: float = 0.0
+    sd_margin: float = float("nan")
+    sd_total: float = float("nan")
+    half_life: float = float("nan")
+    k: float = float("nan")
+    min_prior: int = 5
+
+
+def _team(train: pd.DataFrame, team: int, lh: float, la: float, half_life: float, k: float):
+    home = train[train["home_id"] == team]
+    away = train[train["away_id"] == team]
+    d = pd.concat([pd.DataFrame({"t": home["start_utc"], "f": home["hr"] - lh, "a": home["ar"] - la}),
+                   pd.DataFrame({"t": away["start_utc"], "f": away["ar"] - la, "a": away["hr"] - lh})]).sort_values("t")
+    if d.empty:
+        return 0.0, 0.0, 0, 0.0
+    w = recency_weights(len(d), half_life)
+    n_eff = float(w.sum() ** 2 / (w ** 2).sum())
+    return (shrink(float(np.average(d["f"], weights=w)), n_eff, k), shrink(float(np.average(d["a"], weights=w)), n_eff, k),
+            len(d), n_eff)
+
+
+def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life: float, k: float,
+            walk: Optional[pd.DataFrame] = None) -> Projection:
+    """Medias esperadas (tiempo reglamentario) y su error estándar con los partidos de la temporada antes de `as_of`."""
+    c = cfg.raw["compare"]
+    games = season_games(cfg, tg)
+    as_of = pd.Timestamp(as_of).tz_localize(None) if pd.Timestamp(as_of).tzinfo else pd.Timestamp(as_of)
+    train = games[games["start_utc"] < as_of]
+    min_prior = int(c["min_prior_games"])
+    if train.empty:
+        return Projection("sin_datos", min_prior=min_prior)
+    lh, la = float(train["hr"].mean()), float(train["ar"].mean())
+    ah, dh, nh, eh = _team(train, home_id, lh, la, half_life, k)
+    aa, da, na, ea = _team(train, away_id, lh, la, half_life, k)
+    # dispersión por partido de los residuos de un equipo (para el error estándar de su media)
+    s = float(np.sqrt(((train["hr"] - lh) ** 2).mean() + ((train["ar"] - la) ** 2).mean()) / math.sqrt(2))
+    se = lambda n_eff: s / math.sqrt(max(n_eff + k, 1.0))
+    ties = train[train["hr"] == train["ar"]]
+    g0 = float(c["ot_home_prior_games"])
+    q = (float((ties["hf"] > ties["af"]).sum()) + g0 * 0.5) / (len(ties) + g0)
+    ot_pts = float(((ties["hf"] + ties["af"]) - (ties["hr"] + ties["ar"])).mean()) if len(ties) else 0.0
+    if walk is None:
+        walk = walk_simple(cfg, tg[pd.to_datetime(tg["start_utc"]) < as_of], half_life, k)
+    prior_sd, prior_n = float(c["prior_sd_margin"]), float(c["prior_sd_games"])
+    if len(walk):
+        rm = (walk["margin"] - walk["exp_margin"]).to_numpy(float)
+        rt = (walk["total"] - walk["exp_total"]).to_numpy(float)
+        sd_m = math.sqrt(((rm ** 2).sum() + prior_n * prior_sd ** 2) / (len(rm) + prior_n))
+        sd_t = math.sqrt(((rt ** 2).sum() + prior_n * (prior_sd * 1.3) ** 2) / (len(rt) + prior_n))
+    else:
+        sd_m, sd_t = prior_sd, prior_sd * 1.3
+    status = "ok" if nh >= min_prior and na >= min_prior else "muestra_insuficiente"
+    return Projection(status, c["distribution"], lh + ah + da, la + aa + dh, math.hypot(se(eh), se(ea)),
+                      math.hypot(se(ea), se(eh)), nh, na, len(train), q, ot_pts, sd_m, sd_t, half_life, k, min_prior)
+
+
+# ----------------------------------------------------------------------------- probabilidades por mercado
+
+def _grid(mh: float, ma: float):
+    x = np.arange(MAX_GOALS + 1)
+    m = np.outer(poisson.pmf(x, max(mh, 0.05)), poisson.pmf(x, max(ma, 0.05)))
+    return m / m.sum()                                        # la cola por encima de MAX_GOALS se reparte
+
+
+def market_prob(p: Projection, family: str, scope: str, side: str, line: Optional[float],
+                mh: Optional[float] = None, ma: Optional[float] = None) -> Optional[float]:
+    """Probabilidad del modelo para (familia, alcance, lado, línea). None si el método no cubre ese mercado."""
+    mh = p.mu_h if mh is None else mh
+    ma = p.mu_a if ma is None else ma
+    if scope not in ("game", "regulation"):
+        return None                                           # mitades, cuartos y períodos: sin modelo
+    with_ot = scope == "game"
+    if p.dist == "poisson":
+        m = _grid(mh, ma)
+        h, a = np.indices(m.shape)
+        tie = h == a
+        win_reg, p_tie = float(m[h > a].sum()), float(m[tie].sum())
+        if family == "match_3way":
+            return {"home": win_reg, "draw": p_tie, "away": float(m[h < a].sum())}.get(side)
+        if family == "moneyline":
+            ph = win_reg + p_tie * p.q_ot_home
+            return ph if side == "home" else 1 - ph if side == "away" else None
+        if family == "spread" and line is not None:
+            hl = line if side == "home" else -line                 # línea del local
+            cover = float(m[(h - a + hl) > 0].sum())              # prórroga gana por 1: no cambia ±1,5
+            return cover if side == "home" else 1 - cover
+        if family in ("total", "team_total_home", "team_total_away") and line is not None:
+            if family == "total":
+                val = h + a
+                extra = tie.astype(float)                          # el desempate suma un gol
+            elif family == "team_total_home":
+                val, extra = h, tie * p.q_ot_home
+            else:
+                val, extra = a, tie * (1 - p.q_ot_home)
+            if with_ot:
+                over = float((m * ((val > line) * (1 - extra) + ((val + 1) > line) * extra)).sum())
+            else:
+                over = float(m[val > line].sum())
+            return over if side == "over" else 1 - over if side == "under" else None
+        return None
+    # baloncesto: normal sobre margen y total reglamentarios
+    d, t = mh - ma, mh + ma
+    sd_m, sd_t = p.sd_margin, p.sd_total
+    p_tie = float(norm.cdf((0.5 - d) / sd_m) - norm.cdf((-0.5 - d) / sd_m))
+    if family == "moneyline":
+        ph = float(1 - norm.cdf((0.5 - d) / sd_m)) + p_tie * p.q_ot_home
+        return ph if side == "home" else 1 - ph if side == "away" else None
+    if family == "spread" and line is not None:
+        hl = line if side == "home" else -line
+        cover = float(1 - norm.cdf((-hl - d) / sd_m))
+        return cover if side == "home" else 1 - cover
+    if family in ("total", "team_total_home", "team_total_away") and line is not None:
+        if family == "total":
+            mu, sd, extra = t, sd_t, p.ot_pts
+        else:
+            mu = mh if family == "team_total_home" else ma
+            sd, extra = sd_t / math.sqrt(2), p.ot_pts / 2
+        over = float(1 - norm.cdf((line - mu) / sd))
+        if with_ot:
+            over = (1 - p_tie) * over + p_tie * float(1 - norm.cdf((line - extra - mu) / sd))
+        return over if side == "over" else 1 - over if side == "under" else None
+    return None
+
+
+def market_interval(p: Projection, family: str, scope: str, side: str, line: Optional[float]) -> Tuple[float, float]:
+    """IC 90 % aprox.: probabilidad con el margen, el total o la media de un equipo movidos ±1,645 errores estándar."""
+    se_d = math.hypot(p.se_h, p.se_a)
+    shifts = []
+    for z in (-Z90, Z90):
+        shifts += [(z * se_d / 2, -z * se_d / 2), (z * se_d / 2, z * se_d / 2), (z * p.se_h, 0.0), (0.0, z * p.se_a)]
+    vals = [v for dh, da in shifts
+            if (v := market_prob(p, family, scope, side, line, p.mu_h + dh, p.mu_a + da)) is not None]
+    return (min(vals), max(vals)) if vals else (float("nan"), float("nan"))

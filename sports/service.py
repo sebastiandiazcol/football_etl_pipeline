@@ -213,3 +213,30 @@ def odds_table(markets: pd.DataFrame, home: str, away: str) -> pd.DataFrame:
              None if pd.isna(r.fair) else f"{r.fair * 100:.1f} %", f"{r.best_odds:.2f}", r.best_house]
             for r in m.sort_values(["_s", "_o"]).itertuples()]
     return pd.DataFrame(rows, columns=cols)
+
+
+# ----------------------------------------------------------------------------- dossier
+
+def export_dossier(cfg: SportConfig, view: dict) -> dict:
+    """Consulta y guarda las cuotas (con su hora), arma el dossier y guarda las predicciones (prueba B).
+    {"status": "ok"|"sin_datos", "dossier", "odds", "saved_odds", "saved_predictions", "progress"}."""
+    from sports import odds as sodds
+    from sports import remote
+    from sports.dossier import build_dossier
+    from sports.odds_store import price_label, save_snapshot
+    from sports.prediction_log import log_predictions, progress
+
+    tg = remote.read_all_team_games(cfg)
+    if tg is None or tg.empty:
+        return {"status": "sin_datos"}
+    home, away = view["home"], view["away"]
+    o = sodds.get_sport_odds(cfg, home["name"], away["name"], view["start_utc"])
+    saved = save_snapshot(cfg, int(view["game_id"]), view["start_utc"], o) if o.status == "ok" else 0
+    pg = remote.read_player_games(cfg, [int(home["id"]), int(away["id"])])
+    d = build_dossier(cfg, view, tg, pg, o, names=remote.team_names(cfg))
+    label = price_label(o.fetched_at if o.status == "ok" else None, view["start_utc"],
+                        float(cfg.odds.get("closing_window_minutes", 15)))
+    n_pred = log_predictions(cfg, int(view["game_id"]), view["start_utc"], d["json"]["markets"], label,
+                             o.fetched_at if o.status == "ok" else None)
+    return {"status": "ok", "dossier": d, "odds": o, "saved_odds": saved, "saved_predictions": n_pred,
+            "progress": progress(cfg)}

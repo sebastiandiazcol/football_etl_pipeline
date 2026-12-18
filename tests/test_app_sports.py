@@ -166,3 +166,42 @@ def test_match_view_queries_and_saves_odds(fresh_dbs, sport_dbs, monkeypatch, sp
     captions = " ".join(c.value for c in at.caption)
     assert "última cuota guardada" in captions and "Rushbet y BetPlay" in captions
     assert len(read_snapshots(cfg, 4812554)) == len(by_house)
+
+
+def test_match_view_exports_dossier_saves_odds_and_predictions(fresh_dbs, sport_dbs, monkeypatch, sport_json):
+    from datetime import datetime, timezone
+
+    import pandas as pd
+
+    from sports import odds as sodds
+    from sports import remote
+    from sports.config import load_sport
+    from sports.odds_store import read_snapshots
+    from sports.prediction_log import read_log
+    from tests.test_sports_dossier import _players
+    from tests.test_sports_model_nba import synthetic
+
+    cfg = load_sport("nba")
+    tg = synthetic(days=50).assign(season_num=87)
+    ids = {10: 1311, 1: 1326}
+    for col in ("team_id", "opp_id"):
+        tg[col] = tg[col].map(lambda t: ids.get(t, t))
+    pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
+    monkeypatch.setattr(remote, "read_all_team_games", lambda c: tg)
+    monkeypatch.setattr(remote, "read_player_games", lambda c, t: pg)
+    frames = [sodds.parse_event(cfg, sport_json(f"kambi_nba_event_{h}.json"), h) for h in ("rsico", "betplay")]
+    by_house = sodds.devig(pd.concat(frames, ignore_index=True))
+    fake = sodds.SportOdds("ok", 1, "x", datetime(2026, 12, 16, 20, 0, tzinfo=timezone.utc),
+                           sodds.main_lines(sodds.combine(by_house)), by_house)
+    monkeypatch.setattr(sodds, "get_sport_odds", lambda *a, **k: fake)
+    _patch(monkeypatch)
+    _scheduled_game(monkeypatch)
+    at = _app()
+    _open_nba_match(at)
+    at.run()
+    at.button(key="sp_export").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert len(read_snapshots(cfg, 4812554)) == len(by_house)
+    assert len(read_log(cfg)) > 0
+    captions = " ".join(c.value for c in at.caption)
+    assert "KB" in captions and "de 200" in captions

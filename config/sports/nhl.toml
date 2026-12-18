@@ -74,3 +74,28 @@ ot_home_prior_games = 10.0
 min_prior_games = 5
 validation_share = 0.5
 bootstrap = 2000
+
+# Dossier (paso 3). Método simple elegido en el paso 2 (comparación del 2026-12-18).
+[dossier]
+half_life_games = 20.0
+k = 10.0                     # sin validar fuera de la temporada actual
+player_k_minutes = 60.0
+player_minutes_window = 3.0
+trend_z = 2.0
+outlier_sd = 2.5
+max_bytes = 60000
+min_games_for_rate = 3
+team_metrics = [["goals_final", "Goles a favor (con prórroga y penaltis)"], ["opp_goals_final", "Goles en contra (con prórroga y penaltis)"],
+                ["goals_reg", "Goles a favor (60 min)"], ["opp_goals_reg", "Goles en contra (60 min)"],
+                ["total", "Total 60 min"], ["margin", "Margen 60 min"], ["sog", "Tiros a puerta"],
+                ["shots_against", "Tiros a puerta en contra"], ["pp_goals", "Goles en superioridad"],
+                ["pp_opps", "Superioridades"], ["save_pct", "% de paradas"]]
+player_stats = [["goals", "Goles"], ["assists", "Asistencias"], ["points", "Puntos"], ["sog", "Tiros a puerta"]]
+minutes_col = "toi_s"
+prop_stats = { player_sog = ["sog"], player_goal = ["goals"], player_points_1plus = ["points"] }
+normal_props = []
+# 365scores omite el valor cuando es 0. Verificado el 2026-12-18 con los totales de equipo (nulo = 0):
+# tiros 1162/1168, golpes 1167/1168, bloqueos 1167/1168, robos 1159/1159; puntos = goles + asistencias siempre.
+# Pérdidas (giveaways) NO cuadran (721/1168): siguen como «sin dato».
+zero_omitted = ["sog", "hits", "blocks", "takeaways"]
+points_from = ["goals", "assists"]

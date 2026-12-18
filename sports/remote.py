@@ -313,3 +313,30 @@ def read_all_team_games(cfg: SportConfig) -> pd.DataFrame:
     df = pd.concat(parts, ignore_index=True).drop_duplicates(["game_id", "team_id"], keep="last")
     df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
     return df.reset_index(drop=True)
+
+
+def read_player_games(cfg: SportConfig, team_ids: Iterable[int]) -> pd.DataFrame:
+    """Filas de `player_game` de los equipos: base externa más Gold local (gana la local si están en ambas)."""
+    from sports.storage import get_engines
+
+    ids = sorted({int(t) for t in team_ids})
+    if not ids:
+        return pd.DataFrame()
+    marks = ", ".join(f":t{i}" for i in range(len(ids)))
+    params = {f"t{i}": t for i, t in enumerate(ids)}
+    parts = []
+    eng = remote_engine()
+    name = remote_table(cfg, "player_game")
+    if eng is not None and _remote_has(eng, name):
+        df = _safe_read(eng, f"SELECT * FROM {name} WHERE team_id IN ({marks})", params)
+        if df is not None:
+            parts.append(df)
+    local = get_engines(cfg.key).gold
+    if inspect(local).has_table("player_game"):
+        parts.append(pd.read_sql(text(f"SELECT * FROM player_game WHERE team_id IN ({marks})"), local, params=params))
+    parts = [p for p in parts if not p.empty]
+    if not parts:
+        return pd.DataFrame()
+    df = pd.concat(parts, ignore_index=True).drop_duplicates(["game_id", "player_id"], keep="last")
+    df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
+    return df.reset_index(drop=True)

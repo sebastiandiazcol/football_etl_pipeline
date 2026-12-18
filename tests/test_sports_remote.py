@@ -261,3 +261,20 @@ def test_read_all_team_games_merges_remote_and_local(sport_dbs, sport_json, remo
     with sport_dbs("nba").gold.begin() as c:
         c.execute(text("drop table team_game"))
     assert len(read_all_team_games(cfg)) == 2
+
+
+def test_read_player_games_merges_remote_and_local(sport_dbs, remote_db):
+    import pandas as pd
+
+    from sports.config import load_sport
+    from sports.remote import read_player_games
+    from sports.storage import get_engines
+
+    cfg = load_sport("nhl")
+    row = dict(game_id=1, team_id=10, player_id=7, goals=1.0, start_utc="2026-12-01 00:00:00", name="A")
+    pd.DataFrame([row, dict(row, game_id=2)]).to_sql("nhl_player_game", remote_db, index=False)
+    pd.DataFrame([dict(row, goals=2.0), dict(row, game_id=3, team_id=99)]).to_sql("player_game", get_engines("nhl").gold,
+                                                                                    index=False)
+    df = read_player_games(cfg, [10])
+    assert sorted(df.game_id) == [1, 2] and df.set_index("game_id").loc[1, "goals"] == 2.0   # gana la local
+    assert read_player_games(cfg, []).empty

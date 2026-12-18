@@ -14,7 +14,7 @@ from sports.http import ApiClient, StopRun
 from ui import components
 from ui.page_fixtures import render_fixtures
 
-PHASE_NOTE = "Valor y dossier llegan después. El modelo NHL y el ajuste por bajas, en la 2B y la 2A-2."
+PHASE_NOTE = "Pendiente: aproximaciones (portero, sin un compañero), viajes y ajuste por bajas."
 INJURY_COLUMNS = {"team": "Equipo", "player": "Jugador", "status": "Estado", "reason": "Motivo",
                   "expected_return": "Regreso estimado", "checked_at": "Consultado"}
 
@@ -130,6 +130,48 @@ def _render_odds(cfg: SportConfig, view: dict) -> None:
                f"({when}, Colombia) · {saved} cuotas guardadas · cada mercado dice si incluye prórroga.")
 
 
+def _render_export(cfg: SportConfig, view: dict) -> None:
+    """Dossier para la IA: Markdown (≤ 60 KB) + datos_completos.json. Cada exportación guarda cuota y predicción."""
+    import io
+    import zipfile
+
+    from sports.dossier import to_json
+
+    if view.get("status_group") != 2 or not view.get("start_utc"):
+        return
+    components.section("Dossier para la IA", help="Resumen en Markdown (máximo 60 KB) y detalle en datos_completos.json. "
+                       "Cada exportación consulta y guarda la cuota con su hora y registra la predicción (prueba B).")
+    key = f"sp_dossier_{cfg.key}_{view['game_id']}"
+    if st.button("Exportar dossier", key="sp_export", type="primary"):
+        with st.spinner("Armando el dossier..."):
+            st.session_state[key] = service.export_dossier(cfg, view)
+    res = st.session_state.get(key)
+    if not res:
+        return
+    if res["status"] != "ok":
+        st.info("No hay partidos de la temporada en la base. Usa «Descargar datos de ambos equipos».")
+        return
+    d = res["dossier"]
+    md, js = d["md"], to_json(d["json"])
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(d["filenames"]["md"], md)
+        z.writestr(d["filenames"]["json"], js)
+    c1, c2, c3 = st.columns(3)
+    c1.download_button("Resumen (Markdown)", md.encode("utf-8"), file_name=d["filenames"]["md"], mime="text/markdown",
+                       width="stretch", key="sp_dl_md")
+    c2.download_button("datos_completos.json", js.encode("utf-8"), file_name=d["filenames"]["json"],
+                       mime="application/json", width="stretch", key="sp_dl_json")
+    c3.download_button("Ambos (ZIP)", buf.getvalue(), file_name=d["filenames"]["md"].replace(".md", ".zip"),
+                       mime="application/zip", width="stretch", key="sp_dl_zip")
+    pr = res["progress"]
+    st.caption(f"Resumen {len(md.encode('utf-8')) / 1024:.0f} KB · {res['saved_odds']} cuotas guardadas · "
+               f"{res['saved_predictions']} predicciones registradas · prueba B: {pr['games_settled']} de "
+               f"{pr['target']} partidos con predicción, cuota y resultado ({pr['games_logged']} con predicción).")
+    if pr["ready"]:
+        st.success("Ya hay 200 partidos con predicción, cuota y resultado: se puede hacer la prueba B (modelo vs casa).")
+
+
 def _match_card(cfg: SportConfig, view: dict) -> None:
     e = components.esc
     start = (view.get("start_local") or "")[:16].replace("T", " ")
@@ -162,6 +204,7 @@ def _render_match(cfg: SportConfig, m: dict) -> None:
 
     _render_projection(cfg, view)
     _render_odds(cfg, view)
+    _render_export(cfg, view)
 
     components.section("Bajas y dudas", help="Lo que informa la API, con la hora de la consulta (Colombia).")
     if view["injuries"]:

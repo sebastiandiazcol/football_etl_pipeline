@@ -1,0 +1,192 @@
+"""Paso 3: dossier NBA/NHL. Reglas: ninguna métrica sin su n, atípicos marcados pero dentro de los promedios,
+dato faltante = «sin dato» (nunca 0), mercados con y sin prórroga nunca mezclados, ≤ 60 KB, prompt del deporte."""
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tests.test_sports_compare import nhl_synthetic
+from tests.test_sports_model_nba import synthetic as nba_synthetic
+
+NOW = datetime(2027, 1, 20, 15, 0, tzinfo=timezone.utc)
+START = datetime(2027, 1, 21, 0, 0, tzinfo=timezone.utc)
+
+
+def _players(tg, stats, minutes_col, scale):
+    rng = np.random.default_rng(5)
+    rows = []
+    for r in tg.itertuples(index=False):
+        for j in range(3):
+            pid = r.team_id * 100 + j
+            row = dict(game_id=r.game_id, team_id=r.team_id, player_id=pid, name=f"Jugador {pid}", start_utc=r.start_utc,
+                       in_model=1, started=int(j == 0))
+            row[minutes_col] = float(scale * (30 - 8 * j) + rng.normal(0, scale))
+            for s in stats:
+                row[s] = float(rng.poisson(3 + 4 * (j == 0)))
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _view(h, a, hn="Local FC", an="Visita FC"):
+    return {"game_id": 999, "home": {"id": h, "name": hn}, "away": {"id": a, "name": an}, "start_utc": START,
+            "start_local": "2027-01-20T19:00:00-05:00", "venue": "Arena", "game_type": "regular",
+            "injuries": [{"team": hn, "player": "Jugador X", "status": "Doubtful", "reason": "rodilla",
+                          "expected_return": None, "checked_at": "20/01 10:00"}]}
+
+
+def _odds(sport_json, sport):
+    from sports import odds as so
+    from sports.config import load_sport
+
+    cfg = load_sport(sport)
+    by_house = so.devig(pd.concat([so.parse_event(cfg, sport_json(f"kambi_{sport}_event_{h}.json"), h)
+                                   for h in ("rsico", "betplay")], ignore_index=True))
+    return so.SportOdds("ok", 1, "x", NOW, so.main_lines(so.combine(by_house)), by_house)
+
+
+def _nhl(sport_json, tg=None):
+    from sports.config import load_sport
+    from sports.dossier import build_dossier
+
+    tg = nhl_synthetic(days=70) if tg is None else tg
+    tg = tg.assign(start_utc=pd.to_datetime(tg.start_utc) + pd.Timedelta(days=30))
+    pg = _players(tg, ["goals", "assists", "points", "sog"], "toi_s", 60)
+    return tg, build_dossier(load_sport("nhl"), _view(10, 1), tg, pg, _odds(sport_json, "nhl"), now=NOW)
+
+
+def _nba(sport_json):
+    from sports.config import load_sport
+    from sports.dossier import build_dossier
+
+    tg = nba_synthetic(days=60).assign(season_num=87)
+    tg = tg.assign(start_utc=pd.to_datetime(tg.start_utc) + pd.Timedelta(days=30))
+    pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
+    return tg, build_dossier(load_sport("nba"), _view(10, 1), tg, pg, _odds(sport_json, "nba"), now=NOW)
+
+
+def test_no_metric_without_n(sport_json):
+    for _, d in (_nhl(sport_json), _nba(sport_json)):
+        j = d["json"]
+        assert j["team_context"] and all(r["n_5"] is not None and r["n_10"] is not None and r["n_season"] is not None
+                                         for t in j["team_context"].values() for r in t)
+        assert j["markets"] and all(r["n"] is not None for r in j["markets"])
+        assert all((r["model"] is None) or (r["ci90"] is not None) for r in j["markets"])
+        assert all(r["n"] is not None for r in j["players"])
+
+
+def test_outliers_marked_and_kept_in_average(sport_json):
+    tg = nhl_synthetic(days=70)
+    gid = tg[(tg.team_id == 10) & (tg.is_home == 1)].game_id.iloc[3]
+    sel = tg.game_id == gid
+    tg.loc[sel & (tg.team_id == 10), ["goals_final", "goals_reg"]] = 14
+    tg.loc[sel & (tg.team_id != 10), ["opp_goals_final", "opp_goals_reg"]] = 14
+    tg2, d = _nhl(sport_json, tg)
+    out = d["json"]["outliers"]
+    assert any(o["game_id"] == gid for o in out)
+    row = next(r for r in d["json"]["team_context"]["home"] if r["metric"] == "goals_final")
+    season = tg2[(tg2.team_id == 10)]["goals_final"].mean()
+    assert row["season"] == pytest.approx(season) and "sigue dentro de los promedios" in d["md"]
+
+
+def test_missing_stat_is_sin_dato_never_zero(sport_json):
+    _, d = _nhl(sport_json)                         # la liga sintética no trae tiros ni % de paradas
+    row = next(r for r in d["json"]["team_context"]["home"] if r["metric"] == "sog")
+    assert row["season"] is None and row["n_season"] == 0
+    line = next(l for l in d["md"].splitlines() if l.startswith("| Tiros a puerta |"))
+    assert "sin dato" in line and " 0.0 " not in line and "| 0 |" not in line
+
+
+def test_overtime_and_regulation_markets_never_mixed(sport_json):
+    from sports.simple_model import market_prob
+
+    _, d = _nhl(sport_json)
+    rows = d["json"]["markets"]
+    assert all(r["scope_text"] for r in rows)
+    ml = [r for r in rows if r["family"] == "moneyline"]
+    x12 = [r for r in rows if r["family"] == "match_3way"]
+    assert ml and x12 and all(r["scope"] == "game" for r in ml) and all(r["scope"] == "regulation" for r in x12)
+    tot_game = next(r for r in rows if r["family"] == "total" and r["scope"] == "game")
+    tot_reg = next(r for r in rows if r["family"] == "total" and r["scope"] == "regulation")
+    assert tot_game["scope_text"] != tot_reg["scope_text"]
+    per = [r for r in rows if r["scope"].startswith("p")]
+    assert per and all(r["model"] is None for r in per)
+
+
+def test_size_prompt_and_files(sport_json):
+    for sport, (_, d) in (("nhl", _nhl(sport_json)), ("nba", _nba(sport_json))):
+        assert len(d["md"].encode("utf-8")) <= 60000
+        add = ("Confirma el portero titular de ambos equipos y las líneas. Si un portero no está confirmado, el veredicto "
+               "es ESPERAR ALINEACIÓN." if sport == "nhl" else
+               "Revisa el reporte oficial de lesiones, titulares, restricción de minutos y descanso. Si una estrella está "
+               "en duda, espera.")
+        assert add in d["md"].replace("\n> ", " ").replace("\n", " ")
+        assert d["filenames"]["json"] == "datos_completos.json" and d["filenames"]["md"].endswith(".md")
+        assert "Doubtful" in d["md"] and "no cuenta como ausencia" in d["md"]
+
+
+def test_player_lines_counted_against_today_and_three_windows(sport_json):
+    _, d = _nba(sport_json)
+    assert "Últimos 5" in d["md"] and "Últimos 10" in d["md"] and "Temporada" in d["md"]
+    assert "contados contra la línea de hoy" in d["md"]
+    p = d["json"]["players"][0]
+    assert {"exp_minutes", "n_5", "n_15", "n_season"} <= set(p)
+
+
+def test_player_windows_use_only_current_season_and_ignore_data_gaps():
+    from sports.config import load_sport
+    from sports.dossier import _hits, players
+
+    cfg = load_sport("nba")
+    tg = nba_synthetic(days=40).assign(season_num=87)
+    pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
+    pre = pg[pg.team_id == 10].head(6).assign(game_id=lambda d: d.game_id + 900000, in_model=0)  # pretemporada
+    gap_games = tg[tg.team_id == 10].game_id.iloc[-9:-5]                                         # 4 partidos sin jugadores
+    pg2 = pd.concat([pg[~pg.game_id.isin(gap_games)], pre], ignore_index=True)
+    plist = players(cfg, pg2, tg, 10, "Local")
+    star = next(p for p in plist if p["player_id"] == 1000)
+    assert star["mark"] is None                                        # hueco de datos ≠ ausencia del jugador
+    h = _hits(cfg, pg2, star, ["pts"], 0.5, tg)
+    assert h["n_season_lines"] == star["n_season"] == len(tg[tg.team_id == 10]) - 4
+
+
+def test_nhl_zero_omitted_stats_and_at_least_lines(sport_json):
+    """365scores omite los ceros de algunas estadísticas NHL (verificado con totales de equipo): cuentan como 0 si el
+    jugador jugó. «Anotará» con línea 1 = al menos 1 gol (umbral 0,5)."""
+    from sports.config import load_sport
+    from sports.dossier import _hits, players
+
+    cfg = load_sport("nhl")
+    tg = nhl_synthetic(days=40)
+    pg = _players(tg, ["goals", "assists", "points", "sog"], "toi_s", 60)
+    pg["goals"] = 0.0
+    pg.loc[pg.index % 4 == 0, "goals"] = 1.0
+    pg.loc[pg.index % 2 == 1, "assists"] = 0.0
+    pg["points"] = np.where(pg["goals"] + pg["assists"] > 0, pg["goals"] + pg["assists"], np.nan)   # API: sin el 0
+    star = next(p for p in players(cfg, pg, tg, 10, "Local") if p["player_id"] == 1000)
+    sub = pg[pg.player_id == 1000]
+    assert star["stats"]["points"]["season"] == pytest.approx((sub.goals + sub.assists).mean())
+    h = _hits(cfg, pg, star, ["goals"], 0.5, tg)
+    assert h["hits_season"] == int((sub.goals >= 1).sum())
+
+
+def test_yes_line_threshold():
+    from sports.dossier import _threshold
+
+    assert _threshold(1.0, "yes") == 0.5 and _threshold(2.0, "yes") == 1.5
+    assert _threshold(1.5, "over") == 1.5 and _threshold(None, "yes") == 0.5
+
+
+def test_player_rate_shrinks_toward_position_and_goalie_untouched():
+    from sports.config import load_sport
+    from sports.dossier import players
+
+    cfg = load_sport("nhl")
+    tg = nhl_synthetic(days=40)
+    pg = _players(tg, ["goals", "assists", "points", "sog"], "toi_s", 60).assign(position="Forward", is_goalie=0)
+    pg.loc[pg.player_id == 1001, "goals"] = 0.0                       # nunca anota en la temporada
+    pg.loc[pg.player_id == 1002, ["is_goalie", "position"]] = [1, "Goalie"]
+    pg.loc[pg.player_id == 1002, "sog"] = np.nan
+    plist = {p["player_id"]: p for p in players(cfg, pg, tg, 10, "Local")}
+    assert plist[1001]["stats"]["goals"]["proj"] > 0                  # contraído hacia su posición, no 0
+    assert plist[1002]["stats"]["sog"]["season"] is None and "portero" in plist[1002]["mark"]

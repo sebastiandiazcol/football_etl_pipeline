@@ -93,3 +93,21 @@ ot_home_prior_games = 10.0
 min_prior_games = 5
 validation_share = 0.5
 bootstrap = 2000
+
+# Dossier (paso 3). Método simple elegido en el paso 2 (comparación del 2026-12-18).
+[dossier]
+half_life_games = 10.0
+k = 5.0                      # sin validar fuera de la temporada actual
+player_k_minutes = 150.0     # minutos «de temporada» que se suman a los últimos 15 (sin validar)
+player_minutes_window = 4.0  # «minutos similares»: ± minutos respecto a los esperados hoy
+trend_z = 2.0                # alerta «cambio de tendencia» si |últimos 5 − temporada| ≥ 2 errores estándar
+outlier_sd = 2.5             # atípico si el margen se aleja ≥ 2,5 desviaciones de la media del equipo
+max_bytes = 60000
+min_games_for_rate = 3
+team_metrics = [["pts", "Puntos a favor"], ["opp_pts", "Puntos en contra"], ["total", "Total del partido"],
+                ["margin", "Margen"], ["pace", "Ritmo (posesiones)"], ["off_rtg", "Ofensiva (pts/100 pos.)"],
+                ["def_rtg", "Defensa (pts/100 pos.)"], ["efg", "eFG%"]]
+player_stats = [["pts", "Puntos"], ["reb", "Rebotes"], ["ast", "Asistencias"], ["fg3m", "Triples"]]
+minutes_col = "seconds"
+prop_stats = { player_points = ["pts"], player_rebounds = ["reb"], player_assists = ["ast"], player_threes = ["fg3m"], player_pra = ["pts", "reb", "ast"], player_pr = ["pts", "reb"], player_pa = ["pts", "ast"], player_ra = ["reb", "ast"] }
+normal_props = ["player_points", "player_pra", "player_pr", "player_pa", "player_ra"]
