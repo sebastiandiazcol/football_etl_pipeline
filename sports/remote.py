@@ -26,6 +26,10 @@ _UNSET = object()
 _override = _UNSET
 GOLD_TABLES = ("team_game", "player_game")
 CHUNK = 500
+# Claves únicas remotas: dos sesiones publicando a la vez fallan en vez de duplicar filas.
+UNIQUE_KEYS = {"team_game": ("game_id", "team_id"), "player_game": ("game_id", "player_id"), "team": ("team_id",),
+               "availability": ("game_id", "player_id", "fetched_at")}
+LOCK_BASE = 365_000   # pg_advisory_xact_lock(LOCK_BASE + sport_id): una publicación por deporte a la vez
 
 
 def set_remote_engine(engine: Optional[Engine]) -> None:
@@ -99,20 +103,28 @@ def _local_kinds(engine: Engine, table: str) -> Dict[str, str]:
 
 # ----------------------------------------------------------------------------- escritura
 
-def _ensure_table(conn, name: str, kinds: Dict[str, str], key: str) -> Dict[str, str]:
-    """Crea la tabla remota o le agrega las columnas que falten. Devuelve los tipos de la tabla remota."""
+def _ensure_table(conn, name: str, kinds: Dict[str, str], key: str, unique: tuple, df: pd.DataFrame) -> Dict[str, str]:
+    """Crea la tabla remota o le agrega las columnas que falten. Una columna que en este lote viene toda vacía no se
+    crea todavía (su tipo local sería texto): se agrega cuando traiga valores. Devuelve los tipos remotos."""
     insp = inspect(conn)
     q = conn.dialect.identifier_preparer.quote
+    has_values = {c for c in df.columns if df[c].notna().any()} | set(unique) | {key}
+    wanted = {c: k for c, k in kinds.items() if c in has_values}
     if not insp.has_table(name):
-        Table(name, MetaData(), *[Column(c, _GENERIC[k]()) for c, k in kinds.items()]).create(conn)
+        Table(name, MetaData(), *[Column(c, _GENERIC[k]()) for c, k in wanted.items()]).create(conn)
         conn.execute(text(f"CREATE INDEX IF NOT EXISTS {q('ix_' + name + '_' + key)} ON {q(name)} ({q(key)})"))
-        return dict(kinds)
-    remote = {c["name"]: _kind(c["type"]) for c in insp.get_columns(name)}
-    for col, kind in kinds.items():
-        if col not in remote:
-            ddl = _GENERIC[kind]().compile(dialect=conn.dialect)
-            conn.execute(text(f"ALTER TABLE {q(name)} ADD COLUMN {q(col)} {ddl}"))
-            remote[col] = kind
+        remote = dict(wanted)
+    else:
+        remote = {c["name"]: _kind(c["type"]) for c in insp.get_columns(name)}
+        for col, kind in wanted.items():
+            if col not in remote:
+                ddl = _GENERIC[kind]().compile(dialect=conn.dialect)
+                conn.execute(text(f"ALTER TABLE {q(name)} ADD COLUMN {q(col)} {ddl}"))
+                remote[col] = kind
+            elif remote[col] != kind and kind != "text":
+                log.warning("Tipo distinto en %s.%s: remoto %s, local %s", name, col, remote[col], kind)
+    conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS {q('ux_' + name)} ON {q(name)} "
+                      f"({', '.join(q(c) for c in unique)})"))
     return remote
 
 
@@ -161,17 +173,21 @@ def publish(cfg: SportConfig, game_ids: Optional[Iterable[int]] = None) -> Dict[
     ids = None if game_ids is None else sorted({int(g) for g in game_ids})
     out: Dict[str, int] = {}
     with eng.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_BASE + int(cfg.sport_id)})
         for name in GOLD_TABLES:
             df = _read_local(local.gold, name, ids)
             if df.empty:
                 continue
-            remote = _ensure_table(conn, remote_table(cfg, name), _local_kinds(local.gold, name), "game_id")
+            remote = _ensure_table(conn, remote_table(cfg, name), _local_kinds(local.gold, name), "game_id",
+                                   UNIQUE_KEYS[name], df)
             _delete_keys(conn, remote_table(cfg, name), "game_id", sorted(df["game_id"].dropna().astype(int).unique()))
             out[name] = _insert(conn, remote_table(cfg, name), df, remote)
 
         teams = _read_local(local.silver, "team", None)
         if not teams.empty:
-            remote = _ensure_table(conn, remote_table(cfg, "team"), _local_kinds(local.silver, "team"), "team_id")
+            remote = _ensure_table(conn, remote_table(cfg, "team"), _local_kinds(local.silver, "team"), "team_id",
+                                   UNIQUE_KEYS["team"], teams)
             _delete_keys(conn, remote_table(cfg, "team"), "team_id", sorted(teams["team_id"].astype(int).unique()))
             out["team"] = _insert(conn, remote_table(cfg, "team"), teams, remote)
 
@@ -179,7 +195,7 @@ def publish(cfg: SportConfig, game_ids: Optional[Iterable[int]] = None) -> Dict[
         if not av.empty:
             kinds = {k: v for k, v in _local_kinds(local.silver, "availability").items() if k != "id"}
             name = remote_table(cfg, "availability")
-            remote = _ensure_table(conn, name, kinds, "game_id")
+            remote = _ensure_table(conn, name, kinds, "game_id", UNIQUE_KEYS["availability"], av)
             gids = sorted(av["game_id"].dropna().astype(int).unique())
             seen = set()
             for i in range(0, len(gids), CHUNK):
@@ -205,6 +221,24 @@ def _remote_has(eng: Engine, table: str) -> bool:
         return False
 
 
+def _safe_read(eng: Engine, sql: str, params: Optional[dict] = None) -> Optional[pd.DataFrame]:
+    try:
+        return pd.read_sql(text(sql), eng, params=params or {})
+    except Exception:  # noqa: BLE001 - Neon despertando o conexión cortada: se usa lo local
+        log.warning("Lectura fallida en la base externa")
+        return None
+
+
+def local_gold_game_ids(cfg: SportConfig) -> Set[int]:
+    from sports.storage import get_engines
+
+    gold = get_engines(cfg.key).gold
+    if not inspect(gold).has_table("team_game"):
+        return set()
+    with gold.connect() as c:
+        return {int(r[0]) for r in c.execute(text("SELECT DISTINCT game_id FROM team_game")) if r[0] is not None}
+
+
 def remote_game_ids(cfg: SportConfig) -> Set[int]:
     """Partidos que ya están completos (sus dos filas) en la base externa."""
     eng = remote_engine()
@@ -217,17 +251,26 @@ def remote_game_ids(cfg: SportConfig) -> Set[int]:
 
 
 def read_team_games(cfg: SportConfig, team_id: int) -> pd.DataFrame:
-    """Filas de `team_game` del equipo: de la base externa si existe, si no del Gold local."""
+    """Filas de `team_game` del equipo: las de la base externa más las del Gold local (gana la local si están en
+    ambas; así un partido que no se pudo subir igual se ve)."""
+    from sports.storage import get_engines
+
+    parts = []
     eng = remote_engine()
     name = remote_table(cfg, "team_game")
     if eng is not None and _remote_has(eng, name):
-        return pd.read_sql(text(f"SELECT * FROM {name} WHERE team_id = :t"), eng, params={"t": int(team_id)})
-    from sports.storage import get_engines
-
+        df = _safe_read(eng, f"SELECT * FROM {name} WHERE team_id = :t", {"t": int(team_id)})
+        if df is not None:
+            parts.append(df)
     local = get_engines(cfg.key).gold
-    if not inspect(local).has_table("team_game"):
+    if inspect(local).has_table("team_game"):
+        parts.append(pd.read_sql(text("SELECT * FROM team_game WHERE team_id = :t"), local, params={"t": int(team_id)}))
+    parts = [p for p in parts if not p.empty]
+    if not parts:
         return pd.DataFrame()
-    return pd.read_sql(text("SELECT * FROM team_game WHERE team_id = :t"), local, params={"t": int(team_id)})
+    df = pd.concat(parts, ignore_index=True).drop_duplicates(["game_id", "team_id"], keep="last")
+    df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
+    return df.reset_index(drop=True)
 
 
 def team_names(cfg: SportConfig) -> pd.Series:
@@ -238,7 +281,9 @@ def team_names(cfg: SportConfig) -> pd.Series:
     eng = remote_engine()
     name = remote_table(cfg, "team")
     if eng is not None and _remote_has(eng, name):
-        parts.append(pd.read_sql(text(f"SELECT team_id, name FROM {name}"), eng))
+        df = _safe_read(eng, f"SELECT team_id, name FROM {name}")
+        if df is not None:
+            parts.append(df)
     local = get_engines(cfg.key).silver
     if inspect(local).has_table("team"):
         parts.append(pd.read_sql(text("SELECT team_id, name FROM team"), local))

@@ -162,3 +162,92 @@ def test_publish_cli(sport_dbs, sport_json, remote_db, capsys):
     assert main(["--sport", "nba"]) == 0
     assert _count(remote_db, "nba_team_game") == 2
     assert "team_game" in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------------- revisión final
+
+def test_retry_after_failed_publish_publishes(sport_dbs, sport_json, remote_db, monkeypatch):
+    """Si Neon falló, volver a descargar (sin partidos nuevos) sube lo pendiente en vez de decir «subido» sin subir."""
+    from sports import remote
+    from sports.config import load_sport
+    from sports.extract import run_ingest
+    from tests.test_sports_extract import FakeClient, _routes
+
+    real = remote.publish
+    monkeypatch.setattr(remote, "publish", lambda cfg, game_ids=None: (_ for _ in ()).throw(ConnectionError("caído")))
+    nba = load_sport("nba")
+    assert run_ingest(nba, [4812554], FakeClient(_routes(sport_json, "NBA", 4812554))).published is False
+    monkeypatch.setattr(remote, "publish", real)
+    rep = run_ingest(nba, [4812554], FakeClient(lambda u, p: None))
+    assert rep.skipped == 1 and rep.published is True
+    assert _count(remote_db, "nba_team_game") == 2
+
+
+def test_local_only_games_visible_with_remote_present(sport_dbs, sport_json, remote_db):
+    from sports.remote import publish
+    from sports.service import team_recent
+
+    cfg = _nba_gold(sport_dbs, sport_json)
+    publish(cfg)
+    with remote_db.begin() as c:                      # la tabla remota existe pero ese partido no llegó
+        c.execute(text("delete from nba_team_game"))
+    assert len(team_recent(cfg, 1311, 10)) == 1
+
+
+def test_backfill_does_not_skip_remote_games(sport_dbs, sport_json, remote_db):
+    """La descarga local completa (archivo para entrenar) baja aunque el partido ya esté en Neon."""
+    from sports.config import load_sport
+    from sports.extract import run_ingest
+    from tests.test_sports_extract import FakeClient, _routes
+
+    nba = load_sport("nba")
+    run_ingest(nba, [4812554], FakeClient(_routes(sport_json, "NBA", 4812554)))
+    with sport_dbs("nba").bronze.begin() as c:
+        c.execute(text("delete from raw_payload"))
+    rep = run_ingest(nba, [4812554], FakeClient(_routes(sport_json, "NBA", 4812554)), skip_remote=False)
+    assert rep.downloaded == 1 and _count(remote_db, "nba_team_game") == 2
+
+
+def test_remote_tables_have_unique_keys(sport_dbs, sport_json, remote_db):
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    from sports.remote import publish
+
+    cfg = _nba_gold(sport_dbs, sport_json)
+    publish(cfg)
+    with pytest.raises(IntegrityError):
+        with remote_db.begin() as c:
+            c.execute(text("insert into nba_team_game (game_id, team_id) values (4812554, 1311)"))
+
+
+def test_all_null_column_waits_for_values(sport_dbs, sport_json, remote_db):
+    """Una columna toda vacía no se crea como texto en remoto: se crea cuando trae números."""
+    from sports.remote import publish
+
+    cfg = _nba_gold(sport_dbs, sport_json)
+    gold = sport_dbs("nba").gold
+    full = pd.read_sql("select * from team_game", gold)
+    full.assign(pace=None).to_sql("team_game", gold, index=False, if_exists="replace")
+    publish(cfg)
+    full.to_sql("team_game", gold, index=False, if_exists="replace")
+    publish(cfg)
+    remote = pd.read_sql("select pace from nba_team_game", remote_db)
+    assert remote["pace"].dtype.kind == "f" and remote["pace"].round(2).tolist() == [93.8, 93.8]
+
+
+def test_remote_read_failure_falls_back_to_local(sport_dbs, sport_json, remote_db, monkeypatch):
+    from sports import remote
+    from sports.remote import publish, read_team_games
+
+    cfg = _nba_gold(sport_dbs, sport_json)
+    publish(cfg)
+    real = remote.pd.read_sql
+
+    def flaky(sql, con, *a, **k):
+        if con is remote_db:
+            raise ConnectionError("Neon despertando")
+        return real(sql, con, *a, **k)
+
+    monkeypatch.setattr(remote.pd, "read_sql", flaky)
+    assert len(read_team_games(cfg, 1311)) == 1

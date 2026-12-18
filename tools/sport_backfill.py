@@ -68,7 +68,7 @@ def main(argv=None) -> int:
     def progress(i, total, text):
         print(f"[{i}/{total}] {text} · {client.count} peticiones · {(time.monotonic() - start) / 60:.1f} min", flush=True)
 
-    rep = run_ingest(cfg, ids, client, progress)
+    rep = run_ingest(cfg, ids, client, progress, skip_remote=False)   # archivo local completo
     print(f"Fin: {rep.downloaded} descargados, {rep.skipped} ya estaban, {rep.failed} sin datos completos, "
           f"{client.count} peticiones, {(time.monotonic() - start) / 60:.1f} min"
           + (f". Detenido: {rep.stopped}" if rep.stopped else "")

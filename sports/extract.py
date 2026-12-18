@@ -177,11 +177,13 @@ def already_downloaded(bronze_session, game_id: int) -> bool:
 
 
 def run_ingest(cfg: SportConfig, game_ids: List[int], client,
-               progress: Optional[Callable[[int, int, str], None]] = None) -> IngestReport:
+               progress: Optional[Callable[[int, int, str], None]] = None, skip_remote: bool = True) -> IngestReport:
     """Descarga los partidos que falten y pasa cada uno a Silver apenas queda en Bronze (así un corte de cualquier
-    tipo no deja partidos varados). Antes carga lo que una corrida anterior dejó en Bronze sin Silver. Salta también
-    los partidos que ya están en la base externa. Al final reconstruye Gold (también si se detuvo a mitad) y sube a la
-    base externa los partidos tocados; si eso falla, todo queda en local y `published` es False."""
+    tipo no deja partidos varados). Antes carga lo que una corrida anterior dejó en Bronze sin Silver. Con
+    `skip_remote` (la app) salta los partidos que ya están en la base externa; la descarga local completa
+    (`skip_remote=False`) los baja igual para tener el archivo entero. Al final reconstruye Gold (también si se detuvo
+    a mitad) y sube a la base externa lo nuevo y todo lo del Gold local que aún no esté allí; si eso falla, todo queda
+    en local, `published` es False y la próxima corrida lo vuelve a intentar."""
     from sports import remote
     from sports.gold import build_gold
     from sports.silver import rebuild_silver_from_bronze, stranded_game_ids
@@ -200,7 +202,7 @@ def run_ingest(cfg: SportConfig, game_ids: List[int], client,
     total = len(game_ids)
     try:
         for i, gid in enumerate(game_ids, 1):
-            if int(gid) in published_ids:
+            if skip_remote and int(gid) in published_ids:
                 rep.skipped += 1
                 continue
             with Session(eng.bronze) as b:
@@ -227,8 +229,9 @@ def run_ingest(cfg: SportConfig, game_ids: List[int], client,
         rep.requests = getattr(client, "count", 0)
         if remote.remote_engine() is not None:
             try:
-                if touched:
-                    remote.publish(cfg, touched)
+                pending = sorted(set(touched) | (remote.local_gold_game_ids(cfg) - published_ids))
+                if pending:
+                    remote.publish(cfg, pending)
                 rep.published = True
             except Exception:  # noqa: BLE001 - Neon caído: lo local queda y se puede volver a publicar
                 log.exception("No se pudo subir %s a la base externa", cfg.key)
