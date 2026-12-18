@@ -68,6 +68,18 @@ corrida se corta a mitad (Ctrl-C, sin internet), los partidos ya guardados en Br
 El descanso (`rest_days`, `b2b`, `three_in_four`) se calcula con el calendario completo del equipo que traen los
 listados; si ese tramo del calendario no se conoce, queda vacío.
 
+**En la nube (Neon).** Streamlit Cloud borra su disco en cada reinicio, así que lo que la app muestra de NBA/NHL se
+guarda también en la base externa del registro (`DATABASE_URL`, Neon): `nba_team_game`, `nba_player_game`,
+`nba_team`, `nba_availability` (igual `nhl_*`), unos pocos MB por temporada. Bronze y Silver (el detalle completo,
+cientos de MB) se quedan solo en local. Cada descarga sube al final lo nuevo y todo lo del Gold local que aún no esté
+en Neon; si Neon no responde, la app avisa y la próxima descarga lo vuelve a intentar. En la app, los partidos que ya
+están en Neon no se vuelven a pedir a la API; la descarga por consola sí los baja para tener el archivo local
+completo. Para subir a mano todo el Gold local:
+
+```bash
+python tools/sport_publish.py --sport nba
+```
+
 Lo que la API no trae (Fase 0): quintetos NBA, árbitros, xG NHL, líneas NHL, portero titular antes del partido,
 portería vacía como dato y cuotas históricas.
 
