@@ -51,3 +51,32 @@ def fixture_json():
             return json.load(fh)
 
     return _load
+
+
+@pytest.fixture
+def sport_dbs():
+    """Bases de NBA y NHL vacías (Bronze, Silver y Gold), con las tablas creadas."""
+    from sqlalchemy import MetaData
+
+    from sports.models import SportBronze, SportSilver
+    from sports.storage import ensure_sport_schema, get_engines
+
+    for sport in ("nba", "nhl"):
+        ensure_sport_schema(sport)
+        eng = get_engines(sport)
+        SportBronze.metadata.drop_all(bind=eng.bronze)
+        SportSilver.metadata.drop_all(bind=eng.silver)
+        gold = MetaData()
+        gold.reflect(bind=eng.gold)
+        gold.drop_all(bind=eng.gold)
+        ensure_sport_schema(sport)
+    yield get_engines
+
+
+@pytest.fixture
+def sport_json():
+    def _load(name: str) -> dict:
+        with open(FIXTURES / "sports" / name, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    return _load
