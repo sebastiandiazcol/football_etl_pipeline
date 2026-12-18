@@ -56,3 +56,24 @@ simulations = 20000
 backtest_simulations = 4000
 seed = 20261218
 validation_share = 0.5
+
+# Cuotas Kambi: comienzo del englishLabel (sin el sufijo de alcance) -> familia. {home}/{away} = nombres Kambi.
+[kambi_markets]
+"Moneyline" = "moneyline"
+"Point Spread" = "spread"
+"Handicap" = "spread"
+"Total Points" = "total"
+"Total Points by {home}" = "team_total_home"
+"Total Points by {away}" = "team_total_away"
+"Points scored by the player" = "player_points"
+"Rebounds by the player" = "player_rebounds"
+"Assists by the player" = "player_assists"
+"3-point field goals made by the player" = "player_threes"
+"Points, rebounds & assists by the player" = "player_pra"
+"Points & Rebounds by the player" = "player_pr"
+"Points & Assists by the player" = "player_pa"
+"Rebounds & Assists by the player" = "player_ra"
+
+[odds]
+closing_window_minutes = 15    # captura a 15 min o menos del inicio = «cierre»; si no, «última cuota guardada»
+houses = ["rsico", "betplay"]

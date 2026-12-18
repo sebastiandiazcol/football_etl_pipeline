@@ -60,10 +60,11 @@ def match_view(cfg: SportConfig, game_json: dict, fetched_at: datetime) -> dict:
                              "reason": injury.get("reason"), "expected_return": injury.get("expectedReturn"),
                              "checked_at": checked})
     stage = game.get("stageNum")
-    _, start_local = _parse_start(game.get("startTime") or "", cfg.timezone)
+    start_utc, start_local = _parse_start(game.get("startTime") or "", cfg.timezone)
     periods = [(st.get("name"), score_value(st.get("homeCompetitorScore")), score_value(st.get("awayCompetitorScore")))
                for st in game.get("stages") or [] if st.get("name") and st.get("name") != "Resultado"]
     return {"game_id": game.get("id"), "home": sides["home"], "away": sides["away"], "start_local": start_local,
+            "start_utc": start_utc,
             "venue": (game.get("venue") or {}).get("name"), "status_text": game.get("statusText"),
             "status_group": game.get("statusGroup"),
             "game_type": cfg.stage_types.get(int(stage), "desconocido") if stage is not None else "desconocido",
@@ -180,3 +181,35 @@ def project_game(cfg: SportConfig, home_id: int, away_id: int, start_utc) -> dic
             "away_total_line": away_line, "p_away_over": sim.prob_team_over("away", away_line),
             "p_overtime": sim.p_overtime, "home_b2b": flags["home"], "away_b2b": flags["away"], "simulations": n,
             "half_life": hl, "n_games": r.n_games}
+
+
+# ----------------------------------------------------------------------------- cuotas
+
+ODDS_MARKETS = {"moneyline": "Ganador", "match_3way": "1X2", "spread": "Hándicap", "total": "Total",
+                "team_total_home": "Total {home}", "team_total_away": "Total {away}"}
+ODDS_SCOPES = {"h1": "1.ª mitad", "h2": "2.ª mitad", "q1": "1.er cuarto", "p1": "1.er período", "p2": "2.º período",
+               "p3": "3.er período"}
+
+
+def _scope_text(scope: str, ot: bool, so: bool) -> str:
+    if scope == "game":
+        return "Con prórroga y penaltis" if so else "Con prórroga"
+    if scope == "regulation":
+        return "60 minutos (sin prórroga)"
+    return ODDS_SCOPES.get(scope, scope) + " (sin prórroga)"
+
+
+def odds_table(markets: pd.DataFrame, home: str, away: str) -> pd.DataFrame:
+    """Líneas principales de equipo, una referencia Kambi, con el alcance (prórroga sí/no) siempre a la vista."""
+    cols = ["Mercado", "Alcance", "Lado", "Línea", "Prob. sin margen", "Mejor cuota", "Casa"]
+    if markets is None or markets.empty:
+        return pd.DataFrame(columns=cols)
+    m = markets[markets["is_main"] & markets["family"].isin(ODDS_MARKETS)]
+    sides = {"home": home, "away": away, "draw": "Empate", "over": "Más de", "under": "Menos de"}
+    order = {f: i for i, f in enumerate(ODDS_MARKETS)}
+    m = m.assign(_o=m["family"].map(order), _s=m["scope"].map(lambda x: (x != "game", x != "regulation", x)))
+    rows = [[ODDS_MARKETS[r.family].format(home=home, away=away), _scope_text(r.scope, r.includes_ot, r.includes_so),
+             sides.get(r.side, r.side), None if pd.isna(r.line) else f"{r.line:+g}" if r.family == "spread" else f"{r.line:g}",
+             None if pd.isna(r.fair) else f"{r.fair * 100:.1f} %", f"{r.best_odds:.2f}", r.best_house]
+            for r in m.sort_values(["_s", "_o"]).itertuples()]
+    return pd.DataFrame(rows, columns=cols)

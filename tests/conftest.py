@@ -70,6 +70,11 @@ def sport_dbs():
         gold.reflect(bind=eng.gold)
         gold.drop_all(bind=eng.gold)
         ensure_sport_schema(sport)
+        from sports.config import load_sport
+        from sports.odds_store import _local_engine
+
+        with _local_engine(load_sport(sport)).begin() as conn:
+            conn.exec_driver_sql("DROP TABLE IF EXISTS odds_snapshot")
     yield get_engines
 
 

@@ -136,3 +136,33 @@ def test_match_view_projection_without_data(fresh_dbs, sport_dbs, monkeypatch):
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     assert any("pocos partidos" in i.value for i in at.info)
+
+
+def test_match_view_queries_and_saves_odds(fresh_dbs, sport_dbs, monkeypatch, sport_json):
+    from datetime import datetime, timezone
+
+    import pandas as pd
+
+    from sports import odds as sodds
+    from sports.config import load_sport
+    from sports.odds_store import read_snapshots
+
+    cfg = load_sport("nba")
+    frames = [sodds.parse_event(cfg, sport_json(f"kambi_nba_event_{h}.json"), h) for h in ("rsico", "betplay")]
+    by_house = sodds.devig(pd.concat(frames, ignore_index=True))
+    fake = sodds.SportOdds("ok", 1028754418, "Toronto Raptors - Golden State Warriors",
+                           datetime(2026, 12, 18, 15, 0, tzinfo=timezone.utc),
+                           sodds.main_lines(sodds.combine(by_house)), by_house)
+    monkeypatch.setattr(sodds, "get_sport_odds", lambda *a, **k: fake)
+    _patch(monkeypatch)
+    _scheduled_game(monkeypatch)
+    at = _app()
+    _open_nba_match(at)
+    at.run()
+    at.button(key="sp_odds").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    tables = " ".join(df.value.to_string() for df in at.dataframe)
+    assert "Con prórroga" in tables and "Ganador" in tables
+    captions = " ".join(c.value for c in at.caption)
+    assert "última cuota guardada" in captions and "Rushbet y BetPlay" in captions
+    assert len(read_snapshots(cfg, 4812554)) == len(by_house)

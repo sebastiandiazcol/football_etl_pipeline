@@ -14,7 +14,7 @@ from sports.http import ApiClient, StopRun
 from ui import components
 from ui.page_fixtures import render_fixtures
 
-PHASE_NOTE = "Cuotas, valor y dossier llegan en las fases 3 a 5. El modelo NHL y el ajuste por bajas, en la 2B y la 2A-2."
+PHASE_NOTE = "Valor y dossier llegan después. El modelo NHL y el ajuste por bajas, en la 2B y la 2A-2."
 INJURY_COLUMNS = {"team": "Equipo", "player": "Jugador", "status": "Estado", "reason": "Motivo",
                   "expected_return": "Regreso estimado", "checked_at": "Consultado"}
 
@@ -98,6 +98,38 @@ def _render_projection(cfg: SportConfig, view: dict) -> None:
                + ". Las líneas son las del propio modelo; compáralas con las de tu casa de apuestas.")
 
 
+def _render_odds(cfg: SportConfig, view: dict) -> None:
+    """Cuotas Kambi del partido por jugar. Cada consulta se guarda con su hora."""
+    from sports import odds as sodds
+    from sports.odds_store import price_label, save_snapshot
+
+    if view.get("status_group") != 2 or not view.get("start_utc"):
+        return
+    home, away = view["home"]["name"], view["away"]["name"]
+    components.section("Cuotas (Rushbet y BetPlay)", help="Kambi: Rushbet y BetPlay usan el mismo proveedor y cuentan como "
+                       "una sola referencia. Probabilidad sin margen = promedio de las dos casas. Cada consulta se guarda.")
+    key = f"sp_odds_{cfg.key}_{view['game_id']}"
+    if st.button("Consultar cuotas", key="sp_odds"):
+        o = sodds.get_sport_odds(cfg, home, away, view["start_utc"])
+        saved = save_snapshot(cfg, int(view["game_id"]), view["start_utc"], o) if o.status == "ok" else 0
+        st.session_state[key] = (o, saved)
+    if key not in st.session_state:
+        st.caption("Pulsa «Consultar cuotas» para leer Rushbet y BetPlay. Cada consulta queda guardada con su hora.")
+        return
+    o, saved = st.session_state[key]
+    if o.status == "sin_respuesta":
+        st.warning("Kambi no respondió. Intenta en unos minutos.")
+        return
+    if o.status == "sin_partido":
+        st.info("Este partido no aparece en Rushbet ni en BetPlay todavía.")
+        return
+    st.dataframe(service.odds_table(o.markets, home, away), hide_index=True, width="stretch")
+    window = float(cfg.odds.get("closing_window_minutes", 15))
+    when = pd.Timestamp(o.fetched_at).tz_convert(cfg.timezone).strftime("%d/%m %H:%M")
+    st.caption(f"Rushbet y BetPlay = una referencia · {price_label(o.fetched_at, view['start_utc'], window)} "
+               f"({when}, Colombia) · {saved} cuotas guardadas · cada mercado dice si incluye prórroga.")
+
+
 def _match_card(cfg: SportConfig, view: dict) -> None:
     e = components.esc
     start = (view.get("start_local") or "")[:16].replace("T", " ")
@@ -129,6 +161,7 @@ def _render_match(cfg: SportConfig, m: dict) -> None:
                      hide_index=True, width="stretch")
 
     _render_projection(cfg, view)
+    _render_odds(cfg, view)
 
     components.section("Bajas y dudas", help="Lo que informa la API, con la hora de la consulta (Colombia).")
     if view["injuries"]:

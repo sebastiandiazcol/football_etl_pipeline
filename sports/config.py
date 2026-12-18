@@ -37,6 +37,16 @@ class SportConfig:
     def __hash__(self) -> int:  # los dict internos no son hashables; la clave identifica el deporte
         return hash(self.key)
 
+    @property
+    def kambi_markets(self) -> Dict[str, str]:
+        """Comienzo del englishLabel de Kambi -> familia de mercado ([kambi_markets] del TOML)."""
+        return dict(self.raw.get("kambi_markets", {}))
+
+    @property
+    def odds(self) -> dict:
+        """Parámetros de cuotas ([odds] del TOML): casas, ventana de «cierre»."""
+        return dict(self.raw.get("odds", {}))
+
 
 @lru_cache(maxsize=None)
 def load_sport(key: str) -> SportConfig:
