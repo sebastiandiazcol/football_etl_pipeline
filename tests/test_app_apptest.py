@@ -106,3 +106,42 @@ def test_app_finished_match_excludes_itself_and_fails_honestly(fixture_json, fre
     assert not at.exception, [e.value for e in at.exception]
     assert any("Sin partidos disponibles para Real Sociedad" in e.value for e in at.error)
     assert "analysis_cache" not in at.session_state
+
+
+def test_no_history_says_why_and_is_not_cached(fixture_json, fresh_dbs, monkeypatch):
+    """19/12 (Osasuna): si 365Scores falla al dar el historial, el mensaje dice la causa y la lista vacía no queda en
+    caché: al volver a intentar se consulta de nuevo."""
+    import streamlit as st
+
+    st.cache_data.clear()
+    import main
+    from analysis import match_info, strength
+
+    calls = []
+
+    def failing(team_id, timeout=8.0):
+        calls.append(team_id)
+        strength._PROBLEMS[int(team_id)] = "HTTP 429: 365Scores limitó las consultas"
+        return []
+    monkeypatch.setattr(strength, "fetch_team_results", failing)
+    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
+    monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: fixture_json("game_4750685_general.json"))
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
+    at.session_state["authenticated"] = True
+    at.session_state["current_user"] = "tester"
+    at.session_state["reprocess_checked"] = True
+    at.session_state["selected_match"] = {
+        "game_id": 4750745, "home_id": 143, "away_id": 133, "home_name": "Osasuna", "away_name": "Villarreal CF",
+        "competition": "LaLiga", "Hora": "12:30", "Estado": "Prog.", "Categoría": "Programado",
+        "start_time": "2026-12-19T12:30:00-05:00"}
+    at.session_state["analysis_confirmed"] = True
+    at.session_state["n_history"] = 10
+    at.session_state["force_redownload"] = False
+    at.session_state["sb_odds"] = False
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    msg = " ".join(e.value for e in at.error)
+    assert "Sin partidos disponibles para Osasuna" in msg and "429" in msg and "Forzar re-descarga" in msg, msg
+    first = len(calls)
+    at.run()
+    assert len(calls) > first          # la falla no quedó en caché

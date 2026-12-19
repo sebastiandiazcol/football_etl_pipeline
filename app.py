@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 import os
 import sys
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -154,9 +155,31 @@ def cached_game_detail(game_id: int):
     return fetch_game_detail(game_id)
 
 
+class TeamResultsUnavailable(Exception):
+    """El historial no llegó (no se guarda en caché, así el siguiente intento vuelve a consultar)."""
+
+    def __init__(self, problem):
+        super().__init__(problem or "sin partidos")
+        self.problem = problem
+
+
 @st.cache_data(ttl=600)
 def cached_team_results(team_id: int) -> list:
-    return fetch_team_results(team_id, timeout=15)
+    """Historial del equipo (10 min). Reintenta 2 veces ante tiempo agotado, red o 5xx (2 s y 4 s), nunca ante 403/429.
+    Si no llega nada lanza `TeamResultsUnavailable`: las excepciones no quedan en caché."""
+    from analysis import strength as _strength
+
+    problem = None
+    for wait in (0, 2, 4):
+        if wait:
+            time.sleep(wait)
+        games = _strength.fetch_team_results(team_id, timeout=15)
+        if games:
+            return games
+        problem = _strength.last_problem(team_id)
+        if not _strength.retryable(problem):
+            break
+    raise TeamResultsUnavailable(problem)
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -364,10 +387,21 @@ if st.session_state.selected_match and not st.session_state.analysis_confirmed:
 # ==============================================================================
 # PASO 3: ANÁLISIS
 # ==============================================================================
+def _data_problem(team_id: int, text) -> None:
+    problems = st.session_state.setdefault("data_problems", {})
+    if text:
+        problems[int(team_id)] = text
+    else:
+        problems.pop(int(team_id), None)
+
+
 def ensure_team_data(team_id: int, name: str, n: int, force: bool, bar, offset: float) -> bool:
-    games = cached_team_results(team_id)
-    if not games:
+    try:
+        games = cached_team_results(team_id)
+    except TeamResultsUnavailable as exc:
+        _data_problem(team_id, exc.problem)
         return False
+    _data_problem(team_id, None)
     wanted = finished_match_ids(games, n)
     existing = existing_match_ids(team_id)
     missing = set(wanted) - existing
@@ -378,6 +412,8 @@ def ensure_team_data(team_id: int, name: str, n: int, force: bool, bar, offset: 
         bar.progress(min(int((offset + (i / max(t, 1)) * 0.5) * 100), 100), text=f"[{name}] {d}")
 
     process_team_matches(team_id, n, progress_callback=cb, skip_match_ids=None if force else existing, games=games)
+    if wanted and not existing_match_ids(team_id):
+        _data_problem(team_id, f"la API dio {len(wanted)} partidos, pero no se pudo guardar ninguno")
     return True
 
 
@@ -495,7 +531,13 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
                                       competition_name=competition_name, is_scheduled=is_scheduled,
                                       match_id=int(m["game_id"]) if m.get("game_id") else None, kickoff_utc=kickoff)
         except InsufficientDataError as e:
-            st.error(f"Sin partidos disponibles para {e.team_name}. La API no devolvió historial reciente de ese equipo.")
+            tid = home_id if e.team_name == home_name else away_id
+            problem = (st.session_state.get("data_problems") or {}).get(int(tid))
+            if problem:
+                st.error(f"Sin partidos disponibles para {e.team_name}. 365Scores: {problem}. Espera unos minutos y "
+                         "pulsa «Forzar re-descarga de los N partidos» en el panel lateral.")
+            else:
+                st.error(f"Sin partidos disponibles para {e.team_name}. La API no devolvió historial reciente de ese equipo.")
             st.stop()
         st.session_state["analysis_cache"] = {"key": cache_key, "result": result}
 

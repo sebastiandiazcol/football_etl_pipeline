@@ -33,16 +33,48 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+_PROBLEMS: Dict[int, Optional[str]] = {}
+
+
 def fetch_team_results(team_id: int, timeout: float = 8.0) -> List[Dict]:
-    """Lista `games` de los últimos resultados de un equipo. Vacía si la API falla."""
+    """Lista `games` de los últimos resultados de un equipo. Vacía si la API falla; la causa queda en
+    `last_problem(team_id)` (None si respondió con partidos)."""
     params = dict(BASE_PARAMS, competitors=int(team_id))
+    problem: Optional[str] = None
     try:
         response = requests.get(RESULTS_URL, params=params, headers=HEADERS, timeout=timeout)
-        response.raise_for_status()
-        games = response.json().get("games", [])
-        return games or []
-    except (requests.RequestException, ValueError):
-        return []
+    except requests.Timeout:
+        problem = "sin respuesta a tiempo"
+    except requests.RequestException:
+        problem = "error de red"
+    else:
+        code = getattr(response, "status_code", 200)
+        if code in (403, 429):
+            problem = f"HTTP {code}: 365Scores limitó las consultas"
+        elif code != 200:
+            problem = f"HTTP {code}"
+        else:
+            try:
+                games = (response.json() or {}).get("games") or []
+            except ValueError:
+                problem = "respuesta no válida"
+            else:
+                _PROBLEMS[int(team_id)] = None if games else "la API respondió sin partidos"
+                return games
+    _PROBLEMS[int(team_id)] = problem
+    return []
+
+
+def last_problem(team_id: int) -> Optional[str]:
+    """Por qué la última consulta de `fetch_team_results` de ese equipo no trajo partidos; None si los trajo."""
+    return _PROBLEMS.get(int(team_id))
+
+
+def retryable(problem: Optional[str]) -> bool:
+    """Vale la pena reintentar: tiempo agotado, error de red o error del servidor (5xx). Nunca ante 403/429."""
+    if not problem:
+        return False
+    return problem in ("sin respuesta a tiempo", "error de red") or (problem.startswith("HTTP 5"))
 
 
 def summarize_strength(games: List[Dict], team_id: int, last_n: int = DEFAULT_LAST_N) -> Optional[Dict]:
