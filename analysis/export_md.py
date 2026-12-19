@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from analysis import dossier as D
+from analysis import shot_profile as SP
 from analysis.selection_football import football_cfg
 from sports.dossier import PROMPT, selection_block
 
@@ -82,6 +83,20 @@ def _absences_section(result) -> str:
     return "\n\n".join(parts) + "\n"
 
 
+def shot_profiles(result) -> Dict[str, dict]:
+    """Perfil de remates (B2, informativo) de los dos equipos; se calcula una vez por resultado."""
+    cached = getattr(result, "_shot_profiles", None)
+    if cached is not None:
+        return cached
+    out = {"home": SP.profile_cells(SP.add_shot_stats(_official(result.home.sample)), venue_is_home=True),
+           "away": SP.profile_cells(SP.add_shot_stats(_official(result.away.sample)), venue_is_home=False)}
+    try:
+        result._shot_profiles = out
+    except Exception:  # noqa: BLE001 - resultado inmutable: se recalcula
+        pass
+    return out
+
+
 def _compare_section(result) -> str:
     h, a = _official(result.home.sample), _official(result.away.sample)
     h10, a10 = h.tail(LAST_GAMES), a.tail(LAST_GAMES)
@@ -98,8 +113,17 @@ def _compare_section(result) -> str:
     home, away = result.home.name, result.away.name
     table = D._md_table(["Métrica (media por partido)", f"{home} últimos 10", f"{home} en casa", f"{away} últimos 10",
                          f"{away} fuera"], rows)
+    prof = shot_profiles(result)
+    shot_rows = [[m] + [prof["home"][m][w] for w in SP.WINDOWS] + [prof["away"][m][w] for w in SP.WINDOWS]
+                 for m in prof["home"]]
+    shots = D._md_table(["Métrica (media por partido)"] + [f"{home} {w}" for w in SP.WINDOWS]
+                        + [f"{away} {w}" for w in SP.WINDOWS], shot_rows)
     return "\n\n".join([
         "Partidos oficiales (sin amistosos). «en casa» / «fuera» = dentro de esos 10.", table,
+        "**Remates y xG (informativo: no entra al modelo)**",
+        "Del mapa de tiros de 365Scores: sin penaltis (subtipo 9) ni goles en propia puerta; xG por remate = suma de xG / "
+        "remates; % en el área y ocasiones claras de las estadísticas del partido. «en su sede» = dentro de los últimos "
+        "10. n = partidos con el dato.", shots,
         "**Goles esperados por el modelo**", D._S(D._lambdas_section, result).rstrip(),
         "**Rendimiento frente al xG**", D._S(D._xg_section, result).rstrip()]) + "\n"
 
@@ -146,6 +170,7 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
 def build_json(result) -> dict:
     data = D.build_json(result)
     data["selections"] = D._jsonable(getattr(result, "selections", None) or [])
+    data["shot_profile"] = shot_profiles(result)
     data.setdefault("meta", {})["model_version"] = football_cfg().raw.get("dossier", {}).get("model_version")
     return data
 

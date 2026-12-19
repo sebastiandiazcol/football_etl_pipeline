@@ -35,3 +35,18 @@ def test_selection_table_has_opta_column(fixture_json, fresh_dbs):
     md = build_export(_result_odds(fixture_json, fresh_dbs))["md"]
     sel = md[md.index("## 5. Selecciones que PASAN"):md.index("## 7. Comparación de equipos")]
     assert "Resuelto con Opta" in sel
+
+
+def test_compare_has_informative_shot_profile(fixture_json, fresh_dbs):
+    """B2 paso 1: xG sin penaltis, xG por remate, xG por mitad, % en el área y ocasiones claras, con n; informativo."""
+    from analysis.export_md import build_export
+
+    out = build_export(_result_odds(fixture_json, fresh_dbs))
+    comp = out["md"][out["md"].index("## 7. Comparación de equipos"):out["md"].index("## 8. Últimos 10 partidos")]
+    assert "Remates y xG (informativo: no entra al modelo)" in comp
+    for row in ("xG sin penaltis a favor", "xG por remate (sin penaltis) en contra", "xG 1T a favor", "xG 2T en contra",
+                "% remates en el área a favor", "Ocasiones claras en contra"):
+        assert f"| {row} |" in comp
+    assert "últimos 5" in comp
+    prof = out["json"]["shot_profile"]
+    assert set(prof) == {"home", "away"} and "xG sin penaltis a favor" in prof["home"]
