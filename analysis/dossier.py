@@ -754,6 +754,18 @@ def _fetched_text(odds) -> str:
         return "hora desconocida"
 
 
+def _player_review_lines(result) -> str:
+    """Nombres de jugador de la casa sin emparejar que se parecen a alguien del plantel: no se usan; el usuario confirma."""
+    odds = getattr(result, "odds", None)
+    review = getattr(odds, "player_review", None) or []
+    if not review:
+        return ""
+    rows = [[r["kambi"], r["candidate"], _num(r["similarity"] * 100, 0) + " %"] for r in review]
+    return ("**Nombres de jugador por confirmar** (sus props quedan fuera hasta confirmar; si son el mismo jugador, "
+            "añade el par en `config/player_aliases.py`):\n\n" + _md_table(["Nombre en la casa", "Candidato del plantel",
+                                                                         "Parecido"], rows) + "\n")
+
+
 def _odds_section(result) -> str:
     if not _odds_ok(result):
         return _odds_reason(result) + "\n"
@@ -769,7 +781,8 @@ def _odds_section(result) -> str:
     if guard:
         head = [f"- **Atención, distancia al mercado:** {w}." for w in guard] + head
     if v is None or v.empty:
-        return "\n".join(head) + "\n\n_Hay cuotas de la casa, pero ninguna coincide con un mercado que el modelo calcule._\n"
+        return "\n".join(head) + "\n\n_Hay cuotas de la casa, pero ninguna coincide con un mercado que el modelo calcule._\n" + \
+            _player_review_lines(result)
     rows = []
     for r in _sorted_value(v).itertuples(index=False):
         rows.append([
@@ -805,7 +818,8 @@ def _odds_section(result) -> str:
     return "\n".join(head) + guide + "\n" + _md_table(
         ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. que exige la cuota", "Prob. mercado sin margen", "Prob. modelo + mercado",
          "Costo frente a la casa", f"Observado {result.home.name}", f"Observado {result.away.name}", "Acuerdo", "Ventaja (pts)", "EV",
-         "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"], rows)
+         "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"], rows) + (
+        "\n" + _player_review_lines(result) if _player_review_lines(result) else "")
 
 
 def _freshness(result) -> str:

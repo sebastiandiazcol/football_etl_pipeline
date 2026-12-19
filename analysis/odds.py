@@ -33,6 +33,7 @@ MAX_KICKOFF_GAP = timedelta(hours=3)
 CANDIDATE_WINDOW = timedelta(hours=12)
 MAX_CANDIDATES = 8
 PLAYER_MIN_SIM = 0.85
+PLAYER_DOUBT_SIM = 0.55     # entre esto y PLAYER_MIN_SIM (o mismo apellido): emparejamiento dudoso, se lista
 
 _STOP_TOKENS = {
     "fc", "cf", "sc", "ac", "cd", "ca", "afc", "aif", "if", "ik", "fk", "bk", "sk", "jk", "sv", "tsv", "vfb", "vfl",
@@ -52,6 +53,7 @@ class OddsResult:
     candidates: list = field(default_factory=list)
     odds: pd.DataFrame = field(default_factory=lambda: _empty_odds())
     fetched_at: Optional[datetime] = None
+    player_review: list = field(default_factory=list)     # nombres de jugador dudosos (para confirmar)
 
 
 def _empty_odds() -> pd.DataFrame:
@@ -228,10 +230,47 @@ def normalize_player(name: str) -> str:
     return " ".join(_tokens(name))
 
 
+def _player_aliases() -> dict:
+    try:
+        from config.player_aliases import PLAYER_ALIASES
+    except ImportError:
+        return {}
+    return {normalize_player(k): normalize_player(v) for k, v in PLAYER_ALIASES.items()}
+
+
+def _best_player(target: str, player_names: list) -> Tuple[Optional[str], Optional[str], float]:
+    best, best_raw, best_sim = None, None, 0.0
+    for name in player_names:
+        norm = normalize_player(name)
+        sim = SequenceMatcher(None, target, norm).ratio() if norm else 0.0
+        if sim > best_sim:
+            best, best_raw, best_sim = norm, name, sim
+    return best, best_raw, best_sim
+
+
+def doubtful_player_matches(participants, player_names: Optional[list]) -> List[dict]:
+    """Nombres de la casa que NO se emparejaron pero se parecen a alguien del plantel (similitud ≥ 0.55 o mismo
+    apellido). No se usan: se listan para que el usuario confirme y los añada a `config/player_aliases.py`."""
+    out, seen = [], set()
+    for part in participants or []:
+        target = normalize_player(part or "")
+        if not target or target in seen or not player_names or _match_player(part, player_names):
+            continue
+        seen.add(target)
+        best, raw, sim = _best_player(target, player_names)
+        same_last = bool(best) and target.split()[-1] == best.split()[-1]
+        if best and (sim >= PLAYER_DOUBT_SIM or same_last):
+            out.append({"kambi": part, "candidate": raw, "similarity": round(sim, 3)})
+    return out
+
+
 def _match_player(participant: Optional[str], player_names: Optional[list]) -> Optional[str]:
     target = normalize_player(participant or "")
     if not target or not player_names:
         return None
+    alias = _player_aliases().get(target)
+    if alias and alias in {normalize_player(n) for n in player_names}:
+        return alias
     best, best_sim = None, 0.0
     for name in player_names:
         norm = normalize_player(name)
@@ -360,6 +399,16 @@ def _display(offer: dict, outcome: dict) -> str:
     return " | ".join(p for p in parts if p)
 
 
+def _player_participants(offers: list) -> List[str]:
+    """Nombres de jugador de las ofertas de props (las etiquetas de `_PLAYER_LABELS`)."""
+    out = []
+    for offer in offers or []:
+        label = _SETTLED_RE.sub("", (offer.get("criterion") or {}).get("englishLabel") or "").strip()
+        if any(rx.match(label) for rx, _ in _PLAYER_LABELS):
+            out += [o["participant"] for o in offer.get("outcomes") or [] if o.get("participant")]
+    return out
+
+
 def parse_offers(offers: list, home_kambi: str, away_kambi: str, house: str,
                  player_names: Optional[list] = None, home_en: Optional[str] = None,
                  away_en: Optional[str] = None) -> pd.DataFrame:
@@ -461,12 +510,14 @@ def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", 
 
     home_k, away_k = event.get("homeName") or home, event.get("awayName") or away
     home_en, away_en = english_names(event)
-    frames = []
+    frames, participants = [], []
     for op in ops:
         offers = _safe(offers_fetcher, op, event["id"])
         if offers:
             frames.append(parse_offers(offers, home_k, away_k, HOUSES.get(op, op), player_names, home_en, away_en))
+            participants += _player_participants(offers)
     if not frames:
         return OddsResult(STATUS_NO_RESPONSE, event["id"], event.get("name"), score, candidates)
     return OddsResult(STATUS_OK, event["id"], event.get("name"), score, candidates,
-                      pd.concat(frames, ignore_index=True), datetime.now(timezone.utc))
+                      pd.concat(frames, ignore_index=True), datetime.now(timezone.utc),
+                      doubtful_player_matches(participants, player_names))

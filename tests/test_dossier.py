@@ -439,3 +439,15 @@ def test_guard_warning_on_top_of_value_section(fixture_json, fresh_dbs):
 def test_signal_texts_use_new_window(fixture_json, fresh_dbs):
     md = build_md(_result(fixture_json, fresh_dbs))
     assert "92%" not in md
+
+
+def test_player_review_listed_for_confirmation():
+    from types import SimpleNamespace
+
+    from analysis import dossier
+    from analysis.odds import OddsResult
+
+    odds = OddsResult("ok", player_review=[{"kambi": "M. Thuram", "candidate": "Marcus Thuram", "similarity": 0.63}])
+    md = dossier._player_review_lines(SimpleNamespace(odds=odds))
+    assert "M. Thuram" in md and "Marcus Thuram" in md and "config/player_aliases.py" in md
+    assert dossier._player_review_lines(SimpleNamespace(odds=OddsResult("ok"))) == ""
