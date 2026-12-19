@@ -1,0 +1,68 @@
+"""B2 paso 5 (informativo, no entra al modelo): posición en la tabla y próximo partido (365Scores, verificado 19/12)."""
+from analysis import match_context as MC
+
+STANDINGS = {"standings": [{"competitionId": 17, "rows": [
+    {"competitor": {"id": 236, "name": "Lazio"}, "position": 1, "gamePlayed": 16, "gamesWon": 13, "gamesEven": 3,
+     "gamesLost": 0, "for": 40, "against": 15, "points": 42.0},
+    {"competitor": {"id": 227, "name": "AC Milan"}, "position": 3, "gamePlayed": 15, "gamesWon": 10, "gamesEven": 4,
+     "gamesLost": 1, "for": 31, "against": 15, "points": 34.0}]}]}
+FIXTURES = {"games": [
+    {"id": 4732585, "startTime": "2026-12-19T12:00:00-05:00", "homeCompetitor": {"id": 227, "name": "AC Milan"},
+     "awayCompetitor": {"id": 6117, "name": "Como"}, "competitionDisplayName": "Serie A"},
+    {"id": 4732575, "startTime": "2027-01-02T14:45:00-05:00", "homeCompetitor": {"id": 9, "name": "Monza"},
+     "awayCompetitor": {"id": 227, "name": "AC Milan"}, "competitionDisplayName": "Serie A"}]}
+
+
+def test_table_row_text_and_missing_team():
+    assert MC.table_text(STANDINGS, 227) == "3.º, 34 pts en 15 PJ (10 G, 4 E, 1 P; goles 31:15)"
+    assert MC.table_text(STANDINGS, 999) is None
+    assert MC.table_text(None, 227) is None
+
+
+def test_next_match_after_today():
+    nxt = MC.next_match(FIXTURES, 227, game_id=4732585, kickoff="2026-12-19T12:00:00-05:00")
+    assert nxt == {"date": "2027-01-02", "opponent": "Monza", "venue": "visitante", "competition": "Serie A",
+                   "days_after": 14}
+    assert MC.next_match({"games": []}, 227, 4732585, "2026-12-19T12:00:00-05:00") is None
+
+
+def test_context_lines_without_network_say_sin_dato(monkeypatch):
+    monkeypatch.setattr(MC, "_get_json", lambda *a, **k: None)
+    monkeypatch.setattr(MC, "_pause", lambda: None)
+    MC._CACHE.clear()
+    info = {"competition_id": 17, "game_id": 1, "start_time": "2026-12-19T12:00:00-05:00",
+            "home": {"team_id": 227, "name": "AC Milan"}, "away": {"team_id": 6117, "name": "Como"}}
+    ctx = MC.match_context(info)
+    lines = MC.context_lines(ctx)
+    assert any("Tabla" in l and "sin dato" in l for l in lines)
+    assert any("Próximo partido de AC Milan" in l and "sin dato" in l for l in lines)
+
+
+def test_context_with_data(monkeypatch):
+    calls = []
+
+    def fake(url, params):
+        calls.append(url)
+        return STANDINGS if "standings" in url else FIXTURES
+    monkeypatch.setattr(MC, "_get_json", fake)
+    monkeypatch.setattr(MC, "_pause", lambda: None)
+    MC._CACHE.clear()
+    info = {"competition_id": 17, "game_id": 4732585, "start_time": "2026-12-19T12:00:00-05:00",
+            "home": {"team_id": 227, "name": "AC Milan"}, "away": {"team_id": 6117, "name": "Como"}}
+    lines = MC.context_lines(MC.match_context(info))
+    assert any("AC Milan 3.º, 34 pts" in l for l in lines)
+    assert any("Próximo partido de AC Milan:** 2027-01-02 vs Monza (visitante, Serie A), 14 días después" in l for l in lines)
+    assert len(calls) == 3
+
+
+def test_export_shows_table_and_next_match(fixture_json, fresh_dbs, monkeypatch):
+    from analysis.export_md import build_export
+    from tests.test_dossier import _result_odds
+
+    monkeypatch.setattr(MC, "_get_json", lambda url, params: STANDINGS if "standings" in url else FIXTURES)
+    monkeypatch.setattr(MC, "_pause", lambda: None)
+    MC._CACHE.clear()
+    out = build_export(_result_odds(fixture_json, fresh_dbs))
+    sec = out["md"][out["md"].index("## 2. Partido"):out["md"].index("## 3. Alertas")]
+    assert "**Tabla (365Scores, informativo):**" in sec and "Próximo partido de" in sec
+    assert "match_context" in out["json"]

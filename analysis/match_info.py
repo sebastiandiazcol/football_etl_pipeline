@@ -90,6 +90,8 @@ def parse_match_info(game_json: Optional[dict]) -> dict:
     return {
         "game_id": game.get("id"),
         "competition": game.get("competitionDisplayName"),
+        "competition_id": game.get("competitionId"),
+        "has_standings": game.get("hasStandings"),
         "start_time": game.get("startTime"),
         "venue": (game.get("venue") or {}).get("name"),
         "referee": referee,

@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from analysis import dossier as D
+from analysis import match_context as MC
 from analysis import player_games as PG
 from analysis import shot_profile as SP
 from analysis.selection_football import football_cfg
@@ -39,13 +40,32 @@ def _cell(df: pd.DataFrame, col, nd: int) -> str:
     return "sin dato" if v.empty else f"{v.mean():.{nd}f} (n={len(v)})"
 
 
+def match_context_of(result) -> dict:
+    """Tabla y próximo partido (B2, informativo); una consulta por resultado. Sin tabla en la competición: sin dato."""
+    cached = getattr(result, "_match_context", None)
+    if cached is not None:
+        return cached
+    info = dict(result.match_info or {})
+    if info.get("has_standings") is False:
+        info["competition_id"] = None
+    try:
+        ctx = MC.match_context(info)
+    except Exception:  # noqa: BLE001 - informativo: nunca rompe la exportación
+        ctx = {"table": {}, "next": {}, "names": {s: (info.get(s) or {}).get("name") for s in ("home", "away")}}
+    try:
+        result._match_context = ctx
+    except Exception:  # noqa: BLE001
+        pass
+    return ctx
+
+
 def _times_section(result) -> str:
     info = result.match_info or {}
     odds = result.odds
     fetched = D._fetched_text(odds) if odds is not None and getattr(odds, "status", None) == "ok" else "sin cuotas"
     lines = [D._S(D._match_section, result).rstrip(),
              f"- **Generado:** {pd.Timestamp(result.generated_at):%Y-%m-%d %H:%M}",
-             f"- **Cuotas consultadas:** {fetched}"]
+             f"- **Cuotas consultadas:** {fetched}"] + MC.context_lines(match_context_of(result))
     for side in ("home", "away"):
         block = info.get(side) or {}
         if block.get("starting"):
@@ -244,6 +264,7 @@ def build_json(result) -> dict:
     data = D.build_json(result)
     data["selections"] = D._jsonable(getattr(result, "selections", None) or [])
     data["shot_profile"] = shot_profiles(result)
+    data["match_context"] = D._jsonable(match_context_of(result))
     data["player_games"] = D._jsonable(player_game_logs(result))
     data.setdefault("meta", {})["model_version"] = football_cfg().raw.get("dossier", {}).get("model_version")
     return data

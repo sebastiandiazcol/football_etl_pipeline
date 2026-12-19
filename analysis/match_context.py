@@ -1,0 +1,122 @@
+# analysis/match_context.py
+"""B2 (informativo, no entra al modelo): posición en la tabla y próximo partido de cada equipo, de 365Scores.
+
+Endpoints verificados con una llamada real el 19/12/2026: `web/standings/?competitions=<id>` (filas con position,
+points, gamePlayed, gamesWon, gamesEven, gamesLost, for, against) y `web/games/fixtures/?competitors=<id>` (próximos
+partidos). Tres llamadas por exportación con pausa entre ellas y caché de 30 minutos; si algo falla, «sin dato».
+"""
+from __future__ import annotations
+
+import time
+from typing import Optional
+
+import pandas as pd
+import requests
+
+BASE = "https://webws.365scores.com/web"
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+BASE_PARAMS = {"appTypeId": 5, "langId": 14, "timezoneName": "America/Bogota"}
+PAUSE_S = 1.5
+TTL_S = 1800
+TIMEOUT_S = 12
+SIN = "sin dato"
+_CACHE: dict = {}
+
+
+def _pause() -> None:
+    time.sleep(PAUSE_S)
+
+
+def _get_json(url: str, params: dict) -> Optional[dict]:
+    try:
+        r = requests.get(url, params=params, headers=HEADERS, timeout=TIMEOUT_S)
+    except requests.RequestException:
+        return None
+    if r.status_code != 200:
+        return None
+    try:
+        return r.json()
+    except ValueError:
+        return None
+
+
+def _cached(url: str, params: dict) -> Optional[dict]:
+    key = (url, tuple(sorted(params.items())))
+    hit = _CACHE.get(key)
+    if hit and time.time() - hit[0] < TTL_S:
+        return hit[1]
+    if _CACHE.get("_last"):
+        _pause()
+    data = _get_json(url, dict(BASE_PARAMS, **params))
+    _CACHE["_last"] = True
+    if data is not None:
+        _CACHE[key] = (time.time(), data)
+    return data
+
+
+def _row(standings: Optional[dict], team_id: int) -> Optional[dict]:
+    for table in (standings or {}).get("standings") or []:
+        for r in table.get("rows") or []:
+            if (r.get("competitor") or {}).get("id") == team_id:
+                return r
+    return None
+
+
+def table_text(standings: Optional[dict], team_id: int) -> Optional[str]:
+    r = _row(standings, team_id)
+    if not r or r.get("position") is None:
+        return None
+    pts = r.get("points")
+    pts = int(pts) if isinstance(pts, float) and pts.is_integer() else pts
+    return (f"{r['position']}.º, {pts} pts en {r.get('gamePlayed')} PJ ({r.get('gamesWon')} G, {r.get('gamesEven')} E, "
+            f"{r.get('gamesLost')} P; goles {r.get('for')}:{r.get('against')})")
+
+
+def next_match(fixtures: Optional[dict], team_id: int, game_id, kickoff) -> Optional[dict]:
+    """Primer partido del equipo que empieza después del de hoy."""
+    start = pd.Timestamp(kickoff) if kickoff else None
+    best = None
+    for g in (fixtures or {}).get("games") or []:
+        if g.get("id") == game_id or not g.get("startTime"):
+            continue
+        t = pd.Timestamp(g["startTime"])
+        if start is not None and t <= start:
+            continue
+        if best is None or t < best[0]:
+            best = (t, g)
+    if best is None:
+        return None
+    t, g = best
+    home = (g.get("homeCompetitor") or {}).get("id") == team_id
+    opp = g.get("awayCompetitor") if home else g.get("homeCompetitor")
+    return {"date": t.strftime("%Y-%m-%d"), "opponent": (opp or {}).get("name"), "venue": "local" if home else "visitante",
+            "competition": g.get("competitionDisplayName"),
+            "days_after": int((t.normalize() - start.normalize()).days) if start is not None else None}
+
+
+def match_context(info: Optional[dict]) -> dict:
+    """{"table": {lado: texto|None}, "next": {lado: dict|None}, "names": {lado: nombre}} desde `match_info`."""
+    info = info or {}
+    sides = {s: info.get(s) or {} for s in ("home", "away")}
+    out = {"table": {}, "next": {}, "names": {s: b.get("name") for s, b in sides.items()},
+           "competition_id": info.get("competition_id")}
+    standings = _cached(f"{BASE}/standings/", {"competitions": int(info["competition_id"])}) \
+        if info.get("competition_id") is not None else None
+    for s, b in sides.items():
+        tid = b.get("team_id")
+        out["table"][s] = table_text(standings, tid) if tid is not None else None
+        fx = _cached(f"{BASE}/games/fixtures/", {"competitors": int(tid)}) if tid is not None else None
+        out["next"][s] = next_match(fx, tid, info.get("game_id"), info.get("start_time")) if tid is not None else None
+    return out
+
+
+def context_lines(ctx: dict) -> list:
+    names = ctx.get("names") or {}
+    tab = " · ".join(f"{names.get(s)} {ctx['table'].get(s) or SIN}" for s in ("home", "away"))
+    lines = [f"- **Tabla (365Scores, informativo):** {tab}"]
+    for s in ("home", "away"):
+        n = (ctx.get("next") or {}).get(s)
+        txt = SIN if not n else (f"{n['date']} vs {n['opponent']} ({n['venue']}, {n['competition']}), "
+                                 f"{n['days_after']} días después")
+        lines.append(f"- **Próximo partido de {names.get(s)}:** {txt}")
+    return lines

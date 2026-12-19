@@ -101,3 +101,13 @@ def remote_db():
     yield engine
     remote.set_remote_engine(None)
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _no_match_context_network(monkeypatch):
+    """Tabla y próximo partido (B2): nunca red en las pruebas; cada prueba que lo necesite pone sus datos."""
+    from analysis import match_context
+
+    monkeypatch.setattr(match_context, "_get_json", lambda *a, **k: None)
+    monkeypatch.setattr(match_context, "_pause", lambda: None)
+    match_context._CACHE.clear()
