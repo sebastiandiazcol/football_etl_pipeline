@@ -165,3 +165,23 @@ def test_hidden_rows_recorded_settled_and_reported_apart(fresh_dbs):
     hrep = SL.report(log, which="hidden")
     assert hrep["Columna"].set_index("Grupo").loc["DIVERSIÓN", "Apuestas"] == 3
     assert "Motivo" in hrep
+
+
+def test_insert_quotes_reserved_column_name(monkeypatch, tmp_path):
+    """19/12: en Postgres (Neon) `column` es palabra reservada; el INSERT sin comillas fallaba y el registro quedaba vacío.
+    Toda sentencia que nombra la columna `column` la escribe entre comillas."""
+    import re
+
+    from sqlalchemy import create_engine, event
+
+    from analysis import selection_log as slog
+    from db import database
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    seen = []
+    event.listen(eng, "before_cursor_execute", lambda c, cur, stmt, *a: seen.append(stmt))
+    monkeypatch.setattr(database, "engine_tracking", eng)
+    sel = [{"market_key": "ft.total.over.2.5", "column": "CON VALOR", "odds": 1.9, "shown": True}]
+    assert slog.record_selections(1, "2030-01-01T00:00:00Z", "A", "B", sel, "2029-12-31T00:00:00Z", "v", now="2029-12-31T00:00:00Z") == 1
+    inserts = [s for s in seen if s.lstrip().upper().startswith("INSERT INTO SELECTION_LOG")]
+    assert inserts and all(not re.search(r'(?<!")\bcolumn\b(?!")', s) for s in inserts), inserts

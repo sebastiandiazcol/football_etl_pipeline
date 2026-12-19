@@ -92,7 +92,7 @@ def record_selections(match_id: int, kickoff_utc, home: str, away: str, selectio
         conn.execute(text("DELETE FROM selection_log WHERE match_id = :m AND model_version = :v"),
                      {"m": int(match_id), "v": str(version)})
         if rows:
-            cols = ", ".join(COLUMNS)
+            cols = ", ".join(f'"{c}"' for c in COLUMNS)    # `column` es palabra reservada en Postgres: entre comillas
             conn.execute(text(f"INSERT INTO selection_log ({cols}) VALUES ({', '.join(':' + c for c in COLUMNS)})"), rows)
     return len(rows)
 
