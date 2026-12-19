@@ -101,3 +101,12 @@ def test_absence_lambda_factor():
     f = ex.absence_lambda_factor({"players": ["Nueve"], "goals_share": 0.30, "xg_share": 0.20})
     assert abs(f - (1 - 0.5 * 0.25)) < 1e-12
     assert ex.absence_lambda_factor({"players": ["A", "B"], "goals_share": 0.8, "xg_share": 0.7}) == 1 - ex.ABSENCE_MAX_CUT
+
+
+def test_splits_exclude_friendlies():
+    """B1.8: los promedios por sede no incluyen amistosos ni competiciones menores (tier 4) y no los cuentan."""
+    s = pd.DataFrame({"is_home": [1, 1, 0], "goals_for": [2, 9, 1], "goals_against": [0, 0, 1],
+                      "competition_tier": [1, 4, 1]})
+    out = extras.splits(s, pd.Series(1.0, index=s.index)).set_index("Condición")
+    assert out.loc["Local", "Partidos"] == 1 and out.loc["Local", "Goles a favor"] == pytest.approx(2.0)
+    assert out.loc["Total", "Partidos"] == 2

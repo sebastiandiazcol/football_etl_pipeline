@@ -103,11 +103,15 @@ def _split_row(label: str, df: pd.DataFrame, w: np.ndarray) -> dict:
 
 def splits(sample: pd.DataFrame, w: pd.Series) -> pd.DataFrame:
     """Medias ponderadas como local, visitante y total (goles, xG, córners, tarjetas propias) y reparto de goles
-    a favor entre 1T y 2T. `w` son los pesos del análisis (recencia × atípicos), alineados con `sample`."""
+    a favor entre 1T y 2T. `w` son los pesos del análisis (recencia × atípicos), alineados con `sample`. Solo partidos
+    oficiales: los amistosos y competiciones menores (tier 4) no entran ni cuentan en «Partidos»."""
     if sample is None or sample.empty:
         return pd.DataFrame([{**{c: float("nan") for c in SPLIT_COLUMNS}, "Condición": lbl, "Partidos": 0}
                              for lbl in ("Local", "Visitante", "Total")], columns=SPLIT_COLUMNS)
     weights = np.asarray(w, dtype=float) if w is not None and len(w) == len(sample) else np.ones(len(sample))
+    if "competition_tier" in sample.columns:     # sin amistosos ni competiciones menores (tier 4): ni peso ni conteo
+        official = (pd.to_numeric(sample["competition_tier"], errors="coerce") != 4).to_numpy()
+        sample, weights = sample[official], weights[official]
     home = pd.to_numeric(sample.get("is_home"), errors="coerce").fillna(0).to_numpy() == 1
     rows = [
         _split_row("Local", sample[home], weights[home]),
