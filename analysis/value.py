@@ -39,7 +39,8 @@ VALUE_COLUMNS = ["market_key", "label", "family", "period", "prob", "p05", "p95"
                  "odd_rushbet", "odd_betplay", "implied", "fair_market", "overround", "edge", "ev", "ev_low",
                  "prob_blend", "ev_blend", "kelly_quarter", "stake_quarter_kelly", "opinion", "opinion_lead",
                  "approx", "niche", "flag", "equivalents", "required_prob", "cost", "fair_estimated", "margin_used",
-                 "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate", "agreement", "agreement_of"]
+                 "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate", "agreement", "agreement_of",
+                 "obs_venue_hits", "obs_venue_n", "obs_venue_rate"]
 FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR = "Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor"
 FLAGS = (FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR)
 VALUE_FLAGS = (FIRME, POSIBLE)
@@ -433,6 +434,7 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
     for col in ("obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n"):
         df[col] = 0
     df["obs_rate"] = np.nan
+    df["obs_venue_hits"], df["obs_venue_n"], df["obs_venue_rate"] = 0, 0, np.nan
     df = _agreement(df)
     return df[VALUE_COLUMNS].reset_index(drop=True)
 
@@ -458,6 +460,10 @@ def attach_observed(value: pd.DataFrame, observed: Optional[pd.DataFrame]) -> pd
     for col in ("obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n"):
         out[col] = out["market_key"].map(obs[col]).fillna(0).astype(int)
     out["obs_rate"] = out["market_key"].map(obs["obs_rate"]).astype(float)
+    if "obs_venue_n" in obs.columns:
+        for col in ("obs_venue_hits", "obs_venue_n"):
+            out[col] = out["market_key"].map(obs[col]).fillna(0).astype(int)
+        out["obs_venue_rate"] = out["market_key"].map(obs["obs_venue_rate"]).astype(float)
     return _agreement(out)[VALUE_COLUMNS]
 
 

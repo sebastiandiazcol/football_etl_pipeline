@@ -74,3 +74,12 @@ def test_package_shows_observed_and_agreement(fixture_json, fresh_dbs):
     sec = md[md.find("## Cuotas y valor"):md.find("## Océanos azules")]
     assert "Observado Real Sociedad" in sec and "Observado Real Madrid" in sec and "| Acuerdo |" in sec
     assert " de 1 (" in sec   # la muestra de la prueba tiene un partido oficial por equipo
+
+
+def test_observed_by_venue_home_at_home_away_away():
+    """B3: observado por sede = el local en sus partidos de local y el visitante en sus partidos de visitante."""
+    home = _sample([(2, 0), (0, 1), (3, 1)], is_home=[1, 0, 1])                       # en casa: ganó 2 de 2
+    away = _sample([(0, 2), (2, 0)], is_home=[0, 1])                                  # fuera: perdió 1 de 1
+    t = OB.observed_frequencies(["ft.1x2.1"], home, away).set_index("market_key")
+    assert tuple(t.loc["ft.1x2.1", ["obs_venue_hits", "obs_venue_n"]]) == (3, 3)
+    assert t.loc["ft.1x2.1", "obs_venue_rate"] == 1.0

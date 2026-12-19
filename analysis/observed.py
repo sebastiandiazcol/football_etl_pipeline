@@ -19,7 +19,8 @@ import pandas as pd
 
 from analysis import tracking
 
-OBSERVED_COLUMNS = ["market_key", "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate"]
+OBSERVED_COLUMNS = ["market_key", "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate",
+                    "obs_venue_hits", "obs_venue_n", "obs_venue_rate"]
 MINOR_TIER = 4
 
 
@@ -68,11 +69,17 @@ def observed_frequencies(keys: Iterable[str], home_sample: pd.DataFrame, away_sa
     """Una fila por clave con aciertos y partidos válidos de cada equipo y la tasa conjunta (`obs_rate`)."""
     home_rows = _rows(official_rows(home_sample)) if home_sample is not None and not home_sample.empty else []
     away_rows = _rows(_swap_sides(official_rows(away_sample))) if away_sample is not None and not away_sample.empty else []
+    at = lambda rows, flag: [r for r in rows if pd.to_numeric(r.get("is_home"), errors="coerce") == flag]  # noqa: E731
+    home_venue, away_venue = at(home_rows, 1), at(away_rows, 0)       # el local en casa, el visitante fuera
     out = []
     for key in dict.fromkeys(str(k) for k in keys):
         hh, hn = _count(key, home_rows)
         ah, an = _count(key, away_rows)
+        vh, vn = _count(key, home_venue)
+        wh, wn = _count(key, away_venue)
         total = hn + an
         out.append({"market_key": key, "obs_home_hits": hh, "obs_home_n": hn, "obs_away_hits": ah, "obs_away_n": an,
-                    "obs_rate": (hh + ah) / total if total > 0 else float("nan")})
+                    "obs_rate": (hh + ah) / total if total > 0 else float("nan"),
+                    "obs_venue_hits": vh + wh, "obs_venue_n": vn + wn,
+                    "obs_venue_rate": (vh + wh) / (vn + wn) if vn + wn > 0 else float("nan")})
     return pd.DataFrame(out, columns=OBSERVED_COLUMNS)
