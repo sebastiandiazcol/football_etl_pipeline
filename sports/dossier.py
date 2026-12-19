@@ -599,8 +599,13 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
         L += [f"**Jugadores fuera de CON VALOR: {sc.get('player_disabled_note')}.** Solo DIVERSIÓN en props.", ""]
     L.append(_sel_rows(passing, failed=False) if passing else "Ninguna selección pasa los filtros.")
     if hidden:
-        L += ["", f"DIVERSIÓN se muestra una por opinión, hasta {dv.get('max_per_match', 6)} por partido y "
-                  f"{dv.get('max_per_type', 2)} por tipo de mercado, por valor: {len(hidden)} DIVERSIÓN más en "
+        n_cv = sum(r["column"] == "CON VALOR" for r in hidden)
+        more = f"{len(hidden) - n_cv} DIVERSIÓN" + (f" y {n_cv} CON VALOR" if n_cv else "")
+        idea = ("Una fila por idea (goles, remates, tiros a puerta y córners de un equipo en una dirección, y los "
+                "córners del rival en la contraria), contando CON VALOR y DIVERSIÓN juntas. "
+                if any(r.get("ideas") for r in sels) else "")
+        L += ["", f"{idea}DIVERSIÓN se muestra una por opinión, hasta {dv.get('max_per_match', 6)} por partido y "
+                  f"{dv.get('max_per_type', 2)} por tipo de mercado, por valor: {more} más en "
                   "datos_completos.json (con el motivo)."]
     L += ["", f"{fail_title} (hasta {sc['max_failing_shown']})", ""]
     L.append(_sel_rows(one, failed=True) if one else "Ninguna.")

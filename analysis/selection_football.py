@@ -97,6 +97,37 @@ def _over_opinions(value: pd.DataFrame, home: str, away: str, limit: float) -> s
     return out
 
 
+IDEA_COUNTS = ("shots", "sot", "corners")
+
+
+def ideas_of(market_key: str, home: str, away: str) -> List[str]:
+    """MISMA IDEA (19/12): goles, remates, tiros a puerta y córners de un equipo en una dirección son una sola idea
+    («más ataque de X» / «menos ataque de X»), en cualquier mitad. Los córners de un equipo también expresan la idea
+    contraria del rival (más córners de A = menos ataque de B). Mercados sin equipo o de otra cosa: sin idea."""
+    parts = str(market_key).split(".")
+    if len(parts) < 3 or parts[-1] not in ("over", "under"):
+        return []
+    more = parts[-1] == "over"
+    team = None
+    if parts[0] in ("ft", "ht", "2h") and parts[1] in ("home_totals", "away_totals"):
+        team, base = parts[1].split("_")[0], "goals"
+    elif parts[0] == "count":
+        fam = parts[1]
+        for suffix in ("_ht", "_2h"):
+            if fam.endswith(suffix):
+                fam = fam[: -len(suffix)]
+        base, _, side = fam.partition("_")
+        if base in IDEA_COUNTS and side in ("home", "away"):
+            team = side
+    if team is None:
+        return []
+    name, rival = (home, away) if team == "home" else (away, home)
+    out = [f"{'más' if more else 'menos'} ataque de {name}"]
+    if base == "corners":
+        out.append(f"{'menos' if more else 'más'} ataque de {rival}")
+    return out
+
+
 def _player_info(players: Optional[pd.DataFrame]) -> Dict[str, dict]:
     if players is None or players.empty or "player_name" not in players.columns:
         return {}
@@ -136,7 +167,7 @@ def selection_rows(result) -> List[dict]:
         sel = dict(market_key=key, label=r.get("label"), family=r.get("family"),
                    main=main, side=None, model=prob, fair=fair, odds=odd, house=r.get("house"), value_simple=vs,
                    p_simple=ps, same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"),
-                   opta_settled=_opta(r.get("opta")))
+                   opta_settled=_opta(r.get("opta")), ideas=ideas_of(key, home, away))
         if key.startswith("player."):
             norm = key.split(".")[2] if key.count(".") >= 3 else ""
             info = pinfo.get(norm, {})

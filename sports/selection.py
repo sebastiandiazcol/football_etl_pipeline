@@ -104,25 +104,41 @@ def _opinion(s: dict) -> str:
 
 
 def limit_diversion(sels: List[dict], cfg) -> List[dict]:
-    """DIVERSIÓN visible: una por opinión (las de CON VALOR ya ocupan la suya), por valor de mayor a menor, no más
-    de `max_per_type` del mismo tipo de mercado (familia) y como mucho `max_per_match` por partido. Las demás quedan
-    con `shown = False` y el motivo en `hidden_reason` (van al JSON, no al resumen). Mismo orden de entrada."""
+    """Filas visibles. MISMA IDEA (`ideas`, fútbol): como mucho una fila por idea, contando CON VALOR y DIVERSIÓN
+    juntas; gana CON VALOR y, dentro de cada columna, la de más valor. DIVERSIÓN además: una por opinión (las de CON
+    VALOR ya ocupan la suya), por valor de mayor a menor, no más de `max_per_type` del mismo tipo de mercado (familia)
+    y como mucho `max_per_match` por partido. Las demás quedan con `shown = False` y el motivo en `hidden_reason` (van
+    al JSON, no al resumen). Mismo orden de entrada."""
     dv = cfg.raw["selection"]["diversion"]
     per_match, per_type = int(dv.get("max_per_match", 6)), int(dv.get("max_per_type", 2))
     out = [{**s, "shown": True, "hidden_reason": None} for s in sels]
-    used = {_opinion(s) for s in out if s.get("column") == CON_VALOR}
+    by_value = lambda s: -(s["value"] if s.get("value") is not None else -9)  # noqa: E731
+    ideas: set = set()
+
+    def idea_clash(s) -> Optional[str]:
+        hit = next((i for i in s.get("ideas") or [] if i in ideas), None)
+        return f"misma idea que otra fila mostrada ({hit})" if hit else None
+
+    for s in sorted((s for s in out if s.get("column") == CON_VALOR), key=by_value):
+        reason = idea_clash(s)
+        if reason:
+            s.update(shown=False, hidden_reason=reason)
+        else:
+            ideas.update(s.get("ideas") or [])
+    used = {_opinion(s) for s in out if s.get("column") == CON_VALOR and s["shown"]}
     by_type: Dict[str, int] = {}
     shown = 0
-    for s in sorted((s for s in out if s.get("column") == DIVERSION),
-                    key=lambda s: -(s["value"] if s.get("value") is not None else -9)):
+    for s in sorted((s for s in out if s.get("column") == DIVERSION), key=by_value):
         op, fam = _opinion(s), str(s.get("family"))
         reason = ("misma opinión que otra fila mostrada" if op in used
-                  else f"ya hay {per_type} de {fam}" if by_type.get(fam, 0) >= per_type
-                  else f"límite de {per_match} por partido" if shown >= per_match else None)
+                  else idea_clash(s)
+                  or (f"ya hay {per_type} de {fam}" if by_type.get(fam, 0) >= per_type
+                      else f"límite de {per_match} por partido" if shown >= per_match else None))
         if reason:
             s.update(shown=False, hidden_reason=reason)
             continue
         used.add(op)
+        ideas.update(s.get("ideas") or [])
         by_type[fam] = by_type.get(fam, 0) + 1
         shown += 1
     return out
