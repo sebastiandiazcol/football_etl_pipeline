@@ -19,7 +19,7 @@ from scipy.stats import poisson
 
 from analysis import value as V
 from analysis.odds import normalize_player
-from sports.selection import classify
+from sports.selection import classify, limit_diversion
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "sports" / "football.toml"
 MINOR_TIER = 4
@@ -165,4 +165,5 @@ def selection_rows(result) -> List[dict]:
             sel["label"] = f"{sel['label']} (mercado estimado)"
         out.append({**sel, **res})
     rank = {"CON VALOR": 0, "DIVERSIÓN": 1, None: 2}
-    return sorted(out, key=lambda x: (rank[x["column"]], -(x["value"] if x["value"] is not None else -9)))
+    out = limit_diversion(out, cfg)
+    return sorted(out, key=lambda x: (rank[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))

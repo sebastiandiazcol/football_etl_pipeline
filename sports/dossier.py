@@ -18,7 +18,7 @@ from scipy.stats import norm, poisson
 
 from analysis.odds import normalize_player
 from sports.compare import calibration_bins, season_games, walk_simple
-from sports.selection import bias_sides, classify, favours, observed_team
+from sports.selection import bias_sides, classify, favours, limit_diversion, observed_team
 from sports.service import ODDS_MARKETS, _scope_text
 from sports.simple_model import market_interval, market_prob, project
 
@@ -469,7 +469,8 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
                    has_history=r.get("has_history"), exp_minutes=r.get("exp_minutes"))
         out.append({**sel, **classify(cfg, sel)})
     rank = {"CON VALOR": 0, "DIVERSIÓN": 1, None: 2}
-    return sorted(out, key=lambda x: (rank[x["column"]], -(x["value"] if x["value"] is not None else -9)))
+    out = limit_diversion(out, cfg)
+    return sorted(out, key=lambda x: (rank[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))
 
 
 # ----------------------------------------------------------------------------- armado
@@ -568,7 +569,8 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
     """Bloque común (fútbol, NBA, NHL): reglas de las columnas, selecciones que pasan y las que fallan un filtro."""
     sc = cfg.raw["selection"]
     L: List[str] = []
-    passing = [r for r in sels if r["column"] is not None]
+    passing = [r for r in sels if r["column"] is not None and r.get("shown", True)]
+    hidden = [r for r in sels if r["column"] is not None and not r.get("shown", True)]
     one = [r for r in sels if r["column"] is None and len(r["failed_fun"]) == 1][:int(sc["max_failing_shown"])]
     cv, dv = sc["con_valor"], sc["diversion"]
     L += [pass_title, "",
@@ -587,6 +589,10 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
     elif not sc.get("player_value_enabled", True):
         L += [f"**Jugadores fuera de CON VALOR: {sc.get('player_disabled_note')}.** Solo DIVERSIÓN en props.", ""]
     L.append(_sel_rows(passing, failed=False) if passing else "Ninguna selección pasa los filtros.")
+    if hidden:
+        L += ["", f"DIVERSIÓN se muestra una por opinión, hasta {dv.get('max_per_match', 6)} por partido y "
+                  f"{dv.get('max_per_type', 2)} por tipo de mercado, por valor: {len(hidden)} DIVERSIÓN más en "
+                  "datos_completos.json (con el motivo)."]
     L += ["", f"{fail_title} (hasta {sc['max_failing_shown']})", ""]
     L.append(_sel_rows(one, failed=True) if one else "Ninguna.")
     return L

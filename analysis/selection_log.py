@@ -85,7 +85,7 @@ def record_selections(match_id: int, kickoff_utc, home: str, away: str, selectio
                  fetched_at=_iso(fetched_at), kickoff_utc=_iso(kickoff_utc), home_name=home, away_name=away,
                  created_at=_iso(now), last_odds=None, outcome=None, settled_at=None, manual=None, note=None,
                  review=None, retro=1 if retro else None)
-            for s in selections if s.get("column") in ("CON VALOR", "DIVERSIÓN")]
+            for s in selections if s.get("column") in ("CON VALOR", "DIVERSIÓN") and s.get("shown", True)]
     with _engine().begin() as conn:
         conn.execute(text("DELETE FROM selection_log WHERE match_id = :m AND model_version = :v"),
                      {"m": int(match_id), "v": str(version)})

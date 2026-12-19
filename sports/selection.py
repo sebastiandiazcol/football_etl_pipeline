@@ -93,6 +93,41 @@ def classify(cfg, s: dict) -> dict:
 
 # ----------------------------------------------------------------------------- MISMO SESGO
 
+def _opinion(s: dict) -> str:
+    """La idea de fondo de una fila: la de fútbol (`opinion`) o, en NBA/NHL, familia y lado (sin el periodo) en
+    equipo y la etiqueta sin la línea en jugadores."""
+    if s.get("opinion"):
+        return str(s["opinion"])
+    if s.get("kind") == "player":
+        return str(s.get("label", "")).rsplit(" más de ", 1)[0]
+    return f"{s.get('family')}:{s.get('side')}"
+
+
+def limit_diversion(sels: List[dict], cfg) -> List[dict]:
+    """DIVERSIÓN visible: una por opinión (las de CON VALOR ya ocupan la suya), por valor de mayor a menor, no más
+    de `max_per_type` del mismo tipo de mercado (familia) y como mucho `max_per_match` por partido. Las demás quedan
+    con `shown = False` y el motivo en `hidden_reason` (van al JSON, no al resumen). Mismo orden de entrada."""
+    dv = cfg.raw["selection"]["diversion"]
+    per_match, per_type = int(dv.get("max_per_match", 6)), int(dv.get("max_per_type", 2))
+    out = [{**s, "shown": True, "hidden_reason": None} for s in sels]
+    used = {_opinion(s) for s in out if s.get("column") == CON_VALOR}
+    by_type: Dict[str, int] = {}
+    shown = 0
+    for s in sorted((s for s in out if s.get("column") == DIVERSION),
+                    key=lambda s: -(s["value"] if s.get("value") is not None else -9)):
+        op, fam = _opinion(s), str(s.get("family"))
+        reason = ("misma opinión que otra fila mostrada" if op in used
+                  else f"ya hay {per_type} de {fam}" if by_type.get(fam, 0) >= per_type
+                  else f"límite de {per_match} por partido" if shown >= per_match else None)
+        if reason:
+            s.update(shown=False, hidden_reason=reason)
+            continue
+        used.add(op)
+        by_type[fam] = by_type.get(fam, 0) + 1
+        shown += 1
+    return out
+
+
 def bias_sides(rows: List[dict], limit: float) -> Dict[str, Optional[str]]:
     """Lado sobreestimado por el modelo en ganador (moneyline, partido completo) y total (línea principal)."""
     out: Dict[str, Optional[str]] = {"winner": None, "total": None}
