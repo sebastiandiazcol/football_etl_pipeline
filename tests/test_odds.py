@@ -371,3 +371,29 @@ def test_match_event_finds_suffixed_names():
           "start": "2026-12-10T20:00:00Z", "state": "NOT_STARTED"}
     found, score, _ = odds.match_event([ev], "Bournemouth", "Coventry", KICKOFF)
     assert found is not None and found["id"] == 9 and score >= odds.MIN_AVG
+
+
+def test_odds_from_snapshot_uses_last_price_before_kickoff_and_devigs_offers():
+    """Recalcular un partido terminado con las cuotas guardadas: la última de cada casa antes del inicio, sin margen
+    por oferta; las que no se guardaron no aparecen (no se inventan)."""
+    import pandas as pd
+    from analysis import odds as O
+
+    kick = pd.Timestamp("2026-12-18T19:45:00Z")
+    snap = pd.DataFrame([
+        ("Rushbet", "ft.ou.2.5.over", 1.80, "2026-12-18T15:00:00"), ("Rushbet", "ft.ou.2.5.over", 1.90, "2026-12-18T19:15:00"),
+        ("Rushbet", "ft.ou.2.5.under", 1.90, "2026-12-18T19:15:00"),
+        ("Rushbet", "ft.ou.2.5.over", 2.50, "2026-12-18T20:30:00"),            # después del inicio: no cuenta
+        ("BetPlay", "ft.1x2.1", 2.0, "2026-12-18T19:00:00"), ("BetPlay", "ft.1x2.X", 3.5, "2026-12-18T19:00:00"),
+        ("BetPlay", "ft.1x2.2", 4.0, "2026-12-18T19:00:00"),
+        ("BetPlay", "player.sot.nueve.1", 1.8, "2026-12-18T19:00:00"), ("BetPlay", "player.sot.nueve.2", 3.6, "2026-12-18T19:00:00"),
+    ], columns=["house", "market_key", "odd", "fetched_at"])
+    res = O.odds_from_snapshot(snap, kick)
+    assert res.status == O.STATUS_OK and res.fetched_at == pd.Timestamp("2026-12-18T19:15:00", tz="UTC")
+    d = res.odds.set_index(["house", "market_key"])
+    assert d.loc[("Rushbet", "ft.ou.2.5.over"), "odd"] == 1.90
+    assert abs(d.loc[("Rushbet", "ft.ou.2.5.over"), "fair_market"] - 0.5) < 1e-9
+    s = 1 / 2 + 1 / 3.5 + 1 / 4
+    assert abs(d.loc[("BetPlay", "ft.1x2.1"), "fair_market"] - 0.5 / s) < 1e-9
+    assert pd.isna(d.loc[("BetPlay", "player.sot.nueve.1"), "fair_market"])   # un solo lado: sin margen conocido
+    assert O.odds_from_snapshot(snap.iloc[:0], kick).status == O.STATUS_NO_MATCH

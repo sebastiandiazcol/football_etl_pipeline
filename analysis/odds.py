@@ -531,3 +531,32 @@ def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", 
     return OddsResult(STATUS_OK, event["id"], event.get("name"), score, candidates,
                       pd.concat(frames, ignore_index=True), datetime.now(timezone.utc),
                       doubtful_player_matches(participants, player_names))
+
+
+def _snapshot_offer(market_key: str) -> str:
+    """Oferta a la que pertenece una fila guardada: la clave sin el lado («ft.ou.2.5.over» → «ft.ou.2.5»). Las de
+    jugador son de un solo resultado en Kambi (cada umbral es su propia oferta)."""
+    key = str(market_key)
+    return key if key.startswith("player.") else key.rsplit(".", 1)[0]
+
+
+def odds_from_snapshot(snapshot: pd.DataFrame, kickoff_utc) -> OddsResult:
+    """Cuotas de un partido a partir de las guardadas (`odds_snapshot`): la última de cada casa y mercado antes del
+    inicio, con el margen quitado por oferta. No consulta a las casas ni rellena lo que no se guardó."""
+    if snapshot is None or snapshot.empty:
+        return OddsResult(STATUS_NO_MATCH)
+    kick = pd.Timestamp(kickoff_utc)
+    kick = kick.tz_localize("UTC") if kick.tzinfo is None else kick.tz_convert("UTC")
+    s = snapshot.copy()
+    s["fetched_at"] = pd.to_datetime(s["fetched_at"], utc=True)
+    s = s[s["fetched_at"] <= kick].sort_values("fetched_at")
+    if s.empty:
+        return OddsResult(STATUS_NO_MATCH)
+    s = s.drop_duplicates(["house", "market_key"], keep="last")
+    rows = pd.DataFrame({"house": s["house"], "market_key": s["market_key"], "line": float("nan"),
+                         "odd": pd.to_numeric(s["odd"], errors="coerce"), "implied": float("nan"),
+                         "fair_market": float("nan"), "overround": float("nan"),
+                         "offer_id": s["market_key"].map(_snapshot_offer), "criterion": s["market_key"],
+                         "mapped": True, "approx": s["market_key"].str.startswith("count.cards"), "status": "OPEN"})
+    df = devig(rows[ODDS_COLUMNS].reset_index(drop=True))
+    return OddsResult(STATUS_OK, None, "cuotas guardadas", 1.0, [], df, s["fetched_at"].max().to_pydatetime())
