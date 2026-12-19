@@ -298,3 +298,15 @@ def test_prop_names_are_clear_spanish_not_internal(sport_json):
     assert prop_label(load_sport("nhl"), "player_points_1plus") == "puntos (gol o asistencia)"
     for _, d in (_nhl(sport_json), _nba(sport_json)):
         assert not re.search(r"\bplayer_[a-z0-9_]+", d["md"])
+
+
+def test_prompt_summary_per_selection_has_all_columns():
+    """19/12 RESUMEN POR PARTIDO: por selección, cuota, modelo, mercado, mezcla, valor, costo, observado total y sede."""
+    from sports.dossier import PROMPT
+
+    line = " ".join(PROMPT.split("Hasta 2 CON VALOR y 2 de DIVERSIÓN:", 1)[1].split("- Favorita")[0].split())
+    cols = [c.strip(" .") for c in line.split("|")]
+    for need in ("selección", "cuota", "casa", "modelo", "mercado", "mezcla", "valor", "costo", "observado total",
+                 "observado sede", "confianza"):
+        assert need in cols, (need, cols)
+    assert max(len(x) for x in PROMPT.splitlines()) <= 80

@@ -42,8 +42,9 @@ si alguna no cuadra.
 4. ENTREGA
    - Veredicto: APOSTAR, ESPERAR ALINEACIÓN, SOLO DIVERSIÓN o NO APOSTAR.
    - Noticias que afecten una decisión, con fuente y fecha.
-   - Hasta 2 CON VALOR y 2 de DIVERSIÓN: selección | cuota | casa | mezcla |
-     observado | valor | costo | confianza.
+   - Hasta 2 CON VALOR y 2 de DIVERSIÓN: selección | cuota | casa | modelo |
+     mercado | mezcla | valor | costo | observado total | observado sede |
+     confianza.
    - Favorita: razones, riesgo, cuota mínima y qué la anularía.
    - Hasta 5 descartadas, una línea cada una.
    - REGISTRO: fecha | partido | selección | cuota | mezcla | confianza.
