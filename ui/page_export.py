@@ -7,14 +7,47 @@ import json
 import streamlit as st
 
 from analysis import jornada
+from analysis.export_md import build_export
 from analysis.dossier import build_json, build_markdown, build_zip, dossier_filenames, package_stats, suggested_prompt
 from ui import components
 
 
+def _render_ai_export(result) -> None:
+    """B4: un .md (≤ 60 KB) en el orden acordado, con el prompt al inicio, y datos_completos.json con todo lo demás."""
+    components.section(
+        "Archivo para la IA",
+        help="Orden: prompt, partido y alineaciones, alertas, bajas, selecciones que pasan, las que fallan un solo filtro, "
+             "comparación de equipos, últimos 10 partidos, jugadores, árbitro y calibración. Máximo 60 KB. Todo lo demás "
+             "va en datos_completos.json: súbelo junto al .md.",
+    )
+    try:
+        out = build_export(result)
+    except Exception as exc:  # noqa: BLE001 - mostrar la causa en vez de una pantalla rota
+        st.error(f"No se pudo generar el archivo para la IA: {type(exc).__name__}: {exc}.")
+        st.exception(exc)
+        return
+    md = out["md"]
+    payload = json.dumps(out["json"], ensure_ascii=False, indent=1, default=str)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.download_button("Descargar archivo para la IA (.md)", md.encode("utf-8"), file_name=out["filenames"]["md"],
+                           mime="text/markdown", width="stretch", type="primary", icon=":material/smart_toy:",
+                           key="ai_md")
+    with c2:
+        st.download_button("Descargar datos_completos.json", payload.encode("utf-8"), file_name=out["filenames"]["json"],
+                           mime="application/json", width="stretch", icon=":material/data_object:", key="ai_json")
+    st.caption(f"Archivo para la IA: {len(md.encode('utf-8')) // 1024} KB · datos_completos.json: "
+               f"{len(payload.encode('utf-8')) // 1024} KB. Versión del modelo: "
+               f"{out['json'].get('meta', {}).get('model_version') or 'sin versión'}.")
+    with st.expander("Ver y copiar el archivo para la IA", expanded=False):
+        st.code(md, language="markdown")
+
+
 def render_export(result) -> None:
     names = dossier_filenames(result)
+    _render_ai_export(result)
     components.section(
-        "Paquete IA",
+        "Formatos anteriores (paquete IA)",
         help="Un solo archivo Markdown con todo el contexto: resumen ejecutivo, índice, partido y ajustes, bajas, cuotas y valor, "
              "océanos azules, señales, últimos partidos por mitad, H2H, splits, impacto de bajas, rendimiento vs xG, árbitro, liga y "
              "corrección entre ligas, rivales, atípicos, metodología, lambdas, mercados con intervalo, escaleras de líneas, marcadores, "

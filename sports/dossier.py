@@ -556,6 +556,35 @@ def _sel_rows(rows: List[dict], failed: bool) -> str:
     return _table(head, body)
 
 
+def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que PASAN",
+                    fail_title: str = "### Fallan un solo filtro") -> List[str]:
+    """Bloque común (fútbol, NBA, NHL): reglas de las columnas, selecciones que pasan y las que fallan un filtro."""
+    sc = cfg.raw["selection"]
+    L: List[str] = []
+    passing = [r for r in sels if r["column"] is not None]
+    one = [r for r in sels if r["column"] is None and len(r["failed_fun"]) == 1][:int(sc["max_failing_shown"])]
+    cv, dv = sc["con_valor"], sc["diversion"]
+    L += [pass_title, "",
+          "mezcla = (modelo + mercado sin margen) / 2 · valor = mezcla × cuota − 1 · costo = 1 − mercado × cuota · "
+          + sc.get("observed_text", "observado = frecuencia en la temporada contra la línea de hoy (total y en la sede "
+                   "de hoy) · valor prom. simple = valor usando promedios simples de la temporada en vez del modelo."),
+          f"CON VALOR: valor ≥ {cv['min_value'] * 100:g} %, costo ≤ {cv['max_cost'] * 100:g} %, diferencia "
+          f"modelo-mercado ≤ {cv['max_diff'] * 100:g} puntos, ambos observados > 1/cuota, valor prom. simple ≥ 0, sin "
+          f"MISMO SESGO, cuota {cv['min_odds']:.2f}–{cv['max_odds']:.2f} (hasta {cv['max_odds_main']:.2f} en ganador, "
+          f"empate, hándicap y total con valor ≥ {cv['min_value_main'] * 100:g} %); jugadores titulares y con historial.",
+          f"DIVERSIÓN: valor ≥ {dv['min_value'] * 100:g} %, costo ≤ {dv['max_cost'] * 100:g} %, diferencia ≤ "
+          f"{dv['max_diff'] * 100:g} puntos, sin MISMO SESGO, cuota {dv['min_odds']:.2f}–{dv['max_odds']:.2f}; jugadores "
+          f"titulares con {sc['player_min_minutes']:g}+ minutos esperados.", ""]
+    if not sc.get("value_enabled", True):
+        L += [f"**CON VALOR desactivado en {cfg.label}: {sc.get('disabled_note')}.** Solo DIVERSIÓN.", ""]
+    elif not sc.get("player_value_enabled", True):
+        L += [f"**Jugadores fuera de CON VALOR: {sc.get('player_disabled_note')}.** Solo DIVERSIÓN en props.", ""]
+    L.append(_sel_rows(passing, failed=False) if passing else "Ninguna selección pasa los filtros.")
+    L += ["", f"{fail_title} (hasta {sc['max_failing_shown']})", ""]
+    L.append(_sel_rows(one, failed=True) if one else "Ninguna.")
+    return L
+
+
 def _yn(x) -> str:
     return SIN if x is None else ("sí" if x else "no")
 
@@ -608,27 +637,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
                     [[i.get("team") or SIN, i.get("player") or SIN, i.get("status") or SIN, i.get("reason") or SIN,
                       i.get("checked_at") or SIN] for i in inj]) if inj else "La API no informa bajas ni dudas.")
     # selecciones
-    passing = [r for r in sels if r["column"] is not None]
-    one = [r for r in sels if r["column"] is None and len(r["failed_fun"]) == 1][:int(sc["max_failing_shown"])]
-    cv, dv = sc["con_valor"], sc["diversion"]
-    L += ["", "## Selecciones que PASAN", "",
-          "mezcla = (modelo + mercado sin margen) / 2 · valor = mezcla × cuota − 1 · costo = 1 − mercado × cuota · "
-          "observado = frecuencia en la temporada contra la línea de hoy (total y en la sede de hoy) · valor prom. "
-          "simple = valor usando promedios simples de la temporada en vez del modelo.",
-          f"CON VALOR: valor ≥ {cv['min_value'] * 100:g} %, costo ≤ {cv['max_cost'] * 100:g} %, diferencia "
-          f"modelo-mercado ≤ {cv['max_diff'] * 100:g} puntos, ambos observados > 1/cuota, valor prom. simple ≥ 0, sin "
-          f"MISMO SESGO, cuota {cv['min_odds']:.2f}–{cv['max_odds']:.2f} (hasta {cv['max_odds_main']:.2f} en ganador, "
-          f"empate, hándicap y total con valor ≥ {cv['min_value_main'] * 100:g} %); jugadores titulares y con historial.",
-          f"DIVERSIÓN: valor ≥ {dv['min_value'] * 100:g} %, costo ≤ {dv['max_cost'] * 100:g} %, diferencia ≤ "
-          f"{dv['max_diff'] * 100:g} puntos, sin MISMO SESGO, cuota {dv['min_odds']:.2f}–{dv['max_odds']:.2f}; jugadores "
-          f"titulares con {sc['player_min_minutes']:g}+ minutos esperados.", ""]
-    if not sc.get("value_enabled", True):
-        L += [f"**CON VALOR desactivado en {cfg.label}: {sc.get('disabled_note')}.** Solo DIVERSIÓN.", ""]
-    elif not sc.get("player_value_enabled", True):
-        L += [f"**Jugadores fuera de CON VALOR: {sc.get('player_disabled_note')}.** Solo DIVERSIÓN en props.", ""]
-    L.append(_sel_rows(passing, failed=False) if passing else "Ninguna selección pasa los filtros.")
-    L += ["", f"### Fallan un solo filtro (hasta {sc['max_failing_shown']})", ""]
-    L.append(_sel_rows(one, failed=True) if one else "Ninguna.")
+    L += ["", *selection_block(cfg, sels)]
     # 4. cuotas
     L += ["", "## 4. Cuotas y valor", "",
           f"Rushbet y BetPlay = una referencia (mismo proveedor). {price[:1].upper() + price[1:]}"

@@ -148,6 +148,13 @@ def selection_rows(result) -> List[dict]:
             if sel[k] is not None and not np.isfinite(float(sel[k])):
                 sel[k] = None
         res = classify(cfg, sel)
+        if bool(r.get("approx")):                  # amarilla 1 / roja 2: la casa puede liquidar distinto
+            sel["label"] = f"{sel['label']} (liquidación aprox.)"
+            res["failed_value"] = list(res["failed_value"]) + ["liquidación aproximada"]
+            if res["column"] == "CON VALOR":
+                res["column"] = "DIVERSIÓN"
+        if bool(r.get("fair_estimated")):          # oferta de un solo lado: mercado sin margen con margen supuesto
+            sel["label"] = f"{sel['label']} (mercado estimado)"
         out.append({**sel, **res})
     rank = {"CON VALOR": 0, "DIVERSIÓN": 1, None: 2}
     return sorted(out, key=lambda x: (rank[x["column"]], -(x["value"] if x["value"] is not None else -9)))

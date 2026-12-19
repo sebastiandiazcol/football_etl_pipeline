@@ -16,3 +16,7 @@ player_min_apps = 5           # «con historial por partido»: al menos 5 aparic
 con_valor = { min_value = 0.03, max_cost = 0.08, max_diff = 0.15, min_odds = 1.50, max_odds = 2.35, max_odds_main = 3.50, min_value_main = 0.05, min_simple_value = 0.0 }
 diversion = { min_value = 0.0, max_cost = 0.11, max_diff = 0.20, min_odds = 1.50, max_odds = 3.50 }
 max_failing_shown = 20
+observed_text = "observado = frecuencia en los partidos oficiales de la muestra de cada equipo contra la línea de hoy (total y solo el local en casa y el visitante fuera; jugadores: sus últimos 10 partidos con minutos) · valor prom. simple = el mismo modelo con todos los partidos oficiales al mismo peso (sin recencia, sede ni atípicos)."
+
+[dossier]
+model_version = "futbol-v2"   # B1 + B3 (rama futbol-b1-b3-b4); la anterior en main = futbol-v1

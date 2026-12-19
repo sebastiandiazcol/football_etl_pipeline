@@ -83,6 +83,14 @@ def test_page_renders_without_exception(page, fn, scenario, fixture_json, fresh_
     _run_page(page, fn)
 
 
+def test_export_offers_new_ai_file_first(fixture_json, fresh_dbs):
+    """B4: el archivo nuevo para la IA y datos_completos.json van primero; los formatos anteriores siguen disponibles."""
+    STATE["result"] = _result(fixture_json, fresh_dbs, "con_cuotas")
+    at = _run_page("ui.page_export", "render_export")
+    assert any(c.value.startswith("Archivo para la IA:") for c in at.caption)
+    assert any("datos_completos.json" in c.value for c in at.caption)
+
+
 def test_export_defaults_to_full_package(fixture_json, fresh_dbs):
     STATE["result"] = _result(fixture_json, fresh_dbs, "con_cuotas")
     at = _run_page("ui.page_export", "render_export")

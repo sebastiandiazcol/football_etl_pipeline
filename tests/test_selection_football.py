@@ -88,3 +88,21 @@ def test_pipeline_attaches_selections(fixture_json, fresh_dbs):
     assert "ft.1x2.1" in res.aux["simple_prob"]
     assert {r["market_key"] for r in res.selections} == {"ft.1x2.1", "ft.btts.yes"}
     assert all("failed_value" in r for r in res.selections)
+
+
+def test_approx_and_estimated_market_marked_and_never_con_valor():
+    """Tarjetas con liquidación aproximada no entran en CON VALOR; mercado de un solo lado se marca como estimado."""
+    from analysis.selection_football import selection_rows
+
+    v = _value([dict(market_key="count.cards_total.3.5.over", prob=0.60, fair_market=0.52, odd=1.95, approx=True,
+                     fair_estimated=False, label="Tarjetas más de 3.5", opinion="Más tarjetas"),
+                dict(market_key="count.corners_total.9.5.over", prob=0.58, fair_market=0.50, odd=1.84, approx=False,
+                     fair_estimated=True, label="Córners más de 9.5", opinion="Más córners")])
+    res = SimpleNamespace(value=v, aux={"simple_prob": {"count.cards_total.3.5.over": 0.58,
+                                                        "count.corners_total.9.5.over": 0.56}, "player_obs": {}},
+                          players=pd.DataFrame(), home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+    rows = {r["market_key"]: r for r in selection_rows(res)}
+    cards = rows["count.cards_total.3.5.over"]
+    assert cards["column"] == "DIVERSIÓN" and "liquidación aproximada" in cards["failed_value"]
+    assert "(liquidación aprox.)" in cards["label"]
+    assert "(mercado estimado)" in rows["count.corners_total.9.5.over"]["label"]
