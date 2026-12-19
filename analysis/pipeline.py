@@ -376,6 +376,11 @@ def run_analysis(
         except Exception:  # noqa: BLE001 - el registro nunca rompe el análisis
             log.exception("Fallo al guardar el registro de predicciones del partido %s", match_id)
             warnings.append("No se pudo guardar el registro de predicciones de este partido")
+        if has_odds:                                # respuesta completa de las casas, para repetir la prueba
+            from analysis import odds_raw
+
+            _guard("respuesta completa de cuotas", lambda: odds_raw.save_raw("football", int(match_id), odds_result),
+                   lambda: 0)
         movement = _guard("movimiento de cuotas", lambda: tr.odds_movement(int(match_id)),
                           lambda: pd.DataFrame(columns=MOVEMENT_COLUMNS))
 

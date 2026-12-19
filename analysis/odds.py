@@ -59,6 +59,7 @@ class OddsResult:
     odds: pd.DataFrame = field(default_factory=lambda: _empty_odds())
     fetched_at: Optional[datetime] = None
     player_review: list = field(default_factory=list)     # nombres de jugador dudosos (para confirmar)
+    raw: dict = field(default_factory=dict)               # {"event": evento Kambi, "responses": {casa: JSON completo}}
 
 
 def _empty_odds() -> pd.DataFrame:
@@ -478,15 +479,32 @@ def fetch_event_list(op: str, timeout: float = 10.0) -> list:
         return []
 
 
-def fetch_event_offers(op: str, event_id: int, timeout: float = 10.0) -> list:
-    """Ofertas (`betOffers`) de un partido. Lista vacía ante cualquier fallo."""
+def fetch_event_raw(op: str, event_id: int, timeout: float = 10.0) -> dict:
+    """Respuesta completa de Kambi para un partido (`betOffers`, `events`...). Diccionario vacío ante cualquier fallo."""
     try:
         response = requests.get(f"{BASE_URL}/{op}/betoffer/event/{int(event_id)}.json", params=PARAMS,
                                 headers=HEADERS, timeout=timeout)
         response.raise_for_status()
-        return response.json().get("betOffers") or []
+        return response.json() or {}
     except Exception:  # noqa: BLE001
-        return []
+        return {}
+
+
+def fetch_event_offers(op: str, event_id: int, timeout: float = 10.0) -> list:
+    """Ofertas (`betOffers`) de un partido. Lista vacía ante cualquier fallo."""
+    return fetch_event_raw(op, event_id, timeout).get("betOffers") or []
+
+
+def _offers_and_raw(fetcher, op: str, event_id) -> tuple:
+    """(ofertas, respuesta completa). Acepta fetchers que devuelven el JSON completo o solo la lista de ofertas."""
+    try:
+        res = fetcher(op, event_id)
+    except Exception:  # noqa: BLE001
+        return [], {}
+    if isinstance(res, dict):
+        return list(res.get("betOffers") or []), res
+    offers = list(res or [])
+    return offers, ({"betOffers": offers} if offers else {})
 
 
 def _safe(fetcher, *args) -> list:
@@ -498,7 +516,7 @@ def _safe(fetcher, *args) -> list:
 
 def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", "betplay"),
              event_id: Optional[int] = None, player_names: Optional[list] = None,
-             list_fetcher=fetch_event_list, offers_fetcher=fetch_event_offers) -> OddsResult:
+             list_fetcher=fetch_event_list, offers_fetcher=fetch_event_raw) -> OddsResult:
     """Cuotas del partido en cada casa. `event_id` fuerza la elección manual (omite el emparejamiento).
 
     Limitación: si `event_id` no está en la lista de la casa, los nombres de local y visitante para separar el
@@ -522,17 +540,19 @@ def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", 
 
     home_k, away_k = event.get("homeName") or home, event.get("awayName") or away
     home_en, away_en = english_names(event)
-    frames, participants = [], []
+    frames, participants, responses = [], [], {}
     for op in ops:
-        offers = _safe(offers_fetcher, op, event["id"])
+        offers, full = _offers_and_raw(offers_fetcher, op, event["id"])
         if offers:
+            responses[HOUSES.get(op, op)] = full
             frames.append(parse_offers(offers, home_k, away_k, HOUSES.get(op, op), player_names, home_en, away_en))
             participants += _player_participants(offers)
     if not frames:
         return OddsResult(STATUS_NO_RESPONSE, event["id"], event.get("name"), score, candidates)
     return OddsResult(STATUS_OK, event["id"], event.get("name"), score, candidates,
                       pd.concat(frames, ignore_index=True), datetime.now(timezone.utc),
-                      doubtful_player_matches(participants, player_names))
+                      doubtful_player_matches(participants, player_names),
+                      {"event": event, "responses": responses, "player_names": list(player_names or [])})
 
 
 def _snapshot_offer(market_key: str) -> str:

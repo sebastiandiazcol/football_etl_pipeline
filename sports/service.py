@@ -232,6 +232,9 @@ def export_dossier(cfg: SportConfig, view: dict) -> dict:
     home, away = view["home"], view["away"]
     o = sodds.get_sport_odds(cfg, home["name"], away["name"], view["start_utc"])
     saved = save_snapshot(cfg, int(view["game_id"]), view["start_utc"], o) if o.status == "ok" else 0
+    from analysis.odds_raw import save_raw_safe
+
+    save_raw_safe(cfg.key, int(view["game_id"]), o)
     pg = remote.read_player_games(cfg, [int(home["id"]), int(away["id"])])
     d = build_dossier(cfg, view, tg, pg, o, names=remote.team_names(cfg))
     label = price_label(o.fetched_at if o.status == "ok" else None, view["start_utc"],
