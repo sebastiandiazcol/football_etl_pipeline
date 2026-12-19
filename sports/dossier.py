@@ -436,6 +436,11 @@ def _simple_projection(cfg, tg: pd.DataFrame, proj, h: int, a: int):
     return dataclasses.replace(proj, mu_h=(m(h, own) + m(a, opp)) / 2, mu_a=(m(a, own) + m(h, opp)) / 2)
 
 
+def prop_label(cfg, family: str) -> str:
+    """Texto en español del mercado de jugador (`[dossier] prop_labels`); sin texto configurado, el nombre interno."""
+    return str((cfg.raw["dossier"].get("prop_labels") or {}).get(family, family))
+
+
 def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict], h: int, a: int) -> List[dict]:
     """Cada fila con modelo: mezcla, valor, costo, observado (total y sede), valor con promedio simple, MISMO SESGO,
     columna (CON VALOR / DIVERSIÓN / ninguna) y los filtros que falla."""
@@ -462,7 +467,7 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
         ven = r["hits_venue"] / r["n_venue"] if r.get("n_venue") else None
         vs = ((r["p_simple"] + r["fair"]) / 2 * r["best_odds"] - 1) if r.get("p_simple") is not None else None
         sel = dict(kind="player", family=r["family"], side="over", scope="game",
-                   label=f"{r['name']} ({r['team']}) · {r['family']} más de {f(r['line'])}", model=r["model"],
+                   label=f"{r['name']} ({r['team']}) · {prop_label(cfg, r['family'])} más de {f(r['line'])}", model=r["model"],
                    fair=r["fair"], odds=r["best_odds"], house=r["best_house"], obs_total=tot,
                    n_total=r.get("n_season_lines", 0), obs_venue=ven, n_venue=r.get("n_venue", 0), value_simple=vs,
                    p_simple=r.get("p_simple"), same_bias=False, starter=r.get("starter"),
@@ -743,7 +748,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           f"con minutos a ±{d['player_minutes_window']:g} de los esperados hoy.", ""]
     L.append(_table(["Equipo", "Jugador", "Mercado", "Línea hoy", "Proyección", "Modelo más de (IC 90 %)", "n",
                      "Mercado sin margen", "Cuota", "Últimos 15", "Temporada", "Min. similares"],
-                    [[r["team"], r["name"], r["family"], f(r["line"]), f(r["proj"]),
+                    [[r["team"], r["name"], prop_label(cfg, r["family"]), f(r["line"]), f(r["proj"]),
                       "muestra insuficiente" if r["model"] is None else f"{pct(r['model'])} ({_ci_text(r['ci90'])})",
                       r["n"], pct(r["fair"]), f(r["best_odds"], 2),
                       f"{r['hits15']} de {r['n15']}" if r["hits15"] is not None else SIN,

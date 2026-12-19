@@ -115,6 +115,7 @@ team_metrics = [["pts", "Puntos a favor"], ["opp_pts", "Puntos en contra"], ["to
 player_stats = [["pts", "Puntos"], ["reb", "Rebotes"], ["ast", "Asistencias"], ["fg3m", "Triples"]]
 minutes_col = "seconds"
 prop_stats = { player_points = ["pts"], player_rebounds = ["reb"], player_assists = ["ast"], player_threes = ["fg3m"], player_pra = ["pts", "reb", "ast"], player_pr = ["pts", "reb"], player_pa = ["pts", "ast"], player_ra = ["reb", "ast"] }
+prop_labels = { player_points = "puntos", player_rebounds = "rebotes", player_assists = "asistencias", player_threes = "triples", player_pra = "puntos + rebotes + asistencias", player_pr = "puntos + rebotes", player_pa = "puntos + asistencias", player_ra = "rebotes + asistencias" }   # textos del resumen
 normal_props = ["player_points", "player_pra", "player_pr", "player_pa", "player_ra"]
 
 # Selecciones (B3). Umbrales por deporte. mezcla = (modelo + mercado sin margen) / 2; valor = mezcla × cuota − 1;

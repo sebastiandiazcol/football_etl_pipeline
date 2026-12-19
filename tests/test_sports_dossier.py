@@ -281,3 +281,20 @@ def test_same_section_order_as_football(sport_json):
         assert "| Fecha | Rival | Sede |" in last10
         import re
         assert not re.search(r"\| -?\d+\.0+ \|", last10)          # conteos enteros sin decimales («2», no «2.000»)
+
+
+def test_prop_names_are_clear_spanish_not_internal(sport_json):
+    """19/12: nada de «player_points_1plus» ni otros nombres internos en el resumen."""
+    import re
+
+    from sports.config import load_sport
+    from sports.dossier import prop_label
+
+    for sport in ("nhl", "nba"):
+        cfg = load_sport(sport)
+        for fam in cfg.raw["dossier"]["prop_stats"]:
+            text = prop_label(cfg, fam)
+            assert not re.search(r"player_|_", text), (sport, fam, text)
+    assert prop_label(load_sport("nhl"), "player_points_1plus") == "puntos (gol o asistencia)"
+    for _, d in (_nhl(sport_json), _nba(sport_json)):
+        assert not re.search(r"\bplayer_[a-z0-9_]+", d["md"])

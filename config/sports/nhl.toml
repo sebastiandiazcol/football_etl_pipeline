@@ -102,6 +102,7 @@ team_metrics = [["goals_final", "Goles a favor (con prórroga y penaltis)"], ["o
 player_stats = [["goals", "Goles"], ["assists", "Asistencias"], ["points", "Puntos"], ["sog", "Tiros a puerta"]]
 minutes_col = "toi_s"
 prop_stats = { player_sog = ["sog"], player_goal = ["goals"], player_points_1plus = ["points"] }
+prop_labels = { player_sog = "tiros a puerta", player_goal = "anotará", player_points_1plus = "puntos (gol o asistencia)" }   # textos del resumen
 normal_props = []
 # 365scores omite el valor cuando es 0. Verificado el 2026-12-18 con los totales de equipo (nulo = 0):
 # tiros 1162/1168, golpes 1167/1168, bloqueos 1167/1168, robos 1159/1159; puntos = goles + asistencias siempre.
