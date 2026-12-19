@@ -456,7 +456,8 @@ def _player_team_factors(aux: dict, teams) -> dict:
     out = {}
     for team_id, sample, side in teams:
         means = {kind: (counts.get(kind) or {}).get(side, {}).get("mean") for kind in ("sot", "fouls", "cards")}
-        out[int(team_id)] = plr.team_factors_from_model(team_id, sample, float(lam[f"lam_{side}"]), means)
+        own = {kind: (counts.get(kind) or {}).get(side, {}).get("for_mean") for kind in ("sot", "fouls", "cards")}
+        out[int(team_id)] = plr.team_factors_from_model(team_id, sample, float(lam[f"lam_{side}"]), means, own)
     return out
 
 

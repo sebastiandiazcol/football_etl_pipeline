@@ -58,17 +58,26 @@ def _factor(team_factors, team_id, kind: str) -> float:
     return float(np.clip(f, *FACTOR_CLIP)) if np.isfinite(f) and f > 0 else 1.0
 
 
-def team_factors_from_model(team_id: int, sample: pd.DataFrame, lam_goals: float, count_means: Dict[str, float]) -> Dict[str, float]:
-    """Factor por rival y sede de un equipo = lo que el modelo espera hoy / su media simple en la muestra.
+def team_factors_from_model(team_id: int, sample: pd.DataFrame, lam_goals: float, count_means: Dict[str, float],
+                            own_means: Optional[Dict[str, float]] = None) -> Dict[str, float]:
+    """Factor por rival y sede de un equipo = lo que el modelo espera hoy / la media propia del equipo.
 
     `lam_goals` es el lambda del equipo (ya ajustado por rival, sede y liga); `count_means` = media esperada del
-    equipo en tiros a puerta (`sot`), faltas (`fouls`) y tarjetas (`cards`). Se recorta a [0.70, 1.40].
+    equipo en tiros a puerta (`sot`), faltas (`fouls`) y tarjetas (`cards`, puntos: amarilla 1, roja 2).
+    `own_means` = media propia PONDERADA con los mismos pesos del modelo de conteos (recencia, sede, competición,
+    atípicos): así el factor del jugador es el mismo que el modelo aplica al equipo. Sin ella (goles, o datos viejos),
+    se usa la media simple de la muestra. Se recorta a [0.70, 1.40].
     """
     out = {}
     cols = {"goals": "goals_for", "sot": "shots_on_target_for", "fouls": "fouls_for", "cards": "yellow_cards_for"}
     expected = {"goals": lam_goals, **(count_means or {})}
     for kind, col in cols.items():
-        base = pd.to_numeric(sample[col], errors="coerce").mean() if sample is not None and col in sample.columns else float("nan")
+        own = (own_means or {}).get(kind)
+        if own is not None and np.isfinite(own):
+            base = float(own)
+        else:
+            base = pd.to_numeric(sample[col], errors="coerce").mean() if sample is not None and col in sample.columns \
+                else float("nan")
         exp = expected.get(kind)
         ok = exp is not None and np.isfinite(exp) and np.isfinite(base) and base > 0 and exp > 0
         out[kind] = float(np.clip(exp / base, *FACTOR_CLIP)) if ok else 1.0

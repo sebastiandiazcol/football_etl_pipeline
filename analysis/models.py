@@ -626,8 +626,10 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
         out[family] = {
             "label": COUNT_FAMILY_LABELS[family],
             "period": period,
-            "home": {"pmf": pmf_home, "kind": kind_home, "mean": mean_home, "var": var_home},
-            "away": {"pmf": pmf_away, "kind": kind_away, "mean": mean_away, "var": var_away},
+            "home": {"pmf": pmf_home, "kind": kind_home, "mean": mean_home, "var": var_home,
+                     "for_mean": h_for["mean"]},          # media propia ponderada: base del factor de jugadores
+            "away": {"pmf": pmf_away, "kind": kind_away, "mean": mean_away, "var": var_away,
+                     "for_mean": a_for["mean"]},
             "total": {"pmf": pmf_total, "mean": mean_total},
             "lines_total": lines_total, "lines_home": lines_home, "lines_away": lines_away,
             "ou_total": ou_from_pmf(pmf_total, lines_total),

@@ -173,3 +173,23 @@ def test_card_points_red_counts_double():
     row = pd.Series({"yellow_cards_for": 2, "red_cards_for": 1, "yellow_cards_against": 3, "red_cards_against": 0, "stats_missing": 0})
     assert T.outcome("count.cards_total.6.5.over", row) == 1 and T.outcome("count.cards_total.7.5.over", row) == 0
     assert T.outcome("count.cards_home.3.5.over", row) == 1
+
+
+def test_player_factor_matches_team_model_weights():
+    """B1.2: el factor del jugador es el mismo que aplica el modelo del equipo: esperado hoy / su media PONDERADA
+    (mismos pesos del modelo de conteos), no / la media simple con amistosos y atípicos."""
+    from analysis.models import count_markets
+
+    rows = 10
+    home = pd.DataFrame({"shots_on_target_for": [6] * 5 + [2] * 5, "shots_on_target_against": [4] * rows,
+                         "fouls_for": [10] * rows, "fouls_against": [10] * rows})
+    away = pd.DataFrame({"shots_on_target_for": [3] * rows, "shots_on_target_against": [6] * rows,
+                         "fouls_for": [12] * rows, "fouls_against": [12] * rows})
+    wh = np.array([1.0] * 5 + [0.1] * 5)                  # los 5 primeros pesan (recientes / liga)
+    out = count_markets(home, away, wh, np.ones(rows))
+    sot = out["sot"]["home"]
+    assert abs(sot["for_mean"] - (6 * 5 + 2 * 0.5) / 5.5) < 1e-9
+    f = pl.team_factors_from_model(1, home, 1.5, {"sot": sot["mean"]}, own_means={"sot": sot["for_mean"]})
+    assert abs(f["sot"] - sot["mean"] / sot["for_mean"]) < 1e-9
+    simple = pl.team_factors_from_model(1, home, 1.5, {"sot": sot["mean"]})
+    assert abs(f["sot"] - simple["sot"]) > 0.1                     # antes salía distinto
