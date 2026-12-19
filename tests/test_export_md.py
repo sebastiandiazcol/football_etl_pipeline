@@ -63,3 +63,17 @@ def test_compare_has_game_state_table(fixture_json, fresh_dbs):
     assert "córner" in comp.split("Según el marcador")[1].lower()
     st = out["json"]["shot_profile"]["state"]
     assert set(st) == {"home", "away"} and [r["Estado"] for r in st["home"]] == ["Ganando", "Empatando", "Perdiendo"]
+
+
+def test_players_section_has_last_games_block(fixture_json, fresh_dbs):
+    """B2 paso 3: bloque de últimos 10 partidos por jugador (informativo) en la sección 9 y en el JSON."""
+    from analysis.export_md import build_export
+
+    out = build_export(_result_odds(fixture_json, fresh_dbs))
+    md = out["md"]
+    sec = md[md.index("## 9. Jugadores"):md.index("## 10. Árbitro y calibración")]
+    assert "Últimos 10 partidos por jugador (informativo: no entra al modelo)" in sec
+    pg = out["json"]["player_games"]
+    assert isinstance(pg, list)
+    for p in pg:
+        assert {"player", "team", "hits", "games"} <= set(p) and len(p["games"]) <= 10

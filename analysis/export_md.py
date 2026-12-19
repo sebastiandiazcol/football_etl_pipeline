@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from analysis import dossier as D
+from analysis import player_games as PG
 from analysis import shot_profile as SP
 from analysis.selection_football import football_cfg
 from sports.dossier import PROMPT, selection_block
@@ -99,6 +100,62 @@ def shot_profiles(result) -> Dict[str, dict]:
     return out
 
 
+MD_PLAYER_GAMES = 8
+
+
+def player_game_logs(result) -> list:
+    """Últimos 10 partidos (B2, informativo) de titulares y jugadores con cuota; se calcula una vez por resultado."""
+    cached = getattr(result, "_player_game_logs", None)
+    if cached is not None:
+        return cached
+    from analysis.loaders import load_players
+
+    players = getattr(result, "players", None)
+    value = getattr(result, "value", None)
+    keys = [] if value is None or value.empty else value["market_key"].astype(str).tolist()
+    ids = PG.selected_ids(players, keys)
+    out = []
+    if ids:
+        raw = load_players([result.home.team_id, result.away.team_id])
+        if not raw.empty:
+            raw = raw[raw["player_id"].isin(list(ids))]
+            flanks = PG.load_flanks(raw["match_id"].dropna().astype(int), ids)
+            logs = PG.player_games(raw, ids, flanks)
+            obs = (getattr(result, "aux", None) or {}).get("player_obs") or {}
+            with_odds = {".".join(k.split(".")[2:-1]) for k in keys if k.startswith("player.")}
+            info = players.set_index("player_id")
+            for pid, games in logs.items():
+                if pid not in info.index:
+                    continue
+                r = info.loc[pid]
+                r = r.iloc[0] if isinstance(r, pd.DataFrame) else r
+                out.append({"player": r["player_name"], "team": r.get("team_name"),
+                            "starter": bool(r.get("probable_starter", False)),
+                            "with_odds": PG.normalize_player(str(r["player_name"])) in with_odds,
+                            "expected_minutes": float(pd.to_numeric(r.get("expected_minutes"), errors="coerce") or 0),
+                            "hits": PG.hits_text(r["player_name"], obs), "games": games})
+    out.sort(key=lambda p: (not p["with_odds"], -p["expected_minutes"]))
+    try:
+        result._player_game_logs = out
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _player_games_md(result) -> str:
+    logs = [p for p in player_game_logs(result) if p["with_odds"]][:MD_PLAYER_GAMES]
+    head = "### Últimos 10 partidos por jugador (informativo: no entra al modelo)"
+    if not logs:
+        return f"{head}\n\nNingún jugador con cuota hoy. Titulares: en `{JSON_NAME}` (player_games).\n"
+    parts = [head, f"Jugadores con cuota hoy (hasta {MD_PLAYER_GAMES}); titulares y el resto en `{JSON_NAME}` "
+                   "(player_games). Solo partidos con minutos; banda = posición en la alineación de 365Scores."]
+    for p in logs:
+        cols = list(p["games"][0].keys())
+        parts += [f"**{p['player']}** ({p['team']}). Aciertos: {p['hits']}.",
+                  D._md_table(cols, [[g[c] for c in cols] for g in p["games"]])]
+    return "\n\n".join(parts) + "\n"
+
+
 def _compare_section(result) -> str:
     h, a = _official(result.home.sample), _official(result.away.sample)
     h10, a10 = h.tail(LAST_GAMES), a.tail(LAST_GAMES)
@@ -169,7 +226,7 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
         sel_body, "",
         "## 7. Comparación de equipos", _compare_section(result),
         "## 8. Últimos 10 partidos", _last_games_section(result),
-        "## 9. Jugadores", D._S(D._players_section, result, "completo", player_cap),
+        "## 9. Jugadores", D._S(D._players_section, result, "completo", player_cap), _player_games_md(result),
         "## 10. Árbitro y calibración", _referee_calibration_section(result),
         f"_Todo lo demás (mercados completos, cuotas sin mapear, escaleras, conteos) está en `{JSON_NAME}`._",
     ]
@@ -180,6 +237,7 @@ def build_json(result) -> dict:
     data = D.build_json(result)
     data["selections"] = D._jsonable(getattr(result, "selections", None) or [])
     data["shot_profile"] = shot_profiles(result)
+    data["player_games"] = D._jsonable(player_game_logs(result))
     data.setdefault("meta", {})["model_version"] = football_cfg().raw.get("dossier", {}).get("model_version")
     return data
 
