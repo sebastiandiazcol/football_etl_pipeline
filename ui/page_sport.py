@@ -114,7 +114,7 @@ def _render_odds(cfg: SportConfig, view: dict) -> None:
         saved = save_snapshot(cfg, int(view["game_id"]), view["start_utc"], o) if o.status == "ok" else 0
         from analysis.odds_raw import save_raw_safe     # respuesta completa, para repetir la prueba después
 
-        save_raw_safe(cfg.key, int(view["game_id"]), o)
+        save_raw_safe(cfg.key, int(view["game_id"]), o, view["start_utc"])
         st.session_state[key] = (o, saved)
     if key not in st.session_state:
         st.caption("Pulsa «Consultar cuotas» para leer Rushbet y BetPlay. Cada consulta queda guardada con su hora.")

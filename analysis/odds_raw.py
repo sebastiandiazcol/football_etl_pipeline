@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import List
 
 import pandas as pd
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 
 def _engine():
@@ -27,8 +27,50 @@ def _iso(ts) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def save_raw(sport: str, match_id, odds) -> int:
-    """Guarda una fila por casa con la respuesta completa (`odds.raw`). Devuelve filas guardadas (0 sin cuotas)."""
+def keep_days(sport: str) -> int:
+    """Días que se conserva el JSON completo (`[odds_raw] keep_days` del archivo del deporte; 30 si falta)."""
+    import tomllib
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "config" / "sports" / f"{sport}.toml"
+    try:
+        return int(tomllib.loads(path.read_text(encoding="utf-8")).get("odds_raw", {}).get("keep_days", 30))
+    except (OSError, ValueError):
+        return 30
+
+
+def _prune(conn, sport: str, match_id, house: str, kickoff_utc) -> None:
+    """Por partido y casa deja solo la primera consulta y la última antes del inicio (sin inicio: la más nueva)."""
+    rows = conn.execute(text("SELECT id, fetched_at FROM odds_raw WHERE sport = :s AND match_id = :m AND house = :h "
+                             "ORDER BY fetched_at, id"), {"s": sport, "m": int(match_id), "h": house}).fetchall()
+    if len(rows) <= 1:
+        return
+    keep = {rows[0][0]}
+    if kickoff_utc is None:
+        keep.add(rows[-1][0])
+    else:
+        kick = _iso(kickoff_utc)
+        before = [r for r in rows if r[1] < kick]
+        if before:
+            keep.add(before[-1][0])
+    drop = [r[0] for r in rows if r[0] not in keep]
+    if drop:
+        conn.execute(text("DELETE FROM odds_raw WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
+                     {"ids": drop})
+
+
+def purge_old(sport: str, now=None) -> int:
+    """Borra el JSON completo con más de `keep_days` días. Las cuotas ya extraídas (odds_snapshot y las tablas de
+    cada deporte) no se tocan. Devuelve filas borradas."""
+    cutoff = _iso(pd.Timestamp(now or datetime.now(timezone.utc)) - pd.Timedelta(days=keep_days(sport)))
+    with _engine().begin() as conn:
+        return conn.execute(text("DELETE FROM odds_raw WHERE sport = :s AND fetched_at < :c"),
+                            {"s": sport, "c": cutoff}).rowcount
+
+
+def save_raw(sport: str, match_id, odds, kickoff_utc=None, now=None) -> int:
+    """Guarda una fila por casa con la respuesta completa (`odds.raw`); por partido conserva la primera consulta y la
+    última antes del inicio, y borra lo de más de `keep_days` días. Devuelve filas guardadas (0 sin cuotas)."""
     raw = getattr(odds, "raw", None) or {}
     responses = raw.get("responses") or {}
     if getattr(odds, "status", None) != "ok" or not responses:
@@ -44,6 +86,10 @@ def save_raw(sport: str, match_id, odds) -> int:
     with _engine().begin() as conn:
         conn.execute(text("INSERT INTO odds_raw (sport, match_id, house, event_id, kind, fetched_at, payload) "
                           "VALUES (:sport, :match_id, :house, :event_id, :kind, :fetched_at, :payload)"), rows)
+        if match_id is not None:
+            for r in rows:
+                _prune(conn, sport, match_id, r["house"], kickoff_utc)
+    purge_old(sport, now)
     return len(rows)
 
 
@@ -77,9 +123,9 @@ def replay_football(stored: dict):
     return res
 
 
-def save_raw_safe(sport: str, match_id, odds) -> int:
+def save_raw_safe(sport: str, match_id, odds, kickoff_utc=None) -> int:
     """`save_raw` que nunca rompe la pantalla ni el análisis (0 ante cualquier fallo)."""
     try:
-        return save_raw(sport, match_id, odds)
+        return save_raw(sport, match_id, odds, kickoff_utc)
     except Exception:  # noqa: BLE001
         return 0

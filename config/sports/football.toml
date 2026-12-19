@@ -24,3 +24,8 @@ model_version = "futbol-v2"   # B1 + B3 (rama futbol-b1-b3-b4); la anterior en m
 [registry]
 # Prueba del registro de selecciones: partidos por versión del modelo, solo los guardados antes del inicio
 target_matches = 200
+
+[odds_raw]
+# Respuesta completa de las casas: por partido se conservan la primera consulta y la última antes del inicio;
+# el JSON completo se borra a los keep_days días (las cuotas ya extraídas se quedan)
+keep_days = 30

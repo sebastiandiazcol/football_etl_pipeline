@@ -379,7 +379,9 @@ def run_analysis(
         if has_odds:                                # respuesta completa de las casas, para repetir la prueba
             from analysis import odds_raw
 
-            _guard("respuesta completa de cuotas", lambda: odds_raw.save_raw("football", int(match_id), odds_result),
+            _guard("respuesta completa de cuotas", lambda: odds_raw.save_raw("football", int(match_id), odds_result,
+                                                       kickoff_utc if kickoff_utc is not None
+                                                       else kickoff_to_utc((match_info or {}).get("start_time"))),
                    lambda: 0)
         movement = _guard("movimiento de cuotas", lambda: tr.odds_movement(int(match_id)),
                           lambda: pd.DataFrame(columns=MOVEMENT_COLUMNS))

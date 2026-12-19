@@ -130,3 +130,8 @@ player_min_minutes = 28.0     # DIVERSIÓN en jugadores: titular con minutos alt
 con_valor = { min_value = 0.03, max_cost = 0.08, max_diff = 0.15, min_odds = 1.50, max_odds = 2.35, max_odds_main = 3.50, min_value_main = 0.05, min_simple_value = 0.0 }
 diversion = { min_value = 0.0, max_cost = 0.11, max_diff = 0.20, min_odds = 1.50, max_odds = 3.50, max_per_match = 6, max_per_type = 2 }
 max_failing_shown = 20
+
+[odds_raw]
+# Respuesta completa de las casas: por partido se conservan la primera consulta y la última antes del inicio;
+# el JSON completo se borra a los keep_days días (las cuotas ya extraídas se quedan)
+keep_days = 30
