@@ -608,6 +608,13 @@ def last_games(cfg, tg: pd.DataFrame, team_id: int, names: pd.Series, outs: List
     return rows
 
 
+def _game_cell(v, nd: int) -> str:
+    """Un partido: los conteos enteros sin decimales; proporciones y medias con sus decimales."""
+    if v is None:
+        return SIN
+    return str(int(v)) if float(v).is_integer() else f(v, nd)
+
+
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
               include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None) -> str:
     d = cfg.raw["dossier"]
@@ -692,7 +699,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
         L += [f"### {name}", ""]
         L.append(_table(["Fecha", "Rival", "Sede"] + [lab for _, lab in d["team_metrics"]] + ["Atípico"],
                         [[g["date"], g["opp"], g["venue"]]
-                         + [SIN if g["stats"][c] is None else f(g["stats"][c], nd.get(c, 1)) for c, _ in d["team_metrics"]]
+                         + [_game_cell(g["stats"][c], nd.get(c, 1)) for c, _ in d["team_metrics"]]
                          + ["sí" if g["outlier"] else "—"] for g in last[side]])
                  if last[side] else "Sin partidos de la temporada.")
         L.append("")

@@ -279,3 +279,5 @@ def test_same_section_order_as_football(sport_json):
         assert "## Índice" not in md and "Metodología" not in md and "## 4. Cuotas y valor" not in md
         last10 = md[md.index("## 8. Últimos 10 partidos"):md.index("## 9. Jugadores")]
         assert "| Fecha | Rival | Sede |" in last10
+        import re
+        assert not re.search(r"\| -?\d+\.0+ \|", last10)          # conteos enteros sin decimales («2», no «2.000»)
