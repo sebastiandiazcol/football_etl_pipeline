@@ -38,8 +38,13 @@ PLAYER_DOUBT_SIM = 0.55     # entre esto y PLAYER_MIN_SIM (o mismo apellido): em
 _STOP_TOKENS = {
     "fc", "cf", "sc", "ac", "cd", "ca", "afc", "aif", "if", "ik", "fk", "bk", "sk", "jk", "sv", "tsv", "vfb", "vfl",
     "fsv", "ssc", "ss", "as", "us", "rc", "rcd", "ud", "sd", "cs", "cp", "se", "ec", "fbc", "club", "deportivo", "de",
-    "calcio", "futbol", "football",
+    "calcio", "futbol", "football", "ad",
 }
+# Sufijos de nombre de club que una fuente pone y la otra no («Coventry» / «Coventry City»). No incluye palabras que
+# distinguen clubes o filiales («Castilla», «Atletic», «Rangers»: Queen's Park y QPR son clubes distintos).
+_CLUB_SUFFIXES = {"city", "town", "united", "utd", "athletic", "rovers", "wanderers", "county", "albion", "hotspur", "argyle",
+                  "academical", "thistle"}
+SUFFIX_SIMILARITY = 0.95
 _KEEP_SINGLE = {"f", "w", "b"}  # categorías (femenino, mujeres, filial); el resto de letras sueltas viene de "S.C."
 _MARKER_RE = re.compile(r"^(u\d{2}|f|w|ii|iii|b|women|femenino|reserves|reserve)$")
 
@@ -121,7 +126,12 @@ def _text_similarity(a: str, b: str) -> float:
     # estricto de las del otro ("Real Madrid" vs "Real Madrid Castilla") penaliza cuadráticamente las sobrantes.
     wa, wb = {t for t in ta if not t.isdigit()}, {t for t in tb if not t.isdigit()}
     if wa and wb and wa != wb and (wa < wb or wb < wa):
+        if (wa ^ wb) <= _CLUB_SUFFIXES:
+            return SUFFIX_SIMILARITY
         return 0.9 * (len(wa & wb) / max(len(wa), len(wb))) ** 2
+    for short, long_ in ((ta, tb), (tb, ta)):            # siglas: «QPR» = «Queens Park Rangers», «PSG»
+        if len(short) == 1 and len(long_) >= 3 and len(short[0]) == len(long_) and short[0] == "".join(t[0] for t in long_):
+            return SUFFIX_SIMILARITY
     return ratio
 
 

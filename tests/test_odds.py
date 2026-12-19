@@ -349,3 +349,25 @@ def test_get_odds_reports_doubtful_player_names():
     res = odds.get_odds("A", "B", None, ops=("rsico",), event_id=5, player_names=["Marcus Thuram"],
                         list_fetcher=lambda op: [event], offers_fetcher=lambda op, i: [offer])
     assert [r["kambi"] for r in res.player_review] == ["M. Thuram"]
+
+
+def test_club_suffixes_and_acronyms_match():
+    """Hallazgo 19/12: «Coventry» vs «Coventry City» daba 0.225 y el partido quedaba sin cuotas guardadas."""
+    from analysis import odds as O
+
+    for a, b in (("Coventry", "Coventry City"), ("Dunfermline", "Dunfermline Athletic"), ("Ceuta", "AD Ceuta FC"),
+                 ("Doncaster", "Doncaster Rovers"), ("Wigan", "Wigan Athletic"), ("QPR", "Queens Park Rangers"),
+                 ("PSG", "Paris Saint-Germain"), ("Hamilton", "Hamilton Academical"), ("Plymouth", "Plymouth Argyle")):
+        assert O._team_similarity(a, b) >= O.MIN_AVG, (a, b)
+        assert O._team_similarity(b, a) >= O.MIN_AVG, (b, a)
+    # siguen siendo otros clubes: filiales, otra ciudad, otro club con el mismo comienzo
+    for a, b in (("Real Madrid", "Real Madrid Castilla"), ("Barcelona", "Barcelona Atletic"), ("Inter", "Inter Miami"),
+                 ("Queens Park", "Queens Park Rangers"), ("Getafe", "Getafe B")):
+        assert O._team_similarity(a, b) < O.MIN_TEAM, (a, b)
+
+
+def test_match_event_finds_suffixed_names():
+    ev = {"id": 9, "name": "AFC Bournemouth - Coventry City", "homeName": "AFC Bournemouth", "awayName": "Coventry City",
+          "start": "2026-12-10T20:00:00Z", "state": "NOT_STARTED"}
+    found, score, _ = odds.match_event([ev], "Bournemouth", "Coventry", KICKOFF)
+    assert found is not None and found["id"] == 9 and score >= odds.MIN_AVG
