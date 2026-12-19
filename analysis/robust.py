@@ -32,7 +32,9 @@ FLAG_REASONS = {
     "competicion_menor": "Competición menor (amistoso, juvenil o reserva)",
 }
 # 'sin_stats' tiene tratamiento propio (peso 0 en conteos) y no marca el partido como atípico.
-OUTLIER_FLAGS = {"roja_temprana", "goleada", "tiempo_extra", "competicion_menor"}
+# 'goleada' se marca y se muestra, pero NO baja el peso: un marcador abultado no vuelve atípicos sus tiros ni córners
+# (decisión del usuario, 2026-12-18). Los valores extremos de cada métrica siguen cubiertos por el z robusto.
+OUTLIER_FLAGS = {"roja_temprana", "tiempo_extra", "competicion_menor"}
 
 
 def robust_z(values: np.ndarray) -> np.ndarray:
