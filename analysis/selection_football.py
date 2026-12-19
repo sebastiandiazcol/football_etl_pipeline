@@ -1,0 +1,153 @@
+# analysis/selection_football.py
+"""B3 fútbol: columnas CON VALOR / DIVERSIÓN con las mismas reglas que NBA/NHL (`sports.selection.classify`).
+
+Por fila de la tabla de valor: mezcla, valor, costo, diferencia modelo-mercado, observado total y por sede, valor con
+promedio simple (mismo modelo con todos los partidos oficiales al mismo peso), MISMO SESGO y, en jugadores, titular,
+historial y minutos. Umbrales en `config/sports/football.toml`.
+"""
+from __future__ import annotations
+
+import tomllib
+from functools import lru_cache
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Dict, List, Optional
+
+import numpy as np
+import pandas as pd
+from scipy.stats import poisson
+
+from analysis import value as V
+from analysis.odds import normalize_player
+from sports.selection import classify
+
+CONFIG = Path(__file__).resolve().parents[1] / "config" / "sports" / "football.toml"
+MINOR_TIER = 4
+
+
+@lru_cache(maxsize=1)
+def football_cfg() -> SimpleNamespace:
+    with open(CONFIG, "rb") as fh:
+        return SimpleNamespace(key="football", label="Fútbol", raw=tomllib.load(fh))
+
+
+def simple_weights(sample: pd.DataFrame, weights: pd.DataFrame) -> pd.DataFrame:
+    """Pesos del «promedio simple»: 1 para cada partido oficial (0 amistosos y competiciones menores); en conteos
+    se respeta el 0 de los partidos sin estadísticas. Sin recencia, sede ni atenuación de atípicos."""
+    tier = pd.to_numeric(sample.get("competition_tier", pd.Series(np.nan, index=sample.index)), errors="coerce")
+    official = (tier != MINOR_TIER).to_numpy(dtype=float)
+    out = pd.DataFrame(index=weights.index)
+    for col in weights.columns:
+        base = pd.to_numeric(weights[col], errors="coerce").fillna(0).to_numpy(dtype=float)
+        keep_zero = col != "w" and col not in ("w_goals", "w_xg")      # conteos: sin estadísticas sigue en 0
+        out[col] = official * (np.where(base > 0, 1.0, 0.0) if keep_zero else 1.0)
+    return out
+
+
+PLAYER_STAT = {"sot": ("shots_on_target",), "goal": ("goals",), "shots": ("total_shots",),
+               "fouls": ("fouls_committed",), "card": ("yellow_cards", "red_cards")}
+PLAYER_OBS_GAMES = 10
+
+
+def player_observed(players_raw: Optional[pd.DataFrame], keys, home_id: int) -> Dict[str, dict]:
+    """Por prop `player.<tipo>.<nombre>.<n>`: en sus últimos 10 partidos con minutos, cuántas veces llegó a n
+    (total) y cuántas en la sede de hoy (su equipo local → partidos de local)."""
+    out: Dict[str, dict] = {}
+    if players_raw is None or players_raw.empty or "player_name" not in players_raw.columns:
+        return out
+    raw = players_raw.copy()
+    raw["_norm"] = raw["player_name"].astype(str).map(normalize_player)
+    raw["_min"] = pd.to_numeric(raw.get("minutes_played"), errors="coerce").fillna(0)
+    raw = raw[raw["_min"] > 0].sort_values("match_date")
+    for key in dict.fromkeys(str(k) for k in keys):
+        parts = key.split(".")
+        if len(parts) < 4 or parts[0] != "player" or parts[1] not in PLAYER_STAT:
+            continue
+        kind, norm, n = parts[1], ".".join(parts[2:-1]), parts[-1]
+        g = raw[raw["_norm"] == norm].tail(PLAYER_OBS_GAMES)
+        cols = [c for c in PLAYER_STAT[kind] if c in g.columns]
+        if g.empty or not cols:
+            continue
+        val = g[cols].apply(pd.to_numeric, errors="coerce").fillna(0).sum(axis=1)
+        hit = val >= float(n)
+        today_home = int(pd.to_numeric(g["team_id"], errors="coerce").iloc[-1]) == int(home_id)
+        venue = pd.to_numeric(g.get("is_home"), errors="coerce") == (1 if today_home else 0)
+        p_simple = float(poisson.sf(float(n) - 1, max(float(val.mean()), 1e-9)))   # promedio simple por partido
+        out[key] = dict(obs_total=float(hit.mean()), n_total=int(len(g)),
+                        obs_venue=float(hit[venue].mean()) if venue.any() else None, n_venue=int(venue.sum()),
+                        p_simple=p_simple)
+    return out
+
+
+def _over_opinions(value: pd.DataFrame, home: str, away: str, limit: float) -> set:
+    """Opiniones del lado que el modelo sobreestima (ganador o total) frente al mercado sin margen."""
+    out = set()
+    probs = value.drop_duplicates("market_key").set_index("market_key")
+    gap = lambda k: (float(probs.loc[k, "prob"]) - float(probs.loc[k, "fair_market"])  # noqa: E731
+                     if k in probs.index and pd.notna(probs.loc[k, "fair_market"]) else None)
+    cands = [(g, k) for k in ("ft.1x2.1", "ft.1x2.2") if (g := gap(k)) is not None and abs(g) > limit]
+    if cands:
+        g, k = max(cands, key=lambda c: abs(c[0]))
+        team_is_home = k == "ft.1x2.1"
+        favoured_home = team_is_home if g > 0 else not team_is_home
+        out.add(f"A favor de {home if favoured_home else away}")
+    t = gap("ft.ou.2.5.over")
+    if t is not None and abs(t) > limit:
+        out.add("Más goles" if t > 0 else "Menos goles")
+    return out
+
+
+def _player_info(players: Optional[pd.DataFrame]) -> Dict[str, dict]:
+    if players is None or players.empty or "player_name" not in players.columns:
+        return {}
+    return {normalize_player(str(r["player_name"])): r for r in players.to_dict("records")}
+
+
+def selection_rows(result) -> List[dict]:
+    """Una fila por selección con cuota y probabilidad: columnas de B3 y los filtros que falla."""
+    value = getattr(result, "value", None)
+    if value is None or value.empty:
+        return []
+    cfg = football_cfg()
+    c = cfg.raw["selection"]
+    aux = getattr(result, "aux", None) or {}
+    simple = aux.get("simple_prob") or {}
+    pobs = aux.get("player_obs") or {}
+    home, away = V.team_names(value, result.home.name, result.away.name)
+    over = _over_opinions(value, home, away, float(c["same_bias"]))
+    pinfo = _player_info(getattr(result, "players", None))
+    out = []
+    for r in value.drop_duplicates("market_key").to_dict("records"):
+        key = str(r["market_key"])
+        fair, odd, prob = r.get("fair_market"), r.get("odd"), r.get("prob")
+        if any(x is None or not np.isfinite(float(x)) for x in (fair, odd, prob)):
+            continue
+        fair, odd, prob = float(fair), float(odd), float(prob)
+        ps = simple.get(key, (pobs.get(key) or {}).get("p_simple"))
+        vs = ((float(ps) + fair) / 2 * odd - 1) if ps is not None and np.isfinite(ps) else None
+        main = any(key.startswith(p + ".") for p in c["main_families"])
+        sel = dict(market_key=key, label=r.get("label"), family=r.get("family"),
+                   main=main, side=None, model=prob, fair=fair, odds=odd, house=r.get("house"), value_simple=vs,
+                   p_simple=ps, same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"))
+        if key.startswith("player."):
+            norm = key.split(".")[2] if key.count(".") >= 3 else ""
+            info = pinfo.get(norm, {})
+            ob = pobs.get(key, {})
+            apps = pd.to_numeric(info.get("apps"), errors="coerce")
+            sel.update(kind="player", starter=bool(info.get("probable_starter", False)),
+                       has_history=bool(pd.notna(apps) and apps >= float(c.get("player_min_apps", 5))),
+                       exp_minutes=float(info.get("expected_minutes") or 0.0),
+                       obs_total=ob.get("obs_total"), n_total=ob.get("n_total", 0),
+                       obs_venue=ob.get("obs_venue"), n_venue=ob.get("n_venue", 0))
+        else:
+            n_tot = int((r.get("obs_home_n") or 0) + (r.get("obs_away_n") or 0))
+            sel.update(kind="team", obs_total=r.get("obs_rate") if n_tot else None, n_total=n_tot,
+                       obs_venue=r.get("obs_venue_rate") if r.get("obs_venue_n") else None,
+                       n_venue=int(r.get("obs_venue_n") or 0))
+        for k in ("obs_total", "obs_venue"):
+            if sel[k] is not None and not np.isfinite(float(sel[k])):
+                sel[k] = None
+        res = classify(cfg, sel)
+        out.append({**sel, **res})
+    rank = {"CON VALOR": 0, "DIVERSIÓN": 1, None: 2}
+    return sorted(out, key=lambda x: (rank[x["column"]], -(x["value"] if x["value"] is not None else -9)))

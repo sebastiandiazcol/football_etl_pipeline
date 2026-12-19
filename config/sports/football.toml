@@ -1,0 +1,18 @@
+# Fútbol: solo los umbrales de las columnas CON VALOR / DIVERSIÓN (B3). El resto de la configuración de fútbol sigue en
+# config/settings.py y analysis/*. Mismas reglas que NBA/NHL (sports/selection.py).
+key = "football"
+label = "Fútbol"
+
+[selection]
+value_enabled = true
+disabled_note = "modelo sin ventaja demostrada"
+player_value_enabled = true
+player_disabled_note = "props sin calibración medida"
+same_bias = 0.08
+# ganador, empate, hándicap y total (para cuotas hasta 3,50 con valor ≥ 5 %), por prefijo de clave de mercado
+main_families = ["ft.1x2", "ft.ah", "ft.ou"]
+player_min_minutes = 75.0     # DIVERSIÓN en jugadores: titular con 75+ minutos esperados
+player_min_apps = 5           # «con historial por partido»: al menos 5 apariciones
+con_valor = { min_value = 0.03, max_cost = 0.08, max_diff = 0.15, min_odds = 1.50, max_odds = 2.35, max_odds_main = 3.50, min_value_main = 0.05, min_simple_value = 0.0 }
+diversion = { min_value = 0.0, max_cost = 0.11, max_diff = 0.20, min_odds = 1.50, max_odds = 3.50 }
+max_failing_shown = 20

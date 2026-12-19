@@ -1,0 +1,90 @@
+"""B3 fútbol: CON VALOR / DIVERSIÓN con los mismos filtros que NBA/NHL, umbrales en config/sports/football.toml."""
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+
+def _value(rows):
+    base = dict(label="x", family="resultado", period="FT", tier="Media", house="Rushbet", obs_rate=0.6, obs_venue_rate=0.6,
+                obs_home_n=10, obs_away_n=10, obs_venue_n=10, opinion="x")
+    return pd.DataFrame([{**base, **r} for r in rows])
+
+
+def test_simple_weights_equal_for_official_matches():
+    from analysis.selection_football import simple_weights
+
+    sample = pd.DataFrame({"competition_tier": [1, 4, 1], "stats_missing": [0, 0, 1]})
+    w = pd.DataFrame({"w": [0.9, 0.2, 0.5], "w_counts": [0.9, 0.2, 0.0], "w_goals": [0.9, 0.2, 0.5]})
+    out = simple_weights(sample, w)
+    assert list(out["w"]) == [1.0, 0.0, 1.0] and list(out["w_counts"]) == [1.0, 0.0, 0.0]
+    assert list(out["w_goals"]) == [1.0, 0.0, 1.0]
+
+
+def test_rows_classified_and_plus_five_percent_not_hidden():
+    """B1.7: una fila con mezcla +5,1 % ya no queda «Sin valor» por nivel Baja: pasa por los filtros de B3."""
+    from analysis.selection_football import selection_rows
+
+    v = _value([dict(market_key="ft.ou.2.5.over", prob=0.58, fair_market=0.53, odd=1.95, tier="Baja",
+                     opinion="Más goles", label="Más de 2.5"),
+                dict(market_key="ft.1x2.1", prob=0.50, fair_market=0.49, odd=1.98, opinion="A favor de A",
+                     label="Gana A")])
+    res = SimpleNamespace(value=v, aux={"simple_prob": {"ft.ou.2.5.over": 0.56, "ft.1x2.1": 0.47}, "player_obs": {}},
+                          players=pd.DataFrame(), home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+    rows = {r["market_key"]: r for r in selection_rows(res)}
+    over = rows["ft.ou.2.5.over"]
+    assert over["value"] == pytest.approx(0.555 * 1.95 - 1) and over["column"] == "CON VALOR"
+    assert rows["ft.1x2.1"]["column"] in ("DIVERSIÓN", None) and rows["ft.1x2.1"]["failed_value"]
+
+
+def test_same_bias_from_market_guard():
+    from analysis.selection_football import selection_rows
+
+    v = _value([dict(market_key="ft.1x2.1", prob=0.62, fair_market=0.50, odd=1.95, opinion="A favor de A"),
+                dict(market_key="ft.dc.1X", prob=0.80, fair_market=0.72, odd=1.30, opinion="A favor de A"),
+                dict(market_key="ft.ou.2.5.over", prob=0.56, fair_market=0.53, odd=1.95, opinion="Más goles")])
+    res = SimpleNamespace(value=v, aux={"simple_prob": {}, "player_obs": {}}, players=pd.DataFrame(),
+                          home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+    rows = {r["market_key"]: r for r in selection_rows(res)}
+    assert rows["ft.1x2.1"]["same_bias"] and rows["ft.dc.1X"]["same_bias"] and not rows["ft.ou.2.5.over"]["same_bias"]
+
+
+def test_player_rows_use_minutes_starter_and_history():
+    from analysis.selection_football import selection_rows
+
+    v = _value([dict(market_key="player.sot.nueve.1", prob=0.62, fair_market=0.52, odd=1.85, family="jugadores",
+                     label="Nueve: 1+ tiros a puerta", opinion="Nueve: tiros a puerta")])
+    players = pd.DataFrame([dict(player_name="Nueve", probable_starter=True, expected_minutes=82.0, apps=9,
+                                 available=True)])
+    res = SimpleNamespace(value=v, aux={"simple_prob": {"player.sot.nueve.1": 0.6},
+                                        "player_obs": {"player.sot.nueve.1": dict(obs_total=0.7, n_total=9,
+                                                                                    obs_venue=0.75, n_venue=4)}},
+                          players=players, home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+    r = selection_rows(res)[0]
+    assert r["kind"] == "player" and r["starter"] and r["has_history"] and r["exp_minutes"] == 82.0
+    assert r["column"] == "CON VALOR"
+
+
+def test_player_observed_last_ten_total_and_venue():
+    from analysis.selection_football import player_observed
+
+    raw = pd.DataFrame({"player_name": ["Nueve"] * 12, "team_id": [1] * 12, "minutes_played": [90] * 11 + [0],
+                        "match_date": pd.date_range("2026-01-01", periods=12, freq="7D"),
+                        "is_home": [1, 0] * 6, "shots_on_target": [0, 0, 1, 1, 2, 0, 1, 1, 0, 1, 2, 3]})
+    o = player_observed(raw, ["player.sot.nueve.1"], home_id=1)["player.sot.nueve.1"]
+    # últimas 10 con minutos: índices 1..10 → aciertos 1,1,2,0,1,1,0,1,2 y 0 → 7 de 10; en casa (is_home=1): 2,4,6,8,10
+    assert (o["n_total"], round(o["obs_total"], 2)) == (10, 0.7)
+    assert o["n_venue"] == 5 and o["obs_venue"] == pytest.approx(4 / 5)
+    from scipy.stats import poisson
+    assert o["p_simple"] == pytest.approx(1 - poisson.cdf(0, 9 / 10))       # media simple 0,9 por partido
+
+
+def test_pipeline_attaches_selections(fixture_json, fresh_dbs):
+    from tests.test_pipeline import _gold, _odds_result, _run
+
+    _gold(fixture_json, fresh_dbs)
+    res = _run(fixture_json, odds_fetcher=lambda *a, **k: _odds_result(), is_scheduled=True)
+    assert "ft.1x2.1" in res.aux["simple_prob"]
+    assert {r["market_key"] for r in res.selections} == {"ft.1x2.1", "ft.btts.yes"}
+    assert all("failed_value" in r for r in res.selections)

@@ -40,7 +40,7 @@ def classify(cfg, s: dict) -> dict:
     value, cost, diff = mix * odds - 1, 1 - fair * odds, abs(model - fair)
     out.update(mix=mix, value=value, cost=cost, diff=diff)
     player = s.get("kind") == "player"
-    main = s.get("family") in c["main_families"]
+    main = bool(s["main"]) if "main" in s else s.get("family") in c["main_families"]   # fútbol pasa `main`
     fv: List[str] = []
     if not c.get("value_enabled", True):
         fv.append(c.get("disabled_note", "modelo sin ventaja demostrada"))

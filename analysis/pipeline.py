@@ -27,6 +27,7 @@ from analysis import parlays as pl
 from analysis import players as plr
 from analysis import referee as rf
 from analysis import robust
+from analysis import selection_football as sfb
 from analysis import strength as st
 from analysis import tracking as tr
 from analysis import value as val
@@ -120,6 +121,7 @@ class AnalysisResult:
     odds_movement: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=MOVEMENT_COLUMNS))
     competition_name: Optional[str] = None
     is_scheduled: bool = False
+    selections: list = field(default_factory=list)      # B3: CON VALOR / DIVERSIÓN y filtros que fallan
 
 
 def kickoff_to_utc(value) -> Optional[datetime]:
@@ -272,6 +274,14 @@ def run_analysis(
                                     outlier_mode=settings.outlier_mode, priors=priors, lam_factors=lam_factors,
                                     mean_factors=mean_factors, tier_cap=tier_cap)
     markets, aux = conf.compute_all_markets(home_sample, away_sample, w_home, w_away, msettings, home_name=home_name, away_name=away_name)
+
+    def _simple_prob():                             # «promedio simple»: mismo modelo, partidos oficiales al mismo peso
+        ms, _ = conf.compute_all_markets(home_sample, away_sample, sfb.simple_weights(home_sample, w_home),
+                                         sfb.simple_weights(away_sample, w_away), msettings, home_name=home_name,
+                                         away_name=away_name)
+        mz = ms[ms["variant"] == "mezcla"]
+        return dict(zip(mz["market_key"], pd.to_numeric(mz["prob"], errors="coerce")))
+    aux["simple_prob"] = _guard("promedio simple", _simple_prob, lambda: {})
     if settings.adjust_referee and aux.get("red_card") is not None and factors["reds"] != 1.0:
         red = float(np.clip(aux["red_card"] * factors["reds"], *RED_CARD_CLIP))
         aux["red_card"] = red
@@ -349,6 +359,10 @@ def run_analysis(
                        lambda: value)
     blue = val.blue_oceans(value)
     warnings += val.value_guard(value)["warnings"]
+    if not value.empty:
+        prop_keys = [k for k in value["market_key"].astype(str) if k.startswith("player.")]
+        aux["player_obs"] = _guard("observado de jugadores",
+                                   lambda: sfb.player_observed(players_raw, prop_keys, home_id), lambda: {})
     if not value.empty and value["approx"].any():
         warnings.append("Tarjetas: el modelo cuenta amarilla 1 y roja 2; confirma que la casa liquida igual. "
                         "La comparación se trata como aproximada y nunca se marca como valor firme")
@@ -415,7 +429,7 @@ def run_analysis(
     if fixture_date is not None:
         days = {home_name: ctx.days_to_fixture(home_sample, fixture_date), away_name: ctx.days_to_fixture(away_sample, fixture_date)}
 
-    return AnalysisResult(
+    result = AnalysisResult(
         home=TeamBlock(home_id, home_name, home_sample, n_eff_home, len(home_sample), aux["empirical"]["home"], kish_home),
         away=TeamBlock(away_id, away_name, away_sample, n_eff_away, len(away_sample), aux["empirical"]["away"], kish_away),
         settings=settings,
@@ -450,6 +464,8 @@ def run_analysis(
         competition_name=competition_name,
         is_scheduled=bool(is_scheduled),
     )
+    result.selections = _guard("columnas CON VALOR / DIVERSIÓN", lambda: sfb.selection_rows(result), lambda: [])
+    return result
 
 
 PRESET_POOL_TOP = 500
