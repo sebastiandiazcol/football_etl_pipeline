@@ -28,11 +28,16 @@ OUTPUT_COLUMNS = [
     "rating_mean", *PROB_COLUMNS,
     "goal_rate_p90", "carded_p90", "minutes_basis", "rival_factor_goals", "rival_factor_sot", "rival_factor_fouls",
     "rival_factor_cards", *[f"{c}_{b}" for c in PROB_COLUMNS for b in ("lo", "hi")],
+    "sot_rate_p90", "foul_rate_p90", "card_rate_p90",
 ]
 
 # Tasa de gol: mezcla de goles y xG, encogida hacia un gol/90 típico de la posición (suelo: nadie queda en 0%).
 GOAL_PRIOR_P90 = {"DEL": 0.30, "MED": 0.10, "DEF": 0.04, "POR": 0.002, "—": 0.10}
 GOAL_PRIOR_MINUTES = 270.0   # el prior pesa como tres partidos completos
+# Tiros a puerta, faltas y tarjetas: tasa encogida hacia la de su posición en la muestra (ambos equipos), con el
+# mismo peso; un jugador con 0 en pocos minutos ya no queda en 0 %. La tasa observada (`*_p90`) sigue a la vista.
+COUNT_PRIOR_MINUTES = 270.0
+COUNT_PRIOR_METRICS = {"sot": "shots_on_target", "foul": "fouls_committed", "card": "carded"}
 # Minutos esperados coherentes con la alineación probable
 STARTER_DEFAULT_MINUTES = 75.0
 STARTER_MIN_MINUTES = 60.0
@@ -145,6 +150,15 @@ def player_rates(
     d["w"] = np.power(0.5, d["rank_recent"].fillna(0) / float(half_life))
     recent_ids = team_matches[team_matches["rank_recent"] < RECENT_MATCHES_FOR_ABSENCE].groupby("team_id")["match_id"].apply(set).to_dict()
 
+    d["pos_label"] = d.get("position_name", pd.Series(index=d.index, dtype=object)).map(position_label)
+    pos_rates = {}
+    for kind, col in COUNT_PRIOR_METRICS.items():
+        tot_min = float(d["minutes_played"].sum())
+        overall = float(d[col].fillna(0).sum()) / tot_min * 90.0 if tot_min > 0 else float("nan")
+        by = d.groupby("pos_label").agg(c=(col, lambda x: float(x.fillna(0).sum())), m=("minutes_played", "sum"))
+        pos_rates[kind] = {k: (float(v.c) / float(v.m) * 90.0 if v.m > 0 else overall) for k, v in by.iterrows()}
+        pos_rates[kind]["_all"] = overall
+
     rows = []
     for (pid, pname, tid), g in d.groupby(["player_id", "player_name", "team_id"], sort=False):
         g = g.sort_values("rank_recent")
@@ -169,6 +183,16 @@ def player_rates(
         total_min = float(minutes.sum())
         row["goal_rate_p90"] = ((raw_goal * total_min + prior * GOAL_PRIOR_MINUTES) / (total_min + GOAL_PRIOR_MINUTES)
                                 if np.isfinite(raw_goal) else prior)
+
+        for kind, raw in (("sot", row["shots_on_target_p90"]), ("foul", row["fouls_committed_p90"]),
+                          ("card", row["carded_p90"])):
+            prior_c = pos_rates[kind].get(row["position"], pos_rates[kind]["_all"])
+            if not np.isfinite(prior_c):
+                row[f"{kind}_rate_p90"] = raw
+            elif np.isfinite(raw):
+                row[f"{kind}_rate_p90"] = (raw * total_min + prior_c * COUNT_PRIOR_MINUTES) / (total_min + COUNT_PRIOR_MINUTES)
+            else:
+                row[f"{kind}_rate_p90"] = prior_c
 
         def _mean_minutes(part: pd.DataFrame) -> float:
             part = part.head(RECENT_APPS_FOR_MINUTES)
@@ -201,10 +225,10 @@ def player_rates(
         if row["apps"] >= MIN_APPS_FOR_PROPS and row["expected_minutes"] > 0:
             scale = row["expected_minutes"] / 90.0
             exposure = float(minutes.sum()) / 90.0
-            specs = (("sot", row["shots_on_target_p90"], row["rival_factor_sot"], (("p_sot_1", 1), ("p_sot_2", 2))),
+            specs = (("sot", row["sot_rate_p90"], row["rival_factor_sot"], (("p_sot_1", 1), ("p_sot_2", 2))),
                      ("goal", row["goal_rate_p90"], row["rival_factor_goals"], (("p_goal", 1),)),
-                     ("foul", row["fouls_committed_p90"], row["rival_factor_fouls"], (("p_foul_1", 1), ("p_foul_2", 2))),
-                     ("card", row["carded_p90"], row["rival_factor_cards"], (("p_card", 1),)))
+                     ("foul", row["foul_rate_p90"], row["rival_factor_fouls"], (("p_foul_1", 1), ("p_foul_2", 2))),
+                     ("card", row["card_rate_p90"], row["rival_factor_cards"], (("p_card", 1),)))
             for _, rate, factor, outs in specs:
                 lo, hi = _rate_interval(rate, exposure)
                 for col, k in outs:

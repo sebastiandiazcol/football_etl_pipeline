@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import pandas as pd
 
 from analysis import players as pl
@@ -152,7 +153,8 @@ def test_card_probability_counts_red_and_market_rows_have_interval():
     df = pd.DataFrame(_rows(1, "Roja Directa", 1, 10, 90, 1, red_cards=1) + _rows(2, "Limpio", 1, 10, 90, 1))
     out = pl.player_rates(df).set_index("player_name")
     assert out.loc["Roja Directa", "yellow_cards_p90"] == 0 and abs(out.loc["Roja Directa", "carded_p90"] - 1.0) < 1e-9
-    assert out.loc["Roja Directa", "p_card"] > 0.6 and out.loc["Limpio", "p_card"] == 0
+    # B1.3: encogido hacia la posición; el que nunca vio tarjeta ya no queda en 0 %, pero sigue muy por debajo
+    assert out.loc["Roja Directa", "p_card"] > 0.5 and 0 < out.loc["Limpio", "p_card"] < out.loc["Roja Directa", "p_card"]
     rows = pl.player_market_rows(out.reset_index()).set_index("market_key")
     r = rows.loc["player.card.roja directa.1"]
     assert r["p05"] < r["prob"] < r["p95"]
@@ -193,3 +195,22 @@ def test_player_factor_matches_team_model_weights():
     assert abs(f["sot"] - sot["mean"] / sot["for_mean"]) < 1e-9
     simple = pl.team_factors_from_model(1, home, 1.5, {"sot": sot["mean"]})
     assert abs(f["sot"] - simple["sot"]) > 0.1                     # antes salía distinto
+
+
+def test_zero_count_props_shrunk_toward_position():
+    """B1.3: 0 tiros a puerta / faltas / tarjetas en pocos minutos no da 0 %: se encoge hacia su posición."""
+    df = pd.DataFrame(_rows(1, "Cero", 1, 3, 90, 1, position="Delantero")
+                      + _rows(2, "Nueve", 1, 10, 90, 1, position="Delantero", shots_on_target=2, fouls_committed=1,
+                              yellow_cards=0)
+                      + _rows(3, "Diez", 2, 10, 90, 1, position="Delantero", shots_on_target=1, fouls_committed=2,
+                              yellow_cards=1))
+    out = pl.player_rates(df).set_index("player_name")
+    r = out.loc["Cero"]
+    assert r["shots_on_target_p90"] == 0                         # la tasa observada sigue a la vista
+    pos_sot = (0 + 2 * 10 + 1 * 10) / (23 * 90) * 90             # todos los delanteros de la muestra
+    rate = (0 * 270 + pos_sot * pl.COUNT_PRIOR_MINUTES) / (270 + pl.COUNT_PRIOR_MINUTES)
+    assert r["sot_rate_p90"] == pytest.approx(rate)
+    assert r["p_sot_1"] > 0.2 and r["p_foul_1"] > 0.2 and r["p_card"] > 0.02
+    # con mucha muestra casi no cambia
+    assert out.loc["Nueve", "sot_rate_p90"] == pytest.approx((2 * 900 + pos_sot * pl.COUNT_PRIOR_MINUTES) /
+                                                             (900 + pl.COUNT_PRIOR_MINUTES))
