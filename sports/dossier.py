@@ -503,11 +503,12 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     base = re.sub(r"[^0-9A-Za-z]+", "_", f"dossier_{cfg.key}_{date:%Y-%m-%d}_{home}_vs_{away}").strip("_")
     games = season_games(cfg, tg)
     last_data = games["start_utc"].max() if len(games) else None
+    last = {"home": last_games(cfg, tg, h, names, outs), "away": last_games(cfg, tg, a, names, outs)}
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
-                   include_all=True, sels=sels)
+                   include_all=True, sels=sels, last=last)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
-                       include_all=False, sels=sels)
+                       include_all=False, sels=sels, last=last)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
@@ -517,7 +518,7 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
                             "k_status": "elegidos con la primera mitad de la temporada", "distribution": proj.dist}},
         "projection": {k2: _clean(v) for k2, v in proj.__dict__.items()},
         "markets": [{k2: _clean(v) for k2, v in r.items()} for r in mkts],
-        "team_context": ctx, "outliers": outs,
+        "team_context": ctx, "outliers": outs, "last_games": last,
         "players": [{**{k2: _clean(v) for k2, v in p.items() if k2 != "stats"},
                      "n": p["n_15"], "stats": {s: ({k3: _clean(v3) for k3, v3 in v.items()} if v else None)
                                                for s, v in p["stats"].items()}} for p in plist],
@@ -593,79 +594,110 @@ def _pp(x) -> str:
     return SIN if _missing(x) else f"{x * 100:+.1f} %"
 
 
+def last_games(cfg, tg: pd.DataFrame, team_id: int, names: pd.Series, outs: List[dict], n: int = 10) -> List[dict]:
+    """Últimos `n` partidos de la temporada con las métricas del equipo; marca los atípicos (no se quitan)."""
+    d = cfg.raw["dossier"]
+    flagged = {int(o["game_id"]) for o in outs}
+    rows = []
+    for r in _team_rows(cfg, tg, team_id).tail(n).to_dict("records"):
+        rows.append(dict(game_id=int(r["game_id"]), date=pd.Timestamp(r["start_utc"]).strftime("%d/%m"),
+                         opp=str(names.get(int(r["opp_id"]), r["opp_id"])),
+                         venue="Casa" if float(r.get("is_home") or 0) == 1 else "Fuera",
+                         stats={c: (None if _missing(r.get(c)) else float(r[c])) for c, _ in d["team_metrics"]},
+                         outlier=int(r["game_id"]) in flagged))
+    return rows
+
+
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
-              include_all: bool, sels: Optional[List[dict]] = None) -> str:
+              include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None) -> str:
     d = cfg.raw["dossier"]
     home, away = view["home"]["name"], view["away"]["name"]
     start = (view.get("start_local") or "")[:16].replace("T", " ")
     fetched = (pd.Timestamp(odds.fetched_at).tz_convert(cfg.timezone).strftime("%d/%m %H:%M")
                if odds is not None and odds.status == "ok" else None)
     sels = sels or []
-    sc = cfg.raw["selection"]
+    last = last or {"home": [], "away": []}
     L = ["## PROMPT PARA LA IA", "", "```", sport_prompt(cfg), "```", "",
          f"# {cfg.label}: {home} vs {away} · EN PRUEBA", "",
-         f"Inicio: {start} (Colombia) · Sede: {view.get('venue') or SIN} · Tipo: {view.get('game_type') or SIN} · "
-         f"Generado: {pd.Timestamp(now).tz_convert(cfg.timezone):%d/%m/%Y %H:%M} · Datos hasta: "
-         + (f"{pd.Timestamp(last_data):%d/%m/%Y}" if last_data is not None else SIN), "",
-         f"Versión del modelo: {cfg.raw['dossier']['model_version']}.", "",
-         "## Índice", "", "1. Resumen ejecutivo · 2. Partido y ajustes · 3. Bajas y dudas · Selecciones que PASAN · "
-         "Fallan un solo filtro · 4. Cuotas y valor · 5. Contexto de equipos · 6. Atípicos · 7. Jugadores · "
-         "8. Metodología · 9. Calibración · 10. Advertencias", ""]
-    # 1. resumen
-    L += ["## 1. Resumen ejecutivo", ""]
+         f"Versión del modelo: {d['model_version']}.", ""]
+    # 2. partido
+    L += ["## 2. Partido, horarios y alineaciones", "",
+          f"- Inicio: {start} (Colombia) · Sede: {view.get('venue') or SIN} · Tipo: {view.get('game_type') or SIN}",
+          f"- Generado: {pd.Timestamp(now).tz_convert(cfg.timezone):%d/%m/%Y %H:%M} · Datos hasta: "
+          + (f"{pd.Timestamp(last_data):%d/%m/%Y}" if last_data is not None else SIN),
+          f"- Cuotas: {price}" + (f" (consultadas {fetched}, Colombia)." if fetched else "."),
+          "- Alineaciones: la app no guarda alineaciones de NBA/NHL antes del partido; solo bajas y dudas (sección 4).",
+          f"- Descanso: back-to-back local {_yn(proj.b2b_h)}, visitante {_yn(proj.b2b_a)}"
+          + ("" if "b2b" in proj.features else " (informativo: este modelo no lo usa)") + ".",
+          "- Viajes y husos horarios: " + SIN + " (tabla de sedes pendiente).", ""]
+    # 3. alertas
+    L += ["## 3. Alertas", "",
+          "- EN PRUEBA: el método no se ha medido contra la casa (se necesitan 200 partidos con cuota y resultado, "
+          "por versión del modelo).",
+          "- Nunca se apuesta automáticamente. Las cuotas guardadas no son «cuota de cierre» salvo que se indique."]
     if proj.status != "ok":
-        L.append(f"**Muestra insuficiente:** {home} n = {proj.n_h}, {away} n = {proj.n_a} (mínimo {proj.min_prior}). "
+        L.append(f"- **Muestra insuficiente:** {home} n = {proj.n_h}, {away} n = {proj.n_a} (mínimo {proj.min_prior}). "
                  "No se calculan probabilidades del modelo.")
-    else:
-        ml = market_prob(proj, "moneyline", "game", "home", None)
-        ci = market_interval(proj, "moneyline", "game", "home", None)
-        unit = "puntos" if proj.dist == "normal" else "goles"
-        L.append(f"- Ganador con prórroga{' y penaltis' if cfg.key == 'nhl' else ''}: {home} {pct(ml)} "
-                 f"(IC 90 % aprox. {_ci_text(ci)}; n = {proj.n_h} y {proj.n_a} partidos).")
-        L.append(f"- Esperado (tiempo reglamentario): {home} {f(proj.mu_h)} – {away} {f(proj.mu_a)} {unit}.")
-        mk = [r for r in mkts if r["family"] == "moneyline" and r["side"] == "home"]
-        if mk and mk[0]["fair"] is not None:
-            L.append(f"- Mercado sin margen: {home} {pct(mk[0]['fair'])} · mezcla {pct(mk[0]['mix'])}.")
-    L.append(f"- Cuotas: {price}" + (f" ({fetched}, Colombia)." if fetched else "."))
-    L += ["", "## 2. Partido y ajustes", "",
-          f"- Sede: {view.get('venue') or SIN}. Viajes y husos horarios: {SIN} (tabla de sedes pendiente).",
-          "- Descanso: ver «Contexto» (back-to-back solo si el calendario descargado cubre la ventana).", "",
-          "## 3. Bajas y dudas (API, con hora de consulta)", "",
+    for side, name in (("home", home), ("away", away)):
+        for r in ctx[side]:
+            if r["alert"]:
+                L.append(f"- {name}: {r['label']} con {r['alert']} (aviso; no cambia la probabilidad).")
+    if outs:
+        L.append(f"- Atípicos marcados: {len(outs)} partido(s) con margen extremo (sección 8). Cada atípico sigue "
+                 "dentro de los promedios.")
+    if not include_all:
+        L.append("- Recortado para no pasar de 60 KB: el detalle completo está en datos_completos.json.")
+    # 4. bajas
+    L += ["", "## 4. Bajas (API, con hora de consulta)", "",
           "«Doubtful» (duda) no cuenta como ausencia en el modelo; el modelo no ajusta por bajas.", ""]
     inj = view.get("injuries") or []
     L.append(_table(["Equipo", "Jugador", "Estado", "Motivo", "Consultado"],
                     [[i.get("team") or SIN, i.get("player") or SIN, i.get("status") or SIN, i.get("reason") or SIN,
                       i.get("checked_at") or SIN] for i in inj]) if inj else "La API no informa bajas ni dudas.")
-    # selecciones
-    L += ["", *selection_block(cfg, sels)]
-    # 4. cuotas
-    L += ["", "## 4. Cuotas y valor", "",
-          f"Rushbet y BetPlay = una referencia (mismo proveedor). {price[:1].upper() + price[1:]}"
-          + (f" ({fetched})" if fetched else "") + ". Modelo con IC 90 % aprox. y n = partidos del equipo con menos datos. "
-          "«sin modelo» = el método no cubre ese mercado (mitades, cuartos, períodos).", ""]
-    L.append(_table(["Mercado", "Alcance", "Lado", "Línea", "Modelo (IC 90 %)", "n", "Mercado sin margen", "Mezcla",
-                     "Mejor cuota", "Casa", "Valor"],
-                    [[r["market"], r["scope_text"], r["side_text"], f(r["line"]) if r["line"] is not None else "—",
-                      "sin modelo" if r["model"] is None else f"{pct(r['model'])} ({_ci_text(r['ci90'])})",
-                      "—" if r["model"] is None else r["n"],
-                      pct(r["fair"]), pct(r["mix"]), f(r["best_odds"], 2), r["best_house"],
-                      SIN if r["value"] is None else f"{r['value'] * 100:+.1f} %"] for r in mkts])
-          if mkts else "Sin cuotas para este partido.")
-    # 5. contexto
-    L += ["", "## 5. Contexto de equipos (últimos 5, últimos 10, temporada)", "",
-          "Las alertas de «cambio de tendencia» son avisos: no cambian la probabilidad.", ""]
+    # 5-6. selecciones
+    L += ["", *selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro")]
+    # 7. comparación
+    L += ["", "## 7. Comparación de equipos", ""]
+    if proj.status == "ok":
+        ml = market_prob(proj, "moneyline", "game", "home", None)
+        ci = market_interval(proj, "moneyline", "game", "home", None)
+        unit = "puntos" if proj.dist == "normal" else "goles"
+        L.append(f"- Modelo: gana {home} {pct(ml)} con prórroga{' y penaltis' if cfg.key == 'nhl' else ''} "
+                 f"(IC 90 % aprox. {_ci_text(ci)}; n = {proj.n_h} y {proj.n_a} partidos). Esperado en tiempo "
+                 f"reglamentario: {home} {f(proj.mu_h)} – {away} {f(proj.mu_a)} {unit}.")
+        mk = [r for r in mkts if r["family"] == "moneyline" and r["side"] == "home"]
+        if mk and mk[0]["fair"] is not None:
+            L.append(f"- Mercado sin margen: {home} {pct(mk[0]['fair'])} · mezcla {pct(mk[0]['mix'])}.")
+        L.append(f"- Método: (n × promedio del equipo + k × promedio de la liga) / (n + k), k = {proj.k:g}, recencia "
+                 f"de vida media {proj.half_life:g} partidos"
+                 + (f", corrección de empates a 60 min × {proj.tie_ratio:.2f}" if "tie" in proj.features else "")
+                 + ". Solo temporada actual. Detalle en datos_completos.json.")
+        L.append("")
+    hr, ar = {r["metric"]: r for r in ctx["home"]}, {r["metric"]: r for r in ctx["away"]}
+    cells = lambda r, k: SIN if r is None or r[k] is None else f"{f(r[k], _nd(r))} (n={r['n_' + k[4:]] if k.startswith('last') else r['n_season']})"  # noqa: E731
+    rows = []
+    for col, label in d["team_metrics"]:
+        a, b = hr.get(col), ar.get(col)
+        alert = "; ".join(x for x in ((a or {}).get("alert") and f"{home}: {a['alert']}",
+                                      (b or {}).get("alert") and f"{away}: {b['alert']}") if x)
+        rows.append([label, cells(a, "last5"), cells(a, "last10"), cells(a, "season"), cells(b, "last5"),
+                     cells(b, "last10"), cells(b, "season"), alert or "—"])
+    L.append(_table(["Métrica", f"{home} últ. 5", f"{home} últ. 10", f"{home} temporada", f"{away} últ. 5",
+                     f"{away} últ. 10", f"{away} temporada", "Alerta"], rows))
+    # 8. últimos 10
+    L += ["", "## 8. Últimos 10 partidos", "",
+          "Atípico = margen extremo; se marca y sigue dentro de los promedios.", ""]
     for side, name in (("home", home), ("away", away)):
-        L += [f"### {name}", "", _table(["Métrica", "Últimos 5", "Últimos 10", "Temporada", "Alerta"],
-              [[r["label"], f"{f(r['last5'], _nd(r))} (n={r['n_5']})", f"{f(r['last10'], _nd(r))} (n={r['n_10']})",
-                f"{f(r['season'], _nd(r))} (n={r['n_season']})", r["alert"] or "—"] for r in ctx[side]]), ""]
-    # 6. atípicos
-    L += ["## 6. Atípicos (marcados, no eliminados)", ""]
-    L.append(_table(["Equipo", "Fecha", "Rival", "Margen", "Desviaciones"],
-                    [[home if o["team_id"] == int(view["home"]["id"]) else away, o["date"], o["opp"], f(o["margin"]),
-                      f(o["z"])] for o in outs]) + "\n\nCada atípico sigue dentro de los promedios."
-             if outs else "Ninguno. (Si hubiera, se marcan y el partido sigue dentro de los promedios.)")
-    # 7. jugadores
-    L += ["", "## 7. Jugadores", "",
+        nd = {r["metric"]: _nd(r) for r in ctx[side]}
+        L += [f"### {name}", ""]
+        L.append(_table(["Fecha", "Rival", "Sede"] + [lab for _, lab in d["team_metrics"]] + ["Atípico"],
+                        [[g["date"], g["opp"], g["venue"]]
+                         + [SIN if g["stats"][c] is None else f(g["stats"][c], nd.get(c, 1)) for c, _ in d["team_metrics"]]
+                         + ["sí" if g["outlier"] else "—"] for g in last[side]])
+                 if last[side] else "Sin partidos de la temporada.")
+        L.append("")
+    # 9. jugadores
+    L += ["## 9. Jugadores", "",
           f"Minutos esperados = media de los últimos 5 partidos jugados. Producción por minuto de los últimos 15, "
           f"contraída hacia su temporada, y la temporada hacia su posición o rol (los jugadores de ambos equipos), "
           f"con k minutos por estadística elegido con la primera mitad de la temporada ("
@@ -676,13 +708,13 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     labels = dict((c, lab) for c, lab in d["player_stats"])
     rows = []
     for p in plist:
-        cells = [p["team"], p["name"], p["mark"] or "—", f"{f(p['exp_minutes'])} (n={p['n_5']})"]
+        cells_p = [p["team"], p["name"], p["mark"] or "—", f"{f(p['exp_minutes'])} (n={p['n_5']})"]
         for c in stat_cols:
             s = p["stats"].get(c)
-            cells.append(SIN if s is None else
-                         f"{f(s.get('proj'))} · {f(s.get('last5'))}/{f(s.get('last10'))}/{f(s.get('season'))}"
-                         + (f" ({s['deduced']} «0 deducido»)" if s.get("deduced") else ""))
-        rows.append(cells)
+            cells_p.append(SIN if s is None else
+                           f"{f(s.get('proj'))} · {f(s.get('last5'))}/{f(s.get('last10'))}/{f(s.get('season'))}"
+                           + (f" ({s['deduced']} «0 deducido»)" if s.get("deduced") else ""))
+        rows.append(cells_p)
     L.append(_table(["Equipo", "Jugador", "Marca", "Min. esperados"] + [f"{labels[c]}: proy · Últimos 5/Últimos 10/Temporada"
                                                                           for c in stat_cols], rows)
              if rows else "Sin datos de jugadores (descarga los partidos de ambos equipos).")
@@ -699,21 +731,10 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
                       f"{r['hits_season']} de {r['n_season_lines']}" if r["hits_season"] is not None else SIN,
                       f"{r['hits_similar']} de {r['n_similar']}" if r["hits_similar"] is not None else SIN]
                      for r in props]) if props else "Sin líneas de jugador de Kambi para este partido.")
-    # 8-10
-    unit = "normal sobre margen y total reglamentarios" if proj.dist == "normal" else "Poisson por equipo (60 minutos)"
-    L += ["", "## 8. Metodología y supuestos", "",
-          f"- Método simple: estimado = (n × promedio del equipo + k × promedio de la liga) / (n + k), con k = "
-          f"{proj.k:g} y recencia de vida media {proj.half_life:g} partidos, elegidos con la primera mitad de la "
-          f"temporada." + (f" Corrección de empates a 60 min aprendida de partidos anteriores (× {proj.tie_ratio:.2f})."
-                           if "tie" in proj.features else "")
-          + (f" Descanso: back-to-back local {_yn(proj.b2b_h)}, visitante {_yn(proj.b2b_a)}."
-             if "b2b" in proj.features else ""),
-          f"- Distribución: {unit}. Empate reglamentario repartido con la tasa de la liga de victorias locales en "
-          f"prórroga ({pct(proj.q_ot_home)}).",
-          "- Solo temporada actual, sin pretemporada. Liga: " + f"{proj.n_league} partidos.",
-          "- IC 90 % aprox.: mueve las medias ±1,645 errores estándar; no incluye errores del método.",
-          "- Sin ajuste por bajas, portero (probado: no mejora en hockey), viajes ni minutos sin un compañero.", "",
-          "## 9. Calibración del método (segunda mitad de la temporada; parámetros elegidos con la primera)", ""]
+    # 10. árbitro y calibración
+    L += ["", "## 10. Árbitro y calibración", "",
+          f"- Árbitro: {SIN} (la API de 365scores no lo trae en los datos que usa la app para {cfg.label}).", "",
+          "### Calibración del método (segunda mitad de la temporada; parámetros elegidos con la primera)", ""]
     if cal.get("n"):
         L.append(f"n = {cal['n']} partidos · Brier {f(cal['brier'], 4)} · favoritos ≥70 %: {cal['fav70_n']} partidos, "
                  f"probabilidad media {pct(cal.get('fav70_prob'))}, ganaron {pct(cal.get('fav70_hit'))}.")
@@ -725,11 +746,8 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
         L.append("\nMenos de 200 partidos con cuota: calibración contra el mercado pendiente.")
     else:
         L.append("muestra insuficiente")
-    L += ["", "## 10. Advertencias", "",
-          "- EN PRUEBA: el método no se ha medido contra la casa (se necesitan 200 partidos con cuota y resultado, "
-          "por versión del modelo).",
-          "- Nunca se apuesta automáticamente. Las cuotas guardadas no son «cuota de cierre» salvo que se indique.",
-          ("" if include_all else "- Recortado para no pasar de 60 KB: el detalle completo está en datos_completos.json.")]
+    L += ["", "_Todo lo demás (todas las cuotas por casa, metodología, proyección completa) está en "
+              "`datos_completos.json`._"]
     return "\n".join(L).rstrip() + "\n"
 
 

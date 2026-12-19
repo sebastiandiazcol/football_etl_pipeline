@@ -245,7 +245,7 @@ def test_selection_rows_show_failed_filter(sport_json):
     sel = d["json"]["selections"]
     assert {"mix", "value", "cost", "obs_total", "obs_venue", "value_simple", "column", "failed_value",
             "failed_fun"} <= set(sel[0])
-    assert "## Selecciones que PASAN" in d["md"] and "Fallan un solo filtro" in d["md"]
+    assert "## 5. Selecciones que PASAN" in d["md"] and "## 6. Fallan un solo filtro" in d["md"]
 
 
 def test_calibration_test_half_with_bins(sport_json):
@@ -263,3 +263,19 @@ def test_model_version_in_meta(sport_json):
     _, d = _nhl(sport_json)
     assert d["json"]["meta"]["model_version"] == load_sport("nhl").raw["dossier"]["model_version"]
     assert d["json"]["projection"]["tie_ratio"] is not None
+
+
+SPORT_ORDER = ["## PROMPT PARA LA IA", "## 2. Partido, horarios y alineaciones", "## 3. Alertas", "## 4. Bajas",
+               "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro", "## 7. Comparación de equipos",
+               "## 8. Últimos 10 partidos", "## 9. Jugadores", "## 10. Árbitro y calibración"]
+
+
+def test_same_section_order_as_football(sport_json):
+    """B4: NBA y NHL usan el mismo orden que fútbol; sin índice, metodología ni tabla larga de cuotas en el .md."""
+    for _, d in (_nhl(sport_json), _nba(sport_json)):
+        md = d["md"]
+        pos = [md.index(h) for h in SPORT_ORDER]
+        assert pos == sorted(pos)
+        assert "## Índice" not in md and "Metodología" not in md and "## 4. Cuotas y valor" not in md
+        last10 = md[md.index("## 8. Últimos 10 partidos"):md.index("## 9. Jugadores")]
+        assert "| Fecha | Rival | Sede |" in last10
