@@ -106,3 +106,22 @@ def test_approx_and_estimated_market_marked_and_never_con_valor():
     assert cards["column"] == "DIVERSIÓN" and "liquidación aproximada" in cards["failed_value"]
     assert "(liquidación aprox.)" in cards["label"]
     assert "(mercado estimado)" in rows["count.corners_total.9.5.over"]["label"]
+
+
+def test_selection_carries_opta_settled_flag():
+    from analysis.selection_football import selection_rows
+
+    v = _value([dict(market_key="count.sot_total.8.5.over", prob=0.58, fair_market=0.50, odd=1.84, opta=True,
+                     label="Tiros a puerta más de 8.5", opinion="Más tiros a puerta"),
+                dict(market_key="ft.ou.2.5.over", prob=0.56, fair_market=0.52, odd=1.90, opta=None, label="Más de 2.5",
+                     opinion="Más goles")])
+    res = SimpleNamespace(value=v, aux={"simple_prob": {}, "player_obs": {}}, players=pd.DataFrame(),
+                          home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+    rows = {r["market_key"]: r for r in selection_rows(res)}
+    assert rows["count.sot_total.8.5.over"]["opta_settled"] is True and rows["ft.ou.2.5.over"]["opta_settled"] is None
+
+
+def test_value_table_keeps_opta_column():
+    from analysis.value import VALUE_COLUMNS
+
+    assert "opta" in VALUE_COLUMNS

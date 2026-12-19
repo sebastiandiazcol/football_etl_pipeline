@@ -103,6 +103,13 @@ def _player_info(players: Optional[pd.DataFrame]) -> Dict[str, dict]:
     return {normalize_player(str(r["player_name"])): r for r in players.to_dict("records")}
 
 
+def _opta(x) -> Optional[bool]:
+    """Resuelto con Opta según el texto de Kambi: True / False; None si no se sabe (cuotas guardadas sin el texto)."""
+    if x is None or (isinstance(x, float) and np.isnan(x)):
+        return None
+    return bool(x)
+
+
 def selection_rows(result) -> List[dict]:
     """Una fila por selección con cuota y probabilidad: columnas de B3 y los filtros que falla."""
     value = getattr(result, "value", None)
@@ -128,7 +135,8 @@ def selection_rows(result) -> List[dict]:
         main = any(key.startswith(p + ".") for p in c["main_families"])
         sel = dict(market_key=key, label=r.get("label"), family=r.get("family"),
                    main=main, side=None, model=prob, fair=fair, odds=odd, house=r.get("house"), value_simple=vs,
-                   p_simple=ps, same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"))
+                   p_simple=ps, same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"),
+                   opta_settled=_opta(r.get("opta")))
         if key.startswith("player."):
             norm = key.split(".")[2] if key.count(".") >= 3 else ""
             info = pinfo.get(norm, {})

@@ -24,7 +24,7 @@ PARAMS = {"lang": "es_CO", "market": "CO"}
 
 HOUSES = {"rsico": "Rushbet", "betplay": "BetPlay"}
 ODDS_COLUMNS = ["house", "market_key", "line", "odd", "implied", "fair_market", "overround",
-                "offer_id", "criterion", "mapped", "approx", "status"]
+                "offer_id", "criterion", "mapped", "approx", "status", "opta"]   # opta: Kambi liquida con datos de Opta
 
 STATUS_OK, STATUS_NO_MATCH, STATUS_NO_RESPONSE = "ok", "sin_partido", "sin_respuesta"
 
@@ -426,6 +426,7 @@ def parse_offers(offers: list, home_kambi: str, away_kambi: str, house: str,
     rows, incomplete = [], set()
     for offer in offers or []:
         keys, approx = _map_offer(offer, home_kambi, away_kambi, player_names, home_en, away_en)
+        opta = bool(_SETTLED_RE.search((offer.get("criterion") or {}).get("englishLabel") or ""))
         for outcome, key in zip(offer.get("outcomes") or [], keys):
             if outcome.get("status") != "OPEN" or not outcome.get("odds"):
                 incomplete.add(offer.get("id"))
@@ -434,7 +435,8 @@ def parse_offers(offers: list, home_kambi: str, away_kambi: str, house: str,
             rows.append({"house": house, "market_key": key, "line": float("nan") if line is None else line,
                          "odd": outcome["odds"] / 1000.0, "implied": float("nan"), "fair_market": float("nan"),
                          "overround": float("nan"), "offer_id": offer.get("id"), "criterion": _display(offer, outcome),
-                         "mapped": key is not None, "approx": bool(approx and key is not None), "status": "OPEN"})
+                         "mapped": key is not None, "approx": bool(approx and key is not None), "status": "OPEN",
+                         "opta": opta})
     df = devig(pd.DataFrame(rows, columns=ODDS_COLUMNS))
     if incomplete:
         cut = df["offer_id"].isin(incomplete)
@@ -557,6 +559,7 @@ def odds_from_snapshot(snapshot: pd.DataFrame, kickoff_utc) -> OddsResult:
                          "odd": pd.to_numeric(s["odd"], errors="coerce"), "implied": float("nan"),
                          "fair_market": float("nan"), "overround": float("nan"),
                          "offer_id": s["market_key"].map(_snapshot_offer), "criterion": s["market_key"],
-                         "mapped": True, "approx": s["market_key"].str.startswith("count.cards"), "status": "OPEN"})
+                         "mapped": True, "approx": s["market_key"].str.startswith("count.cards"), "status": "OPEN",
+                         "opta": None})                       # lo guardado no trae el texto de Kambi: sin dato
     df = devig(rows[ODDS_COLUMNS].reset_index(drop=True))
     return OddsResult(STATUS_OK, None, "cuotas guardadas", 1.0, [], df, s["fetched_at"].max().to_pydatetime())

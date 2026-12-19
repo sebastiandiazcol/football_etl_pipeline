@@ -40,7 +40,7 @@ VALUE_COLUMNS = ["market_key", "label", "family", "period", "prob", "p05", "p95"
                  "prob_blend", "ev_blend", "kelly_quarter", "stake_quarter_kelly", "opinion", "opinion_lead",
                  "approx", "niche", "flag", "equivalents", "required_prob", "cost", "fair_estimated", "margin_used",
                  "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate", "agreement", "agreement_of",
-                 "obs_venue_hits", "obs_venue_n", "obs_venue_rate"]
+                 "obs_venue_hits", "obs_venue_n", "obs_venue_rate", "opta"]
 FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR = "Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor"
 FLAGS = (FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR)
 VALUE_FLAGS = (FIRME, POSIBLE)
@@ -381,7 +381,9 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
     best = best.set_index("market_key")
     best["fair_market"] = fair_mean.reindex(best["_canon"]).to_numpy()
     best["approx"] = approx_any.reindex(best["_canon"]).to_numpy()
-    odd_cols = ["house", "odd", "implied", "fair_market", "overround", "approx", "_canon"]
+    if "opta" not in best.columns:
+        best["opta"] = None
+    odd_cols = ["house", "odd", "implied", "fair_market", "overround", "approx", "opta", "_canon"]
     df = mk.drop(columns=[c for c in odd_cols if c in mk.columns]).set_index("market_key").join(best[odd_cols], how="inner")
     if df.empty:
         return _empty()

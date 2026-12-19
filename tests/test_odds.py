@@ -397,3 +397,11 @@ def test_odds_from_snapshot_uses_last_price_before_kickoff_and_devigs_offers():
     assert abs(d.loc[("BetPlay", "ft.1x2.1"), "fair_market"] - 0.5 / s) < 1e-9
     assert pd.isna(d.loc[("BetPlay", "player.sot.nueve.1"), "fair_market"])   # un solo lado: sin margen conocido
     assert O.odds_from_snapshot(snap.iloc[:0], kick).status == O.STATUS_NO_MATCH
+
+
+def test_opta_settled_flag_from_kambi_text(parsed):
+    """«Resuelto con Opta»: sí cuando el criterio de Kambi dice «(Settled using Opta data)»."""
+    assert "opta" in parsed.columns
+    shots = parsed[parsed["market_key"].fillna("").str.startswith("count.sot_total")]
+    assert len(shots) and shots["opta"].all()
+    assert not parsed.loc[parsed["market_key"] == "ft.1x2.1", "opta"].any()

@@ -547,13 +547,19 @@ def _sel_rows(rows: List[dict], failed: bool) -> str:
     head = ["Selección", "Cuota", "Casa", "Columna", "Modelo", "Mercado", "Mezcla", "Observado total (n)",
             "Observado sede (n)", "Valor", "Valor prom. simple", "Costo"] + (["Filtro que falla"] if failed else
                                                                             ["Por qué no CON VALOR"])
+    opta = any("opta_settled" in r for r in rows)         # fútbol: «Resuelto con Opta» según el texto de Kambi
+    if opta:
+        head = head[:-1] + ["Resuelto con Opta"] + head[-1:]
     body = []
     for r in rows:
         fails = r["failed_fun"] if r["column"] is None else r["failed_value"]
-        body.append([r["label"], f(r["odds"], 2), r["house"], r["column"] or "ninguna", pct(r["model"]), pct(r["fair"]),
-                     pct(r["mix"]), f"{pct(r.get('obs_total'))} ({r.get('n_total', 0)})",
-                     f"{pct(r.get('obs_venue'))} ({r.get('n_venue', 0)})", _pp(r["value"]), _pp(r.get("value_simple")),
-                     _pp(r["cost"]), ", ".join(fails) or "—"])
+        cells = [r["label"], f(r["odds"], 2), r["house"], r["column"] or "ninguna", pct(r["model"]), pct(r["fair"]),
+                 pct(r["mix"]), f"{pct(r.get('obs_total'))} ({r.get('n_total', 0)})",
+                 f"{pct(r.get('obs_venue'))} ({r.get('n_venue', 0)})", _pp(r["value"]), _pp(r.get("value_simple")),
+                 _pp(r["cost"])]
+        if opta:
+            cells.append(_yn(r.get("opta_settled")))
+        body.append(cells + [", ".join(fails) or "—"])
     return _table(head, body)
 
 

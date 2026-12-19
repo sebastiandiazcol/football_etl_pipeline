@@ -27,3 +27,11 @@ def test_without_odds_says_so(fixture_json, fresh_dbs):
 
     md = build_export(_result(fixture_json, fresh_dbs))["md"]
     assert "## 5. Selecciones que PASAN" in md and "sin cuotas" in md.lower()
+
+
+def test_selection_table_has_opta_column(fixture_json, fresh_dbs):
+    from analysis.export_md import build_export
+
+    md = build_export(_result_odds(fixture_json, fresh_dbs))["md"]
+    sel = md[md.index("## 5. Selecciones que PASAN"):md.index("## 7. Comparación de equipos")]
+    assert "Resuelto con Opta" in sel
