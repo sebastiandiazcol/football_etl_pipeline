@@ -1,0 +1,92 @@
+"""B5: registro de selecciones CON VALOR / DIVERSIÓN, liquidación con 365Scores, corrección manual e informe."""
+from datetime import datetime, timedelta, timezone
+
+import pandas as pd
+import pytest
+
+KICK = datetime(2026, 12, 18, 19, 45, tzinfo=timezone.utc)
+
+
+def _sel(key, column, odds=2.0, family="goles", opta=None, label=None):
+    return dict(market_key=key, label=label or key, family=family, column=column, house="Rushbet", odds=odds,
+                model=0.55, fair=0.48, mix=0.515, value=0.515 * odds - 1, cost=1 - 0.48 * odds, opta_settled=opta)
+
+
+def test_record_keeps_passing_rows_and_last_export_before_kickoff(fresh_dbs):
+    from analysis import selection_log as SL
+
+    sels = [_sel("ft.ou.2.5.over", "CON VALOR"), _sel("ft.btts.yes", "DIVERSIÓN"), _sel("ft.1x2.1", None)]
+    n = SL.record_selections(7, KICK, "A", "B", sels, KICK - timedelta(hours=3), "futbol-v2",
+                             now=KICK - timedelta(hours=2))
+    assert n == 2
+    # nueva exportación antes del inicio: reemplaza la anterior de esa versión
+    SL.record_selections(7, KICK, "A", "B", [_sel("ft.ou.2.5.over", "DIVERSIÓN", odds=2.1)], KICK - timedelta(minutes=20),
+                         "futbol-v2", now=KICK - timedelta(minutes=10))
+    log = SL.load_log()
+    assert list(log["market_key"]) == ["ft.ou.2.5.over"] and log["column"].iloc[0] == "DIVERSIÓN"
+    assert log["odds"].iloc[0] == 2.1 and log["model_version"].iloc[0] == "futbol-v2"
+    # después del inicio no se registra
+    assert SL.record_selections(7, KICK, "A", "B", sels, KICK, "futbol-v2", now=KICK + timedelta(minutes=5)) == 0
+
+
+def test_settle_rows_team_and_player_markets():
+    from analysis import selection_log as SL
+
+    log = pd.DataFrame([dict(match_id=7, market_key="ft.ou.2.5.over"), dict(match_id=7, market_key="ft.btts.yes"),
+                        dict(match_id=7, market_key="player.sot.nueve.2"), dict(match_id=7, market_key="player.sot.otro.1")])
+    homes = pd.DataFrame([dict(match_id=7, goals_for=1, goals_against=5)]).set_index("match_id")
+    pstats = {(7, "nueve"): dict(minutes_played=90, shots_on_target=3)}
+    out = SL.settle_rows(log, homes, pstats)
+    assert out == [1, 1, 1, None]                 # el jugador sin planilla queda nulo, nunca 0
+
+
+def test_correct_result_marks_manual(fresh_dbs):
+    from analysis import selection_log as SL
+
+    SL.record_selections(7, KICK, "A", "B", [_sel("count.sot_total.8.5.over", "DIVERSIÓN", family="tiros", opta=True)],
+                         KICK - timedelta(hours=1), "futbol-v2", now=KICK - timedelta(hours=1))
+    SL.correct_result(7, "futbol-v2", "count.sot_total.8.5.over", 0, note="Opta: 8 tiros a puerta")
+    row = SL.load_log().iloc[0]
+    assert row["outcome"] == 0 and row["manual"] == 1 and row["note"] == "Opta: 8 tiros a puerta"
+
+
+def test_opta_check_only_for_shots_and_fouls():
+    from analysis import selection_log as SL
+
+    assert SL.needs_opta_check("count.sot_total.8.5.over") and SL.needs_opta_check("player.fouls.barella.2")
+    assert SL.needs_opta_check("count.shots_home.12.5.over") and SL.needs_opta_check("count.fouls_total.22.5.under")
+    assert not SL.needs_opta_check("ft.ou.2.5.over") and not SL.needs_opta_check("count.corners_total.9.5.over")
+    assert SL.OPTA_URL == "https://optaplayerstats.statsperform.com/"
+
+
+def test_report_by_family_odds_range_and_column():
+    from analysis import selection_log as SL
+
+    log = pd.DataFrame([
+        dict(family="goles", odds=2.0, column="CON VALOR", outcome=1), dict(family="goles", odds=1.6, column="DIVERSIÓN", outcome=0),
+        dict(family="tiros", odds=2.5, column="DIVERSIÓN", outcome=1), dict(family="tiros", odds=2.5, column="DIVERSIÓN", outcome=None),
+    ])
+    rep = SL.report(log)
+    fam = rep["Mercado"].set_index("Grupo")
+    assert fam.loc["goles", "Apuestas"] == 2 and fam.loc["goles", "Aciertos"] == 1
+    assert fam.loc["goles", "Retorno"] == pytest.approx(((2.0 - 1) + (-1)) / 2)
+    assert fam.loc["tiros", "Apuestas"] == 1 and fam.loc["tiros", "Pendientes o nulas"] == 1
+    assert set(rep["Columna"]["Grupo"]) == {"CON VALOR", "DIVERSIÓN"}
+    assert "1.50–1.79" in set(rep["Tramo de cuota"]["Grupo"])
+
+
+def test_last_odds_before_kickoff(fresh_dbs):
+    from sqlalchemy import text
+
+    from analysis import selection_log as SL
+
+    eng = SL._engine()
+    with eng.begin() as c:
+        for odd, at in ((1.9, "2026-12-18T15:00:00.000001"), (2.0, "2026-12-18T19:15:55.577209"),
+                        (2.4, "2026-12-18T20:10:00.000000")):
+            c.execute(text("INSERT INTO odds_snapshot (match_id, house, market_key, odd, fetched_at) "
+                           "VALUES (7, 'Rushbet', 'ft.ou.2.5.over', :o, :f)"), {"o": odd, "f": at})
+    with eng.connect() as c:
+        assert SL._last_odds(c, 7, "ft.ou.2.5.over", "Rushbet", "2026-12-18T19:45:00Z") == 2.0
+        assert SL._last_odds(c, 7, "ft.ou.2.5.over", None, "2026-12-18T19:45:00Z") == 2.0
+        assert SL._last_odds(c, 7, "ft.btts.yes", "Rushbet", "2026-12-18T19:45:00Z") is None

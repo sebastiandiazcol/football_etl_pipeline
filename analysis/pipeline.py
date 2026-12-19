@@ -465,6 +465,14 @@ def run_analysis(
         is_scheduled=bool(is_scheduled),
     )
     result.selections = _guard("columnas CON VALOR / DIVERSIÓN", lambda: sfb.selection_rows(result), lambda: [])
+    if settings.log_prediction and is_scheduled and match_id is not None and has_odds:
+        kick = kickoff_utc if kickoff_utc is not None else kickoff_to_utc((match_info or {}).get("start_time"))
+        if kick is not None:
+            from analysis import selection_log as slog
+
+            _guard("registro de selecciones", lambda: slog.record_selections(
+                int(match_id), kick, home_name, away_name, result.selections, odds_result.fetched_at,
+                sfb.football_cfg().raw.get("dossier", {}).get("model_version", "sin versión")), lambda: 0)
     return result
 
 

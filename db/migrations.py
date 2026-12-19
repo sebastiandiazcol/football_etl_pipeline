@@ -60,11 +60,12 @@ def ensure_tracking_schema() -> None:
     """Crea prediction_log y odds_snapshot en la base externa. Si no responde, el registro sigue en Gold."""
     import logging
 
-    from db.models.gold_models import OddsSnapshot, PredictionLog
+    from db.models.gold_models import OddsRaw, OddsSnapshot, PredictionLog, SelectionLog
 
     try:
         engine = database.tracking_schema_engine()
-        database.BaseGold.metadata.create_all(bind=engine, tables=[PredictionLog.__table__, OddsSnapshot.__table__])
+        database.BaseGold.metadata.create_all(bind=engine, tables=[PredictionLog.__table__, OddsSnapshot.__table__,
+                                                             SelectionLog.__table__, OddsRaw.__table__])
         if engine is not database.engine_tracking:
             engine.dispose()
     except Exception:  # noqa: BLE001 - la app debe abrir aunque la base externa falle

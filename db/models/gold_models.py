@@ -2,7 +2,7 @@
 # Modelo Copo de Nieve (Snowflake Schema) para Power BI + Análisis de Apuestas
 # 7 tablas: 2 hechos + 5 dimensiones
 
-from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Index
+from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Index, LargeBinary
 from db.database import BaseGold
 
 
@@ -407,3 +407,46 @@ class OddsSnapshot(BaseGold):
     market_key = Column(String, nullable=False)
     odd = Column(Float, nullable=False)
     fetched_at = Column(String, nullable=False)
+
+
+class SelectionLog(BaseGold):
+    """B5: cada selección CON VALOR / DIVERSIÓN de la última exportación antes del inicio, por versión del modelo.
+    `outcome` sale de 365Scores al liquidar; `manual` = 1 si el usuario lo corrigió (p. ej. con Opta)."""
+    __tablename__ = "selection_log"
+    match_id = Column(Integer, primary_key=True)
+    model_version = Column(String, primary_key=True)
+    market_key = Column(String, primary_key=True)
+    label = Column(String)
+    family = Column(String)
+    column = Column(String)
+    house = Column(String, nullable=True)
+    odds = Column(Float)
+    model = Column(Float, nullable=True)
+    fair = Column(Float, nullable=True)
+    mix = Column(Float, nullable=True)
+    value = Column(Float, nullable=True)
+    cost = Column(Float, nullable=True)
+    opta_settled = Column(Integer, nullable=True)   # 1 | 0 | NULL (sin dato)
+    fetched_at = Column(String, nullable=True)
+    kickoff_utc = Column(String)
+    home_name = Column(String)
+    away_name = Column(String)
+    created_at = Column(String)
+    last_odds = Column(Float, nullable=True)        # última cuota guardada antes del inicio (al liquidar)
+    outcome = Column(Integer, nullable=True)        # 1 | 0 | NULL (nula o dato faltante)
+    settled_at = Column(String, nullable=True)
+    manual = Column(Integer, nullable=True)
+    note = Column(String, nullable=True)
+
+
+class OddsRaw(BaseGold):
+    """Respuesta completa de la casa (JSON comprimido con gzip) en cada consulta, para repetir una prueba después."""
+    __tablename__ = "odds_raw"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    sport = Column(String, nullable=False)
+    match_id = Column(Integer, nullable=True, index=True)
+    house = Column(String, nullable=False)
+    event_id = Column(Integer, nullable=True)
+    kind = Column(String, nullable=False)           # "event" (ofertas del partido) | "list" (lista de partidos)
+    fetched_at = Column(String, nullable=False)
+    payload = Column(LargeBinary, nullable=False)

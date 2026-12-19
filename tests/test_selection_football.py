@@ -125,3 +125,21 @@ def test_value_table_keeps_opta_column():
     from analysis.value import VALUE_COLUMNS
 
     assert "opta" in VALUE_COLUMNS
+
+
+def test_pipeline_records_selections_for_scheduled_match(fixture_json, fresh_dbs, monkeypatch):
+    """B5: un análisis programado con match_id guarda sus selecciones (si pasan) con la versión del modelo."""
+    from datetime import datetime, timezone
+
+    from analysis import selection_log as SL
+    from analysis.selection_football import football_cfg
+    from tests.test_pipeline import _gold, _odds_result, _run
+
+    calls = []
+    monkeypatch.setattr(SL, "record_selections", lambda *a, **k: calls.append((a, k)) or 0)
+    _gold(fixture_json, fresh_dbs)
+    _run(fixture_json, odds_fetcher=lambda *a, **k: _odds_result(), is_scheduled=True, match_id=4732607,
+         kickoff_utc=datetime(2026, 12, 6, 11, 30, tzinfo=timezone.utc))
+    assert len(calls) == 1
+    args = calls[0][0]
+    assert args[0] == 4732607 and args[6] == football_cfg().raw["dossier"]["model_version"]
