@@ -113,7 +113,8 @@ def test_retrospective_rows_do_not_count(fresh_dbs):
     assert col.loc["DIVERSIÓN", "Partidos"] == 1
     s = SL.summary(log, version="futbol-v2")
     assert s == dict(selections=1, matches=1, settled=1, settled_matches=1, hits=1, retro_selections=3,
-                     retro_matches=2, target_matches=200)
+                     retro_matches=2, target_matches=200, hidden_selections=0, hidden_settled=0, hidden_hits=0,
+                     hidden_return=None)
 
 
 def test_card_rows_get_review_flag_on_settle(fresh_dbs, monkeypatch):
@@ -132,3 +133,35 @@ def test_card_rows_get_review_flag_on_settle(fresh_dbs, monkeypatch):
     log = SL.load_log().set_index("market_key")
     assert log.loc["count.cards_total.4.5.over", "review"].startswith("revisar")
     assert pd.isna(log.loc["ft.ou.2.5.over", "review"])
+
+
+def test_hidden_rows_recorded_settled_and_reported_apart(fresh_dbs):
+    """19/12: las filas ocultas (misma idea, límite de DIVERSIÓN) se guardan marcadas con su motivo, se liquidan igual,
+    y su acierto y retorno van aparte: no suman al rendimiento de las visibles ni al contador de 200 partidos."""
+    from analysis import selection_log as SL
+
+    shown = _sel("ft.ou.2.5.under", "CON VALOR", odds=2.0)
+    hid = dict(_sel("count.corners_home.3.5.under", "DIVERSIÓN", odds=3.0), shown=False,
+               hidden_reason="misma idea que otra fila mostrada (menos ataque de A)")
+    hid2 = dict(_sel("count.shots_home.12.5.under", "DIVERSIÓN", odds=1.8), shown=False, hidden_reason="límite de 6 por partido")
+    n = SL.record_selections(7, KICK, "A", "B", [shown, hid, hid2, _sel("ft.1x2.1", None)], KICK - timedelta(hours=2),
+                             "futbol-v2", now=KICK - timedelta(hours=1))
+    assert n == 3
+    # solo-ocultas en otro partido: no cuenta como partido
+    SL.record_selections(8, KICK, "C", "D", [dict(hid, market_key="count.corners_home.4.5.under")],
+                         KICK - timedelta(hours=2), "futbol-v2", now=KICK - timedelta(hours=1))
+    log = SL.load_log()
+    assert log["hidden"].fillna(0).astype(int).tolist().count(1) == 3
+    assert "misma idea" in log.loc[log["market_key"] == "count.corners_home.3.5.under", "hidden_reason"].iloc[0]
+    log.loc[:, "settled_at"] = "2026-12-19T00:00:00Z"
+    log.loc[:, "outcome"] = 1
+    vis = SL.summary(log, version="futbol-v2")
+    assert vis["selections"] == 1 and vis["matches"] == 1 and vis["settled"] == 1 and vis["hits"] == 1
+    assert vis["hidden_selections"] == 3 and vis["hidden_settled"] == 3
+    hid_log = SL.hidden(log)
+    assert len(hid_log) == 3 and set(hid_log["match_id"]) == {7, 8}
+    assert SL.report(log)["Columna"].set_index("Grupo").loc["CON VALOR", "Apuestas"] == 1
+    assert "DIVERSIÓN" not in set(SL.report(log)["Columna"]["Grupo"])
+    hrep = SL.report(log, which="hidden")
+    assert hrep["Columna"].set_index("Grupo").loc["DIVERSIÓN", "Apuestas"] == 3
+    assert "Motivo" in hrep

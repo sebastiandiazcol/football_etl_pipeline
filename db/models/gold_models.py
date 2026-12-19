@@ -439,6 +439,8 @@ class SelectionLog(BaseGold):
     note = Column(String, nullable=True)
     review = Column(String, nullable=True)          # tarjetas: "ok" | "revisar: ..." (eventos frente a estadísticas)
     retro = Column(Integer, nullable=True)          # 1 = retrospectiva (recalculada después): no cuenta
+    hidden = Column(Integer, nullable=True)         # 1 = oculta (misma idea / opinión / topes): liquidada, aparte
+    hidden_reason = Column(String, nullable=True)
 
 
 class OddsRaw(BaseGold):

@@ -47,26 +47,42 @@ def _view(log: pd.DataFrame) -> pd.DataFrame:
     retro = pd.to_numeric(df["retro"], errors="coerce").fillna(0) == 1 if "retro" in df else False
     df["Tipo"] = "antes del inicio"
     df.loc[retro, "Tipo"] = "retrospectiva (no cuenta)"
+    if "hidden" in df:
+        hid = (pd.to_numeric(df["hidden"], errors="coerce").fillna(0) == 1) & ~retro
+        df.loc[hid, "Tipo"] = "oculta (aparte): " + df.loc[hid, "hidden_reason"].fillna("sin motivo").astype(str)
     df["Aviso"] = df["review"].where(df["review"].astype(str).str.startswith("revisar"), None) if "review" in df else None
     return df.rename(columns={"label": "Selección", "column": "Columna", "odds": "Cuota", "house": "Casa",
                               "last_odds": "Última cuota", "note": "Nota"})
 
 
-def _report(log: pd.DataFrame) -> None:
+def _report_table(title: str, df: pd.DataFrame) -> None:
+    d = df.copy()
+    d["% acierto"] = pd.to_numeric(d["% acierto"], errors="coerce") * 100
+    d["Retorno"] = pd.to_numeric(d["Retorno"], errors="coerce") * 100
+    components.data_table(d, {
+        "Grupo": components.text_col(title), "Partidos": st.column_config.NumberColumn("Partidos"),
+        "Apuestas": st.column_config.NumberColumn("Selecciones liquidadas"),
+        "Aciertos": st.column_config.NumberColumn("Aciertos"), "% acierto": components.pct_col("% acierto"),
+        "Retorno": components.signed_pct_col("Retorno", help="Ganancia media por apuesta de 1 a la cuota registrada"),
+        "Pendientes o nulas": st.column_config.NumberColumn("Pendientes o nulas"),
+    })
+
+
+def _report(log: pd.DataFrame, show_hidden: bool) -> None:
     rep = SL.report(log)
-    tabs = st.tabs(list(rep))
+    names = list(rep) + (["Ocultas (aparte)"] if show_hidden else [])
+    tabs = st.tabs(names)
     for tab, (title, df) in zip(tabs, rep.items()):
         with tab:
-            d = df.copy()
-            d["% acierto"] = pd.to_numeric(d["% acierto"], errors="coerce") * 100
-            d["Retorno"] = pd.to_numeric(d["Retorno"], errors="coerce") * 100
-            components.data_table(d, {
-                "Grupo": components.text_col(title), "Partidos": st.column_config.NumberColumn("Partidos"),
-                "Apuestas": st.column_config.NumberColumn("Selecciones liquidadas"),
-                "Aciertos": st.column_config.NumberColumn("Aciertos"), "% acierto": components.pct_col("% acierto"),
-                "Retorno": components.signed_pct_col("Retorno", help="Ganancia media por apuesta de 1 a la cuota registrada"),
-                "Pendientes o nulas": st.column_config.NumberColumn("Pendientes o nulas"),
-            })
+            _report_table(title, df)
+    if show_hidden:
+        with tabs[-1]:
+            st.caption("Filas ocultas en el resumen (misma idea, misma opinión o topes de DIVERSIÓN): se liquidan igual "
+                       "que las demás, pero su rendimiento va aquí, aparte.")
+            hrep = SL.report(log, which="hidden")
+            for title in ("Motivo", "Columna", "Mercado"):
+                st.markdown(f"**Por {title.lower()}**")
+                _report_table(title, hrep[title])
 
 
 def _correction(log: pd.DataFrame) -> None:
@@ -115,8 +131,14 @@ def render_selection_log() -> None:
                    f"{theme.plural(s['retro_matches'], 'partido', 'partidos')}, recalculadas después con cuotas "
                    "guardadas. Se muestran en la tabla, pero no cuentan para el rendimiento ni para los "
                    f"{s['target_matches']} partidos.")
+    if s["hidden_selections"]:
+        acc = f"{s['hidden_hits'] / s['hidden_settled']:.0%}" if s["hidden_settled"] else "sin dato"
+        ret = f"{s['hidden_return']:+.1%}" if s["hidden_return"] is not None else "sin dato"
+        st.caption(f"Ocultas: {theme.plural(s['hidden_selections'], 'selección', 'selecciones')}, "
+                   f"{s['hidden_settled']} liquidadas, acierto {acc}, retorno {ret}. Se guardan y liquidan igual, pero "
+                   f"no suman al rendimiento de las visibles ni a los {s['target_matches']} partidos.")
     st.caption(OPTA_NOTE)
-    _report(log)
+    _report(log, show_hidden=bool(s["hidden_selections"]))
     components.data_table(_view(log), {
         "Fecha": components.text_col("Fecha"), "Partido": components.text_col("Partido", width="medium"),
         "Selección": components.text_col("Selección", width="large"), "Columna": components.text_col("Columna"),

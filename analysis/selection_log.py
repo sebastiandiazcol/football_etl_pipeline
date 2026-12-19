@@ -21,8 +21,8 @@ OPTA_URL = "https://optaplayerstats.statsperform.com/"
 ODDS_BINS = (1.50, 1.80, 2.10, 2.36, 3.51)          # 1.50–1.79, 1.80–2.09, 2.10–2.35, 2.36–3.50
 COLUMNS = ["match_id", "model_version", "market_key", "label", "family", "column", "house", "odds", "model", "fair",
            "mix", "value", "cost", "opta_settled", "fetched_at", "kickoff_utc", "home_name", "away_name", "created_at",
-           "last_odds", "outcome", "settled_at", "manual", "note", "review", "retro"]
-_ADDED = {"review": "VARCHAR", "retro": "INTEGER"}  # columnas nuevas: se agregan a tablas ya creadas
+           "last_odds", "outcome", "settled_at", "manual", "note", "review", "retro", "hidden", "hidden_reason"]
+_ADDED = {"review": "VARCHAR", "retro": "INTEGER", "hidden": "INTEGER", "hidden_reason": "VARCHAR"}  # columnas nuevas: se agregan a tablas ya creadas
 _OPTA_KINDS = ("sot", "shots", "fouls")
 
 
@@ -84,8 +84,10 @@ def record_selections(match_id: int, kickoff_utc, home: str, away: str, selectio
                  opta_settled=None if s.get("opta_settled") is None else int(bool(s["opta_settled"])),
                  fetched_at=_iso(fetched_at), kickoff_utc=_iso(kickoff_utc), home_name=home, away_name=away,
                  created_at=_iso(now), last_odds=None, outcome=None, settled_at=None, manual=None, note=None,
-                 review=None, retro=1 if retro else None)
-            for s in selections if s.get("column") in ("CON VALOR", "DIVERSIÓN") and s.get("shown", True)]
+                 review=None, retro=1 if retro else None,
+                 hidden=None if s.get("shown", True) else 1,
+                 hidden_reason=None if s.get("shown", True) else s.get("hidden_reason"))
+            for s in selections if s.get("column") in ("CON VALOR", "DIVERSIÓN")]
     with _engine().begin() as conn:
         conn.execute(text("DELETE FROM selection_log WHERE match_id = :m AND model_version = :v"),
                      {"m": int(match_id), "v": str(version)})
@@ -202,17 +204,29 @@ def _odds_range(odds: float) -> str:
     return "fuera de 1.50–3.50"
 
 
-def report(log: pd.DataFrame) -> Dict[str, pd.DataFrame]:
-    """{"Mercado", "Tramo de cuota", "Columna"}: Apuestas (liquidadas), Aciertos, % acierto, Retorno por unidad y
-    Pendientes o nulas."""
-    df = counted(log)
+def _motive(reason) -> str:
+    r = str(reason or "")
+    return ("misma idea" if r.startswith("misma idea") else "misma opinión" if r.startswith("misma opinión")
+            else "tope por tipo de mercado" if r.startswith("ya hay") else "tope por partido" if r.startswith("límite")
+            else r or "sin motivo")
+
+
+def report(log: pd.DataFrame, which: str = "counted") -> Dict[str, pd.DataFrame]:
+    """{"Mercado", "Tramo de cuota", "Columna"} (y "Motivo" con `which="hidden"`): Apuestas (liquidadas), Aciertos,
+    % acierto, Retorno por unidad y Pendientes o nulas. `counted`: las visibles que cuentan; `hidden`: las ocultas,
+    aparte."""
+    df = hidden(log) if which == "hidden" else counted(log)
+    df["_motive"] = df["hidden_reason"].map(_motive) if "hidden_reason" in df else None
     df["outcome"] = pd.to_numeric(df.get("outcome"), errors="coerce")
     df["odds"] = pd.to_numeric(df["odds"], errors="coerce")
     df["_range"] = df["odds"].map(_odds_range)
     done = df["outcome"].notna()
     df["_profit"] = np.where(df["outcome"] == 1, df["odds"] - 1.0, -1.0)
     out = {}
-    for title, col in (("Mercado", "family"), ("Tramo de cuota", "_range"), ("Columna", "column")):
+    groups = [("Mercado", "family"), ("Tramo de cuota", "_range"), ("Columna", "column")]
+    if which == "hidden":
+        groups.append(("Motivo", "_motive"))
+    for title, col in groups:
         rows = []
         for g, part in df.groupby(col, dropna=False):
             d = part[part["outcome"].notna()]
@@ -226,11 +240,21 @@ def report(log: pd.DataFrame) -> Dict[str, pd.DataFrame]:
     return out
 
 
+def _flag(log: pd.DataFrame, col: str) -> pd.Series:
+    if col not in log:
+        return pd.Series(False, index=log.index)
+    return pd.to_numeric(log[col], errors="coerce").fillna(0) == 1
+
+
 def counted(log: pd.DataFrame) -> pd.DataFrame:
-    """Solo las selecciones guardadas antes del inicio (sin las retrospectivas)."""
-    if "retro" not in log:
-        return log.copy()
-    return log[pd.to_numeric(log["retro"], errors="coerce").fillna(0) != 1].copy()
+    """Las que cuentan: guardadas antes del inicio (sin retrospectivas) y visibles (sin las ocultas)."""
+    return log[~_flag(log, "retro") & ~_flag(log, "hidden")].copy()
+
+
+def hidden(log: pd.DataFrame) -> pd.DataFrame:
+    """Las ocultas (misma idea, misma opinión o topes de DIVERSIÓN) guardadas antes del inicio: se liquidan igual,
+    con su acierto y retorno aparte."""
+    return log[~_flag(log, "retro") & _flag(log, "hidden")].copy()
 
 
 def target_matches() -> int:
@@ -248,9 +272,14 @@ def summary(log: pd.DataFrame, version: Optional[str] = None) -> dict:
     df = log if version is None else log[log["model_version"] == version]
     ok = counted(df)
     done = ok[ok["settled_at"].notna() & pd.to_numeric(ok["outcome"], errors="coerce").notna()]
-    retro = df.loc[df.index.difference(ok.index)]
+    retro = df[_flag(df, "retro")]
+    hid = hidden(df)
+    hdone = hid[hid["settled_at"].notna() & pd.to_numeric(hid["outcome"], errors="coerce").notna()]
+    hout, hodds = pd.to_numeric(hdone["outcome"], errors="coerce"), pd.to_numeric(hdone["odds"], errors="coerce")
     return dict(selections=len(ok), matches=int(ok["match_id"].nunique()), settled=len(done),
                 settled_matches=int(done["match_id"].nunique()),
                 hits=int(pd.to_numeric(done["outcome"]).sum()) if len(done) else 0,
                 retro_selections=len(retro), retro_matches=int(retro["match_id"].nunique()),
-                target_matches=target_matches())
+                target_matches=target_matches(), hidden_selections=len(hid), hidden_settled=len(hdone),
+                hidden_hits=int(hout.sum()) if len(hdone) else 0,
+                hidden_return=float(np.where(hout == 1, hodds - 1.0, -1.0).mean()) if len(hdone) else None)

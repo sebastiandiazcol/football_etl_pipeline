@@ -182,3 +182,22 @@ def test_history_shows_selection_log_with_opta_link_and_correction(fresh_dbs):
     at.run()
     row = SL.load_log().set_index("market_key").loc["count.fouls_home.over.11.5"]
     assert row["outcome"] == 1 and row["manual"] == 1
+
+
+def test_history_shows_hidden_rows_apart(fresh_dbs):
+    """19/12: las ocultas se ven en la tabla como «oculta (aparte)» con su motivo y con acierto y retorno aparte."""
+    from analysis import selection_log as SL
+
+    sels = [dict(market_key="ft.ou.2.5.over", label="Más de 2.5 goles", family="goles", column="CON VALOR",
+                 house="Rushbet", odds=2.0, model=0.55, fair=0.48, mix=0.52, value=0.03, cost=0.04),
+            dict(market_key="count.corners_home.3.5.over", label="Córners de A más de 3.5", family="córners",
+                 column="DIVERSIÓN", house="BetPlay", odds=1.9, model=0.6, fair=0.5, mix=0.55, value=0.04, cost=0.05,
+                 shown=False, hidden_reason="misma idea que otra fila mostrada (más ataque de A)")]
+    SL.record_selections(4732607, "2030-01-01T20:00:00Z", "A", "B", sels, "2029-12-31T10:00:00Z", "futbol-v2",
+                         now="2029-12-31T10:00:00Z")
+    at = _run_page("ui.page_history", "render_history")
+    assert not at.exception, [e.value for e in at.exception]
+    assert any(c.value.startswith("Ocultas: 1 selección") and "no suman" in c.value for c in at.caption), \
+        [c.value for c in at.caption]
+    tabs = [t.label for t in at.tabs]
+    assert "Ocultas (aparte)" in tabs
