@@ -126,3 +126,106 @@ def profile_cells(sample: pd.DataFrame, venue_is_home: bool) -> Dict[str, Dict[s
         for side, word in (("for", "a favor"), ("against", "en contra")):
             out[f"{name} {word}"] = {w: fn(d, side) for w, d in windows.items()}
     return out
+
+
+# ----------------------------------------------------------------------------- según el marcador (B2 paso 2)
+
+STATES = (("ganando", "Ganando"), ("empatando", "Empatando"), ("perdiendo", "Perdiendo"))
+ON_TARGET = {0, 2}            # resultado del remate: 0 = Gol, 2 = Atajado (1 Fallado, 3 Poste, 4 Bloqueado)
+REGULATION = 90.0
+
+
+def _shot_minute(t) -> Optional[float]:
+    """"45+2'" → 45.02 (para ordenar); "-" o vacío → None."""
+    txt = str(t or "").replace("'", "").strip()
+    base, _, added = txt.partition("+")
+    try:
+        return float(base) + (float(added) / 100 if added else 0.0)
+    except ValueError:
+        return None
+
+
+def state_stats(raw: dict, is_home: bool) -> Optional[dict]:
+    """Por estado del marcador (visto desde el equipo): minutos, goles, xG (con penaltis), remates y tiros a puerta,
+    a favor y en contra. Estado de cada remate o gol = el marcador justo antes (un remate en el mismo minuto de un gol
+    cuenta con el marcador anterior al gol). Minutos sobre 90 (el añadido se cuenta en el minuto 45 o 90). None si no
+    hay mapa de tiros o si los goles de los eventos no reproducen el marcador final."""
+    g = _game(raw)
+    shots = ((g.get("chartEvents") or {}).get("events")) or []
+    hc, ac = g.get("homeCompetitor") or {}, g.get("awayCompetitor") or {}
+    if not shots or hc.get("score") is None or ac.get("score") is None:
+        return None
+    goals = []
+    for e in g.get("events") or []:
+        if (e.get("eventType") or {}).get("id") != 1 or e.get("gameTime") is None:
+            continue
+        side = "h" if e.get("competitorId") == hc.get("id") else "a" if e.get("competitorId") == ac.get("id") else None
+        if side is None:
+            return None
+        goals.append((float(e["gameTime"]) + float(e.get("addedTime") or 0) / 100, side))
+    goals.sort()
+    if (sum(s == "h" for _, s in goals), sum(s == "a" for _, s in goals)) != (int(hc["score"]), int(ac["score"])):
+        return None
+    me = "h" if is_home else "a"
+
+    def state(at: float) -> str:
+        mine = sum(1 for t, s in goals if t < at and s == me)
+        theirs = sum(1 for t, s in goals if t < at and s != me)
+        return "ganando" if mine > theirs else "perdiendo" if mine < theirs else "empatando"
+
+    out = {k: {"minutes": 0.0, **{f"{m}_{s}": 0 for m in ("goals", "xg", "shots", "sot") for s in ("for", "against")}}
+           for k, _ in STATES}
+    start, mine, theirs = 0.0, 0, 0
+    for t, s in goals + [(REGULATION, None)]:
+        end = min(float(int(t)), REGULATION)
+        now = "ganando" if mine > theirs else "perdiendo" if mine < theirs else "empatando"
+        out[now]["minutes"] += max(0.0, end - start)
+        start = max(start, end)
+        if s == me:
+            mine += 1
+        elif s is not None:
+            theirs += 1
+    for t, s in goals:
+        out[state(t)][f"goals_{'for' if s == me else 'against'}"] += 1
+    for e in shots:
+        if e.get("status") not in (FIRST_HALF, SECOND_HALF) or e.get("subType") == OWN_GOAL:
+            continue
+        t = _shot_minute(e.get("time"))
+        if t is None:
+            continue
+        side = "for" if e.get("competitorNum") == (1 if is_home else 2) else "against"
+        bucket = out[state(t)]
+        bucket[f"shots_{side}"] += 1
+        bucket[f"xg_{side}"] += _xg(e.get("xg")) or 0.0
+        if (e.get("outcome") or {}).get("id") in ON_TARGET:
+            bucket[f"sot_{side}"] += 1
+    return out
+
+
+def state_rows(per_match) -> list:
+    """Tabla por estado sumando los partidos con dato: minutos totales (n partidos) y tasas por 90 minutos en ese
+    estado. 0 minutos en un estado = «sin dato» (nunca 0)."""
+    games = [m for m in per_match if m]
+    rows = []
+    for key, label in STATES:
+        mins = sum(m[key]["minutes"] for m in games)
+        row = {"Estado": label, "Minutos (n)": f"{mins:.0f} (n={len(games)})" if games else "sin dato"}
+        for col, field in (("Goles", "goals"), ("xG", "xg"), ("Remates", "shots"), ("A puerta", "sot")):
+            for side, word in (("for", "a favor"), ("against", "en contra")):
+                tot = sum(m[key][f"{field}_{side}"] for m in games)
+                row[f"{col} {word} /90"] = f"{tot / mins * 90:.2f}" if mins > 0 else "sin dato"
+        rows.append(row)
+    return rows
+
+
+def state_rows_for(sample: pd.DataFrame) -> list:
+    """`state_rows` de los últimos 10 partidos de la muestra, leídos del Bronze guardado."""
+    df = sample.sort_values("match_date", na_position="first") if "match_date" in sample.columns else sample
+    per = []
+    for mid, home in zip(df.tail(10).get("match_id", []), df.tail(10).get("is_home", [])):
+        try:
+            raw = _raw_from_bronze(int(mid)) if pd.notna(mid) else None
+            per.append(state_stats(raw, bool(int(home))) if raw is not None and pd.notna(home) else None)
+        except Exception:  # noqa: BLE001 - informativo
+            per.append(None)
+    return state_rows(per)

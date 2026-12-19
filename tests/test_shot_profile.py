@@ -57,3 +57,56 @@ def test_profile_table_last5_last10_venue_with_n():
     assert cells["% remates en el área a favor"]["últimos 10"] == "50 % (n=10)"
     assert cells["Ocasiones claras en contra"]["últimos 10"] == "sin dato"
     assert cells["xG por remate (sin penaltis) a favor"]["últimos 5"] == "0.17 (n=5)"
+
+
+def _goal(team_id, minute, added=0, sub=1):
+    return {"eventType": {"id": 1, "subTypeId": sub}, "competitorId": team_id, "gameTime": float(minute),
+            "addedTime": added}
+
+
+def _game_raw(events, shots, hs, as_):
+    return {"general": {"game": {"homeCompetitor": {"id": 1, "score": hs}, "awayCompetitor": {"id": 2, "score": as_},
+                                 "events": events, "chartEvents": {"events": shots}}}}
+
+
+def _shot(team, minute, xg, outcome=1, status=6):
+    return {"competitorNum": team, "time": f"{minute}'", "xg": xg, "subType": 4, "status": status,
+            "outcome": {"id": outcome}}
+
+
+def test_state_stats_minutes_goals_and_shots_by_score():
+    # Local marca al 30' (remate a puerta que es gol), visitante empata al 60'. Remates antes y después.
+    raw = _game_raw([_goal(1, 30), _goal(2, 60)],
+                    [_shot(1, 10, "0.1"), _shot(1, 30, "0.4", outcome=0), _shot(2, 40, "0.2", outcome=2, status=6),
+                     _shot(2, 60, "0.3", outcome=0, status=8), _shot(1, 80, "0.5", outcome=2, status=8)], 1, 1)
+    st = SP.state_stats(raw, is_home=True)
+    assert st["empatando"]["minutes"] == 30 + 30 and st["ganando"]["minutes"] == 30 and st["perdiendo"]["minutes"] == 0
+    assert st["empatando"]["goals_for"] == 1 and st["ganando"]["goals_against"] == 1   # estado antes de cada gol
+    assert st["empatando"]["shots_for"] == 3 and st["empatando"]["sot_for"] == 2
+    assert st["empatando"]["xg_for"] == pytest.approx(1.0)
+    assert st["ganando"]["shots_against"] == 2 and st["ganando"]["sot_against"] == 2
+    away = SP.state_stats(raw, is_home=False)
+    assert away["perdiendo"]["minutes"] == 30 and away["perdiendo"]["goals_for"] == 1
+
+
+def test_state_stats_null_when_goals_do_not_match_score():
+    raw = _game_raw([_goal(1, 30)], [_shot(1, 30, "0.4", outcome=0)], 2, 0)
+    assert SP.state_stats(raw, is_home=True) is None
+    assert SP.state_stats(_game_raw([], [], 0, 0), is_home=True) is None   # sin mapa de tiros
+
+
+def test_state_table_rates_per_90_with_minutes_and_n():
+    one = SP.state_stats(_game_raw([_goal(1, 30), _goal(2, 60)],
+                                   [_shot(1, 10, "0.1"), _shot(1, 30, "0.4", outcome=0)], 1, 1), is_home=True)
+    rows = SP.state_rows([one, one, None])
+    emp = next(r for r in rows if r["Estado"] == "Empatando")
+    assert emp["Minutos (n)"] == "120 (n=2)"
+    assert emp["Goles a favor /90"] == "1.50" and emp["Remates a favor /90"] == "3.00"
+    per = next(r for r in rows if r["Estado"] == "Perdiendo")
+    assert per["Minutos (n)"] == "0 (n=2)" and per["Goles a favor /90"] == "sin dato"
+
+
+def test_state_minutes_with_added_time_goal():
+    raw = _game_raw([_goal(1, 45, added=2)], [_shot(1, "45+2", "0.4", outcome=0)], 1, 0)
+    st = SP.state_stats(raw, is_home=True)
+    assert st["empatando"]["minutes"] == 45 and st["ganando"]["minutes"] == 45

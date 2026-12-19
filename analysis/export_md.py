@@ -89,7 +89,9 @@ def shot_profiles(result) -> Dict[str, dict]:
     if cached is not None:
         return cached
     out = {"home": SP.profile_cells(SP.add_shot_stats(_official(result.home.sample)), venue_is_home=True),
-           "away": SP.profile_cells(SP.add_shot_stats(_official(result.away.sample)), venue_is_home=False)}
+           "away": SP.profile_cells(SP.add_shot_stats(_official(result.away.sample)), venue_is_home=False),
+           "state": {"home": SP.state_rows_for(_official(result.home.sample)),
+                     "away": SP.state_rows_for(_official(result.away.sample))}}
     try:
         result._shot_profiles = out
     except Exception:  # noqa: BLE001 - resultado inmutable: se recalcula
@@ -116,6 +118,9 @@ def _compare_section(result) -> str:
     prof = shot_profiles(result)
     shot_rows = [[m] + [prof["home"][m][w] for w in SP.WINDOWS] + [prof["away"][m][w] for w in SP.WINDOWS]
                  for m in prof["home"]]
+    state_head = ["Equipo"] + list(prof["state"]["home"][0].keys())
+    state_rows = [[team] + list(r.values()) for team, key in ((home, "home"), (away, "away"))
+                  for r in prof["state"][key]]
     shots = D._md_table(["Métrica (media por partido)"] + [f"{home} {w}" for w in SP.WINDOWS]
                         + [f"{away} {w}" for w in SP.WINDOWS], shot_rows)
     return "\n\n".join([
@@ -124,6 +129,10 @@ def _compare_section(result) -> str:
         "Del mapa de tiros de 365Scores: sin penaltis (subtipo 9) ni goles en propia puerta; xG por remate = suma de xG / "
         "remates; % en el área y ocasiones claras de las estadísticas del partido. «en su sede» = dentro de los últimos "
         "10. n = partidos con el dato.", shots,
+        "**Según el marcador (últimos 10, informativo: no entra al modelo)**",
+        "Por 90 minutos en cada estado; estado de cada remate o gol = marcador justo antes. xG con penaltis. Partidos "
+        "cuyos goles no reproducen el marcador final quedan fuera. Córners: no, la API no da el minuto de cada córner.",
+        D._md_table(state_head, state_rows),
         "**Goles esperados por el modelo**", D._S(D._lambdas_section, result).rstrip(),
         "**Rendimiento frente al xG**", D._S(D._xg_section, result).rstrip()]) + "\n"
 

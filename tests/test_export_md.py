@@ -49,4 +49,17 @@ def test_compare_has_informative_shot_profile(fixture_json, fresh_dbs):
         assert f"| {row} |" in comp
     assert "últimos 5" in comp
     prof = out["json"]["shot_profile"]
-    assert set(prof) == {"home", "away"} and "xG sin penaltis a favor" in prof["home"]
+    assert {"home", "away"} <= set(prof) and "xG sin penaltis a favor" in prof["home"]
+
+
+def test_compare_has_game_state_table(fixture_json, fresh_dbs):
+    """B2 paso 2: goles, xG, remates y tiros a puerta ganando, empatando y perdiendo; córners no (sin minuto)."""
+    from analysis.export_md import build_export
+
+    out = build_export(_result_odds(fixture_json, fresh_dbs))
+    comp = out["md"][out["md"].index("## 7. Comparación de equipos"):out["md"].index("## 8. Últimos 10 partidos")]
+    assert "Según el marcador (últimos 10, informativo: no entra al modelo)" in comp
+    assert "| Ganando |" in comp and "| Perdiendo |" in comp and "Goles a favor /90" in comp
+    assert "córner" in comp.split("Según el marcador")[1].lower()
+    st = out["json"]["shot_profile"]["state"]
+    assert set(st) == {"home", "away"} and [r["Estado"] for r in st["home"]] == ["Ganando", "Empatando", "Perdiendo"]
