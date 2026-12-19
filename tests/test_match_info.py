@@ -16,3 +16,28 @@ def test_parse_scheduled_match(fixture_json):
 def test_parse_match_without_lineups(fixture_json):
     info = mi.parse_match_info(fixture_json("game_4788258_general_friendly.json"))
     assert info["has_lineups"] is False and info["referee"] is None and info["home"]["missing"] == []
+
+
+def _game(is_probable, members, squad):
+    comp = {"id": 1, "name": "Local", "lineups": {"isProbable": is_probable, "members": members}}
+    return {"game": {"id": 9, "members": [{"id": i, "name": f"J{i}"} for i in squad], "homeCompetitor": comp,
+                     "awayCompetitor": {"id": 2, "name": "Visita"}}}
+
+
+def test_suspension_reason_and_doubtful_ids():
+    members = [{"id": 1, "statusText": "Starting"}, {"id": 2, "statusText": "Substitute"},
+               {"id": 3, "statusText": "Missing", "injury": None, "suspension": {"id": 1, "name": "Tarjeta Roja"}},
+               {"id": 4, "statusText": "Doubtful", "injury": {"reason": "Rodilla"}}]
+    info = mi.parse_match_info(_game(False, members, [1, 2, 3, 4, 5]))
+    assert info["home"]["missing"][0]["reason"] == "Sanción: Tarjeta Roja"
+    assert mi.doubtful_player_ids(info) == {4} and 3 in mi.unavailable_player_ids(info)
+    assert mi.lineup_status(info, 1) == "oficial" and mi.lineup_status(info, 2) is None
+
+
+def test_not_called_up_only_with_official_lineup():
+    members = [{"id": 1, "statusText": "Starting"}, {"id": 2, "statusText": "Substitute"}]
+    official = mi.parse_match_info(_game(False, members, [1, 2]))
+    assert mi.not_called_up_ids(official, {1: {1, 2, 7}}) == {7}          # 7 jugó antes y no está en la lista
+    probable = mi.parse_match_info(_game(True, members, [1, 2]))
+    assert mi.lineup_status(probable, 1) == "probable"
+    assert mi.not_called_up_ids(probable, {1: {1, 2, 7}}) == set()          # alineación probable: no se deduce

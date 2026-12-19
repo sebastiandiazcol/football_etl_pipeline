@@ -16,6 +16,7 @@ BASE_PARAMS = {"appTypeId": 5, "langId": 14, "timezoneName": "America/Bogota"}
 STATUS_STARTING = "starting"
 STATUS_MISSING = "missing"
 STATUS_DOUBTFUL = "doubtful"
+STATUS_SUBSTITUTE = "substitute"
 
 
 def fetch_game_detail(game_id: int, timeout: float = 12.0) -> Optional[dict]:
@@ -34,10 +35,12 @@ def _names(game: dict) -> Dict[int, str]:
 def _player_entry(member: dict, names: Dict[int, str]) -> dict:
     pid = member.get("id")
     injury = member.get("injury") or {}
+    suspension = member.get("suspension") or {}
+    reason = injury.get("reason") or (f"Sanción: {suspension['name']}" if suspension.get("name") else None)
     return {
         "name": names.get(pid) or member.get("name") or "Desconocido",
         "position": (member.get("position") or {}).get("name"),
-        "reason": injury.get("reason"),
+        "reason": reason,
         "expected_return": injury.get("expectedReturn"),
         "_id": pid,
     }
@@ -54,13 +57,15 @@ def _side(competitor: dict, names: Dict[int, str]) -> dict:
         "starting": [],
         "missing": [],
         "doubtful": [],
-        "_ids": {"starting": [], "missing": [], "doubtful": []},
+        "_ids": {"starting": [], "substitute": [], "missing": [], "doubtful": []},
     }
     for m in members:
         status = str(m.get("statusText") or "").strip().lower()
         if status == STATUS_STARTING:
             out["starting"].append(names.get(m.get("id")) or "Desconocido")
             out["_ids"]["starting"].append(m.get("id"))
+        elif status == STATUS_SUBSTITUTE:
+            out["_ids"]["substitute"].append(m.get("id"))
         elif status == STATUS_MISSING:
             entry = _player_entry(m, names)
             out["_ids"]["missing"].append(entry.pop("_id"))
@@ -154,6 +159,35 @@ def unavailable_player_ids(info: dict) -> Set[int]:
             if pid is not None:
                 ids.add(int(pid))
     return ids
+
+
+def doubtful_player_ids(info: dict) -> Set[int]:
+    return {int(pid) for side in ("home", "away") for pid in (info.get(side) or {}).get("_ids", {}).get("doubtful", [])
+            if pid is not None}
+
+
+def lineup_status(info: Optional[dict], team_id: int) -> Optional[str]:
+    """"oficial" (la API la da confirmada), "probable" o None (sin alineación) para el equipo `team_id`."""
+    for side in ("home", "away"):
+        block = (info or {}).get(side) or {}
+        if block.get("team_id") is not None and int(block["team_id"]) == int(team_id) and block.get("_ids", {}).get("starting"):
+            return "probable" if block.get("is_probable") else "oficial"
+    return None
+
+
+def not_called_up_ids(info: Optional[dict], known_by_team: Dict[int, Set[int]]) -> Set[int]:
+    """No convocados: solo con alineación OFICIAL, jugadores del equipo que aparecen en su historial pero no figuran en
+    la lista del partido (titulares, suplentes, bajas ni dudas). La API no los marca: se deducen."""
+    out: Set[int] = set()
+    for side in ("home", "away"):
+        block = (info or {}).get(side) or {}
+        tid = block.get("team_id")
+        if tid is None or lineup_status(info, int(tid)) != "oficial":
+            continue
+        ids = block.get("_ids", {})
+        listed = {int(x) for k in ("starting", "substitute", "missing", "doubtful") for x in ids.get(k, []) if x is not None}
+        out |= {int(x) for x in known_by_team.get(int(tid), set())} - listed
+    return out
 
 
 def probable_starter_ids(info: dict) -> Set[int]:

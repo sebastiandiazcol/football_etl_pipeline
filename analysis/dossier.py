@@ -538,9 +538,13 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
         show = p.head(limit)
     rows = []
     for r in show.itertuples(index=False):
-        basis = getattr(r, "minutes_basis", "historial")
-        estado = "No disponible (baja)" if not r.available else ("Probable titular" if r.probable_starter else (
-            "Suplente probable" if basis == "suplente probable" else ("Ausente reciente" if r.recent_absent else "Disponible")))
+        basis = getattr(r, "minutes_basis", "estimado: historial")
+        estado = "No disponible (baja, sanción o no convocado)" if not r.available else (
+            "Titular" if r.probable_starter else ("Suplente" if "suplente" in basis else
+                                                  ("Ausente reciente" if r.recent_absent else "Disponible")))
+        if r.available and getattr(r, "doubtful", False):
+            estado += " · en duda"
+        estado += f" · minutos: {basis}"
         rows.append([
             r.player_name, r.team_name, r.position, _int(r.apps), _int(r.starts), _int(r.minutes), _num(r.expected_minutes, 0),
             _num(r.total_shots_p90), _num(r.shots_on_target_p90), _num(r.goals_p90), _num(r.xg_p90), _num(r.key_passes_p90),
@@ -548,8 +552,9 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
             _pct(r.p_sot_1), _pct(r.p_sot_2), _goal_text(r), _pct(r.p_foul_1), _pct(r.p_card), _factor_text(r), estado,
         ])
     return ("Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
-            "(mínimo 2 apariciones). Minutos esperados: con alineación probable, el titular usa sus minutos como titular y el que no figura "
-            "sus minutos como suplente. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "
+            "(mínimo 2 apariciones). Minutos esperados: con alineación oficial o probable, el titular usa sus minutos como titular y el "
+            "que no figura sus minutos como suplente; si no es la oficial, los minutos dicen «estimado». Bajas, sancionados y no "
+            "convocados (deducidos solo con alineación oficial) quedan en 0 minutos y sin probabilidades. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "
             "(nadie queda en 0%); entre paréntesis, el intervalo 90% según los minutos jugados. Ajuste rival = factor aplicado a goles / tiros a "
             "puerta / faltas / tarjetas por el rival y la sede de hoy (1.00 = sin cambio). P(tarjeta) = amarilla o roja.\n\n" + _md_table(
         ["Jugador", "Equipo", "Pos.", "PJ", "Titular", "Min", "Min esperados", "Remates/90", "Tiros a puerta/90", "Goles/90", "xG/90",

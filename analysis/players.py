@@ -28,7 +28,7 @@ OUTPUT_COLUMNS = [
     "rating_mean", *PROB_COLUMNS,
     "goal_rate_p90", "carded_p90", "minutes_basis", "rival_factor_goals", "rival_factor_sot", "rival_factor_fouls",
     "rival_factor_cards", *[f"{c}_{b}" for c in PROB_COLUMNS for b in ("lo", "hi")],
-    "sot_rate_p90", "foul_rate_p90", "card_rate_p90",
+    "sot_rate_p90", "foul_rate_p90", "card_rate_p90", "doubtful",
 ]
 
 # Tasa de gol: mezcla de goles y xG, encogida hacia un gol/90 típico de la posición (suelo: nadie queda en 0%).
@@ -115,6 +115,8 @@ def player_rates(
     unavailable_ids: Optional[Set[int]] = None,
     probable_ids: Optional[Set[int]] = None,
     team_factors: Optional[Dict[int, Dict[str, float]]] = None,
+    doubtful_ids: Optional[Set[int]] = None,
+    lineup_by_team: Optional[Dict[int, Optional[str]]] = None,
 ) -> pd.DataFrame:
     """Una fila por jugador con tasas por 90, minutos esperados, disponibilidad y props.
 
@@ -128,6 +130,8 @@ def player_rates(
         return pd.DataFrame(columns=OUTPUT_COLUMNS)
     unavailable_ids = set(unavailable_ids or ())
     probable_ids = set(probable_ids or ())
+    doubtful_ids = set(doubtful_ids or ())
+    lineup_by_team = {int(k): v for k, v in (lineup_by_team or {}).items()}
 
     d = df.copy()
     d["match_date"] = pd.to_datetime(d["match_date"], errors="coerce")
@@ -200,21 +204,25 @@ def player_rates(
             return float(np.sum(pw * part["minutes_played"].to_numpy(dtype=float)) / pw.sum()) if pw.sum() > 0 else float("nan")
 
         history = _mean_minutes(g)
-        row["expected_minutes"], row["minutes_basis"] = (history if np.isfinite(history) else 0.0), "historial"
+        row["expected_minutes"], row["minutes_basis"] = (history if np.isfinite(history) else 0.0), "estimado: historial"
+        official = lineup_by_team.get(int(tid)) == "oficial"
         if int(tid) in teams_with_lineup:
             started = g["is_starter"].fillna(0) > 0
             if int(pid) in probable_ids:
                 as_starter = _mean_minutes(g[started & (g["minutes_played"] > 0)])
                 row["expected_minutes"] = max(as_starter, STARTER_MIN_MINUTES) if np.isfinite(as_starter) else STARTER_DEFAULT_MINUTES
-                row["minutes_basis"] = "titular probable"
+                row["minutes_basis"] = "titular (alineación oficial)" if official else "estimado: titular probable"
             else:
                 as_sub = _mean_minutes(g[~started])
                 row["expected_minutes"] = min(as_sub, SUB_MAX_MINUTES) if np.isfinite(as_sub) else SUB_DEFAULT_MINUTES
-                row["minutes_basis"] = "suplente probable"
+                row["minutes_basis"] = "suplente (alineación oficial)" if official else "estimado: suplente probable"
         team_recent = recent_ids.get(tid, set())
         played_recent = g[(g["match_id"].isin(team_recent)) & (g["minutes_played"] > 0)]
         row["recent_absent"] = bool(len(team_recent) > 0 and played_recent.empty)
         row["available"] = int(pid) not in unavailable_ids
+        row["doubtful"] = int(pid) in doubtful_ids
+        if not row["available"]:                       # baja, sanción o no convocado: no juega hoy
+            row["expected_minutes"], row["minutes_basis"] = 0.0, "no disponible"
         row["probable_starter"] = int(pid) in probable_ids
         rating = g["rating"].dropna()
         row["rating_mean"] = float(rating.mean()) if not rating.empty else float("nan")
@@ -243,6 +251,7 @@ def player_rates(
     out["available"] = out["available"].astype(bool)
     out["probable_starter"] = out["probable_starter"].astype(bool)
     out["recent_absent"] = out["recent_absent"].astype(bool)
+    out["doubtful"] = out["doubtful"].astype(bool)
     out = out.sort_values(["available", "shots_on_target_p90"], ascending=[False, False], na_position="last")
     return out.reset_index(drop=True)
 

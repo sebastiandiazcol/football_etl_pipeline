@@ -298,6 +298,8 @@ def run_analysis(
     step(7, "Jugadores, tiros y bajas")
     unavailable = mi.unavailable_player_ids(match_info) if match_info else set()
     probable = mi.probable_starter_ids(match_info) if match_info else set()
+    doubtful = mi.doubtful_player_ids(match_info) if match_info else set()
+    lineup_by_team = {tid: mi.lineup_status(match_info, tid) for tid in (home_id, away_id)} if match_info else {}
     referee_history = loaders.load_referee_history(match_info["referee"]) if match_info and match_info.get("referee") else None
 
     players_raw = loaders.load_players([home_id, away_id])
@@ -305,7 +307,11 @@ def run_analysis(
         players_raw = players_raw[players_raw["match_id"].isin(match_ids)]
     team_factors = _guard("ajuste de jugadores por rival", lambda: _player_team_factors(
         aux, ((home_id, home_sample, "home"), (away_id, away_sample, "away"))), lambda: {})
-    players = plr.player_rates(players_raw, settings.half_life, unavailable, probable, team_factors=team_factors)
+    if match_info and not players_raw.empty:            # no convocados: solo con alineación oficial (se deducen)
+        known = {int(t): set(g["player_id"].astype(int)) for t, g in players_raw.groupby("team_id")}
+        unavailable = unavailable | mi.not_called_up_ids(match_info, known)
+    players = plr.player_rates(players_raw, settings.half_life, unavailable, probable, team_factors=team_factors,
+                               doubtful_ids=doubtful, lineup_by_team=lineup_by_team)
     prop_rows = plr.player_market_rows(players)
     if not prop_rows.empty:
         markets = pd.concat([markets, prop_rows], ignore_index=True, sort=False)

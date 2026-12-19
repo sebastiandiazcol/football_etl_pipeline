@@ -125,16 +125,16 @@ def test_expected_minutes_follow_probable_lineup():
     other = _rows(3, "Otro Equipo", 2, 10, 50, 1)
     df = pd.DataFrame(sub_rows + starter_rows + other)
     plain = pl.player_rates(df).set_index("player_name")
-    assert abs(plain.loc["Suplente Habitual", "expected_minutes"] - 12) < 1e-9 and plain.loc["Otro Equipo", "minutes_basis"] == "historial"
+    assert abs(plain.loc["Suplente Habitual", "expected_minutes"] - 12) < 1e-9 and plain.loc["Otro Equipo", "minutes_basis"] == "estimado: historial"
     # el suplente habitual sale de titular: ya no 12 minutos sino minutos de titular
     out = pl.player_rates(df, probable_ids={1}).set_index("player_name")
     assert out.loc["Suplente Habitual", "expected_minutes"] == pl.STARTER_DEFAULT_MINUTES
-    assert out.loc["Suplente Habitual", "minutes_basis"] == "titular probable"
+    assert out.loc["Suplente Habitual", "minutes_basis"] == "estimado: titular probable"
     # el titular fijo que no figura en la alineación probable pasa a minutos de suplente
-    assert out.loc["Titular Fijo", "minutes_basis"] == "suplente probable"
+    assert out.loc["Titular Fijo", "minutes_basis"] == "estimado: suplente probable"
     assert out.loc["Titular Fijo", "expected_minutes"] == pl.SUB_DEFAULT_MINUTES
     # el otro equipo no tiene alineación: sigue con su historial
-    assert out.loc["Otro Equipo", "minutes_basis"] == "historial" and abs(out.loc["Otro Equipo", "expected_minutes"] - 50) < 1e-9
+    assert out.loc["Otro Equipo", "minutes_basis"] == "estimado: historial" and abs(out.loc["Otro Equipo", "expected_minutes"] - 50) < 1e-9
 
 
 def test_rival_factor_scales_rates_and_is_clipped():
@@ -214,3 +214,17 @@ def test_zero_count_props_shrunk_toward_position():
     # con mucha muestra casi no cambia
     assert out.loc["Nueve", "sot_rate_p90"] == pytest.approx((2 * 900 + pos_sot * pl.COUNT_PRIOR_MINUTES) /
                                                              (900 + pl.COUNT_PRIOR_MINUTES))
+
+
+def test_unavailable_get_zero_minutes_and_no_props_official_lineup_marked():
+    """B1.4/B1.5: baja o no convocado = 0 minutos y sin props; con alineación oficial los minutos dicen «oficial»."""
+    df = pd.DataFrame(_rows(1, "Sancionado", 1, 10, 90, 1, shots_on_target=2)
+                      + _rows(2, "Titular", 1, 10, 90, 1, shots_on_target=1)
+                      + _rows(3, "Duda", 1, 10, 80, 1))
+    out = pl.player_rates(df, unavailable_ids={1}, probable_ids={2, 3}, doubtful_ids={3},
+                          lineup_by_team={1: "oficial"}).set_index("player_name")
+    r = out.loc["Sancionado"]
+    assert r["expected_minutes"] == 0 and r["minutes_basis"] == "no disponible" and np.isnan(r["p_sot_1"])
+    assert out.loc["Titular", "minutes_basis"] == "titular (alineación oficial)"
+    assert bool(out.loc["Duda", "doubtful"]) and not bool(out.loc["Titular", "doubtful"])
+    assert pl.player_market_rows(pl.player_rates(df, unavailable_ids={1})).market_key.str.contains("sancionado").sum() == 0
