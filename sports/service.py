@@ -3,6 +3,7 @@
 descarga del historial de los dos equipos. Sin Streamlit."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
@@ -13,6 +14,8 @@ from sports.config import SportConfig
 from sports.http import BASE, BASE_PARAMS
 
 STATUS_ES = {"Missing": "Baja", "Doubtful": "Duda"}
+
+log = logging.getLogger(__name__)
 
 
 def day_fixtures(cfg: SportConfig, date_str: str, client) -> List[dict]:
@@ -217,29 +220,43 @@ def odds_table(markets: pd.DataFrame, home: str, away: str) -> pd.DataFrame:
 
 # ----------------------------------------------------------------------------- dossier
 
-def export_dossier(cfg: SportConfig, view: dict) -> dict:
-    """Consulta y guarda las cuotas (con su hora), arma el dossier y guarda las predicciones (prueba B).
-    {"status": "ok"|"sin_datos", "dossier", "odds", "saved_odds", "saved_predictions", "progress"}."""
+def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, check_data: bool = True) -> dict:
+    """Primero baja los partidos que falten de los dos equipos y de sus últimos rivales (`sports.freshness`); luego
+    consulta y guarda las cuotas (con su hora), arma el dossier y guarda las predicciones (prueba B). Con datos
+    desactualizados ninguna fila pasa y las predicciones se guardan marcadas como excluidas de la prueba.
+    {"status": "ok"|"sin_datos", "dossier", "odds", "saved_odds", "saved_predictions", "progress", "freshness"}."""
     from sports import odds as sodds
     from sports import remote
     from sports.dossier import build_dossier
     from sports.odds_store import price_label, save_snapshot
     from sports.prediction_log import log_predictions, progress
 
+    home, away = view["home"], view["away"]
+    fresh = None
+    if check_data:
+        from sports.freshness import check_and_update
+        from sports.http import ApiClient
+
+        try:
+            fresh = check_and_update(cfg, int(home["id"]), int(away["id"]),
+                                     client or ApiClient(cfg.ui_pause_s, cfg.max_requests), progress=progress_cb)
+        except Exception as exc:  # noqa: BLE001 - sin poder comprobar: se avisa como desactualizado
+            log.exception("No se pudo comprobar si faltan partidos")
+            fresh = {"stale": True, "missing": [], "last_date": None, "downloaded": 0, "error": str(exc)}
     tg = remote.read_all_team_games(cfg)
     if tg is None or tg.empty:
-        return {"status": "sin_datos"}
-    home, away = view["home"], view["away"]
+        return {"status": "sin_datos", "freshness": fresh}
     o = sodds.get_sport_odds(cfg, home["name"], away["name"], view["start_utc"])
     saved = save_snapshot(cfg, int(view["game_id"]), view["start_utc"], o) if o.status == "ok" else 0
     from analysis.odds_raw import save_raw_safe
 
     save_raw_safe(cfg.key, int(view["game_id"]), o, view["start_utc"])
     pg = remote.read_player_games(cfg, [int(home["id"]), int(away["id"])])
-    d = build_dossier(cfg, view, tg, pg, o, names=remote.team_names(cfg))
+    d = build_dossier(cfg, view, tg, pg, o, names=remote.team_names(cfg), freshness=fresh)
     label = price_label(o.fetched_at if o.status == "ok" else None, view["start_utc"],
                         float(cfg.odds.get("closing_window_minutes", 15)))
     n_pred = log_predictions(cfg, int(view["game_id"]), view["start_utc"], d["json"]["markets"], label,
-                             o.fetched_at if o.status == "ok" else None)
+                             o.fetched_at if o.status == "ok" else None,
+                             excluded="datos desactualizados" if fresh and fresh.get("stale") else None)
     return {"status": "ok", "dossier": d, "odds": o, "saved_odds": saved, "saved_predictions": n_pred,
-            "progress": progress(cfg)}
+            "progress": progress(cfg), "freshness": fresh}

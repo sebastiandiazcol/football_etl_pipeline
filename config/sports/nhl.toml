@@ -129,3 +129,12 @@ max_failing_shown = 20
 # Respuesta completa de las casas: por partido se conservan la primera consulta y la última antes del inicio;
 # el JSON completo se borra a los keep_days días (las cuotas ya extraídas se quedan)
 keep_days = 30
+
+[freshness]
+# Antes de exportar: calendario de los dos equipos (team_games últimos) y de los rivales de sus rivals_from_last
+# últimos partidos (rival_games de cada uno); se bajan solo los ya jugados que falten. Si falta alguno: DATOS
+# DESACTUALIZADOS y ninguna fila pasa. «Actualizar datos» revisa como mucho max_days días hacia atrás.
+team_games = 10
+rivals_from_last = 5
+rival_games = 5
+max_days = 10

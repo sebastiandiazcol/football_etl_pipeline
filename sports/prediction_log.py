@@ -17,7 +17,7 @@ from sports.remote import read_all_team_games, remote_engine, remote_table
 TABLE = "prediction_log"
 TARGET_GAMES = 200
 COLUMNS = ["created_at", "game_id", "start_utc", "family", "scope", "side", "line", "model", "fair", "mix",
-           "best_odds", "best_house", "n", "price_label", "odds_fetched_at", "model_version", "column"]
+           "best_odds", "best_house", "n", "price_label", "odds_fetched_at", "model_version", "column", "excluded"]
 
 
 def _target(cfg):
@@ -26,8 +26,9 @@ def _target(cfg):
 
 
 def log_predictions(cfg, game_id: int, start_utc, rows: Iterable[dict], price_label: str, odds_fetched_at,
-                    now: Optional[datetime] = None, version: Optional[str] = None) -> int:
-    """Guarda las filas con probabilidad del modelo (las «sin modelo» no). Devuelve cuántas guardó."""
+                    now: Optional[datetime] = None, version: Optional[str] = None, excluded: Optional[str] = None) -> int:
+    """Guarda las filas con probabilidad del modelo (las «sin modelo» no). Devuelve cuántas guardó. `excluded` (motivo)
+    = se guarda pero no cuenta para la prueba de 200 partidos (p. ej. «datos desactualizados»)."""
     keep = [r for r in rows if r.get("model") is not None]
     if not keep:
         return 0
@@ -38,6 +39,7 @@ def log_predictions(cfg, game_id: int, start_utc, rows: Iterable[dict], price_la
     df["price_label"] = price_label
     df["odds_fetched_at"] = _iso(odds_fetched_at)
     df["model_version"] = version or str(cfg.raw["dossier"]["model_version"])
+    df["excluded"] = excluded
     for c in COLUMNS:
         if c not in df.columns:
             df[c] = None
@@ -53,9 +55,20 @@ def _ensure_columns(eng, table: str) -> None:
         return
     have = {c["name"] for c in inspect(eng).get_columns(table)}
     with eng.begin() as conn:
-        for c in ("model_version", "column"):
+        for c in ("model_version", "column", "excluded"):
             if c not in have:
                 conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "{c}" TEXT'))
+
+
+def exclude_game(cfg, game_id: int, reason: str) -> int:
+    """Marca todas las predicciones guardadas de un partido como excluidas de la prueba (no se borran)."""
+    eng, table = _target(cfg)
+    if not inspect(eng).has_table(table):
+        return 0
+    _ensure_columns(eng, table)
+    with eng.begin() as conn:
+        return conn.execute(text(f'UPDATE "{table}" SET excluded = :r WHERE game_id = :g'),
+                            {"r": str(reason), "g": int(game_id)}).rowcount
 
 
 def scored_log(log: pd.DataFrame) -> pd.DataFrame:
@@ -63,6 +76,10 @@ def scored_log(log: pd.DataFrame) -> pd.DataFrame:
     if log.empty:
         return log
     t = log.copy()
+    if "excluded" in t:                        # exportaciones de prueba o con datos desactualizados: no cuentan
+        t = t[t["excluded"].isna()]
+        if t.empty:
+            return t
     t["model_version"] = t["model_version"].fillna("sin versión") if "model_version" in t else "sin versión"
     created, start = pd.to_datetime(t["created_at"], utc=True), pd.to_datetime(t["start_utc"], utc=True)
     t = t[created < start]

@@ -481,7 +481,7 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
 # ----------------------------------------------------------------------------- armado
 
 def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now: Optional[datetime] = None,
-                  names: Optional[pd.Series] = None) -> dict:
+                  names: Optional[pd.Series] = None, freshness: Optional[dict] = None) -> dict:
     """{"md": resumen, "json": detalle, "filenames": {"md", "json"}}."""
     d = cfg.raw["dossier"]
     now = now or datetime.now(timezone.utc)
@@ -500,6 +500,10 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     props = player_props(cfg, odds, plist, pg, tg)
     mkts = market_rows(cfg, proj, odds, home, away)
     sels = selections(cfg, tg, proj, mkts, props, h, a)
+    if freshness and freshness.get("stale"):           # datos desactualizados: ninguna fila pasa
+        from sports.freshness import block_selections
+
+        sels = block_selections(sels)
     from sports.odds_store import price_label
 
     window = float(cfg.odds.get("closing_window_minutes", 15))
@@ -511,14 +515,14 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     last_data = games["start_utc"].max() if len(games) else None
     last = {"home": last_games(cfg, tg, h, names, outs), "away": last_games(cfg, tg, a, names, outs)}
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
-                   include_all=True, sels=sels, last=last)
+                   include_all=True, sels=sels, last=last, freshness=freshness)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
-                       include_all=False, sels=sels, last=last)
+                       include_all=False, sels=sels, last=last, freshness=freshness)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
-                 "model_version": str(d["model_version"]),
+                 "model_version": str(d["model_version"]), "data_freshness": freshness,
                  "method": {"half_life_games": hl, "k": k, "features": list(feats),
                             "player_k_minutes": d["player_k_minutes"],
                             "k_status": "elegidos con la primera mitad de la temporada", "distribution": proj.dist}},
@@ -633,7 +637,7 @@ def _game_cell(v, nd: int) -> str:
 
 
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
-              include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None) -> str:
+              include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None) -> str:
     d = cfg.raw["dossier"]
     home, away = view["home"]["name"], view["away"]["name"]
     start = (view.get("start_local") or "")[:16].replace("T", " ")
@@ -655,7 +659,9 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           + ("" if "b2b" in proj.features else " (informativo: este modelo no lo usa)") + ".",
           "- Viajes y husos horarios: " + SIN + " (tabla de sedes pendiente).", ""]
     # 3. alertas
-    L += ["## 3. Alertas", "",
+    from sports.freshness import banner
+
+    L += ["## 3. Alertas", ""] + ([f"- {banner(freshness)}"] if freshness and freshness.get("stale") else []) + [
           "- EN PRUEBA: el método no se ha medido contra la casa (se necesitan 200 partidos con cuota y resultado, "
           "por versión del modelo).",
           "- Nunca se apuesta automáticamente. Las cuotas guardadas no son «cuota de cierre» salvo que se indique."]

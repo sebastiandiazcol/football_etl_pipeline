@@ -145,12 +145,33 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
     components.section("Dossier para la IA", help="Resumen en Markdown (máximo 60 KB) y detalle en datos_completos.json. "
                        "Cada exportación consulta y guarda la cuota con su hora y registra la predicción (prueba B).")
     key = f"sp_dossier_{cfg.key}_{view['game_id']}"
-    if st.button("Exportar dossier", key="sp_export", type="primary"):
-        with st.spinner("Armando el dossier..."):
-            st.session_state[key] = service.export_dossier(cfg, view)
+    c_exp, c_upd = st.columns(2)
+    if c_upd.button("Actualizar datos", key="sp_update", width="stretch", icon=":material/sync:",
+                    help="Baja los partidos de la liga terminados desde el último guardado (solo los que faltan)."):
+        from sports.freshness import update_recent
+
+        with st.spinner("Buscando partidos terminados que falten..."):
+            try:
+                up = update_recent(cfg, _client(cfg))
+            except StopRun as exc:
+                st.warning(f"Actualización detenida: {exc}. Lo ya bajado quedó guardado.")
+            else:
+                st.success(f"Revisados {up['days']} días: faltaban {up['missing']} partidos, bajados {up['downloaded']}"
+                           + (f", {up['failed']} sin datos completos" if up["failed"] else "") + ".")
+                _cached_projection.clear()
+    if c_exp.button("Exportar dossier", key="sp_export", type="primary", width="stretch"):
+        with st.spinner("Comprobando que no falten partidos y armando el dossier..."):
+            st.session_state[key] = service.export_dossier(cfg, view, _client(cfg))
     res = st.session_state.get(key)
     if not res:
         return
+    fresh = res.get("freshness") or {}
+    if fresh.get("stale"):
+        from sports.freshness import banner
+
+        st.error(banner(fresh).replace("**", ""), icon=":material/warning:")
+    elif fresh.get("downloaded"):
+        st.caption(f"Antes de exportar se bajaron {fresh['downloaded']} partidos que faltaban.")
     if res["status"] != "ok":
         st.info("No hay partidos de la temporada en la base. Usa «Descargar datos de ambos equipos».")
         return

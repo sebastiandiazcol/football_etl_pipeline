@@ -168,6 +168,52 @@ def test_match_view_queries_and_saves_odds(fresh_dbs, sport_dbs, monkeypatch, sp
     assert len(read_snapshots(cfg, 4812554)) == len(by_house)
 
 
+def _export_setup(monkeypatch, sport_json, fresh):
+    from datetime import datetime, timezone
+
+    import pandas as pd
+
+    from sports import freshness
+    from sports import odds as sodds
+    from sports import remote
+    from sports.config import load_sport
+    from tests.test_sports_dossier import _players
+    from tests.test_sports_model_nba import synthetic
+
+    cfg = load_sport("nba")
+    tg = synthetic(days=50).assign(season_num=87)
+    ids = {10: 1311, 1: 1326}
+    for col in ("team_id", "opp_id"):
+        tg[col] = tg[col].map(lambda t: ids.get(t, t))
+    pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
+    monkeypatch.setattr(remote, "read_all_team_games", lambda c: tg)
+    monkeypatch.setattr(remote, "read_player_games", lambda c, t: pg)
+    monkeypatch.setattr(freshness, "check_and_update", lambda *a, **k: fresh)
+    frames = [sodds.parse_event(cfg, sport_json(f"kambi_nba_event_{h}.json"), h) for h in ("rsico", "betplay")]
+    by_house = sodds.devig(pd.concat(frames, ignore_index=True))
+    fake = sodds.SportOdds("ok", 1, "x", datetime(2026, 12, 16, 20, 0, tzinfo=timezone.utc),
+                           sodds.main_lines(sodds.combine(by_house)), by_house)
+    monkeypatch.setattr(sodds, "get_sport_odds", lambda *a, **k: fake)
+    _patch(monkeypatch)
+    _scheduled_game(monkeypatch)
+    at = _app()
+    _open_nba_match(at)
+    at.run()
+    at.button(key="sp_export").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    return cfg, at
+
+
+def test_stale_data_export_says_desactualizados_and_nothing_counts(fresh_dbs, sport_dbs, monkeypatch, sport_json):
+    """19/12: si falta un partido ya jugado, aviso con la fecha del último y ninguna fila pasa."""
+    from sports.prediction_log import read_log, scored_log
+
+    stale = {"stale": True, "missing": [{"game_id": 5, "date": "18/12/2026"}], "last_date": "17/12/2026", "downloaded": 0}
+    cfg, at = _export_setup(monkeypatch, sport_json, stale)
+    assert any("DATOS DESACTUALIZADOS" in e.value and "17/12/2026" in e.value for e in at.error)
+    assert scored_log(read_log(cfg)).empty and len(read_log(cfg)) > 0
+
+
 def test_match_view_exports_dossier_saves_odds_and_predictions(fresh_dbs, sport_dbs, monkeypatch, sport_json):
     from datetime import datetime, timezone
 
@@ -194,6 +240,9 @@ def test_match_view_exports_dossier_saves_odds_and_predictions(fresh_dbs, sport_
     fake = sodds.SportOdds("ok", 1, "x", datetime(2026, 12, 16, 20, 0, tzinfo=timezone.utc),
                            sodds.main_lines(sodds.combine(by_house)), by_house)
     monkeypatch.setattr(sodds, "get_sport_odds", lambda *a, **k: fake)
+    from sports import freshness
+
+    monkeypatch.setattr(freshness, "check_and_update", lambda *a, **k: {"stale": False, "missing": [], "downloaded": 0})
     _patch(monkeypatch)
     _scheduled_game(monkeypatch)
     at = _app()
