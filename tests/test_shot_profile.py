@@ -110,3 +110,19 @@ def test_state_minutes_with_added_time_goal():
     raw = _game_raw([_goal(1, 45, added=2)], [_shot(1, "45+2", "0.4", outcome=0)], 1, 0)
     st = SP.state_stats(raw, is_home=True)
     assert st["empatando"]["minutes"] == 45 and st["ganando"]["minutes"] == 45
+
+
+def test_half_and_discipline_cells():
+    rows = []
+    for i in range(10):
+        rows.append(dict(match_date=f"2026-10-{i + 1:02d}", is_home=int(i < 5), goals_ht_for=i % 2, goals_2h_for=1,
+                         goals_ht_against=0, goals_2h_against=0, corners_ht_for=2, corners_2h_for=3,
+                         corners_ht_against=None, corners_2h_against=1, fouls_for=10, fouls_against=12,
+                         yellow_cards_for=2, yellow_cards_against=1, red_cards_for=0, red_cards_against=0))
+    cells = SP.profile_cells(pd.DataFrame(rows), venue_is_home=False, metrics=SP.HALF_METRICS)
+    assert cells["Goles 1T a favor"]["últimos 10"] == "0.50 (n=10)"
+    assert cells["Córners 2T a favor"]["en su sede"] == "3.0 (n=5)"
+    assert cells["Córners 1T en contra"]["últimos 5"] == "sin dato"
+    assert cells["Faltas cometidas"]["últimos 10"] == "10.0 (n=10)" and cells["Faltas recibidas"]["últimos 10"] == "12.0 (n=10)"
+    assert cells["Amarillas del equipo"]["últimos 5"] == "2.00 (n=5)"
+    assert "Remates 1T a favor" in cells and "Tiros a puerta 2T en contra" in cells

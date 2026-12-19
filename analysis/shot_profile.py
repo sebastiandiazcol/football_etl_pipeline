@@ -113,7 +113,16 @@ METRICS = [
 ]
 
 
-def profile_cells(sample: pd.DataFrame, venue_is_home: bool) -> Dict[str, Dict[str, str]]:
+HALF_METRICS = [(f"{label} {h}", (lambda col, hk, nd: lambda d, s: _mean(d, f"{col}_{hk}_{s}", nd))(col, hk, nd))
+                for label, col, nd in (("Goles", "goals", 2), ("Remates", "total_shots", 1),
+                                       ("Tiros a puerta", "shots_on_target", 1), ("Córners", "corners", 1))
+                for h, hk in (("1T", "ht"), ("2T", "2h"))]
+DISCIPLINE = [("Faltas cometidas", "fouls_for", 1), ("Faltas recibidas", "fouls_against", 1),
+              ("Amarillas del equipo", "yellow_cards_for", 2), ("Amarillas del rival", "yellow_cards_against", 2),
+              ("Rojas del equipo", "red_cards_for", 2), ("Rojas del rival", "red_cards_against", 2)]
+
+
+def profile_cells(sample: pd.DataFrame, venue_is_home: bool, metrics=None) -> Dict[str, Dict[str, str]]:
     """{métrica a favor / en contra: {ventana: texto con n}}. Ventanas: últimos 5, últimos 10 y, dentro de esos 10,
     los partidos en la sede de hoy. `sample` ordenada o no: se ordena por fecha."""
     df = sample.sort_values("match_date", na_position="first") if "match_date" in sample.columns else sample
@@ -122,9 +131,12 @@ def profile_cells(sample: pd.DataFrame, venue_is_home: bool) -> Dict[str, Dict[s
     windows = {"últimos 5": df.tail(5), "últimos 10": last10,
                "en su sede": last10[home == (1 if venue_is_home else 0)]}
     out: Dict[str, Dict[str, str]] = {}
-    for name, fn in METRICS:
+    for name, fn in (METRICS if metrics is None else metrics):
         for side, word in (("for", "a favor"), ("against", "en contra")):
             out[f"{name} {word}"] = {w: fn(d, side) for w, d in windows.items()}
+    if metrics is HALF_METRICS:                       # faltas y tarjetas: ya dicen de quién son
+        for name, col, nd in DISCIPLINE:
+            out[name] = {w: _mean(d, col, nd) for w, d in windows.items()}
     return out
 
 

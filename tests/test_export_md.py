@@ -77,3 +77,15 @@ def test_players_section_has_last_games_block(fixture_json, fresh_dbs):
     assert isinstance(pg, list)
     for p in pg:
         assert {"player", "team", "hits", "games"} <= set(p) and len(p["games"]) <= 10
+
+
+def test_compare_has_half_and_discipline_table(fixture_json, fresh_dbs):
+    """B2 paso 3: goles, remates, tiros a puerta y córners por mitad; faltas y tarjetas; últimos 5, 10 y sede."""
+    from analysis.export_md import build_export
+
+    out = build_export(_result_odds(fixture_json, fresh_dbs))
+    comp = out["md"][out["md"].index("## 7. Comparación de equipos"):out["md"].index("## 8. Últimos 10 partidos")]
+    assert "Por mitad, faltas y tarjetas (informativo: no entra al modelo)" in comp
+    for row in ("Goles 1T a favor", "Córners 2T en contra", "Faltas recibidas", "Amarillas del rival"):
+        assert f"| {row} |" in comp
+    assert "Goles 1T a favor" in out["json"]["shot_profile"]["halves"]["home"]

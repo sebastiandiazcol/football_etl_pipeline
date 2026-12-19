@@ -91,6 +91,8 @@ def shot_profiles(result) -> Dict[str, dict]:
         return cached
     out = {"home": SP.profile_cells(SP.add_shot_stats(_official(result.home.sample)), venue_is_home=True),
            "away": SP.profile_cells(SP.add_shot_stats(_official(result.away.sample)), venue_is_home=False),
+           "halves": {"home": SP.profile_cells(_official(result.home.sample), True, SP.HALF_METRICS),
+                      "away": SP.profile_cells(_official(result.away.sample), False, SP.HALF_METRICS)},
            "state": {"home": SP.state_rows_for(_official(result.home.sample)),
                      "away": SP.state_rows_for(_official(result.away.sample))}}
     try:
@@ -175,6 +177,8 @@ def _compare_section(result) -> str:
     prof = shot_profiles(result)
     shot_rows = [[m] + [prof["home"][m][w] for w in SP.WINDOWS] + [prof["away"][m][w] for w in SP.WINDOWS]
                  for m in prof["home"]]
+    half_rows = [[m] + [prof["halves"]["home"][m][w] for w in SP.WINDOWS]
+                 + [prof["halves"]["away"][m][w] for w in SP.WINDOWS] for m in prof["halves"]["home"]]
     state_head = ["Equipo"] + list(prof["state"]["home"][0].keys())
     state_rows = [[team] + list(r.values()) for team, key in ((home, "home"), (away, "away"))
                   for r in prof["state"][key]]
@@ -186,6 +190,9 @@ def _compare_section(result) -> str:
         "Del mapa de tiros de 365Scores: sin penaltis (subtipo 9) ni goles en propia puerta; xG por remate = suma de xG / "
         "remates; % en el área y ocasiones claras de las estadísticas del partido. «en su sede» = dentro de los últimos "
         "10. n = partidos con el dato.", shots,
+        "**Por mitad, faltas y tarjetas (informativo: no entra al modelo)**",
+        D._md_table(["Métrica (media por partido)"] + [f"{home} {w}" for w in SP.WINDOWS]
+                    + [f"{away} {w}" for w in SP.WINDOWS], half_rows),
         "**Según el marcador (últimos 10, informativo: no entra al modelo)**",
         "Por 90 minutos en cada estado; estado de cada remate o gol = marcador justo antes. xG con penaltis. Partidos "
         "cuyos goles no reproducen el marcador final quedan fuera. Córners: no, la API no da el minuto de cada córner.",
