@@ -90,3 +90,45 @@ def test_last_odds_before_kickoff(fresh_dbs):
         assert SL._last_odds(c, 7, "ft.ou.2.5.over", "Rushbet", "2026-12-18T19:45:00Z") == 2.0
         assert SL._last_odds(c, 7, "ft.ou.2.5.over", None, "2026-12-18T19:45:00Z") == 2.0
         assert SL._last_odds(c, 7, "ft.btts.yes", "Rushbet", "2026-12-18T19:45:00Z") is None
+
+
+def test_retrospective_rows_do_not_count(fresh_dbs):
+    """19/12: las selecciones recalculadas después del partido son «retrospectivas»: no cuentan para el rendimiento
+    ni para la prueba de 200 partidos. Solo cuentan las guardadas antes del inicio."""
+    from analysis import selection_log as SL
+
+    SL.record_selections(7, KICK, "A", "B", [_sel("ft.ou.2.5.over", "CON VALOR")], KICK - timedelta(hours=1),
+                         "futbol-v2", now=KICK - timedelta(hours=1))
+    SL.record_selections(8, KICK, "C", "D", [_sel("ft.btts.yes", "DIVERSIÓN"), _sel("ft.ou.1.5.over", "DIVERSIÓN")],
+                         KICK - timedelta(hours=1), "futbol-v2", now=KICK + timedelta(days=1), retro=True)
+    assert SL.mark_retrospective([7]) == 1 and SL.load_log()["retro"].fillna(0).astype(int).sum() == 3
+    SL.record_selections(9, KICK, "E", "F", [_sel("ft.ou.2.5.under", "DIVERSIÓN")], KICK - timedelta(hours=1),
+                         "futbol-v2", now=KICK - timedelta(hours=1))
+    log = SL.load_log()
+    log.loc[:, "outcome"] = 1
+    log.loc[:, "settled_at"] = "2026-12-19T00:00:00Z"
+    rep = SL.report(log)
+    col = rep["Columna"].set_index("Grupo")
+    assert list(col.index) == ["DIVERSIÓN"] and col.loc["DIVERSIÓN", "Apuestas"] == 1
+    assert col.loc["DIVERSIÓN", "Partidos"] == 1
+    s = SL.summary(log, version="futbol-v2")
+    assert s == dict(selections=1, matches=1, settled=1, settled_matches=1, hits=1, retro_selections=3,
+                     retro_matches=2, target_matches=200)
+
+
+def test_card_rows_get_review_flag_on_settle(fresh_dbs, monkeypatch):
+    from analysis import card_check
+    from analysis import selection_log as SL
+
+    SL.record_selections(7, KICK, "A", "B", [_sel("count.cards_total.4.5.over", "DIVERSIÓN", family="tarjetas"),
+                                              _sel("ft.ou.2.5.over", "DIVERSIÓN")],
+                         KICK - timedelta(hours=1), "futbol-v2", now=KICK - timedelta(hours=1))
+    monkeypatch.setattr(card_check, "card_check_from_bronze",
+                        lambda m: {"status": "revisar", "detail": "amarillas del local: estadísticas 2, eventos 3", "excluded": 0})
+    monkeypatch.setattr(SL, "_homes", lambda ids: pd.DataFrame([dict(match_id=7, goals_for=2, goals_against=1,
+                                                                    yellow_cards_for=2, yellow_cards_against=2,
+                                                                    red_cards_for=0, red_cards_against=0)]).set_index("match_id"))
+    assert SL.settle_pending() == 2
+    log = SL.load_log().set_index("market_key")
+    assert log.loc["count.cards_total.4.5.over", "review"].startswith("revisar")
+    assert pd.isna(log.loc["ft.ou.2.5.over", "review"])

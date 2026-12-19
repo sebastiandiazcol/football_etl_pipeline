@@ -31,7 +31,9 @@ def _result_text(row) -> str:
     if pd.isna(row["settled_at"]):
         return "pendiente"
     text = {1: "acertada", 0: "fallada"}.get(None if pd.isna(row["outcome"]) else int(row["outcome"]), "nula / sin dato")
-    return text + (" (corregida)" if row.get("manual") == 1 else "")
+    text += " (corregida)" if row.get("manual") == 1 else ""
+    review = row.get("review")
+    return text + (" · revisar tarjetas" if isinstance(review, str) and review.startswith("revisar") else "")
 
 
 def _view(log: pd.DataFrame) -> pd.DataFrame:
@@ -42,6 +44,10 @@ def _view(log: pd.DataFrame) -> pd.DataFrame:
     df["Resuelto con Opta"] = df["opta_settled"].map(lambda v: "sin dato" if pd.isna(v) else ("sí" if int(v) else "no"))
     df["Opta"] = df["market_key"].map(lambda k: SL.OPTA_URL if SL.needs_opta_check(k) else None)
     df["Valor"] = pd.to_numeric(df["value"], errors="coerce") * 100
+    retro = pd.to_numeric(df["retro"], errors="coerce").fillna(0) == 1 if "retro" in df else False
+    df["Tipo"] = "antes del inicio"
+    df.loc[retro, "Tipo"] = "retrospectiva (no cuenta)"
+    df["Aviso"] = df["review"].where(df["review"].astype(str).str.startswith("revisar"), None) if "review" in df else None
     return df.rename(columns={"label": "Selección", "column": "Columna", "odds": "Cuota", "house": "Casa",
                               "last_odds": "Última cuota", "note": "Nota"})
 
@@ -55,7 +61,8 @@ def _report(log: pd.DataFrame) -> None:
             d["% acierto"] = pd.to_numeric(d["% acierto"], errors="coerce") * 100
             d["Retorno"] = pd.to_numeric(d["Retorno"], errors="coerce") * 100
             components.data_table(d, {
-                "Grupo": components.text_col(title), "Apuestas": st.column_config.NumberColumn("Liquidadas"),
+                "Grupo": components.text_col(title), "Partidos": st.column_config.NumberColumn("Partidos"),
+                "Apuestas": st.column_config.NumberColumn("Selecciones liquidadas"),
                 "Aciertos": st.column_config.NumberColumn("Aciertos"), "% acierto": components.pct_col("% acierto"),
                 "Retorno": components.signed_pct_col("Retorno", help="Ganancia media por apuesta de 1 a la cuota registrada"),
                 "Pendientes o nulas": st.column_config.NumberColumn("Pendientes o nulas"),
@@ -92,15 +99,22 @@ def render_selection_log() -> None:
     if log.empty:
         st.caption("Todavía no hay selecciones registradas. " + HELP)
         return
-    done = log[log["settled_at"].notna() & log["outcome"].notna()]
-    hits = int(pd.to_numeric(done["outcome"]).sum()) if len(done) else 0
+    ok = SL.counted(log)
+    done = ok[ok["settled_at"].notna() & ok["outcome"].notna()]
+    s = SL.summary(log)
     profit = ((pd.to_numeric(done["odds"]) - 1).where(pd.to_numeric(done["outcome"]) == 1, -1.0)).mean() if len(done) else None
     components.kpi_grid([
-        components.mini_tile("Selecciones", f"{len(log)}", theme.plural(log["match_id"].nunique(), "partido", "partidos")),
-        components.mini_tile("Liquidadas", f"{len(done)}", f"{len(log) - len(done)} pendientes o nulas"),
-        components.mini_tile("Acierto", f"{hits / len(done):.0%}" if len(done) else None, f"{hits} de {len(done)}"),
+        components.mini_tile("Partidos", f"{s['settled_matches']} de {s['target_matches']}",
+                             f"liquidados · {s['matches']} con selecciones antes del inicio"),
+        components.mini_tile("Selecciones", f"{s['selections']}", f"{s['settled']} liquidadas"),
+        components.mini_tile("Acierto", f"{s['hits'] / s['settled']:.0%}" if s["settled"] else None, f"{s['hits']} de {s['settled']}"),
         components.mini_tile("Retorno", f"{profit:+.1%}" if profit is not None else None, "por apuesta de 1"),
     ])
+    if s["retro_selections"]:
+        st.caption(f"Retrospectivas: {s['retro_selections']} selecciones de "
+                   f"{theme.plural(s['retro_matches'], 'partido', 'partidos')}, recalculadas después con cuotas "
+                   "guardadas. Se muestran en la tabla, pero no cuentan para el rendimiento ni para los "
+                   f"{s['target_matches']} partidos.")
     st.caption(OPTA_NOTE)
     _report(log)
     components.data_table(_view(log), {
@@ -109,7 +123,10 @@ def render_selection_log() -> None:
         "Cuota": components.odd_col("Cuota"), "Casa": components.text_col("Casa"),
         "Última cuota": components.odd_col("Última cuota", help="Última cuota guardada antes del inicio (misma casa)"),
         "Valor": components.signed_pct_col("Valor"), "Resultado": components.text_col("Resultado"),
-        "Resuelto con Opta": components.text_col("Resuelto con Opta"),
+        "Resuelto con Opta": components.text_col("Resuelto con Opta"), "Tipo": components.text_col("Tipo"),
+        "Aviso": components.text_col("Aviso", width="medium",
+                                     help="Tarjetas: eventos del partido frente a estadísticas de 365Scores "
+                                          "(sin entrenadores ni suplentes que no jugaron). Se liquida con las estadísticas."),
         "Opta": st.column_config.LinkColumn("Opta", display_text="Ver en Opta"),
         "Nota": components.text_col("Nota"),
     }, height=380)

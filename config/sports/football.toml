@@ -20,3 +20,7 @@ observed_text = "observado = frecuencia en los partidos oficiales de la muestra 
 
 [dossier]
 model_version = "futbol-v2"   # B1 + B3 (rama futbol-b1-b3-b4); la anterior en main = futbol-v1
+
+[registry]
+# Prueba del registro de selecciones: partidos por versión del modelo, solo los guardados antes del inicio
+target_matches = 200

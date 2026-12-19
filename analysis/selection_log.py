@@ -21,7 +21,8 @@ OPTA_URL = "https://optaplayerstats.statsperform.com/"
 ODDS_BINS = (1.50, 1.80, 2.10, 2.36, 3.51)          # 1.50–1.79, 1.80–2.09, 2.10–2.35, 2.36–3.50
 COLUMNS = ["match_id", "model_version", "market_key", "label", "family", "column", "house", "odds", "model", "fair",
            "mix", "value", "cost", "opta_settled", "fetched_at", "kickoff_utc", "home_name", "away_name", "created_at",
-           "last_odds", "outcome", "settled_at", "manual", "note"]
+           "last_odds", "outcome", "settled_at", "manual", "note", "review", "retro"]
+_ADDED = {"review": "VARCHAR", "retro": "INTEGER"}  # columnas nuevas: se agregan a tablas ya creadas
 _OPTA_KINDS = ("sot", "shots", "fouls")
 
 
@@ -29,8 +30,16 @@ def _engine():
     from db import database
     from db.models.gold_models import SelectionLog
 
+    from sqlalchemy import inspect
+
     eng = database.engine_tracking
     database.BaseGold.metadata.create_all(bind=eng, tables=[SelectionLog.__table__])
+    have = {c["name"] for c in inspect(eng).get_columns("selection_log")}
+    missing = [c for c in _ADDED if c not in have]
+    if missing:
+        with eng.begin() as conn:
+            for c in missing:
+                conn.execute(text(f"ALTER TABLE selection_log ADD COLUMN {c} {_ADDED[c]}"))
     return eng
 
 
@@ -61,11 +70,12 @@ def needs_opta_check(market_key: str) -> bool:
 
 
 def record_selections(match_id: int, kickoff_utc, home: str, away: str, selections: List[dict], fetched_at,
-                      version: str, now=None) -> int:
+                      version: str, now=None, retro: bool = False) -> int:
     """Guarda las selecciones que pasan (CON VALOR o DIVERSIÓN). Antes del inicio reemplaza lo de esa versión;
-    después del inicio no guarda nada. Devuelve filas guardadas."""
+    después del inicio no guarda nada, salvo `retro=True` (recalculada con cuotas guardadas: «retrospectiva», no
+    cuenta para el rendimiento). Devuelve filas guardadas."""
     now = _utc(now or datetime.now(timezone.utc))
-    if now >= _utc(kickoff_utc):
+    if now >= _utc(kickoff_utc) and not retro:
         return 0
     rows = [dict(match_id=int(match_id), model_version=str(version), market_key=str(s["market_key"]),
                  label=s.get("label"), family=s.get("family"), column=s["column"], house=s.get("house"),
@@ -73,7 +83,8 @@ def record_selections(match_id: int, kickoff_utc, home: str, away: str, selectio
                  value=_num(s.get("value")), cost=_num(s.get("cost")),
                  opta_settled=None if s.get("opta_settled") is None else int(bool(s["opta_settled"])),
                  fetched_at=_iso(fetched_at), kickoff_utc=_iso(kickoff_utc), home_name=home, away_name=away,
-                 created_at=_iso(now), last_odds=None, outcome=None, settled_at=None, manual=None, note=None)
+                 created_at=_iso(now), last_odds=None, outcome=None, settled_at=None, manual=None, note=None,
+                 review=None, retro=1 if retro else None)
             for s in selections if s.get("column") in ("CON VALOR", "DIVERSIÓN")]
     with _engine().begin() as conn:
         conn.execute(text("DELETE FROM selection_log WHERE match_id = :m AND model_version = :v"),
@@ -82,6 +93,16 @@ def record_selections(match_id: int, kickoff_utc, home: str, away: str, selectio
             cols = ", ".join(COLUMNS)
             conn.execute(text(f"INSERT INTO selection_log ({cols}) VALUES ({', '.join(':' + c for c in COLUMNS)})"), rows)
     return len(rows)
+
+
+def mark_retrospective(match_ids) -> int:
+    """Marca como retrospectivas todas las selecciones de esos partidos. Devuelve filas marcadas."""
+    ids = [int(m) for m in match_ids]
+    if not ids:
+        return 0
+    stmt = text("UPDATE selection_log SET retro = 1 WHERE match_id IN :ids").bindparams(bindparam("ids", expanding=True))
+    with _engine().begin() as conn:
+        return conn.execute(stmt, {"ids": ids}).rowcount
 
 
 def load_log() -> pd.DataFrame:
@@ -115,21 +136,27 @@ def _last_odds(conn, match_id: int, market_key: str, house: Optional[str], kicko
     return None if row is None else float(row[0])
 
 
-def settle_pending() -> int:
-    """Liquida las filas sin resultado cuyo partido ya está jugado en Gold (365Scores). No toca las corregidas a mano."""
+def _homes(ids: List[int]) -> pd.DataFrame:
+    """Fila del local de cada partido jugado en Gold (índice match_id); sin goles = no jugado."""
     from db.database import engine_gold
 
-    eng = _engine()
-    with eng.connect() as conn:
-        pend = pd.read_sql(text("SELECT match_id, model_version, market_key, house, kickoff_utc FROM selection_log "
-                                "WHERE settled_at IS NULL AND (manual IS NULL OR manual = 0)"), conn)
-    if pend.empty:
-        return 0
-    ids = sorted({int(m) for m in pend["match_id"]})
     stmt = text("SELECT * FROM fact_team_match WHERE is_home = 1 AND match_id IN :ids").bindparams(
         bindparam("ids", expanding=True))
     homes = pd.read_sql(stmt, engine_gold, params={"ids": ids}).drop_duplicates("match_id")
-    homes = homes[homes["goals_for"].notna() & homes["goals_against"].notna()].set_index("match_id")
+    return homes[homes["goals_for"].notna() & homes["goals_against"].notna()].set_index("match_id")
+
+
+def settle_pending() -> int:
+    """Liquida las filas sin resultado cuyo partido ya está jugado en Gold (365Scores). No toca las corregidas a mano."""
+    from analysis import card_check
+
+    eng = _engine()
+    with eng.connect() as conn:
+        pend = pd.read_sql(text("SELECT match_id, model_version, market_key, family, house, kickoff_utc FROM selection_log "
+                                "WHERE settled_at IS NULL AND (manual IS NULL OR manual = 0)"), conn)
+    if pend.empty:
+        return 0
+    homes = _homes(sorted({int(m) for m in pend["match_id"]}))
     pend = pend[pend["match_id"].isin(homes.index)]
     if pend.empty:
         return 0
@@ -138,6 +165,9 @@ def settle_pending() -> int:
     except Exception:  # noqa: BLE001 - sin planilla de jugadores, sus filas quedan nulas
         pstats = {}
     outcomes = settle_rows(pend, homes, pstats)
+    cards = {int(m): card_check.card_check_from_bronze(int(m))
+             for m in pend.loc[[card_check.is_card_market(k, f) for k, f in zip(pend["market_key"], pend["family"])],
+                               "match_id"].unique()}
     now = _iso(datetime.now(timezone.utc))
     with eng.begin() as conn:
         for r, o in zip(pend.itertuples(index=False), outcomes):
@@ -145,9 +175,14 @@ def settle_pending() -> int:
                 last = _last_odds(conn, int(r.match_id), r.market_key, r.house, r.kickoff_utc)
             except Exception:  # noqa: BLE001 - sin tabla de cuotas guardadas
                 last = None
-            conn.execute(text("UPDATE selection_log SET outcome = :o, settled_at = :t, last_odds = :l "
+            review = None
+            if card_check.is_card_market(r.market_key, r.family):
+                c = cards.get(int(r.match_id)) or {}
+                review = {"ok": "ok", "revisar": f"revisar: {c.get('detail')}"}.get(c.get("status"))
+            conn.execute(text("UPDATE selection_log SET outcome = :o, settled_at = :t, last_odds = :l, review = :r "
                               "WHERE match_id = :m AND model_version = :v AND market_key = :k"),
-                         {"o": o, "t": now, "l": last, "m": int(r.match_id), "v": r.model_version, "k": r.market_key})
+                         {"o": o, "t": now, "l": last, "r": review, "m": int(r.match_id), "v": r.model_version,
+                          "k": r.market_key})
     return len(pend)
 
 
@@ -170,7 +205,7 @@ def _odds_range(odds: float) -> str:
 def report(log: pd.DataFrame) -> Dict[str, pd.DataFrame]:
     """{"Mercado", "Tramo de cuota", "Columna"}: Apuestas (liquidadas), Aciertos, % acierto, Retorno por unidad y
     Pendientes o nulas."""
-    df = log.copy()
+    df = counted(log)
     df["outcome"] = pd.to_numeric(df.get("outcome"), errors="coerce")
     df["odds"] = pd.to_numeric(df["odds"], errors="coerce")
     df["_range"] = df["odds"].map(_odds_range)
@@ -182,9 +217,40 @@ def report(log: pd.DataFrame) -> Dict[str, pd.DataFrame]:
         for g, part in df.groupby(col, dropna=False):
             d = part[part["outcome"].notna()]
             n = len(d)
-            rows.append({"Grupo": g, "Apuestas": n, "Aciertos": int(d["outcome"].sum()) if n else 0,
+            rows.append({"Grupo": g, "Partidos": int(d["match_id"].nunique()) if n and "match_id" in d else 0,
+                         "Apuestas": n, "Aciertos": int(d["outcome"].sum()) if n else 0,
                          "% acierto": float(d["outcome"].mean()) if n else None,
                          "Retorno": float(d["_profit"].mean()) if n else None,
                          "Pendientes o nulas": int((~part["outcome"].notna()).sum())})
         out[title] = pd.DataFrame(rows)
     return out
+
+
+def counted(log: pd.DataFrame) -> pd.DataFrame:
+    """Solo las selecciones guardadas antes del inicio (sin las retrospectivas)."""
+    if "retro" not in log:
+        return log.copy()
+    return log[pd.to_numeric(log["retro"], errors="coerce").fillna(0) != 1].copy()
+
+
+def target_matches() -> int:
+    try:
+        from analysis.selection_football import football_cfg
+
+        return int(football_cfg().raw.get("registry", {}).get("target_matches", 200))
+    except Exception:  # noqa: BLE001
+        return 200
+
+
+def summary(log: pd.DataFrame, version: Optional[str] = None) -> dict:
+    """Totales del registro (de una versión del modelo si se da): selecciones y partidos que cuentan, liquidados,
+    aciertos y cuántas retrospectivas hay (no cuentan)."""
+    df = log if version is None else log[log["model_version"] == version]
+    ok = counted(df)
+    done = ok[ok["settled_at"].notna() & pd.to_numeric(ok["outcome"], errors="coerce").notna()]
+    retro = df.loc[df.index.difference(ok.index)]
+    return dict(selections=len(ok), matches=int(ok["match_id"].nunique()), settled=len(done),
+                settled_matches=int(done["match_id"].nunique()),
+                hits=int(pd.to_numeric(done["outcome"]).sum()) if len(done) else 0,
+                retro_selections=len(retro), retro_matches=int(retro["match_id"].nunique()),
+                target_matches=target_matches())

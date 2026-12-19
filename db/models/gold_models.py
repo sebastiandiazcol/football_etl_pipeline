@@ -437,6 +437,8 @@ class SelectionLog(BaseGold):
     settled_at = Column(String, nullable=True)
     manual = Column(Integer, nullable=True)
     note = Column(String, nullable=True)
+    review = Column(String, nullable=True)          # tarjetas: "ok" | "revisar: ..." (eventos frente a estadísticas)
+    retro = Column(Integer, nullable=True)          # 1 = retrospectiva (recalculada después): no cuenta
 
 
 class OddsRaw(BaseGold):
