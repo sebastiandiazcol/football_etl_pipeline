@@ -155,3 +155,30 @@ def test_overview_signals_window_and_presets_text(fixture_json, fresh_dbs):
         assert res.signals["prob"].between(0.55, 0.85).all()
     if not res.blue_oceans.empty:
         assert res.blue_oceans["opinion"].is_unique
+
+
+def _seed_selection_log():
+    from analysis import selection_log as SL
+
+    sels = [dict(market_key="count.fouls_home.over.11.5", label="Faltas de Real Sociedad más de 11.5", family="faltas",
+                 column="DIVERSIÓN", house="BetPlay", odds=1.85, model=0.6, fair=0.52, mix=0.56, value=0.04, cost=0.05,
+                 opta_settled=True),
+            dict(market_key="ft.ou.2.5.over", label="Más de 2.5 goles", family="goles", column="CON VALOR",
+                 house="Rushbet", odds=2.0, model=0.55, fair=0.48, mix=0.52, value=0.03, cost=0.04, opta_settled=False)]
+    SL.record_selections(4732607, "2030-01-01T20:00:00Z", "Real Sociedad", "Real Madrid", sels, "2029-12-31T10:00:00Z",
+                         "futbol-v2", now="2029-12-31T10:00:00Z")
+    return SL
+
+
+def test_history_shows_selection_log_with_opta_link_and_correction(fresh_dbs):
+    SL = _seed_selection_log()
+    at = _run_page("ui.page_history", "render_history")
+    assert any("Registro de selecciones" in m.value for m in at.markdown)
+    assert any(c.value.startswith("Opta:") for c in at.caption)
+    pick = [s for s in at.selectbox if s.key == "sel_fix_pick"]
+    assert pick and len(pick[0].options) == 1 and "Faltas de Real Sociedad" in pick[0].options[0]
+    [r for r in at.radio if r.key == "sel_fix_outcome"][0].set_value("Acertada")
+    [b for b in at.button if b.key == "sel_fix_btn"][0].click()
+    at.run()
+    row = SL.load_log().set_index("market_key").loc["count.fouls_home.over.11.5"]
+    assert row["outcome"] == 1 and row["manual"] == 1

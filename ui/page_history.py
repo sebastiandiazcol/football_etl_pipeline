@@ -11,6 +11,7 @@ import streamlit as st
 
 from analysis import tracking
 from ui import charts, components, theme
+from ui.selection_log_view import render_selection_log
 
 HOW_IT_FILLS = (
     "Cada análisis de un partido programado guarda sus predicciones: un lado por mercado (el más probable, o el que tiene "
@@ -137,6 +138,7 @@ def render_history(downloader: Optional[Callable[[int], None]] = None) -> None:
         st.error(f"No se pudo leer el registro de predicciones: {e}")
         return
 
+    render_selection_log()
     components.section("Registro de predicciones", help=HOW_IT_FILLS)
     if log.empty:
         st.info("Todavía no hay predicciones registradas. " + HOW_IT_FILLS)
