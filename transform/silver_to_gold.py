@@ -63,6 +63,24 @@ GOAL_OUTCOMES = {'gol', 'goal'}
 ON_TARGET_OUTCOMES = {'gol', 'goal', 'atajado', 'parada', 'saved'}
 
 
+def ninety_minute_stats(team_stats: dict, missing: dict) -> Tuple[dict, dict]:
+    """Partido con prórroga: el total de cada conteo pasa a ser primer tiempo + segundo tiempo (los 90 minutos). Si
+    falta alguna mitad no se pueden separar los 90: el partido queda fuera de esas estadísticas (`stats_missing` = 1)."""
+    out, miss = dict(team_stats), dict(missing)
+    if miss.get('stats_missing_ht') or miss.get('stats_missing_2h'):
+        miss['stats_missing'] = 1
+        return out, miss
+    for key in list(team_stats):
+        for side in ('_for', '_against'):
+            if not key.endswith(side) or '_ht_' in key or '_2h_' in key or key.startswith('possession'):
+                continue
+            base = key[: -len(side)]
+            ht, h2 = team_stats.get(f'{base}_ht{side}'), team_stats.get(f'{base}_2h{side}')
+            if ht is not None and h2 is not None:
+                out[key] = int(ht) + int(h2)
+    return out, miss
+
+
 def _norm(s: Optional[str]) -> str:
     return (s or '').strip().lower()
 
@@ -179,8 +197,11 @@ class SilverToGoldETL:
     def _build_fact_team_match(self, match_s: MatchSilver):
         match_id = match_s.match_id
         home_id, away_id = match_s.home_team_id, match_s.away_team_id
-        home_score = int(match_s.home_score) if match_s.home_score is not None else 0
-        away_score = int(match_s.away_score) if match_s.away_score is not None else 0
+        extra = bool(getattr(match_s, 'extra_time', 0))
+        h_raw = match_s.home_score_90 if extra and match_s.home_score_90 is not None else match_s.home_score
+        a_raw = match_s.away_score_90 if extra and match_s.away_score_90 is not None else match_s.away_score
+        home_score = int(h_raw) if h_raw is not None else 0      # con prórroga: marcador de los 90 minutos
+        away_score = int(a_raw) if a_raw is not None else 0
         date_key = int(match_s.match_date.strftime('%Y%m%d')) if match_s.match_date else None
 
         referee_id = None
@@ -191,9 +212,11 @@ class SilverToGoldETL:
         shots = self.db_silver.query(MatchShotSilver).filter_by(match_id=match_id).all()
         events = self.db_silver.query(MatchEventSilver).filter_by(match_id=match_id).all()
 
-        xg = self._xg_by_team(stats_dict, shots, home_id, away_id)
+        xg = self._xg_by_team(stats_dict, shots, home_id, away_id, ninety_only=extra)
         ht = self._get_ht_goals(events, match_id, home_id, away_id, home_score, away_score)
         first_goal_info = self._get_first_goal_info(events)
+        if extra and home_score + away_score == 0:     # 0-0 a los 90: un gol de la prórroga no es "primer gol"
+            first_goal_info = {'team_id': None, 'minute': None}
         reds = self._first_red_minutes(events, home_id, away_id)
 
         base = {
@@ -218,6 +241,8 @@ class SilverToGoldETL:
 
             team_stats = self._stats_for_team(stats_dict, team_id, opp_id)
             missing = self._period_stats_missing(team_stats, present, team_id)
+            if extra:
+                team_stats, missing = ninety_minute_stats(team_stats, missing)
             xg_for, xg_against = xg['values'].get(team_id), xg['values'].get(opp_id)
 
             row = FactTeamMatch(
@@ -237,6 +262,7 @@ class SilverToGoldETL:
                 total_goals_2h=total_2h,
                 **team_stats,
                 **missing,
+                extra_time=int(extra),
                 xg_for=xg_for,
                 xg_against=xg_against,
                 xg_source=xg['source'],
@@ -308,8 +334,15 @@ class SilverToGoldETL:
     # ===========================================================
     # xG: stats oficiales → shotmap → NULL
     # ===========================================================
-    def _xg_by_team(self, stats_dict: dict, shots: List[MatchShotSilver], home_id: int, away_id: int) -> dict:
+    def _xg_by_team(self, stats_dict: dict, shots: List[MatchShotSilver], home_id: int, away_id: int,
+                    ninety_only: bool = False) -> dict:
         values = {}
+        if ninety_only:     # prórroga: xG de las dos mitades; sin ambas mitades, sin dato (nunca el de 120 minutos)
+            for tid in (home_id, away_id):
+                other = away_id if tid == home_id else home_id
+                parts = [stats_dict.get((tid, p, 'xg_stat'), stats_dict.get((other, p, 'xga_stat'))) for p in ('_ht', '_2h')]
+                values[tid] = round(float(parts[0]) + float(parts[1]), 2) if None not in parts else None
+            return {'values': values, 'source': 'stats' if any(v is not None for v in values.values()) else None}
         if (home_id, '', 'xg_stat') in stats_dict or (away_id, '', 'xg_stat') in stats_dict:
             for tid in (home_id, away_id):
                 val = stats_dict.get((tid, '', 'xg_stat'))

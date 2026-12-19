@@ -64,7 +64,7 @@ def _times_section(result) -> str:
     odds = result.odds
     fetched = D._fetched_text(odds) if odds is not None and getattr(odds, "status", None) == "ok" else "sin cuotas"
     lines = [D._S(D._match_section, result).rstrip(),
-             f"- **Generado:** {pd.Timestamp(result.generated_at):%Y-%m-%d %H:%M}",
+             f"- **Generado:** {D.bogota_text(result.generated_at)}",
              f"- **Cuotas consultadas:** {fetched}"] + MC.context_lines(match_context_of(result))
     for side in ("home", "away"):
         block = info.get(side) or {}

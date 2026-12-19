@@ -14,7 +14,7 @@ import re
 import unicodedata
 import zipfile
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterable, List, Optional
 
 import numpy as np
@@ -742,15 +742,21 @@ def _value_note(r) -> str:
     return ", ".join(notes) if notes else "—"
 
 
+BOGOTA = timezone(timedelta(hours=-5), "America/Bogota")   # Colombia: UTC−5 todo el año, sin horario de verano
+
+
+def bogota_text(ts) -> str:
+    """Fecha y hora en Bogotá. Una hora sin zona se toma como hora del servidor (así la guarda `datetime.now()`)."""
+    t = pd.Timestamp(ts).to_pydatetime()
+    return t.astimezone(BOGOTA).strftime("%Y-%m-%d %H:%M") + " (hora de Bogotá)"
+
+
 def _fetched_text(odds) -> str:
     ts = getattr(odds, "fetched_at", None)
     if ts is None:
         return "hora desconocida"
     try:
-        t = pd.Timestamp(ts)
-        if t.tzinfo is None:
-            return t.strftime("%Y-%m-%d %H:%M") + " (zona horaria no indicada)"
-        return t.tz_convert("UTC").strftime("%Y-%m-%d %H:%M UTC")
+        return bogota_text(ts)
     except Exception:
         return "hora desconocida"
 
@@ -1300,7 +1306,7 @@ def build_markdown(result, include_json: bool = False, size: str = "completo") -
         parts = [
             f"# Paquete IA: {home} vs {away}",
             _prompt_block(result),
-            f"_Generado {pd.Timestamp(result.generated_at).strftime('%Y-%m-%d %H:%M')}. Tamaño {size}. Las probabilidades son del modelo; {odds_note}. "
+            f"_Generado {bogota_text(result.generated_at)}. Tamaño {size}. Las probabilidades son del modelo; {odds_note}. "
             f"Nombres reales, sin identificadores. {len(sections)} secciones._\n",
         ]
         exec_title, exec_body = sections[0]

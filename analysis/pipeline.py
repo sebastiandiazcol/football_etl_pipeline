@@ -393,8 +393,9 @@ def run_analysis(
     empty_xg = lambda: {"goals": None, "xg": None, "diff": None, "matches": 0, "note": "Sin datos de xG."}  # noqa: E731
     splits = {"home": _guard("splits", lambda: ex.splits(home_sample, w_home["w"]), empty_splits),
               "away": _guard("splits", lambda: ex.splits(away_sample, w_away["w"]), empty_splits)}
-    absence = {"home": _guard("bajas", lambda: ex.absence_impact(players_raw, unavailable, home_id), empty_absence),
-               "away": _guard("bajas", lambda: ex.absence_impact(players_raw, unavailable, away_id), empty_absence)}
+    marked = absence_ids(match_info)
+    absence = {"home": _guard("bajas", lambda: ex.absence_impact(players_raw, marked, home_id), empty_absence),
+               "away": _guard("bajas", lambda: ex.absence_impact(players_raw, marked, away_id), empty_absence)}
     for side, factor in zip(("home", "away"), absence_factors):
         absence[side]["lam_factor"] = float(factor)
         absence[side]["applied"] = bool(settings.adjust_absences)
@@ -481,6 +482,12 @@ def run_analysis(
                 int(match_id), kick, home_name, away_name, result.selections, odds_result.fetched_at,
                 sfb.football_cfg().raw.get("dossier", {}).get("model_version", "sin versión")), lambda: 0)
     return result
+
+
+def absence_ids(match_info: Optional[dict]) -> set:
+    """Bajas para «Peso de las bajas»: solo las que la API marca en la lista del partido (lesión o sanción), que son
+    de la plantilla actual. Los no convocados deducidos del historial pueden ser jugadores que ya se fueron."""
+    return mi.unavailable_player_ids(match_info) if match_info else set()
 
 
 PRESET_POOL_TOP = 500

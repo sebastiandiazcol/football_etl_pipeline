@@ -165,7 +165,7 @@ def test_odds_value_section(fixture_json, fresh_dbs):
     for col in ("Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. mercado sin margen",
                 "Ventaja (pts)", "EV", "EV pesimista", "Cuarto de Kelly (una por opinión)", "Opinión", "Bandera", "Nota"):
         assert col in sec, col
-    assert "Real Sociedad - Real Madrid" in sec and "2026-12-06 09:00" in sec and "aproxim" in sec.lower()
+    assert "Real Sociedad - Real Madrid" in sec and "2026-12-06 04:00 (hora de Bogotá)" in sec and "aproxim" in sec.lower()
     assert "Rushbet" in sec and "2.20" in sec and "1.80" in sec
     assert any(f in sec for f in ("Valor firme", "Valor posible", "Revisar", "Sin valor"))
     other = md[md.find("## Otras cuotas de la casa"):md.find("## Movimiento de cuota")]
@@ -414,10 +414,10 @@ def test_fetched_text_and_odds_json_shape(fixture_json, fresh_dbs):
 
     from analysis.dossier import _fetched_text, build_json
 
-    assert _fetched_text(SimpleNamespace(fetched_at=datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc))) == "2026-12-06 09:00 UTC"
-    assert _fetched_text(SimpleNamespace(fetched_at=datetime(2026, 12, 6, 9, 0, tzinfo=timezone(timedelta(hours=-5))))) == "2026-12-06 14:00 UTC"
+    assert _fetched_text(SimpleNamespace(fetched_at=datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc))) == "2026-12-06 04:00 (hora de Bogotá)"
+    assert _fetched_text(SimpleNamespace(fetched_at=datetime(2026, 12, 6, 9, 0, tzinfo=timezone(timedelta(hours=-5))))) == "2026-12-06 09:00 (hora de Bogotá)"
     naive = _fetched_text(SimpleNamespace(fetched_at=datetime(2026, 12, 6, 9, 0)))
-    assert "UTC" not in naive and "2026-12-06 09:00" in naive
+    assert "2026-12-06" in naive and "hora de Bogotá" in naive   # sin zona: hora del servidor
     ok = build_json(_result_odds(fixture_json, fresh_dbs))["odds"]
     none = build_json(_result(fixture_json, fresh_dbs))["odds"]
     assert set(ok) == set(none) and set(ok["_ids"]) == set(none["_ids"])

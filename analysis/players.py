@@ -140,6 +140,13 @@ def player_rates(
             d[col] = np.nan
         d[col] = pd.to_numeric(d[col], errors="coerce")
     d["minutes_played"] = d["minutes_played"].fillna(0)
+    # Prórroga: la API no separa a 90 minutos las estadísticas del jugador, así que ese partido no entra a las tasas
+    # (ni conteos ni minutos); para los minutos esperados cuenta como 90. Nadie juega más de 90 en un partido a 90.
+    extra = (pd.to_numeric(d["extra_time"], errors="coerce").fillna(0).astype(int) == 1) if "extra_time" in d.columns \
+        else pd.Series(False, index=d.index)
+    d.loc[extra, list(dict.fromkeys(PER90 + ["yellow_cards", "red_cards"]))] = np.nan
+    d["minutes_played"] = d["minutes_played"].clip(upper=90.0)
+    d["minutes_rate"] = d["minutes_played"].where(~extra, 0.0)
     d["carded"] = ((d["yellow_cards"].fillna(0) + d["red_cards"].fillna(0)) > 0).astype(float)  # cualquier tarjeta
     has_xg = bool(d["xg"].fillna(0).sum() > 0)
     teams_with_lineup = set(d.loc[d["player_id"].isin(probable_ids), "team_id"].dropna().astype(int)) if probable_ids else set()
@@ -157,9 +164,9 @@ def player_rates(
     d["pos_label"] = d.get("position_name", pd.Series(index=d.index, dtype=object)).map(position_label)
     pos_rates = {}
     for kind, col in COUNT_PRIOR_METRICS.items():
-        tot_min = float(d["minutes_played"].sum())
+        tot_min = float(d["minutes_rate"].sum())
         overall = float(d[col].fillna(0).sum()) / tot_min * 90.0 if tot_min > 0 else float("nan")
-        by = d.groupby("pos_label").agg(c=(col, lambda x: float(x.fillna(0).sum())), m=("minutes_played", "sum"))
+        by = d.groupby("pos_label").agg(c=(col, lambda x: float(x.fillna(0).sum())), m=("minutes_rate", "sum"))
         pos_rates[kind] = {k: (float(v.c) / float(v.m) * 90.0 if v.m > 0 else overall) for k, v in by.iterrows()}
         pos_rates[kind]["_all"] = overall
 
@@ -167,7 +174,7 @@ def player_rates(
     for (pid, pname, tid), g in d.groupby(["player_id", "player_name", "team_id"], sort=False):
         g = g.sort_values("rank_recent")
         w = g["w"].to_numpy(dtype=float)
-        minutes = g["minutes_played"].to_numpy(dtype=float)
+        minutes = g["minutes_rate"].to_numpy(dtype=float)
         weighted_minutes = float(np.sum(w * minutes))
         row = {
             "player_id": int(pid), "player_name": pname, "team_id": int(tid),
@@ -201,7 +208,7 @@ def player_rates(
         def _mean_minutes(part: pd.DataFrame) -> float:
             part = part.head(RECENT_APPS_FOR_MINUTES)
             pw = part["w"].to_numpy(dtype=float)
-            return float(np.sum(pw * part["minutes_played"].to_numpy(dtype=float)) / pw.sum()) if pw.sum() > 0 else float("nan")
+            return min(90.0, float(np.sum(pw * part["minutes_played"].to_numpy(dtype=float)) / pw.sum())) if pw.sum() > 0 else float("nan")
 
         history = _mean_minutes(g)
         row["expected_minutes"], row["minutes_basis"] = (history if np.isfinite(history) else 0.0), "estimado: historial"

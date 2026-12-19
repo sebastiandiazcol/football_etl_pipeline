@@ -117,7 +117,18 @@ class BronzeToSilverETL:
         if officials:
             referee = officials[0].get('name')
 
+        stages = {s.get('id'): s for s in (game.get('stages') or []) if isinstance(s, dict)}
+        extra = int(bool(set(stages) & {10, 11}))      # 10 = Suplementario, 11 = Penaltis
+        s90 = stages.get(9) if extra else None          # 9 = Fin de los 90 minutos
+
+        def _score90(key):
+            v = (s90 or {}).get(key)
+            return float(v) if v is not None else None
+
         return {
+            "extra_time": extra,
+            "home_score_90": _score90('homeCompetitorScore'),
+            "away_score_90": _score90('awayCompetitorScore'),
             "match_id": game.get('id'),
             "url": f"https://www.365scores.com/es/football/game/{game.get('id')}",
             "match_date": match_date,

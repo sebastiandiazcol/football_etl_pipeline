@@ -127,6 +127,8 @@ def absence_impact(players_raw: pd.DataFrame, unavailable_ids: set, team_id: int
     if players_raw is None or players_raw.empty or "team_id" not in players_raw.columns:
         return out
     team = players_raw[pd.to_numeric(players_raw["team_id"], errors="coerce") == int(team_id)]
+    if "position_name" in team.columns:          # cuerpo técnico ("Dirección"): no son jugadores
+        team = team[team["position_name"].astype(str) != "Dirección"]
     if team.empty:
         return out
     ids = {int(i) for i in (unavailable_ids or set())}

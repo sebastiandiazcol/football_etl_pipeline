@@ -8,4 +8,5 @@ from __future__ import annotations
 
 PLAYER_ALIASES = {
     "Pio Esposito": "Francesco Pio Esposito",
+    "Alexander Freeman": "Alex Freeman",          # confirmado 19/12/2026 (Villarreal)
 }

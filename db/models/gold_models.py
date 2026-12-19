@@ -114,6 +114,7 @@ class FactTeamMatch(BaseGold):
     stats_missing = Column(Integer, default=0)      # 1 si la API no entregó stats FT
     stats_missing_ht = Column(Integer, default=0)
     stats_missing_2h = Column(Integer, default=0)
+    extra_time = Column(Integer, default=0)   # 1 = hubo prórroga: goles y estadísticas son solo de los 90 minutos
     xg_source = Column(String, nullable=True)        # 'stats' | 'shotmap' | NULL
     total_shots_source = Column(String, nullable=True)  # 'stats' | 'sum' | NULL
 

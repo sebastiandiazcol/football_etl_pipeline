@@ -15,7 +15,7 @@ from db import database
 
 # Subir este número cada vez que Gold o Silver ganen columnas que requieran
 # reprocesar desde Bronze.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3   # 3: prórroga separada (goles y estadísticas a 90 minutos)
 
 
 def _add_missing_columns(engine, base) -> List[str]:

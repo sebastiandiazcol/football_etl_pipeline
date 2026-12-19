@@ -26,6 +26,9 @@ class MatchSilver(BaseSilver):
     home_score = Column(Float)
     away_score = Column(Float)
     status_text = Column(String)
+    extra_time = Column(Integer, default=0)       # 1 = hubo prórroga o penaltis: las cuotas son a 90 minutos
+    home_score_90 = Column(Float, nullable=True)  # marcador al final de los 90 (etapa 9 de 365Scores)
+    away_score_90 = Column(Float, nullable=True)
     venue_name = Column(String, nullable=True)
     referee_name = Column(String, nullable=True)
     date_scraped = Column(DateTime, default=_utcnow)

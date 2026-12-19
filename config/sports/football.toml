@@ -19,7 +19,7 @@ max_failing_shown = 20
 observed_text = "observado = frecuencia en los partidos oficiales de la muestra de cada equipo contra la línea de hoy (total y solo el local en casa y el visitante fuera; jugadores: sus últimos 10 partidos con minutos) · valor prom. simple = el mismo modelo con todos los partidos oficiales al mismo peso (sin recencia, sede ni atípicos)."
 
 [dossier]
-model_version = "futbol-v2"   # B1 + B3 (rama futbol-b1-b3-b4); la anterior en main = futbol-v1
+model_version = "futbol-v3"   # v3 (19/12/2026): prórroga fuera (goles y estadísticas a 90 min), minutos esperados ≤ 90. v2 = B1 + B3
 
 [registry]
 # Prueba del registro de selecciones: partidos por versión del modelo, solo los guardados antes del inicio
