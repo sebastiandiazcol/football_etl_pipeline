@@ -1,0 +1,36 @@
+# Actualización ligera diaria de NBA y NHL: baja solo los partidos terminados que falten y los sube a la base externa.
+# Corre solo por horario o a mano (Actions > "Actualización diaria NBA/NHL" > Run workflow); nunca por pull requests
+# ni por push. La conexión viene del secreto DATABASE_URL del repositorio y no se imprime: el script limpia todo texto.
+name: Actualización diaria NBA/NHL
+
+on:
+  schedule:
+    - cron: "0 10 * * *"   # 10:00 UTC = 05:00 Bogotá, con los partidos de la noche ya terminados
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar dependencias
+        run: pip install --quiet -r requirements.txt
+      - name: Actualizar NBA y NHL
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PYTHONIOENCODING: utf-8
+        run: python -m tools.daily_update nba nhl

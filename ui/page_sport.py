@@ -23,6 +23,15 @@ def _client(cfg: SportConfig) -> ApiClient:
     return ApiClient(cfg.ui_pause_s, cfg.max_requests)
 
 
+def _record_update(cfg: SportConfig, result: dict) -> None:
+    from sports.update_log import record_update
+
+    try:
+        record_update(cfg, result, source="botón")
+    except Exception:  # noqa: BLE001 - no poder anotar la hora no frena la app
+        pass
+
+
 @st.cache_data(ttl=180, show_spinner=False)
 def _cached_fixtures(sport: str, date_str: str) -> list:
     cfg = load_sport(sport)
@@ -155,10 +164,15 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
                 up = update_recent(cfg, _client(cfg))
             except StopRun as exc:
                 st.warning(f"Actualización detenida: {exc}. Lo ya bajado quedó guardado.")
+                _record_update(cfg, {"stopped": str(exc)})
             else:
+                _record_update(cfg, up)
                 st.success(f"Revisados {up['days']} días: faltaban {up['missing']} partidos, bajados {up['downloaded']}"
                            + (f", {up['failed']} sin datos completos" if up["failed"] else "") + ".")
                 _cached_projection.clear()
+    from sports.update_log import caption, last_update
+
+    st.caption(caption(cfg, last_update(cfg)))
     if c_exp.button("Exportar dossier", key="sp_export", type="primary", width="stretch"):
         with st.spinner("Comprobando que no falten partidos y armando el dossier..."):
             st.session_state[key] = service.export_dossier(cfg, view, _client(cfg))

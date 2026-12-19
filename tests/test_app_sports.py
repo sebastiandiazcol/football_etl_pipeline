@@ -264,3 +264,17 @@ def test_nba_nhl_marked_en_prueba(fresh_dbs, sport_dbs, monkeypatch):
     assert not at.exception, [e.value for e in at.exception]
     warn = " ".join(w.value for w in at.warning)
     assert "EN PRUEBA" in warn and "modelo sin ventaja demostrada" in warn
+
+
+def test_update_button_records_and_shows_last_update(fresh_dbs, sport_dbs, monkeypatch, sport_json):
+    """19/12: la página del partido muestra la fecha de la última actualización; el botón la anota."""
+    from sports import freshness
+
+    monkeypatch.setattr(freshness, "update_recent",
+                        lambda *a, **k: {"days": 2, "missing": 1, "downloaded": 1, "failed": 0, "stopped": None})
+    cfg, at = _export_setup(monkeypatch, sport_json, {"stale": False, "missing": [], "downloaded": 0})
+    assert any("Última actualización de datos: sin registro" in c.value for c in at.caption)
+    at.button(key="sp_update").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("Última actualización de datos:" in c.value and "botón, 1 partidos bajados" in c.value
+               for c in at.caption), [c.value for c in at.caption]
