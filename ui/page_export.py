@@ -8,7 +8,7 @@ import streamlit as st
 
 from analysis import jornada
 from analysis.export_md import build_export
-from analysis.dossier import build_json, build_markdown, build_zip, dossier_filenames, package_stats, suggested_prompt
+from analysis.dossier import build_zip, dossier_filenames, suggested_prompt
 from ui import components
 
 
@@ -46,43 +46,10 @@ def _render_ai_export(result) -> None:
 def render_export(result) -> None:
     names = dossier_filenames(result)
     _render_ai_export(result)
-    components.section(
-        "Formatos anteriores (paquete IA)",
-        help="Un solo archivo Markdown con todo el contexto: resumen ejecutivo, índice, partido y ajustes, bajas, cuotas y valor, "
-             "océanos azules, señales, últimos partidos por mitad, H2H, splits, impacto de bajas, rendimiento vs xG, árbitro, liga y "
-             "corrección entre ligas, rivales, atípicos, metodología, lambdas, mercados con intervalo, escaleras de líneas, marcadores, "
-             "conteos, jugadores, tiros por jugador, otras cuotas de la casa, movimiento de cuota, calibración histórica, advertencias y glosario. "
-             "Nombres reales, sin identificadores. Pégalo directo en una IA: el prompt sugerido va al inicio.",
-    )
-    size_label = st.radio("Archivo", ["Completo", "Candidatas", "Compacto"], horizontal=True, key="pkg_size",
-                          help="Completo (por defecto): el anexo con todas las tablas, escaleras y otras cuotas. Candidatas: resumen, bajas, "
-                               "candidatas filtradas por tu perfil y contexto de los dos equipos. Compacto: vista intermedia anterior.")
-    include_json = st.checkbox("Incluir apéndice con los datos en JSON dentro del Markdown (más pesado, más exacto)", value=False, key="pkg_json")
-    size = size_label.lower()
-    try:
-        md = build_markdown(result, include_json=include_json, size=size)
-    except Exception as exc:  # noqa: BLE001 - mostrar la causa en vez de una pantalla rota
-        st.error(f"No se pudo generar el archivo {size}: {type(exc).__name__}: {exc}. "
-                 "Prueba otro archivo y comparte este mensaje para corregirlo.")
-        st.exception(exc)
-        return
-    stats = package_stats(md)
-    file_name = names["md_candidatas"] if size == "candidatas" else names["md"]
-    st.download_button(f"Descargar {size_label.lower()} (Markdown)", md.encode("utf-8"), file_name=file_name, mime="text/markdown",
-                       width="stretch", type="primary", icon=":material/smart_toy:")
-    st.caption(f"Archivo {size}: {stats['kb']} KB · unos {stats['tokens']:,} tokens. "
-               f"Abajo puedes copiarlo con un clic (botón en la esquina del bloque).".replace(",", "."))
-
-    with st.expander("Ver y copiar el paquete", expanded=False):
-        st.code(md, language="markdown")
-
-    components.section("Otros formatos", help="JSON estructurado para programas; ZIP con los CSV (partidos, jugadores, tiros, eventos, mercados, señales, rivales, cuotas, valor, historial) más el Markdown y el JSON.")
-    payload = json.dumps(build_json(result), ensure_ascii=False, indent=2, default=str)
-    c1, c2 = st.columns(2)
-    with c1:
-        st.download_button("JSON", payload.encode("utf-8"), file_name=names["json"], mime="application/json", width="stretch", icon=":material/data_object:")
-    with c2:
-        st.download_button("ZIP con CSV", build_zip(result), file_name=names["zip"], mime="application/zip", width="stretch", icon=":material/folder_zip:")
+    components.section("Otros formatos", help="ZIP con los CSV (partidos, jugadores, tiros, eventos, mercados, señales, "
+                                               "rivales, cuotas, valor, historial).")
+    st.download_button("ZIP con CSV", build_zip(result), file_name=names["zip"], mime="application/zip", width="stretch",
+                       icon=":material/folder_zip:")
 
     _render_jornada(result)
 

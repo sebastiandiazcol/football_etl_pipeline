@@ -91,12 +91,12 @@ def test_export_offers_new_ai_file_first(fixture_json, fresh_dbs):
     assert any("datos_completos.json" in c.value for c in at.caption)
 
 
-def test_export_defaults_to_full_package(fixture_json, fresh_dbs):
+def test_export_old_package_formats_removed(fixture_json, fresh_dbs):
+    """19/12: el usuario pidió dejar solo el archivo nuevo para la IA (sin Completo / Candidatas / Compacto)."""
     STATE["result"] = _result(fixture_json, fresh_dbs, "con_cuotas")
     at = _run_page("ui.page_export", "render_export")
-    assert at.radio(key="pkg_size").value == "Completo"
-    assert set(at.radio(key="pkg_size").options) == {"Completo", "Candidatas", "Compacto"}  # no se quita ninguna opción
-    assert any(c.value.startswith("Archivo completo:") for c in at.caption)
+    assert not [r for r in at.radio if r.key == "pkg_size"]
+    assert not any(c.value.startswith("Archivo completo:") for c in at.caption)
 
 
 def test_value_rows_join_many_families(fixture_json, fresh_dbs):
