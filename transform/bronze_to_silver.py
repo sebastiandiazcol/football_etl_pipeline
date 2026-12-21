@@ -280,7 +280,7 @@ class BronzeToSilverETL:
             player_name = player_lookup.get(player_id, {}).get('name', 'Unknown') if player_id else 'Unknown'
             
             # Casteo seguro de xG (Expected Goals)
-            xg_val = 0.0
+            xg_val = None             # sin xG en la API: nulo
             raw_xg = shot.get('xg')
             if raw_xg:
                 try:
@@ -289,7 +289,7 @@ class BronzeToSilverETL:
                     pass
                     
             # Casteo seguro de xGOT (Expected Goals on Target)
-            xgot_val = 0.0
+            xgot_val = None
             raw_xgot = shot.get('xgot')
             if raw_xgot:
                 try:
@@ -341,10 +341,10 @@ class BronzeToSilverETL:
             team_type = 'Local' if team_id == home_team_id else 'Visitante'
             
             # El valor crudo exacto de la API (ej. "80%", "5", "36/46 (78%)")
-            raw_value = str(stat.get('value', '0')).strip()
+            raw_value = str(stat['value']).strip() if stat.get('value') is not None else ''
             
             # Algoritmo de limpieza numérica
-            numeric_value = 0.0
+            numeric_value = None      # lo que no viene o no es un número queda nulo, nunca 0
             try:
                 if "%" in raw_value and "(" in raw_value:
                     # Caso: "36/46 (78%)" -> Extraemos el 78
@@ -357,9 +357,8 @@ class BronzeToSilverETL:
                     # Caso normal: "5" o "1.5"
                     numeric_value = float(raw_value)
             except ValueError:
-                # Si es un texto irrecuperable, lo dejamos en 0.0 en la columna numérica
                 logger.debug(f"No se pudo castear el valor: {raw_value} para la métrica {stat.get('name')}")
-                numeric_value = 0.0
+                numeric_value = None
 
             stat_entry = {
                 "match_id": match_id,

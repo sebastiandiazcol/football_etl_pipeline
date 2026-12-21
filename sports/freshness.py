@@ -65,10 +65,7 @@ def _stored_ids(cfg) -> Set[int]:
     from sports import remote
 
     ids: Set[int] = set()
-    try:
-        ids |= remote.remote_game_ids(cfg)
-    except Exception:  # noqa: BLE001 - base externa caída: se decide con lo local
-        pass
+    ids |= remote.remote_game_ids(cfg)      # si la base externa no responde, falla: no es «no hay partidos»
     try:
         ids |= remote.local_gold_game_ids(cfg)
     except Exception:  # noqa: BLE001

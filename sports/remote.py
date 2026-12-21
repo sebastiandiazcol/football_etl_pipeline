@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from datetime import datetime
 from typing import Dict, Iterable, List, Optional, Set
 
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 _UNSET = object()
 _override = _UNSET
 GOLD_TABLES = ("team_game", "player_game")
+RETRY_PAUSE_S = 1.0
 CHUNK = 500
 # Claves únicas remotas: dos sesiones publicando a la vez fallan en vez de duplicar filas.
 UNIQUE_KEYS = {"team_game": ("game_id", "team_id"), "player_game": ("game_id", "player_id"), "team": ("team_id",),
@@ -208,25 +210,70 @@ def publish(cfg: SportConfig, game_ids: Optional[Iterable[int]] = None) -> Dict[
                     for g, p, f in zip(av["game_id"], av["player_id"], av["fetched_at"])]
             new = av[[k not in seen for k in keys]].drop_duplicates(["game_id", "player_id", "fetched_at"])
             out["availability"] = _insert(conn, name, new, remote)
+    from db import read_cache
+
+    read_cache.clear()                    # lo recién subido debe verse en la siguiente lectura
     return out
 
 
 # ----------------------------------------------------------------------------- lectura
 
-def _remote_has(eng: Engine, table: str) -> bool:
-    try:
-        return inspect(eng).has_table(table)
-    except Exception:  # noqa: BLE001 - base externa caída: se usa lo local
-        log.warning("No se pudo consultar la base externa (%s)", table)
-        return False
+class RemoteUnavailable(RuntimeError):
+    """La base externa está configurada y no se pudo leer: el historial es desconocido, no vacío."""
 
 
-def _safe_read(eng: Engine, sql: str, params: Optional[dict] = None) -> Optional[pd.DataFrame]:
-    try:
-        return pd.read_sql(text(sql), eng, params=params or {})
-    except Exception:  # noqa: BLE001 - Neon despertando o conexión cortada: se usa lo local
-        log.warning("Lectura fallida en la base externa")
+def problem() -> Optional[str]:
+    """Motivo por el que la base externa configurada no se está usando; None si se usa o si no hay."""
+    from db import database
+
+    return None if _override is not _UNSET else database.TRACKING_ERROR
+
+
+def _read_remote(cfg: SportConfig, table: str, sql: str, params: Optional[dict] = None,
+                 strict: bool = False) -> Optional[pd.DataFrame]:
+    """La consulta en la base externa (`{t}` = nombre de la tabla); None si no hay base o tabla. Reintenta una vez
+    (Neon tarda en despertar). Si falla: con `strict` lanza `RemoteUnavailable`; si no, avisa y se usa lo local."""
+    from db import database, read_cache
+
+    if problem():
+        if strict:
+            raise RemoteUnavailable(problem())
         return None
+    eng, name = remote_engine(), remote_table(cfg, table)
+    if eng is None:
+        return None
+    for attempt in (1, 2):
+        try:
+            if not inspect(eng).has_table(name):
+                return None
+            where = sql.partition(" WHERE ")[2]
+            key = "team_id" if table == "team" else "game_id"
+            sig = f"SELECT COUNT(*), MAX({key}), SUM({key}) FROM {name}" + (f" WHERE {where}" if where else "")
+            return read_cache.read(eng, sql.format(t=name), sig, params)
+        except Exception as exc:  # noqa: BLE001 - base despertando, cortada o sin cuota
+            reason = database.tracking_reason(exc)
+            log.warning("Lectura fallida en la base externa (%s, intento %d): %s", name, attempt, reason)
+            if attempt == 1:
+                time.sleep(RETRY_PAUSE_S)
+    if strict:
+        raise RemoteUnavailable(reason)
+    return None
+
+
+def _merged(cfg: SportConfig, table: str, sql: str, params: Optional[dict], keys: List[str], strict: bool) -> pd.DataFrame:
+    """Base externa más Gold local (gana la local si la fila está en ambas; así un partido que no se pudo subir se ve)."""
+    from sports.storage import get_engines
+
+    parts = [_read_remote(cfg, table, sql, params, strict)]
+    local = get_engines(cfg.key).gold
+    if inspect(local).has_table(table):
+        parts.append(pd.read_sql(text(sql.format(t=table)), local, params=params or {}))
+    parts = [p for p in parts if p is not None and not p.empty]
+    if not parts:
+        return pd.DataFrame()
+    df = pd.concat(parts, ignore_index=True).drop_duplicates(keys, keep="last")
+    df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
+    return df.reset_index(drop=True)
 
 
 def local_gold_game_ids(cfg: SportConfig) -> Set[int]:
@@ -240,103 +287,46 @@ def local_gold_game_ids(cfg: SportConfig) -> Set[int]:
 
 
 def remote_game_ids(cfg: SportConfig) -> Set[int]:
-    """Partidos que ya están completos (sus dos filas) en la base externa."""
-    eng = remote_engine()
-    name = remote_table(cfg, "team_game")
-    if eng is None or not _remote_has(eng, name):
+    """Partidos que ya están completos (sus dos filas) en la base externa. Lanza `RemoteUnavailable` si no se puede
+    leer: «no sé cuáles hay» no es «no hay ninguno»."""
+    df = _read_remote(cfg, "team_game", "SELECT game_id FROM {t}", strict=True)
+    if df is None or df.empty:
         return set()
-    with eng.connect() as c:
-        rows = c.execute(text(f"SELECT game_id FROM {name} GROUP BY game_id HAVING COUNT(*) >= 2")).all()
-    return {int(r[0]) for r in rows}
+    n = df["game_id"].dropna().astype(int).value_counts()
+    return set(int(g) for g in n[n >= 2].index)
 
 
-def read_team_games(cfg: SportConfig, team_id: int) -> pd.DataFrame:
-    """Filas de `team_game` del equipo: las de la base externa más las del Gold local (gana la local si están en
-    ambas; así un partido que no se pudo subir igual se ve)."""
-    from sports.storage import get_engines
-
-    parts = []
-    eng = remote_engine()
-    name = remote_table(cfg, "team_game")
-    if eng is not None and _remote_has(eng, name):
-        df = _safe_read(eng, f"SELECT * FROM {name} WHERE team_id = :t", {"t": int(team_id)})
-        if df is not None:
-            parts.append(df)
-    local = get_engines(cfg.key).gold
-    if inspect(local).has_table("team_game"):
-        parts.append(pd.read_sql(text("SELECT * FROM team_game WHERE team_id = :t"), local, params={"t": int(team_id)}))
-    parts = [p for p in parts if not p.empty]
-    if not parts:
-        return pd.DataFrame()
-    df = pd.concat(parts, ignore_index=True).drop_duplicates(["game_id", "team_id"], keep="last")
-    df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
-    return df.reset_index(drop=True)
+def read_team_games(cfg: SportConfig, team_id: int, strict: bool = False) -> pd.DataFrame:
+    """Filas de `team_game` del equipo. `strict`: lanza `RemoteUnavailable` si la base externa no se pudo leer."""
+    return _merged(cfg, "team_game", "SELECT * FROM {t} WHERE team_id = :t", {"t": int(team_id)},
+                   ["game_id", "team_id"], strict)
 
 
 def team_names(cfg: SportConfig) -> pd.Series:
     """team_id → nombre, de la base externa y del Silver local (gana el local si está en ambos)."""
     from sports.storage import get_engines
 
-    parts = []
-    eng = remote_engine()
-    name = remote_table(cfg, "team")
-    if eng is not None and _remote_has(eng, name):
-        df = _safe_read(eng, f"SELECT team_id, name FROM {name}")
-        if df is not None:
-            parts.append(df)
+    parts = [_read_remote(cfg, "team", "SELECT team_id, name FROM {t}")]
     local = get_engines(cfg.key).silver
     if inspect(local).has_table("team"):
         parts.append(pd.read_sql(text("SELECT team_id, name FROM team"), local))
+    parts = [p for p in parts if p is not None]
     if not parts:
         return pd.Series(dtype=object)
     df = pd.concat(parts).drop_duplicates("team_id", keep="last")
     return df.set_index("team_id")["name"]
 
 
-def read_all_team_games(cfg: SportConfig) -> pd.DataFrame:
-    """Todo `team_game`: base externa más Gold local (gana la local si un partido está en ambas)."""
-    from sports.storage import get_engines
-
-    parts = []
-    eng = remote_engine()
-    name = remote_table(cfg, "team_game")
-    if eng is not None and _remote_has(eng, name):
-        df = _safe_read(eng, f"SELECT * FROM {name}")
-        if df is not None:
-            parts.append(df)
-    local = get_engines(cfg.key).gold
-    if inspect(local).has_table("team_game"):
-        parts.append(pd.read_sql(text("SELECT * FROM team_game"), local))
-    parts = [p for p in parts if not p.empty]
-    if not parts:
-        return pd.DataFrame()
-    df = pd.concat(parts, ignore_index=True).drop_duplicates(["game_id", "team_id"], keep="last")
-    df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
-    return df.reset_index(drop=True)
+def read_all_team_games(cfg: SportConfig, strict: bool = False) -> pd.DataFrame:
+    """Todo `team_game`: base externa más Gold local."""
+    return _merged(cfg, "team_game", "SELECT * FROM {t}", None, ["game_id", "team_id"], strict)
 
 
-def read_player_games(cfg: SportConfig, team_ids: Iterable[int]) -> pd.DataFrame:
-    """Filas de `player_game` de los equipos: base externa más Gold local (gana la local si están en ambas)."""
-    from sports.storage import get_engines
-
+def read_player_games(cfg: SportConfig, team_ids: Iterable[int], strict: bool = False) -> pd.DataFrame:
+    """Filas de `player_game` de los equipos: base externa más Gold local."""
     ids = sorted({int(t) for t in team_ids})
     if not ids:
         return pd.DataFrame()
     marks = ", ".join(f":t{i}" for i in range(len(ids)))
-    params = {f"t{i}": t for i, t in enumerate(ids)}
-    parts = []
-    eng = remote_engine()
-    name = remote_table(cfg, "player_game")
-    if eng is not None and _remote_has(eng, name):
-        df = _safe_read(eng, f"SELECT * FROM {name} WHERE team_id IN ({marks})", params)
-        if df is not None:
-            parts.append(df)
-    local = get_engines(cfg.key).gold
-    if inspect(local).has_table("player_game"):
-        parts.append(pd.read_sql(text(f"SELECT * FROM player_game WHERE team_id IN ({marks})"), local, params=params))
-    parts = [p for p in parts if not p.empty]
-    if not parts:
-        return pd.DataFrame()
-    df = pd.concat(parts, ignore_index=True).drop_duplicates(["game_id", "player_id"], keep="last")
-    df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
-    return df.reset_index(drop=True)
+    return _merged(cfg, "player_game", f"SELECT * FROM {{t}} WHERE team_id IN ({marks})",
+                   {f"t{i}": t for i, t in enumerate(ids)}, ["game_id", "player_id"], strict)

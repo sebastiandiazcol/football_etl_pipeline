@@ -12,7 +12,7 @@ from analysis.confidence import fair_odd
 from analysis.odds import normalize_player
 
 PER90 = ["total_shots", "shots_on_target", "goals", "xg", "key_passes", "fouls_committed", "yellow_cards"]
-MIN_APPS_FOR_PROPS = 2
+MIN_APPS_FOR_PROPS = 15       # con menos partidos en la muestra no se publica probabilidad
 RECENT_MATCHES_FOR_ABSENCE = 2
 RECENT_APPS_FOR_MINUTES = 5
 POSITION_LABELS = (("portero", "POR"), ("goalkeeper", "POR"), ("defens", "DEF"), ("mediocamp", "MED"),

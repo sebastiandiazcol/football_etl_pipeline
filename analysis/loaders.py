@@ -169,16 +169,10 @@ def load_events(match_ids: List[int]) -> pd.DataFrame:
 
 
 def load_referee_history(referee_name: Optional[str]) -> Optional[dict]:
-    if not referee_name:
+    """Resumen del árbitro con las mismas filas que su perfil (`analysis.referee`), no con otra tabla."""
+    from analysis.referee import referee_profile
+
+    p = referee_profile(referee_name)
+    if p is None:
         return None
-    with engine_gold.connect() as conn:
-        row = conn.execute(
-            text(
-                "SELECT matches_refereed, avg_yellow_cards, avg_red_cards FROM dim_referee "
-                "WHERE referee_name = :name"
-            ),
-            {"name": referee_name},
-        ).fetchone()
-    if row is None:
-        return None
-    return {"matches_refereed": int(row[0] or 0), "avg_yellow_cards": float(row[1] or 0.0), "avg_red_cards": float(row[2] or 0.0)}
+    return {"matches_refereed": p["matches"], "avg_yellow_cards": p["cards_pg"], "avg_red_cards": p["reds_pg"]}

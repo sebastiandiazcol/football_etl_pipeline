@@ -15,7 +15,10 @@ from db import database
 
 # Subir este número cada vez que Gold o Silver ganen columnas que requieran
 # reprocesar desde Bronze.
-SCHEMA_VERSION = 3   # 3: prórroga separada (goles y estadísticas a 90 minutos)
+SCHEMA_VERSION = 4   # 3: prórroga separada (goles y estadísticas a 90 minutos); 4: lo que la API no trae es NULL, no 0
+
+
+_tracking_ready = None      # id del motor externo cuyo esquema ya se comprobó en este proceso
 
 
 def _add_missing_columns(engine, base) -> List[str]:
@@ -51,26 +54,33 @@ def ensure_schema() -> List[str]:
     added: List[str] = []
     added += _add_missing_columns(database.engine_silver, database.BaseSilver)
     added += _add_missing_columns(database.engine_gold, database.BaseGold)
+    database.retry_external_tracking()
     if database.TRACKING_IS_EXTERNAL:
         ensure_tracking_schema()
     return added
 
 
 def ensure_tracking_schema() -> None:
-    """Crea prediction_log y odds_snapshot en la base externa. Si no responde, el registro sigue en Gold."""
+    """Crea prediction_log y odds_snapshot en la base externa (una vez por proceso). Si no responde, la app abre con
+    Gold y queda anotado en `database.TRACKING_ERROR`."""
     import logging
 
     from db.models.gold_models import OddsRaw, OddsSnapshot, PredictionLog, SelectionLog
 
+    global _tracking_ready
+    if _tracking_ready == id(database.engine_tracking):
+        return
     try:
         engine = database.tracking_schema_engine()
         database.BaseGold.metadata.create_all(bind=engine, tables=[PredictionLog.__table__, OddsSnapshot.__table__,
                                                              SelectionLog.__table__, OddsRaw.__table__])
         if engine is not database.engine_tracking:
             engine.dispose()
-    except Exception:  # noqa: BLE001 - la app debe abrir aunque la base externa falle
-        logging.getLogger(__name__).exception("Base externa del registro no disponible; se usa Gold")
-        database.use_local_tracking()
+        _tracking_ready = id(database.engine_tracking)
+    except Exception as exc:  # noqa: BLE001 - la app debe abrir aunque la base externa falle
+        reason = database.tracking_reason(exc)
+        logging.getLogger(__name__).error("Base externa no disponible (%s): %s", type(exc).__name__, reason)
+        database.use_local_tracking(reason)
 
 
 def get_meta(key: str) -> str | None:

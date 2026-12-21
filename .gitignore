@@ -16,3 +16,5 @@ tests/_shots/
 .neon
 .env.local
 data/**/*.db
+data/**/*-journal
+data/*-journal

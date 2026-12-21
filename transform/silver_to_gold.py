@@ -75,10 +75,28 @@ def ninety_minute_stats(team_stats: dict, missing: dict) -> Tuple[dict, dict]:
             if not key.endswith(side) or '_ht_' in key or '_2h_' in key or key.startswith('possession'):
                 continue
             base = key[: -len(side)]
+            if f'{base}_ht{side}' not in team_stats and f'{base}_2h{side}' not in team_stats:
+                continue
             ht, h2 = team_stats.get(f'{base}_ht{side}'), team_stats.get(f'{base}_2h{side}')
             if ht is not None and h2 is not None:
                 out[key] = int(ht) + int(h2)
+            elif team_stats[key] != 0:        # sin una mitad no se separan los 90: nulo (0 en 120' sí es 0 en 90')
+                out[key] = None
     return out, miss
+
+
+def fill_zero_halves(team_stats: dict) -> dict:
+    """La API omite en las mitades lo que no ocurrió (p. ej. «Tarjetas Rojas»). Total 0 = 0 en cada mitad; si el total
+    es mayor que 0 o no se conoce, la mitad ausente sigue nula."""
+    out = dict(team_stats)
+    for key, value in team_stats.items():
+        for side in ('_for', '_against'):
+            if value == 0 and key.endswith(side) and '_ht_' not in key and '_2h_' not in key:
+                for half in ('_ht', '_2h'):
+                    part = f'{key[: -len(side)]}{half}{side}'
+                    if part in out and out[part] is None:
+                        out[part] = 0
+    return out
 
 
 def _norm(s: Optional[str]) -> str:
@@ -239,7 +257,7 @@ class SilverToGoldETL:
             else:
                 ht_for = ht_against = goals_2h_for = goals_2h_against = total_ht = total_2h = None
 
-            team_stats = self._stats_for_team(stats_dict, team_id, opp_id)
+            team_stats = fill_zero_halves(self._stats_for_team(stats_dict, team_id, opp_id))
             missing = self._period_stats_missing(team_stats, present, team_id)
             if extra:
                 team_stats, missing = ninety_minute_stats(team_stats, missing)
@@ -291,30 +309,34 @@ class SilverToGoldETL:
             stat_key = STAT_MAP.get(s.stat_name)
             if not stat_key:
                 continue
-            val = s.value_numeric if s.value_numeric is not None else 0.0
-            result[(s.team_id, period_suffix, stat_key)] = float(val)
+            if s.value_numeric is None:      # la API no dio un número: sin dato, no 0
+                continue
+            result[(s.team_id, period_suffix, stat_key)] = float(s.value_numeric)
         return result, present
 
     def _stats_for_team(self, stats_dict: dict, team_id: int, opponent_id: int) -> dict:
-        """Columnas de stats (for/against) en los 3 períodos, con remates totales directos."""
+        """Columnas de stats (for/against) en los 3 períodos, con remates totales directos. Lo que la API no trae queda
+        en None: un 0 solo sale de un 0 de la API."""
+        def val(tid, suffix, key, cast=int):
+            v = stats_dict.get((tid, suffix, key))
+            return None if v is None else cast(v)
+
         out = {}
         for period_suffix in ['', '_ht', '_2h']:
             for stat_key in COUNT_KEYS:
-                out[f'{stat_key}{period_suffix}_for'] = int(stats_dict.get((team_id, period_suffix, stat_key), 0))
-                out[f'{stat_key}{period_suffix}_against'] = int(stats_dict.get((opponent_id, period_suffix, stat_key), 0))
-            out[f'possession{period_suffix}_for'] = float(stats_dict.get((team_id, period_suffix, 'possession'), 0.0))
+                out[f'{stat_key}{period_suffix}_for'] = val(team_id, period_suffix, stat_key)
+                out[f'{stat_key}{period_suffix}_against'] = val(opponent_id, period_suffix, stat_key)
+            out[f'possession{period_suffix}_for'] = val(team_id, period_suffix, 'possession', float)
 
             for side, tid in (('for', team_id), ('against', opponent_id)):
                 direct = stats_dict.get((tid, period_suffix, 'total_shots'))
                 if direct is not None:
                     out[f'total_shots{period_suffix}_{side}'] = int(direct)
                 else:
-                    out[f'total_shots{period_suffix}_{side}'] = (
-                        out[f'shots_on_target{period_suffix}_{side}']
-                        + out[f'shots_off_target{period_suffix}_{side}']
-                        + out[f'shots_blocked{period_suffix}_{side}']
-                    )
-        out['total_shots_source'] = 'stats' if (team_id, '', 'total_shots') in stats_dict else 'sum'
+                    parts = [out[f'{k}{period_suffix}_{side}'] for k in ('shots_on_target', 'shots_off_target', 'shots_blocked')]
+                    out[f'total_shots{period_suffix}_{side}'] = None if None in parts else sum(parts)
+        out['total_shots_source'] = ('stats' if (team_id, '', 'total_shots') in stats_dict
+                                     else 'sum' if out['total_shots_for'] is not None else None)
         return out
 
     def _period_stats_missing(self, team_stats: dict, present: set, team_id: int) -> dict:
@@ -322,12 +344,8 @@ class SilverToGoldETL:
         out = {}
         for suffix, col in (('', 'stats_missing'), ('_ht', 'stats_missing_ht'), ('_2h', 'stats_missing_2h')):
             has_rows = (team_id, suffix) in present
-            total = (
-                team_stats.get(f'shots_on_target{suffix}_for', 0)
-                + team_stats.get(f'total_shots{suffix}_for', 0)
-                + team_stats.get(f'corners{suffix}_for', 0)
-                + team_stats.get(f'fouls{suffix}_for', 0)
-            )
+            total = sum(team_stats.get(f'{k}{suffix}_for') or 0
+                        for k in ('shots_on_target', 'total_shots', 'corners', 'fouls'))
             out[col] = 0 if (has_rows and total > 0) else 1
         return out
 
@@ -348,10 +366,10 @@ class SilverToGoldETL:
                 val = stats_dict.get((tid, '', 'xg_stat'))
                 if val is None:
                     other = away_id if tid == home_id else home_id
-                    val = stats_dict.get((other, '', 'xga_stat'), 0.0)
-                values[tid] = round(float(val), 2)
+                    val = stats_dict.get((other, '', 'xga_stat'))
+                values[tid] = round(float(val), 2) if val is not None else None
             return {'values': values, 'source': 'stats'}
-        if shots:
+        if any(s.xg is not None for s in shots):      # mapa de tiros sin xG: sin dato, no 0
             for tid in (home_id, away_id):
                 values[tid] = round(sum((s.xg or 0.0) for s in shots if s.team_id == tid), 2)
             return {'values': values, 'source': 'shotmap'}
@@ -665,22 +683,35 @@ def compute_dim_referee():
 
     df_matches = pd.read_sql("SELECT match_id, referee_name FROM silver_matches WHERE referee_name IS NOT NULL", con=engine_silver)
     df = df.merge(df_matches, on='match_id', how='left')
+    # Silver puede estar vacío (reinicio de la nube): el nombre ya guardado en Gold no se pierde
+    known = pd.read_sql("SELECT referee_id, referee_name FROM dim_referee", con=engine_gold).set_index('referee_id')['referee_name']
+    df['referee_name'] = df['referee_name'].fillna(df['referee_id'].map(known))
 
     agg = df.groupby('referee_id').agg(
         referee_name=('referee_name', 'first'),
         matches_refereed=('match_id', 'nunique'),
         total_yellow_cards=('yellow_cards_for', 'sum'),
         total_red_cards=('red_cards_for', 'sum'),
+        n_yellow=('yellow_cards_for', 'count'), n_red=('red_cards_for', 'count'), n_rows=('match_id', 'size'),
     ).reset_index()
     agg = agg.dropna(subset=['referee_name'])
 
-    agg['avg_yellow_cards'] = (agg['total_yellow_cards'] / agg['matches_refereed']).round(2)
-    agg['avg_red_cards'] = (agg['total_red_cards'] / agg['matches_refereed']).round(2)
+    # por partido, solo con las filas que traen el dato (nulo no es 0)
+    per_match = agg['n_rows'] / agg['matches_refereed']
+    for col, n in (('yellow', 'n_yellow'), ('red', 'n_red')):
+        agg[f'avg_{col}_cards'] = (agg[f'total_{col}_cards'] / agg[n].where(agg[n] > 0) * per_match).round(2)
+    agg = agg.drop(columns=['n_yellow', 'n_red', 'n_rows'])
 
     with engine_gold.begin() as conn:
         conn.execute(text("DELETE FROM dim_referee"))
     agg.to_sql('dim_referee', con=engine_gold, if_exists='append', index=False)
     logger.info(f"  dim_referee: {len(agg)} arbitros.")
+    from analysis import referee_store
+
+    try:
+        referee_store.publish()      # sobrevive a los reinicios de la nube
+    except Exception as exc:  # noqa: BLE001 - lo local queda; la próxima vez se vuelve a subir
+        logger.warning(f"  Árbitros sin subir a la base externa ({type(exc).__name__}).")
 
 
 def compute_competition_tiers():

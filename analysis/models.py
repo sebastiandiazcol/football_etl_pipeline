@@ -407,7 +407,7 @@ def add_card_points(df: pd.DataFrame) -> pd.DataFrame:
     """Añade `card_points[_ht|_2h]_for/_against` = amarillas + 2 × rojas (así liquidan las casas el total de tarjetas).
 
     En los datos la segunda amarilla cuenta como roja y no como amarilla: una expulsión por doble amarilla suma 3.
-    Sin columna de rojas se asume 0; amarillas sin dato dejan el resultado sin dato. No pisa columnas existentes.
+    Sin columna de rojas se asume 0; amarillas o rojas sin dato dejan el resultado sin dato. No pisa columnas existentes.
     """
     if df is None or df.empty and not len(df.columns):
         return df
@@ -419,7 +419,7 @@ def add_card_points(df: pd.DataFrame) -> pd.DataFrame:
                 continue
             if out is None:
                 out = df.copy()
-            red = pd.to_numeric(df[r], errors="coerce").fillna(0) if r in df.columns else 0.0
+            red = pd.to_numeric(df[r], errors="coerce") if r in df.columns else 0.0
             out[target] = pd.to_numeric(df[y], errors="coerce") + RED_CARD_POINTS * red
     return df if out is None else out
 

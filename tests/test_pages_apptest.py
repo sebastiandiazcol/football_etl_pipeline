@@ -83,7 +83,22 @@ def test_page_renders_without_exception(page, fn, scenario, fixture_json, fresh_
     _run_page(page, fn)
 
 
-def test_export_offers_new_ai_file_first(fixture_json, fresh_dbs):
+@pytest.fixture
+def not_started(monkeypatch):
+    """El partido de la fixture (6/12/2026) ya se jugó: aquí se prueba el contenido de la página, no el bloqueo."""
+    from ui import page_export
+
+    monkeypatch.setattr(page_export, "football_reasons", lambda result: [])
+
+
+def test_started_match_offers_no_files(fixture_json, fresh_dbs):
+    STATE["result"] = _result(fixture_json, fresh_dbs, "con_cuotas")
+    at = _run_page("ui.page_export", "render_export")
+    assert any("Exportación bloqueada" in e.value and "ya empezó" in e.value for e in at.error)
+    assert not any(c.value.startswith("Archivo para la IA:") for c in at.caption)
+
+
+def test_export_offers_new_ai_file_first(fixture_json, fresh_dbs, not_started):
     """B4: el archivo nuevo para la IA y datos_completos.json van primero; los formatos anteriores siguen disponibles."""
     STATE["result"] = _result(fixture_json, fresh_dbs, "con_cuotas")
     at = _run_page("ui.page_export", "render_export")
@@ -91,7 +106,7 @@ def test_export_offers_new_ai_file_first(fixture_json, fresh_dbs):
     assert any("datos_completos.json" in c.value for c in at.caption)
 
 
-def test_export_old_package_formats_removed(fixture_json, fresh_dbs):
+def test_export_old_package_formats_removed(fixture_json, fresh_dbs, not_started):
     """19/12: el usuario pidió dejar solo el archivo nuevo para la IA (sin Completo / Candidatas / Compacto)."""
     STATE["result"] = _result(fixture_json, fresh_dbs, "con_cuotas")
     at = _run_page("ui.page_export", "render_export")

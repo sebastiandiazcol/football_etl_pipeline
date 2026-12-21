@@ -89,6 +89,9 @@ def next_match(fixtures: Optional[dict], team_id: int, game_id, kickoff) -> Opti
     t, g = best
     home = (g.get("homeCompetitor") or {}).get("id") == team_id
     opp = g.get("awayCompetitor") if home else g.get("homeCompetitor")
+    if t.tzinfo is not None:                  # siempre fecha de Colombia
+        t = t.tz_convert("America/Bogota")
+        start = start.tz_convert("America/Bogota") if start is not None and start.tzinfo is not None else start
     return {"date": t.strftime("%Y-%m-%d"), "opponent": (opp or {}).get("name"), "venue": "local" if home else "visitante",
             "competition": g.get("competitionDisplayName"),
             "days_after": int((t.normalize() - start.normalize()).days) if start is not None else None}

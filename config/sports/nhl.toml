@@ -94,6 +94,8 @@ trend_z = 2.0
 outlier_sd = 2.5
 max_bytes = 60000
 min_games_for_rate = 3
+min_games_publish = 15        # con menos partidos no se publica probabilidad (equipo ni jugador)
+player_variance_k = 20.0      # sin uso mientras no haya mercados con distribución normal en NHL
 team_metrics = [["goals_final", "Goles a favor (con prórroga y penaltis)"], ["opp_goals_final", "Goles en contra (con prórroga y penaltis)"],
                 ["goals_reg", "Goles a favor (60 min)"], ["opp_goals_reg", "Goles en contra (60 min)"],
                 ["total", "Total 60 min"], ["margin", "Margen 60 min"], ["sog", "Tiros a puerta"],

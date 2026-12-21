@@ -2,66 +2,70 @@
 """Perfil del árbitro y factores para tarjetas, faltas y rojas. Sin Streamlit.
 
 Los totales por partido suman ambos equipos (se usa solo la fila del local de cada partido) y se excluyen las
-filas con `stats_missing = 1`.
+filas con `stats_missing = 1`. Un partido sin el dato de faltas (o tarjetas) no entra en ese promedio: nulo no es 0.
 """
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 import numpy as np
-from sqlalchemy import text
+import pandas as pd
 from sqlalchemy.exc import SQLAlchemyError
 
 REF_DEFAULTS = {"cards_pg": 4.2, "fouls_pg": 24.0, "reds_pg": 0.17}
 FACTOR_CLIP = (0.75, 1.35)
 MANUAL_N = 20
 
-_AGG = (
-    "SELECT AVG(COALESCE(f.yellow_cards_for,0) + COALESCE(f.yellow_cards_against,0)), "
-    "AVG(COALESCE(f.fouls_for,0) + COALESCE(f.fouls_against,0)), "
-    "AVG(COALESCE(f.red_cards_for,0) + COALESCE(f.red_cards_against,0)), COUNT(*) "
-    "FROM fact_team_match f "
-)
-_WHERE = "f.is_home = 1 AND COALESCE(f.stats_missing, 0) != 1"
+_FAMILIES = {"cards": "yellows", "fouls": "fouls", "reds": "reds"}
+
+log = logging.getLogger(__name__)
 
 
-def _run(sql: str, params: dict):
-    from db.database import engine_gold
+def _rows() -> pd.DataFrame:
+    """Partidos con árbitro (base externa + Gold local). Si la externa falla se usa lo local para mostrar; la
+    exportación se bloquea aparte (`analysis.sample_guard.history_problem`)."""
+    from analysis import referee_store
 
     try:
-        with engine_gold.connect() as conn:
-            return conn.execute(text(sql), params).fetchone()
+        return referee_store.load()
     except SQLAlchemyError:
-        return None
+        log.warning("Árbitros: no se pudo leer la base externa; solo Gold local")
+        try:
+            return referee_store.local_rows()
+        except SQLAlchemyError:
+            return pd.DataFrame(columns=referee_store.COLUMNS)
+
+
+def _averages(rows: pd.DataFrame) -> dict:
+    """{"cards_pg", "fouls_pg", "reds_pg"} y sus n; None si ningún partido trae el dato."""
+    out = {}
+    for fam, col in _FAMILIES.items():
+        v = pd.to_numeric(rows[col], errors="coerce").dropna()
+        out[f"{fam}_pg"], out[f"n_{fam}"] = (float(v.mean()) if len(v) else None), int(len(v))
+    return out
 
 
 def referee_profile(name: Optional[str]) -> Optional[dict]:
     if not name:
         return None
-    row = _run(_AGG + "JOIN dim_referee r ON r.referee_id = f.referee_id WHERE r.referee_name = :name AND " + _WHERE,
-               {"name": name})
-    if row is None or not row[3]:
-        return None
-    return {"name": name, "matches": int(row[3]), "cards_pg": float(row[0]), "fouls_pg": float(row[1]),
-            "reds_pg": float(row[2])}
+    rows = _rows()
+    rows = rows[rows["referee_name"] == name]
+    return None if rows.empty else {"name": name, "matches": int(len(rows)), **_averages(rows)}
 
 
 def reference_means(competition_name: Optional[str], min_matches: int = 40) -> dict:
-    if competition_name:
-        row = _run(_AGG + "JOIN dim_competition c ON c.competition_id = f.competition_id "
-                   "WHERE c.competition_name = :name AND " + _WHERE, {"name": competition_name})
-        if row is not None and row[3] and int(row[3]) >= int(min_matches):
-            return {"cards_pg": float(row[0]), "fouls_pg": float(row[1]), "reds_pg": float(row[2]),
-                    "source": "base propia"}
-    row = _run(_AGG + "WHERE " + _WHERE, {})
-    if row is not None and row[3] and int(row[3]) >= int(min_matches):
-        return {"cards_pg": float(row[0]), "fouls_pg": float(row[1]), "reds_pg": float(row[2]),
-                "source": "base global"}
+    rows = _rows()
+    for part, source in ((rows[rows["competition_name"] == competition_name] if competition_name else rows.iloc[0:0],
+                          "base propia"), (rows, "base global")):
+        if len(part) and len(part) >= int(min_matches):
+            avg = _averages(part)
+            return {**{k: d if avg[k] is None else avg[k] for k, d in REF_DEFAULTS.items()}, "source": source}
     return {**REF_DEFAULTS, "source": "por defecto"}
 
 
-def _factor(value: float, n: float, ref: float, k: float) -> float:
-    if not ref or not np.isfinite(ref) or ref <= 0:
+def _factor(value: Optional[float], n: float, ref: float, k: float) -> float:
+    if value is None or not np.isfinite(value) or n <= 0 or not ref or not np.isfinite(ref) or ref <= 0:
         return 1.0
     shrunk = (n * value + k * ref) / (n + k)
     return float(np.clip(shrunk / ref, *FACTOR_CLIP))
@@ -73,9 +77,8 @@ def referee_factors(profile: Optional[dict], reference: dict, manual_cards_pg: O
     out = {"cards": 1.0, "fouls": 1.0, "reds": 1.0, "source": "sin datos", "n": 0}
     if profile:
         n = int(profile["matches"])
-        out["cards"] = _factor(profile["cards_pg"], n, reference["cards_pg"], k)
-        out["fouls"] = _factor(profile["fouls_pg"], n, reference["fouls_pg"], k)
-        out["reds"] = _factor(profile["reds_pg"], n, reference["reds_pg"], k)
+        for fam in ("cards", "fouls", "reds"):         # n propio de cada dato: los partidos sin faltas no cuentan ahí
+            out[fam] = _factor(profile[f"{fam}_pg"], int(profile.get(f"n_{fam}", n)), reference[f"{fam}_pg"], k)
         out.update({"source": "historial", "n": n})
     if manual_cards_pg is not None:
         out["cards"] = _factor(float(manual_cards_pg), MANUAL_N, reference["cards_pg"], k)

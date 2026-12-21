@@ -1,5 +1,6 @@
 # db/database.py
 import os
+import time
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, scoped_session, declarative_base
 
@@ -83,10 +84,34 @@ def tracking_schema_engine():
     return engine_tracking
 
 
-def use_local_tracking() -> None:
-    """Vuelve a guardar el registro en Gold (si la base externa no responde)."""
-    global engine_tracking, TRACKING_IS_EXTERNAL
+# Motivo por el que la base externa configurada no se está usando. Mientras exista, el historial es DESCONOCIDO (no
+# «vacío»): la app abre con Gold local para mostrar datos, pero no se exporta (`analysis.sample_guard`).
+TRACKING_ERROR = None
+RETRY_S = 120.0
+_external_engine = engine_tracking if TRACKING_IS_EXTERNAL else None
+_failed_at = 0.0
+
+
+def tracking_reason(exc) -> str:
+    """Causa en palabras, sin nada de la conexión (el error original trae servidor y usuario)."""
+    text = str(exc).lower()
+    if "quota" in text or "53000" in text:
+        return "la base del historial agotó el límite mensual de su plan"
+    return "la base del historial no responde"
+
+
+def use_local_tracking(reason: str = "la base del historial no responde") -> None:
+    """La app abre con el registro en Gold porque la base externa falló; queda anotado y se reintenta."""
+    global engine_tracking, TRACKING_IS_EXTERNAL, TRACKING_ERROR, _failed_at
     engine_tracking, TRACKING_IS_EXTERNAL = engine_gold, False
+    TRACKING_ERROR, _failed_at = reason, time.monotonic()
+
+
+def retry_external_tracking() -> None:
+    """Pasados `RETRY_S` segundos del fallo, vuelve a intentar la base externa."""
+    global engine_tracking, TRACKING_IS_EXTERNAL, TRACKING_ERROR
+    if TRACKING_ERROR and _external_engine is not None and time.monotonic() - _failed_at >= RETRY_S:
+        engine_tracking, TRACKING_IS_EXTERNAL, TRACKING_ERROR = _external_engine, True, None
 
 
 # 4. Creación de las Sesiones

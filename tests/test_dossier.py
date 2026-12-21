@@ -271,6 +271,9 @@ def test_calibration_block(fixture_json, fresh_dbs, monkeypatch):
         raise RuntimeError("sin base")
 
     monkeypatch.setattr(tracking, "load_log", boom)
+    broken = build_markdown(res).lower()           # no poder leer el registro no es «no hay historial»
+    assert "no se pudo leer el registro" in broken and "sin historial todavía" not in broken
+    monkeypatch.setattr(tracking, "load_log", lambda: pd.DataFrame(columns=tracking.LOG_COLUMNS))
     assert "sin historial todavía" in build_markdown(res).lower()
 
 

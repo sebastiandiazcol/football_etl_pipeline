@@ -58,14 +58,14 @@ def _team(train: pd.DataFrame, team: int, lh: float, la: float, half_life: float
 
 def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life: float, k: float,
             walk: Optional[pd.DataFrame] = None, features: tuple = (), b2b_h: Optional[bool] = None,
-            b2b_a: Optional[bool] = None) -> Projection:
+            b2b_a: Optional[bool] = None, min_games: Optional[int] = None) -> Projection:
     """Medias esperadas (tiempo reglamentario) y su error estándar con los partidos de la temporada antes de `as_of`.
     `features`: "tie" (corrección de empates aprendida), "b2b" (descanso; solo si `b2b_h`/`b2b_a` no son None)."""
     c = cfg.raw["compare"]
     games = season_games(cfg, tg)
     as_of = pd.Timestamp(as_of).tz_localize(None) if pd.Timestamp(as_of).tzinfo else pd.Timestamp(as_of)
     train = games[games["start_utc"] < as_of]
-    min_prior = int(c["min_prior_games"])
+    min_prior = max(int(c["min_prior_games"]), int(min_games or 0))      # publicar pide más muestra que el backtest
     if train.empty:
         return Projection("sin_datos", min_prior=min_prior)
     lh, la = float(train["hr"].mean()), float(train["ar"].mean())

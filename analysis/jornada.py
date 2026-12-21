@@ -121,9 +121,13 @@ def _table(headers: List[str], rows: List[list]) -> str:
     return "\n".join(out) + "\n"
 
 
+def _now_bogota() -> pd.Timestamp:
+    return pd.Timestamp.now(tz="America/Bogota")
+
+
 def jornada_filename(entries: Iterable[dict], day: Optional[str] = None) -> str:
     days = sorted({str(e.get("start"))[:10] for e in entries if e.get("start")})
-    tag = (day or (days[0] if days else pd.Timestamp.now().strftime("%Y-%m-%d"))).replace("-", "")
+    tag = (day or (days[0] if days else _now_bogota().strftime("%Y-%m-%d"))).replace("-", "")
     return f"jornada_{tag}.md"
 
 
@@ -137,7 +141,7 @@ def build_jornada_markdown(entries: Iterable[dict], prompt: Optional[str] = None
     without = [e["match"] for e in entries if not e["has_odds"]]
     if without:
         parts.append("**Atención: sin cuotas en la casa para " + "; ".join(without) + ".** Esos partidos no aportan candidatas ni dobles.\n")
-    parts.append(f"_Generado {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}. {len(entries)} partidos analizados en esta sesión. "
+    parts.append(f"_Generado {_now_bogota().strftime('%Y-%m-%d %H:%M')} (hora de Bogotá). {len(entries)} partidos analizados en esta sesión. "
                  f"Filtro: probabilidad del modelo ≥ {th['min_prob'] * 100:.0f}% y cuota entre {th['odd_min']:.2f} y {th['odd_max']:.2f}; "
                  "orden por menor costo frente a la casa; una fila por opinión y por partido._\n")
     parts.append("## Candidatas por partido")

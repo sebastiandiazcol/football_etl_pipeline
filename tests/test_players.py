@@ -5,6 +5,13 @@ import pandas as pd
 from analysis import players as pl
 
 
+@pytest.fixture
+def few_apps(monkeypatch):
+    """Estas pruebas miran la fórmula (tasa → probabilidad) con muestras cortas; el mínimo de 15 partidos para publicar
+    se prueba en test_fase1_props."""
+    monkeypatch.setattr(pl, "MIN_APPS_FOR_PROPS", 2)
+
+
 def _df():
     dates = pd.to_datetime(["2026-11-01", "2026-11-08", "2026-11-15"])
     rows = []
@@ -26,7 +33,7 @@ def _df():
     return pd.DataFrame(rows)
 
 
-def test_per90_and_props():
+def test_per90_and_props(few_apps):
     out = pl.player_rates(_df()).set_index("player_name")
     v = out.loc["Vini"]
     assert abs(v.shots_on_target_p90 - 2.0) < 1e-9 and v.position == "DEL" and v.apps == 3
@@ -100,7 +107,7 @@ def _rows(pid, name, team, n, minutes, starter, position="Delantero", **stats):
                  position_name=position, **base) for i in range(n)]
 
 
-def test_goal_probability_blends_xg_and_never_zero():
+def test_goal_probability_blends_xg_and_never_zero(few_apps):
     df = pd.DataFrame(_rows(1, "Sin Gol", 1, 10, 90, 1, position="Mediocampista", xg=0.5)      # 0 goles, 0.50 xG/90
                       + _rows(2, "Defensa", 1, 10, 90, 1, position="Defensa"))                 # 0 goles, 0 xG
     out = pl.player_rates(df).set_index("player_name")
@@ -137,7 +144,7 @@ def test_expected_minutes_follow_probable_lineup():
     assert out.loc["Otro Equipo", "minutes_basis"] == "estimado: historial" and abs(out.loc["Otro Equipo", "expected_minutes"] - 50) < 1e-9
 
 
-def test_rival_factor_scales_rates_and_is_clipped():
+def test_rival_factor_scales_rates_and_is_clipped(few_apps):
     df = pd.DataFrame(_rows(1, "Nueve", 1, 10, 90, 1, goals=1, shots_on_target=2, fouls_committed=1))
     base = pl.player_rates(df).iloc[0]
     adj = pl.player_rates(df, team_factors={1: {"goals": 1.2, "sot": 0.8, "fouls": 5.0}}).iloc[0]
@@ -149,7 +156,7 @@ def test_rival_factor_scales_rates_and_is_clipped():
     assert abs(f["goals"] - 1.2) < 1e-9 and abs(f["sot"] - 0.75) < 1e-9 and f["fouls"] == 1.0 and f["cards"] == 1.0
 
 
-def test_card_probability_counts_red_and_market_rows_have_interval():
+def test_card_probability_counts_red_and_market_rows_have_interval(few_apps):
     df = pd.DataFrame(_rows(1, "Roja Directa", 1, 10, 90, 1, red_cards=1) + _rows(2, "Limpio", 1, 10, 90, 1))
     out = pl.player_rates(df).set_index("player_name")
     assert out.loc["Roja Directa", "yellow_cards_p90"] == 0 and abs(out.loc["Roja Directa", "carded_p90"] - 1.0) < 1e-9
@@ -197,7 +204,7 @@ def test_player_factor_matches_team_model_weights():
     assert abs(f["sot"] - simple["sot"]) > 0.1                     # antes salía distinto
 
 
-def test_zero_count_props_shrunk_toward_position():
+def test_zero_count_props_shrunk_toward_position(few_apps):
     """B1.3: 0 tiros a puerta / faltas / tarjetas en pocos minutos no da 0 %: se encoge hacia su posición."""
     df = pd.DataFrame(_rows(1, "Cero", 1, 3, 90, 1, position="Delantero")
                       + _rows(2, "Nueve", 1, 10, 90, 1, position="Delantero", shots_on_target=2, fouls_committed=1,

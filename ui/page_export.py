@@ -9,6 +9,7 @@ import streamlit as st
 from analysis import jornada
 from analysis.export_md import build_export
 from analysis.dossier import build_zip, dossier_filenames, suggested_prompt
+from analysis.sample_guard import blocked_text, football_reasons, started_reason
 from ui import components
 
 
@@ -44,6 +45,11 @@ def _render_ai_export(result) -> None:
 
 
 def render_export(result) -> None:
+    reasons = football_reasons(result)
+    if reasons:
+        st.error(blocked_text(reasons), icon=":material/block:")
+        _render_odd_calculator(result)
+        return
     names = dossier_filenames(result)
     _render_ai_export(result)
     components.section("Otros formatos", help="ZIP con los CSV (partidos, jugadores, tiros, eventos, mercados, señales, "
@@ -52,7 +58,10 @@ def render_export(result) -> None:
                        icon=":material/folder_zip:")
 
     _render_jornada(result)
+    _render_odd_calculator(result)
 
+
+def _render_odd_calculator(result) -> None:
     components.section("Comparar con una cuota que tengas", help="Para cuotas de otras casas o mercados que Rushbet y BetPlay no ofrecen: ingrésala para ver si paga más que la cuota justa del modelo.")
     default_prob = float(result.signals["prob"].iloc[0]) if result.signals is not None and not result.signals.empty else 0.6
     col1, col2, col3 = st.columns(3)
@@ -87,6 +96,13 @@ def ev_message(user_odd: float, p: float, bank: float):
     return "error", f"La cuota ({user_odd:.2f}) paga menos que la justa ({fair:.3f}): valor esperado {ev * 100:+.1f}%. Sin ventaja."
 
 
+def _with_zone(start):
+    import pandas as pd
+
+    t = pd.to_datetime(start, errors="coerce") if start else pd.NaT
+    return None if pd.isna(t) else t.tz_localize("America/Bogota") if t.tzinfo is None else t
+
+
 def _render_jornada(result) -> None:
     """Archivo de jornada: junta las candidatas de los partidos analizados en esta sesión y arma dobles entre ellos."""
     components.section("Archivo de jornada", help="Cada partido que analizas en esta sesión se suma aquí con sus mejores candidatas. "
@@ -97,7 +113,7 @@ def _render_jornada(result) -> None:
         store[entry["key"]] = entry
     except Exception as exc:  # noqa: BLE001 - la jornada nunca rompe la exportación del partido
         st.warning(f"No se pudo sumar este partido a la jornada: {type(exc).__name__}: {exc}")
-    entries = list(store.values())
+    entries = [e for e in store.values() if not started_reason(_with_zone(e.get("start")))]     # los ya empezados no salen
     if not entries:
         st.caption("Aún no hay partidos en la jornada.")
         return

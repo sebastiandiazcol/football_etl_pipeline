@@ -14,7 +14,7 @@ from analysis import match_context as MC
 from analysis import player_games as PG
 from analysis import shot_profile as SP
 from analysis.selection_football import football_cfg
-from sports.dossier import PROMPT, selection_block
+from sports.dossier import NO_ODDS_LINE, PROMPT, selection_block
 
 MAX_BYTES = 60_000
 PLAYER_CAPS = (40, 25, 15, 8)
@@ -245,6 +245,7 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
         sel_body = ("## 5. Selecciones que PASAN\n\nSin cuotas de Rushbet / BetPlay para este partido: no hay selecciones "
                     "que evaluar.\n\n## 6. Fallan un solo filtro\n\nNinguna (sin cuotas).")
     parts = [
+        *([] if D._odds_ok(result) else [NO_ODDS_LINE, ""]),
         "## PROMPT PARA LA IA", "", "```", PROMPT, "```", "",
         f"# Fútbol: {home} vs {away}", "", f"Versión del modelo: {version}.", "",
         "## 2. Partido, horarios y alineaciones", _times_section(result),

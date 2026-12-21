@@ -66,6 +66,9 @@ def exclude_game(cfg, game_id: int, reason: str) -> int:
     if not inspect(eng).has_table(table):
         return 0
     _ensure_columns(eng, table)
+    from db import read_cache
+
+    read_cache.clear()                        # cambia filas sin cambiar su número
     with eng.begin() as conn:
         return conn.execute(text(f'UPDATE "{table}" SET excluded = :r WHERE game_id = :g'),
                             {"r": str(reason), "g": int(game_id)}).rowcount
@@ -120,8 +123,9 @@ def read_log(cfg, settle: bool = False) -> pd.DataFrame:
     eng, table = _target(cfg)
     if not inspect(eng).has_table(table):
         return pd.DataFrame(columns=COLUMNS)
-    with eng.connect() as conn:
-        log = pd.read_sql(text(f'SELECT * FROM "{table}"'), conn)
+    from db import read_cache
+
+    log = read_cache.read(eng, f'SELECT * FROM "{table}"', f'SELECT COUNT(*), MAX(created_at) FROM "{table}"')
     if settle and not log.empty:
         log = log.merge(_results(cfg), on="game_id", how="left")
         log["won"] = [_won(r) for r in log.itertuples(index=False)]

@@ -255,8 +255,8 @@ def test_player_rows_in_markets(fixture_json, fresh_dbs, monkeypatch):
     from analysis import match_info as mi
 
     real = loaders.load_players
-    # con un solo partido en Gold nadie llega a 2 apariciones: se duplica cada fila para que haya props
-    monkeypatch.setattr(loaders, "load_players", lambda ids: pd.concat([real(ids)] * 2, ignore_index=True))
+    # con un solo partido en Gold nadie llega a 15 apariciones: se repite cada fila para que haya props
+    monkeypatch.setattr(loaders, "load_players", lambda ids: pd.concat([real(ids)] * 15, ignore_index=True))
     res = _run(fixture_json)
     rows = res.markets[res.markets["market_key"].str.startswith("player.")]
     assert not rows.empty
@@ -376,7 +376,7 @@ def test_player_offer_key_contract(fixture_json, fresh_dbs, monkeypatch):
     from analysis import odds
 
     real = loaders.load_players
-    monkeypatch.setattr(loaders, "load_players", lambda ids: pd.concat([real(ids)] * 2, ignore_index=True))
+    monkeypatch.setattr(loaders, "load_players", lambda ids: pd.concat([real(ids)] * 15, ignore_index=True))
     captured = {}
 
     def fetcher(home, away, start_utc, event_id=None, player_names=None):

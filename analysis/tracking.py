@@ -112,7 +112,9 @@ def _outcome_count(key: str, row: pd.Series) -> Optional[int]:
         pts = []
         for side in ("for", "against"):
             y = _num(row, f"yellow_cards{suffix}_{side}")
-            pts.append(None if y is None else y + RED_CARD_POINTS * (_num(row, f"red_cards{suffix}_{side}") or 0.0))
+            red = f"red_cards{suffix}_{side}"
+            r = _num(row, red) if red in row.index else 0.0      # columna presente sin dato: no se liquida
+            pts.append(None if y is None or r is None else y + RED_CARD_POINTS * r)
         h, a = pts
     if h is None or a is None:
         return None
@@ -461,9 +463,13 @@ def closing_line(log: pd.DataFrame) -> pd.DataFrame:
 # ----------------------------------------------------------------------------- exportar / importar
 
 def load_log() -> pd.DataFrame:
+    """Registro completo. En memoria mientras la tabla no cambie: cada clic lo pedía unas cinco veces a la base externa."""
+    from db import read_cache
 
-    return pd.read_sql(text(f"SELECT {', '.join(LOG_COLUMNS)} FROM prediction_log ORDER BY match_id, market_key"),
-                       _tracking_engine())
+    return read_cache.read(_tracking_engine(),
+                           f"SELECT {', '.join(LOG_COLUMNS)} FROM prediction_log ORDER BY match_id, market_key",
+                           "SELECT COUNT(*), COUNT(settled_at), COUNT(outcome), MAX(created_at), MAX(settled_at) "
+                           "FROM prediction_log")
 
 
 def import_log(df: pd.DataFrame) -> int:
@@ -486,6 +492,9 @@ def import_log(df: pd.DataFrame) -> int:
     with _tracking_engine().begin() as conn:
         _delete_keys(conn, rows)
         conn.execute(sql, rows)
+    from db import read_cache
+
+    read_cache.clear()                    # reemplaza filas sin que cambie su número
     return len(rows)
 
 

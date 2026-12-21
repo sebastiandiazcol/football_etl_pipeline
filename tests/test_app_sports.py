@@ -1,5 +1,6 @@
 """Inicio por deporte: botones Fútbol / Baloncesto / Hockey, cartelera NBA/NHL y vista del partido (sin red)."""
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -97,6 +98,10 @@ def _scheduled_game(monkeypatch):
 
     g = _fix("NBA_4812554_game.json")
     g["game"]["statusGroup"] = 2
+    # por jugar de verdad: mañana. El récord real (25 partidos) no corresponde a la liga sintética de estas pruebas
+    g["game"]["startTime"] = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    for side in ("homeCompetitor", "awayCompetitor"):
+        g["game"][side].pop("record", None)
     monkeypatch.setattr(service, "fetch_game", lambda cfg, game_id, client: g)
 
 
@@ -186,8 +191,8 @@ def _export_setup(monkeypatch, sport_json, fresh):
     for col in ("team_id", "opp_id"):
         tg[col] = tg[col].map(lambda t: ids.get(t, t))
     pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
-    monkeypatch.setattr(remote, "read_all_team_games", lambda c: tg)
-    monkeypatch.setattr(remote, "read_player_games", lambda c, t: pg)
+    monkeypatch.setattr(remote, "read_all_team_games", lambda c, strict=False: tg)
+    monkeypatch.setattr(remote, "read_player_games", lambda c, t, strict=False: pg)
     monkeypatch.setattr(freshness, "check_and_update", lambda *a, **k: fresh)
     frames = [sodds.parse_event(cfg, sport_json(f"kambi_nba_event_{h}.json"), h) for h in ("rsico", "betplay")]
     by_house = sodds.devig(pd.concat(frames, ignore_index=True))
@@ -233,8 +238,8 @@ def test_match_view_exports_dossier_saves_odds_and_predictions(fresh_dbs, sport_
     for col in ("team_id", "opp_id"):
         tg[col] = tg[col].map(lambda t: ids.get(t, t))
     pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
-    monkeypatch.setattr(remote, "read_all_team_games", lambda c: tg)
-    monkeypatch.setattr(remote, "read_player_games", lambda c, t: pg)
+    monkeypatch.setattr(remote, "read_all_team_games", lambda c, strict=False: tg)
+    monkeypatch.setattr(remote, "read_player_games", lambda c, t, strict=False: pg)
     frames = [sodds.parse_event(cfg, sport_json(f"kambi_nba_event_{h}.json"), h) for h in ("rsico", "betplay")]
     by_house = sodds.devig(pd.concat(frames, ignore_index=True))
     fake = sodds.SportOdds("ok", 1, "x", datetime(2026, 12, 16, 20, 0, tzinfo=timezone.utc),
@@ -264,6 +269,22 @@ def test_nba_nhl_marked_en_prueba(fresh_dbs, sport_dbs, monkeypatch):
     assert not at.exception, [e.value for e in at.exception]
     warn = " ".join(w.value for w in at.warning)
     assert "EN PRUEBA" in warn and "modelo sin ventaja demostrada" in warn
+
+
+def test_export_button_disappears_when_the_match_started(fresh_dbs, sport_dbs, monkeypatch):
+    """La API aún dice «por jugar» (vista guardada), pero la hora de inicio ya pasó."""
+    from sports import service
+
+    _patch(monkeypatch)
+    _scheduled_game(monkeypatch)
+    g = service.fetch_game(None, 0, None)
+    g["game"]["startTime"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    at = _app()
+    _open_nba_match(at)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert not [b for b in at.button if b.key == "sp_export"]
+    assert any("Exportación bloqueada" in e.value and "ya empezó" in e.value for e in at.error)
 
 
 def test_update_button_records_and_shows_last_update(fresh_dbs, sport_dbs, monkeypatch, sport_json):

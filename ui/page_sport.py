@@ -151,9 +151,16 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
 
     if view.get("status_group") != 2 or not view.get("start_utc"):
         return
+    from analysis.sample_guard import blocked_text, started_reason
+
     components.section("Dossier para la IA", help="Resumen en Markdown (máximo 60 KB) y detalle en datos_completos.json. "
                        "Cada exportación consulta y guarda la cuota con su hora y registra la predicción (prueba B).")
     key = f"sp_dossier_{cfg.key}_{view['game_id']}"
+    started = started_reason(view["start_utc"])
+    if started:                               # la vista guardada puede decir «programado» hasta 10 minutos después
+        st.session_state.pop(key, None)
+        st.error(blocked_text([started]), icon=":material/block:")
+        return
     c_exp, c_upd = st.columns(2)
     if c_upd.button("Actualizar datos", key="sp_update", width="stretch", icon=":material/sync:",
                     help="Baja los partidos de la liga terminados desde el último guardado (solo los que faltan)."):
@@ -186,6 +193,9 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
         st.error(banner(fresh).replace("**", ""), icon=":material/warning:")
     elif fresh.get("downloaded"):
         st.caption(f"Antes de exportar se bajaron {fresh['downloaded']} partidos que faltaban.")
+    if res["status"] == "bloqueado":
+        st.error(blocked_text(res["reasons"]), icon=":material/block:")
+        return
     if res["status"] != "ok":
         st.info("No hay partidos de la temporada en la base. Usa «Descargar datos de ambos equipos».")
         return

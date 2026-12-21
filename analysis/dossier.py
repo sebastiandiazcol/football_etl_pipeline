@@ -282,7 +282,7 @@ def _match_section(result) -> str:
         f"- **Local:** {result.home.name}",
         f"- **Visitante:** {result.away.name}",
         f"- **Competición:** {info.get('competition') or 'Desconocida'}",
-        f"- **Fecha y hora:** {info.get('start_time') or 'Desconocida'}",
+        f"- **Fecha y hora:** {bogota_text(info['start_time']) if info.get('start_time') else 'Desconocida'}",
         f"- **Estadio:** {info.get('venue') or 'Desconocido'}",
     ]
     ref = info.get("referee")
@@ -1206,7 +1206,9 @@ def _closing_block() -> str:
 
 def _calibration_section(result) -> str:
     cal, total, pending = _calibration_data()
-    if cal is None or not cal.get("n"):
+    if cal is None:
+        return "sin dato: no se pudo leer el registro de predicciones (no significa que esté vacío).\n"
+    if not cal.get("n"):
         return "Sin historial todavía: aún no hay predicciones liquidadas, así que no se puede medir qué tanto acierta el modelo. Trátalo con cautela.\n"
     parts = [
         f"{plural(cal['n'], 'predicción liquidada', 'predicciones liquidadas')} en {plural(cal.get('n_matches', 0), 'partido', 'partidos')} "
