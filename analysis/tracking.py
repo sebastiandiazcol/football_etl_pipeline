@@ -327,6 +327,12 @@ def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> 
     return len(rows)
 
 
+def odds_history(match_id: int) -> pd.DataFrame:
+    """Todas las cuotas guardadas de un partido (casa, mercado, cuota y hora)."""
+    return pd.read_sql(text("SELECT house, market_key, odd, fetched_at FROM odds_snapshot WHERE match_id = :m"),
+                       _tracking_engine(), params={"m": int(match_id)})
+
+
 def odds_movement(match_id: int) -> pd.DataFrame:
     """Primera y última cuota observada por (mercado, casa); `change_pct` en porcentaje."""
     cols = ["market_key", "house", "first_odd", "last_odd", "change_pct"]

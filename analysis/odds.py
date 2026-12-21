@@ -1,13 +1,15 @@
 # analysis/odds.py
 """Cuotas de casas de apuestas (Rushbet, BetPlay) desde el JSON público del proveedor Kambi.
 
-Flujo: lista de partidos -> emparejar por nombres + hora -> ofertas del partido -> claves de mercado del modelo
-(`<periodo>.<familia>[.<línea>].<lado>`) -> probabilidad justa sin margen. Todo fallo de red devuelve vacío.
+Flujo: lista completa del país (o, sin país, la general, que solo cubre unas 24 horas) -> emparejar por nombres + hora -> ofertas del partido -> claves de mercado del modelo
+(`<periodo>.<familia>[.<línea>].<lado>`) -> probabilidad justa sin margen. Todo fallo de red deja la casa sin cuotas y
+dice el motivo (`OddsResult.missing`).
 """
 from __future__ import annotations
 
 import math
 import re
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -28,6 +30,11 @@ ODDS_COLUMNS = ["house", "market_key", "line", "odd", "implied", "fair_market", 
 
 STATUS_OK, STATUS_NO_MATCH, STATUS_NO_RESPONSE = "ok", "sin_partido", "sin_respuesta"
 
+RETRY_WAITS_S = (0.6, 1.5)          # esperas entre reintentos de un fallo pasajero (red o error 5xx de la casa)
+REGIONS_TTL_S = 3600.0
+REGION_KICKOFF_GAP = timedelta(minutes=15)
+REGION_SPELLING_SIM = 0.85          # «Akhdoud» / «Akhdood»; por debajo ya caben clubes distintos de la misma ciudad
+
 MIN_AVG, MIN_TEAM, MIN_AVG_NO_START = 0.72, 0.55, 0.85
 MAX_KICKOFF_GAP = timedelta(hours=3)
 CANDIDATE_WINDOW = timedelta(hours=12)
@@ -47,6 +54,10 @@ _CLUB_SUFFIXES = {"city", "town", "united", "utd", "athletic", "rovers", "wander
 SUFFIX_SIMILARITY = 0.95
 _KEEP_SINGLE = {"f", "w", "b"}  # categorías (femenino, mujeres, filial); el resto de letras sueltas viene de "S.C."
 _MARKER_RE = re.compile(r"^(u\d{2}|f|w|ii|iii|b|women|femenino|reserves|reserve)$")
+_YOUTH_RE = re.compile(r"\b(?:sub|u)[\s-]*(\d{2})\b", re.I)      # «Sub21», «Sub-21» y «U21» son la misma categoría
+_INITIALS_RE = re.compile(r"\b(?:[a-z]\.){2,}", re.I)            # «N.E.C.» = «NEC»
+_WOMEN = {"w", "women", "femenino", "femenina"}
+_RESERVE_WORDS = {"castilla", "atletic", "promesas", "mestalla", "vetusta", "reservas", "reserves", "reserve", "juvenil"}
 
 
 @dataclass
@@ -60,6 +71,8 @@ class OddsResult:
     fetched_at: Optional[datetime] = None
     player_review: list = field(default_factory=list)     # nombres de jugador dudosos (para confirmar)
     raw: dict = field(default_factory=dict)               # {"event": evento Kambi, "responses": {casa: JSON completo}}
+    missing: dict = field(default_factory=dict)           # {casa: motivo} de las casas que no dieron cuotas
+    saved: bool = False                                   # True: última cuota guardada, no una consulta de ahora
 
 
 def _empty_odds() -> pd.DataFrame:
@@ -69,15 +82,17 @@ def _empty_odds() -> pd.DataFrame:
 # ----------------------------------------------------------------------------- nombres y emparejamiento
 
 def _tokens(text: str) -> List[str]:
-    text = unicodedata.normalize("NFKD", text or "")
+    text = unicodedata.normalize("NFKD", text or "").replace("ı", "i")
     text = "".join(c for c in text if not unicodedata.combining(c)).lower()
     return re.sub(r"[^a-z0-9]+", " ", text).split()
 
 
 def normalize_team(name: str) -> str:
     """Minúsculas, sin tildes ni signos, sin afijos genéricos de club (fc, sc, aif, as, club...) ni letras sueltas de siglas."""
-    return " ".join(t for t in _tokens(name)
-                    if t not in _STOP_TOKENS and (len(t) > 1 or t in _KEEP_SINGLE or t.isdigit()))
+    text = _INITIALS_RE.sub(lambda m: m.group().replace(".", "") + " ", name or "")
+    tokens = ["f" if t in _WOMEN else "united" if t == "utd" else t for t in _tokens(_YOUTH_RE.sub(r"u\1", text))]
+    kept = [t for t in tokens if t not in _STOP_TOKENS and (len(t) > 1 or t in _KEEP_SINGLE or t.isdigit())]
+    return " ".join(kept or tokens)          # «RC Deportivo»: todo son afijos, se conserva entero
 
 
 def _alias_index(groups=None) -> dict:
@@ -146,7 +161,9 @@ def _parse_start(value) -> Optional[datetime]:
 
 
 def _is_virtual(event: dict) -> bool:
-    """Partidos de e-sports: nombres con un apodo entre paréntesis (se distingue de marcas como '(F)')."""
+    """Partidos de e-sports. Decide la ruta de Kambi; sin ruta, un apodo entre paréntesis (no marcas como '(F)')."""
+    if event.get("path"):
+        return any(str(p.get("termKey") or "").startswith("esports") for p in event["path"])
     for side in (event.get("homeName"), event.get("awayName")):
         for inner in re.findall(r"\(([^)]*)\)", side or ""):
             if not _MARKER_RE.match(inner.strip().lower()):
@@ -181,6 +198,43 @@ def match_event(events: list, home: str, away: str, start_utc: Optional[datetime
     if best is None:
         return None, (scored[0][0] if scored else 0.0), candidates
     return best[1], best[0], candidates
+
+
+def _same_category(a: str, b: str) -> bool:
+    """Misma categoría: femenino, juvenil y filial coinciden en los dos nombres."""
+    ta, tb = set(normalize_team(a).split()), set(normalize_team(b).split())
+    marks = lambda t: {x for x in t if _MARKER_RE.match(x)}  # noqa: E731
+    return marks(ta) == marks(tb) and not ((ta ^ tb) & _RESERVE_WORDS)
+
+
+def _region_evidence(a: str, b: str) -> bool:
+    """Mismo nombre, un nombre contenido en el otro o casi la misma escritura."""
+    bare = lambda x: " ".join(t for t in normalize_team(x).split() if not _MARKER_RE.match(t))  # noqa: E731
+    a, b = bare(a), bare(b)                  # la categoría ya se comparó en `_same_category`
+    if _team_similarity(a, b) >= REGION_SPELLING_SIM:
+        return True
+    wa, wb = ({t for t in x.split() if not t.isdigit()} for x in (a, b))
+    return bool(wa and wb and (wa <= wb or wb <= wa))
+
+
+def match_in_region(events: list, home: str, away: str, start_utc: Optional[datetime]) -> Optional[dict]:
+    """Partido de una lista del MISMO país o torneo cuando los nombres difieren («Viking» / «Viking Stavanger»).
+
+    Exige misma hora (15 min), misma categoría y que en los dos equipos un nombre contenga al otro o casi coincida.
+    Si cumple más de un partido no elige ninguno: mejor sin cuotas que con las de otro partido.
+    """
+    start = _parse_start(start_utc) if start_utc is not None else None
+    if start is None:
+        return None
+    found = []
+    for event in events or []:
+        kickoff = _parse_start(event.get("start"))
+        if event.get("state") not in (None, "NOT_STARTED") or _is_virtual(event) or kickoff is None:
+            continue
+        pairs = ((home, event.get("homeName") or ""), (away, event.get("awayName") or ""))
+        if abs(kickoff - start) <= REGION_KICKOFF_GAP and all(_same_category(a, b) and _region_evidence(a, b) for a, b in pairs):
+            found.append(event)
+    return found[0] if len(found) == 1 else None
 
 
 # ----------------------------------------------------------------------------- mapeo de mercados
@@ -468,91 +522,191 @@ def devig(df: pd.DataFrame) -> pd.DataFrame:
 
 # ----------------------------------------------------------------------------- red
 
+class KambiError(Exception):
+    """La casa no dio datos; el texto es el motivo que ve el usuario. `code`: estado HTTP si lo hubo."""
+
+    def __init__(self, reason: str, code: Optional[int] = None):
+        super().__init__(reason)
+        self.code = code
+
+
+def _reason(exc: Exception) -> str:
+    return str(exc) if isinstance(exc, KambiError) else "error al leer la respuesta"
+
+
+def kambi_json(url: str, params: dict, timeout: float = 10.0) -> dict:
+    """JSON de Kambi. Reintenta solo fallos pasajeros (red, 5xx); ante 403/404/429 para de inmediato."""
+    for wait in (*RETRY_WAITS_S, None):
+        try:
+            response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+            response.raise_for_status()
+            return response.json() or {}
+        except requests.HTTPError as exc:
+            code = getattr(exc.response, "status_code", None) or 0
+            error = KambiError({403: "acceso rechazado (403)", 404: "la casa no ofrece este partido (404)",
+                                429: "límite de consultas (429)"}.get(code, f"error {code} de la casa"), code)
+            if code < 500:
+                raise error from exc
+        except requests.Timeout:
+            error = KambiError("tiempo de espera agotado")
+        except (requests.RequestException, ValueError):
+            error = KambiError("error de red")
+        if wait is None:
+            raise error
+        time.sleep(wait)
+    raise KambiError("error de red")
+
+
+def _events(payload: dict) -> list:
+    return [item["event"] for item in payload.get("events") or [] if item.get("event")]
+
+
 def fetch_event_list(op: str, timeout: float = 10.0) -> list:
-    """Eventos de fútbol de la casa (`event` de cada ítem de listView). Lista vacía ante cualquier fallo."""
-    try:
-        response = requests.get(f"{BASE_URL}/{op}/listView/football.json", params=dict(PARAMS, useCombined="true"),
-                                headers=HEADERS, timeout=timeout)
-        response.raise_for_status()
-        return [item["event"] for item in response.json().get("events") or [] if item.get("event")]
-    except Exception:  # noqa: BLE001 - la red nunca debe romper el análisis
-        return []
+    """Lista general de fútbol de la casa. Solo trae las próximas ~24 horas. Lanza `KambiError` si no responde."""
+    return _events(kambi_json(f"{BASE_URL}/{op}/listView/football.json", dict(PARAMS, useCombined="true"), timeout))
+
+
+def fetch_region_list(op: str, region: str, timeout: float = 10.0) -> list:
+    """Todos los partidos abiertos de un país o torneo (`spain`, `champions_league`), también los de otras semanas."""
+    return _events(kambi_json(f"{BASE_URL}/{op}/listView/football/{region}/all/all/matches.json", PARAMS, timeout))
+
+
+def fetch_regions(op: str = "rsico", timeout: float = 10.0) -> dict:
+    """{nombre normalizado del país o torneo: clave de Kambi} de lo que la casa ofrece ahora en fútbol."""
+    groups = (kambi_json(f"{BASE_URL}/{op}/group.json", PARAMS, timeout).get("group") or {}).get("groups") or []
+    football = next((g for g in groups if g.get("termKey") == "football"), {})
+    return {" ".join(_tokens(g.get("name"))): g["termKey"] for g in football.get("groups") or [] if g.get("termKey")}
+
+
+_REGIONS: dict = {"at": None, "names": {}}
+_REGION_ALIASES = {"arabia saudita": "arabia saudi", "eau": "emiratos arabes unidos", "catar": "qatar", "holanda": "paises bajos",
+                   "chequia": "republica checa", "uefa champions league": "champions league",
+                   "uefa europa league": "europa league", "uefa conference league": "conference league",
+                   "uefa europa conference league": "conference league"}
+
+
+def known_regions() -> dict:
+    """`fetch_regions` con una hora de memoria; vacío si la casa no responde (se usa la lista general)."""
+    now = time.monotonic()
+    if _REGIONS["at"] is None or now - _REGIONS["at"] > REGIONS_TTL_S:
+        try:
+            _REGIONS["names"], _REGIONS["at"] = fetch_regions(), now
+        except Exception:  # noqa: BLE001
+            return _REGIONS["names"]
+    return _REGIONS["names"]
+
+
+def region_of(competition: Optional[str], names: dict) -> Optional[str]:
+    """Clave de Kambi del país o torneo de «España, LaLiga» o «UEFA Champions League»; None si no se reconoce."""
+    key = " ".join(_tokens((competition or "").split(",")[0]))
+    return names.get(key) or names.get(_REGION_ALIASES.get(key, ""))
 
 
 def fetch_event_raw(op: str, event_id: int, timeout: float = 10.0) -> dict:
-    """Respuesta completa de Kambi para un partido (`betOffers`, `events`...). Diccionario vacío ante cualquier fallo."""
-    try:
-        response = requests.get(f"{BASE_URL}/{op}/betoffer/event/{int(event_id)}.json", params=PARAMS,
-                                headers=HEADERS, timeout=timeout)
-        response.raise_for_status()
-        return response.json() or {}
-    except Exception:  # noqa: BLE001
-        return {}
-
-
-def fetch_event_offers(op: str, event_id: int, timeout: float = 10.0) -> list:
-    """Ofertas (`betOffers`) de un partido. Lista vacía ante cualquier fallo."""
-    return fetch_event_raw(op, event_id, timeout).get("betOffers") or []
+    """Respuesta completa de Kambi para un partido (`betOffers`, `events`...). Lanza `KambiError` si no responde."""
+    return kambi_json(f"{BASE_URL}/{op}/betoffer/event/{int(event_id)}.json", PARAMS, timeout)
 
 
 def _offers_and_raw(fetcher, op: str, event_id) -> tuple:
     """(ofertas, respuesta completa). Acepta fetchers que devuelven el JSON completo o solo la lista de ofertas."""
-    try:
-        res = fetcher(op, event_id)
-    except Exception:  # noqa: BLE001
-        return [], {}
+    res = fetcher(op, event_id)
     if isinstance(res, dict):
         return list(res.get("betOffers") or []), res
     offers = list(res or [])
     return offers, ({"betOffers": offers} if offers else {})
 
 
-def _safe(fetcher, *args) -> list:
-    try:
-        return list(fetcher(*args) or [])
-    except Exception:  # noqa: BLE001
-        return []
+def _collect(fetcher, ops, problems: dict, *args) -> list:
+    """Partidos de todas las casas sin repetir; anota en `problems` {casa: motivo} las que fallan."""
+    events, seen = [], set()
+    for op in ops:
+        try:
+            found = list(fetcher(op, *args) or [])
+        except Exception as exc:  # noqa: BLE001 - la red nunca debe romper el análisis
+            problems[HOUSES.get(op, op)] = _reason(exc)
+            continue
+        for event in found:
+            if event.get("id") not in seen:
+                seen.add(event.get("id"))
+                events.append(event)
+    return events
 
 
 def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", "betplay"),
              event_id: Optional[int] = None, player_names: Optional[list] = None,
-             list_fetcher=fetch_event_list, offers_fetcher=fetch_event_raw) -> OddsResult:
+             list_fetcher=fetch_event_list, offers_fetcher=fetch_event_raw, competition: Optional[str] = None,
+             region_fetcher=fetch_region_list, regions_fetcher=known_regions) -> OddsResult:
     """Cuotas del partido en cada casa. `event_id` fuerza la elección manual (omite el emparejamiento).
+
+    Con `competition` («España, LaLiga») busca primero en la lista completa de ese país; si no aparece, en la general.
 
     Limitación: si `event_id` no está en la lista de la casa, los nombres de local y visitante para separar el
     hándicap asiático son los recibidos (`home`, `away`); deben coincidir con los de la casa o ese mercado queda sin mapear.
     """
-    events: list = []
-    for op in ops:
-        for event in _safe(list_fetcher, op):
-            if not any(e.get("id") == event.get("id") for e in events):
-                events.append(event)
-    if not events and event_id is None:
-        return OddsResult(STATUS_NO_RESPONSE)
+    problems: dict = {}
+    region = region_of(competition, regions_fetcher() or {}) if competition else None
+    regional = _collect(region_fetcher, ops, problems, region) if region else []
 
-    if event_id is not None:
-        event = next((e for e in events if e.get("id") == event_id), {"id": event_id})
-        score, candidates = 1.0, []
-    else:
-        event, score, candidates = match_event(events, home, away, start_utc)
-        if event is None:
-            return OddsResult(STATUS_NO_MATCH, match_score=score, candidates=candidates)
+    def pick(events: list) -> tuple:
+        if event_id is not None:
+            return next((e for e in events if e.get("id") == event_id), None), 1.0, []
+        return match_event(events, home, away, start_utc)
+
+    event, score, candidates = pick(regional)
+    if event is None and regional and event_id is None:
+        event = match_in_region(regional, home, away, start_utc)
+    if event is None:
+        general = _collect(list_fetcher, ops, problems)
+        event, score, more = pick(general)
+        known = {c["event_id"] for c in candidates}
+        candidates = sorted(candidates + [c for c in more if c["event_id"] not in known],
+                            key=lambda c: -c["score"])[:MAX_CANDIDATES]
+        if event is None and event_id is None:
+            if not regional and not general:
+                return OddsResult(STATUS_NO_RESPONSE, missing=problems)
+            return OddsResult(STATUS_NO_MATCH, match_score=score, candidates=candidates, missing=problems)
+    event = event or {"id": event_id}
 
     home_k, away_k = event.get("homeName") or home, event.get("awayName") or away
     home_en, away_en = english_names(event)
-    frames, participants, responses = [], [], {}
+    frames, participants, responses, missing = [], [], {}, {}
     for op in ops:
-        offers, full = _offers_and_raw(offers_fetcher, op, event["id"])
-        if offers:
-            responses[HOUSES.get(op, op)] = full
-            frames.append(parse_offers(offers, home_k, away_k, HOUSES.get(op, op), player_names, home_en, away_en))
-            participants += _player_participants(offers)
+        house = HOUSES.get(op, op)
+        try:
+            offers, full = _offers_and_raw(offers_fetcher, op, event["id"])
+        except Exception as exc:  # noqa: BLE001
+            missing[house] = _reason(exc)
+            continue
+        if not offers:
+            missing[house] = "sin mercados abiertos para este partido"
+            continue
+        responses[house] = full
+        frames.append(parse_offers(offers, home_k, away_k, house, player_names, home_en, away_en))
+        participants += _player_participants(offers)
     if not frames:
-        return OddsResult(STATUS_NO_RESPONSE, event["id"], event.get("name"), score, candidates)
+        return OddsResult(STATUS_NO_RESPONSE, event["id"], event.get("name"), score, candidates, missing=missing)
     return OddsResult(STATUS_OK, event["id"], event.get("name"), score, candidates,
                       pd.concat(frames, ignore_index=True), datetime.now(timezone.utc),
                       doubtful_player_matches(participants, player_names),
-                      {"event": event, "responses": responses, "player_names": list(player_names or [])})
+                      {"event": event, "responses": responses, "player_names": list(player_names or [])}, missing)
+
+
+def missing_text(result) -> str:
+    """«BetPlay: tiempo de espera agotado»; vacío si respondieron todas."""
+    return "; ".join(f"{house}: {reason}" for house, reason in (getattr(result, "missing", None) or {}).items())
+
+
+def use_saved(result: Optional[OddsResult], snapshot: Optional[pd.DataFrame], kickoff_utc, now=None) -> Optional[OddsResult]:
+    """Si la consulta falló, la última cuota guardada, solo si aún es reciente para la hora del partido (`freshness`)."""
+    from analysis.freshness import check
+
+    if (result is not None and result.status == STATUS_OK) or kickoff_utc is None or snapshot is None or snapshot.empty:
+        return result
+    saved = odds_from_snapshot(snapshot, kickoff_utc)
+    if saved.status != STATUS_OK or check(saved.fetched_at, kickoff_utc, now=now)["stale"]:
+        return result
+    saved.saved, saved.missing = True, dict(getattr(result, "missing", None) or {})
+    return saved
 
 
 def _snapshot_offer(market_key: str) -> str:

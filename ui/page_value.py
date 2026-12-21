@@ -11,6 +11,7 @@ from typing import Callable, Optional
 import pandas as pd
 import streamlit as st
 
+from analysis.odds import missing_text
 from analysis.value import unmapped_offers, value_guard
 from ui import charts, components, theme
 
@@ -74,7 +75,8 @@ def _no_odds(result, on_refresh) -> bool:
         _choose_event(odds.candidates or [])
         return True
     if odds.status != "ok":
-        st.warning("Rushbet y BetPlay no respondieron (el servicio de cuotas no contestó). Prueba de nuevo en un momento.")
+        detail = missing_text(odds) or "el servicio de cuotas no contestó"
+        st.warning(f"Rushbet y BetPlay no respondieron ({detail}). Prueba de nuevo en un momento.")
         _refresh_button(on_refresh, "val_refresh_fail")
         return True
     return False

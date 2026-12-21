@@ -13,6 +13,7 @@ import os
 import sys
 import time
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
@@ -183,21 +184,21 @@ def cached_team_results(team_id: int) -> list:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def cached_odds(home: str, away: str, start_iso: str, event_id, _player_names: tuple = ()):
+def cached_odds(home: str, away: str, start_iso: str, event_id, competition=None, _player_names: tuple = ()):
     """Cuotas Rushbet / BetPlay (5 min). Clave: nombres, inicio UTC y partido elegido a mano; los jugadores no
     entran a la clave (son los mismos para el mismo partido). `get_odds` nunca lanza ante fallos de red."""
     start = kickoff_to_utc(start_iso) if start_iso else None
-    return odds_api.get_odds(home, away, start, event_id=event_id, player_names=list(_player_names or ()))
+    return odds_api.get_odds(home, away, start, event_id=event_id, player_names=list(_player_names or ()), competition=competition)
 
 
-def odds_fetcher(home, away, start_utc, event_id=None, player_names=None):
+def odds_fetcher(home, away, start_utc, event_id=None, player_names=None, competition=None):
     """Solo se guarda en caché un resultado "ok": un fallo pasajero de la casa (sin respuesta, partido no encontrado)
     se borra de la caché para que el siguiente análisis vuelva a consultar."""
     start_iso = start_utc.isoformat() if start_utc is not None else ""
     players = tuple(player_names or ())
-    result = cached_odds(home, away, start_iso, event_id, players)
+    result = cached_odds(home, away, start_iso, event_id, competition, players)
     if result is None or getattr(result, "status", None) != odds_api.STATUS_OK:
-        cached_odds.clear(home, away, start_iso, event_id, players)
+        cached_odds.clear(home, away, start_iso, event_id, competition, players)
     return result
 
 
@@ -527,7 +528,8 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         try:
             with st.spinner("Calculando modelos, intervalos (bootstrap) y jugadores..."):
                 result = run_analysis(home_id, away_id, home_name, away_name, settings, game_json=game_json,
-                                      fixture_date=fixture_dt, odds_fetcher=odds_fetcher,
+                                      fixture_date=fixture_dt,
+                                      odds_fetcher=partial(odds_fetcher, competition=competition_name),
                                       competition_name=competition_name, is_scheduled=is_scheduled,
                                       match_id=int(m["game_id"]) if m.get("game_id") else None, kickoff_utc=kickoff)
         except InsufficientDataError as e:
