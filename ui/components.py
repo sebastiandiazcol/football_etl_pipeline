@@ -446,6 +446,8 @@ def candidate_label(c: dict) -> str:
 
 def odds_status_text(result) -> str:
     """Una línea: de dónde salen las cuotas o por qué no hay."""
+    from analysis.odds import missing_text
+
     odds = getattr(result, "odds", None)
     if odds is None:
         if not getattr(result, "is_scheduled", False):
@@ -455,11 +457,15 @@ def odds_status_text(result) -> str:
         return "Cuotas: Rushbet y BetPlay no respondieron."
     if odds.status == "sin_partido":
         return "Cuotas: no se encontró el partido en Rushbet ni en BetPlay; se puede elegir a mano en 'Cuotas y valor'."
+    detail = missing_text(odds)
     if odds.status != "ok":
-        return "Cuotas: Rushbet y BetPlay no respondieron."
+        return "Cuotas: Rushbet y BetPlay no respondieron" + (f" ({detail})." if detail else ".")
     houses = sorted(set(odds.odds["house"].dropna())) if odds.odds is not None and not odds.odds.empty else []
     manual = getattr(result.settings, "odds_event_id", None) is not None
     how = "elegido a mano" if manual else "emparejado automáticamente"
     when = _local_time(odds.fetched_at) if odds.fetched_at is not None else "hora sin dato"
+    if getattr(odds, "saved", False):
+        return (f"Cuotas de {' y '.join(houses) or 'la casa'} · última cuota guardada el {when} (hora de Colombia): la consulta "
+                "de ahora falló" + (f" ({detail})" if detail else "") + ". Confírmala en la casa.")
     return (f"Cuotas de {' y '.join(houses) or 'la casa'} · partido {how}: {odds.event_name or 'sin nombre'} · "
-            f"consultadas el {when} (hora de Colombia).")
+            f"consultadas el {when} (hora de Colombia)." + (f" Falta {detail}." if detail else ""))

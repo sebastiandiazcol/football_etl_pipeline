@@ -634,6 +634,13 @@ def _odds_ok(result) -> bool:
     return odds is not None and odds.status == "ok"
 
 
+def _missing(odds) -> str:
+    from analysis.odds import missing_text
+
+    detail = missing_text(odds)
+    return f" [{detail}]" if detail else ""
+
+
 def _odds_reason(result) -> str:
     """Una línea que explica por qué no hay cuotas."""
     odds = getattr(result, "odds", None)
@@ -641,9 +648,9 @@ def _odds_reason(result) -> str:
         n = len(odds.candidates or [])
         extra = (f" (había {plural(n, 'partido candidato', 'partidos candidatos')} del mismo día, ninguno coincidió lo bastante)"
                  if n else "")
-        return f"No se encontró este partido en Rushbet ni BetPlay{extra}: no hay cuotas ni valor; solo probabilidades del modelo."
+        return f"No se encontró este partido en Rushbet ni BetPlay{extra}{_missing(odds)}: no hay cuotas ni valor; solo probabilidades del modelo."
     if odds is not None and odds.status == "sin_respuesta":
-        return "Rushbet y BetPlay no respondieron al consultar las cuotas: no hay cuotas ni valor; solo probabilidades del modelo."
+        return f"Rushbet y BetPlay no respondieron al consultar las cuotas{_missing(odds)}: no hay cuotas ni valor; solo probabilidades del modelo."
     if not getattr(result, "is_scheduled", False):
         return "Partido no programado (ya se jugó o no tiene fecha futura): no se consultan cuotas; solo probabilidades del modelo."
     if not getattr(result.settings, "fetch_odds", True):

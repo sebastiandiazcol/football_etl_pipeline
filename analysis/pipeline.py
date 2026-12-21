@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from typing import Callable, List, Optional
 
 import numpy as np
@@ -335,7 +336,7 @@ def run_analysis(
     if settings.fetch_odds and is_scheduled:
         kickoff = kickoff_utc if kickoff_utc is not None else kickoff_to_utc((match_info or {}).get("start_time"))
         player_names = players.loc[players["available"], "player_name"].dropna().astype(str).tolist() if not players.empty else []
-        fetcher = odds_fetcher or od.get_odds
+        fetcher = odds_fetcher or partial(od.get_odds, competition=competition_name)
         try:
             odds_result = fetcher(home_name, away_name, kickoff, event_id=settings.odds_event_id, player_names=player_names)
         except Exception:  # noqa: BLE001 - la red nunca rompe el análisis
@@ -343,12 +344,23 @@ def run_analysis(
             odds_result = None
             warnings.append("Cuotas: error al consultar Rushbet / BetPlay; el análisis sigue sin cuotas")
         else:
+            if match_id is not None and (odds_result is None or odds_result.status != od.STATUS_OK):
+                failed = odds_result                    # última cuota guardada, solo si sigue siendo reciente
+                odds_result = _guard("cuotas guardadas", lambda: od.use_saved(failed, tr.odds_history(int(match_id)), kickoff),
+                                     lambda: failed)
+            detail = od.missing_text(odds_result)
+            detail = f" ({detail})" if detail else ""
             if odds_result is None:
                 warnings.append("Cuotas: las casas no devolvieron información; el análisis sigue sin cuotas")
             elif odds_result.status == od.STATUS_NO_MATCH:
-                warnings.append("Cuotas: no se encontró el partido en Rushbet / BetPlay (se puede elegir a mano en la pestaña de cuotas)")
+                warnings.append("Cuotas: no se encontró el partido en Rushbet / BetPlay (se puede elegir a mano en la pestaña de cuotas)" + detail)
             elif odds_result.status != od.STATUS_OK:
-                warnings.append("Cuotas: Rushbet / BetPlay no respondieron; el análisis sigue sin cuotas")
+                warnings.append(f"Cuotas: Rushbet / BetPlay no respondieron{detail}; el análisis sigue sin cuotas")
+            elif getattr(odds_result, "saved", False):
+                warnings.append(f"Cuotas: la consulta de ahora falló{detail}; se usa la última cuota guardada. "
+                                "Confirma la cuota en la casa antes de apostar")
+            elif getattr(odds_result, "missing", None):
+                warnings.append(f"Cuotas: falta una casa{detail}")
     has_odds = odds_result is not None and odds_result.status == od.STATUS_OK
     value = (val.value_table(markets, odds_result.odds, home_name=home_name, away_name=away_name,
                              max_stake=settings.max_stake_per_bet) if has_odds

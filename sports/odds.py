@@ -17,9 +17,8 @@ from typing import Callable, Optional
 
 import numpy as np
 import pandas as pd
-import requests
 
-from analysis.odds import BASE_URL, HEADERS, HOUSES, PARAMS, match_event
+from analysis.odds import BASE_URL, HOUSES, PARAMS, kambi_json, match_event
 
 TIMEOUT_S = 10.0
 COLUMNS = ["house", "event_id", "offer_id", "family", "scope", "includes_ot", "includes_so", "label_en",
@@ -143,20 +142,15 @@ def find_event(cfg, events: list, home: str, away: str, start_utc) -> Optional[d
 def fetch_list(cfg, op: str) -> list:
     """Ítems de listView del deporte (`basketball/nba`, `ice_hockey/nhl`). Lista vacía ante cualquier fallo."""
     try:
-        r = requests.get(f"{BASE_URL}/{op}/listView/{cfg.kambi_path}.json", params=dict(PARAMS, useCombined="true"),
-                         headers=HEADERS, timeout=TIMEOUT_S)
-        r.raise_for_status()
-        return r.json().get("events") or []
+        return kambi_json(f"{BASE_URL}/{op}/listView/{cfg.kambi_path}.json", dict(PARAMS, useCombined="true"),
+                          TIMEOUT_S).get("events") or []
     except Exception:  # noqa: BLE001 - la red nunca rompe la vista
         return []
 
 
 def fetch_event(op: str, event_id: int) -> dict:
     try:
-        r = requests.get(f"{BASE_URL}/{op}/betoffer/event/{int(event_id)}.json", params=PARAMS,
-                         headers=HEADERS, timeout=TIMEOUT_S)
-        r.raise_for_status()
-        return r.json()
+        return kambi_json(f"{BASE_URL}/{op}/betoffer/event/{int(event_id)}.json", PARAMS, TIMEOUT_S)
     except Exception:  # noqa: BLE001
         return {}
 

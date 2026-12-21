@@ -36,5 +36,13 @@ TEAM_ALIASES = [
     ("Independiente Medellín", "DIM", "Medellín", "Deportivo Independiente Medellín"),
     ("Independiente Santa Fe", "Santa Fe"),
     ("América de Cali", "América", "America de Cali"),
+    ("Athletic Club", "Athletic Bilbao", "Athletic de Bilbao"),
+    ("RC Deportivo", "Deportivo A Coruña", "Deportivo La Coruña", "Deportivo de La Coruña"),
+    ("Racing de Santander", "Racing Santander"),
+    ("Wolves", "Wolverhampton Wanderers", "Wolverhampton"),
+    ("Ittihad Jeddah", "Al Ittihad (KSA)"),
+    ("Damac", "Al Dhamk"),
+    ("Petrol Asyut", "Asyut Petroleum"),
+    ("RSB Berkane", "Renaissance Sportive De Berkane"),
     ("Junior", "Junior de Barranquilla", "Atlético Junior", "Junior FC"),
 ]
