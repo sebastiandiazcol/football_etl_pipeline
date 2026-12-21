@@ -56,6 +56,12 @@ def _cached_projection(sport: str, home_id: int, away_id: int, start_iso: str) -
     return service.project_game(load_sport(sport), home_id, away_id, start_iso)
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def _cached_goalies(sport: str, game_id: int, start_iso: str, _view: dict) -> dict:
+    """Porteros de los dos equipos: cada clic del formulario no debe volver a leer la base externa."""
+    return service.goalie_roster(load_sport(sport), _view)
+
+
 def _pct(p: float) -> str:
     return f"{p * 100:.1f} %"
 
@@ -144,7 +150,7 @@ def _render_odds(cfg: SportConfig, view: dict) -> None:
 
 def _goalie_inputs(cfg: SportConfig, view: dict) -> dict:
     """El usuario confirma el portero titular: ninguna fuente gratuita y permitida lo da por API."""
-    roster = service.goalie_roster(cfg, view)
+    roster = _cached_goalies(cfg.key, int(view["game_id"]), str(view["start_utc"]), view)
     st.caption("Portero titular: confírmalo en la web o las redes del equipo. Sin los dos confirmados no hay selecciones.")
     out = {}
     for col, side in zip(st.columns(2), ("home", "away")):
@@ -192,6 +198,7 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
                 st.success(f"Revisados {up['days']} días: faltaban {up['missing']} partidos, bajados {up['downloaded']}"
                            + (f", {up['failed']} sin datos completos" if up["failed"] else "") + ".")
                 _cached_projection.clear()
+                _cached_goalies.clear()
     goalies = _goalie_inputs(cfg, view) if cfg.key == "nhl" else None
     from sports.update_log import caption, last_update
 
