@@ -17,7 +17,7 @@ def _checks(**kw):
     return Q.Checks(**{**base, **kw})
 
 
-def _row(model=0.55, fair=0.50, odds=2.1, w=0.15, **kw):
+def _row(model=0.55, fair=0.50, odds=2.0, w=0.15, **kw):
     m = mixing.mix(model, fair, w)
     return {**dict(label="fila", model=model, fair=fair, odds=odds, w=w, mix=m, value=m * odds - 1, cost=1 - fair * odds,
                    sample=30, ci90=(0.51, 0.59), column="DIVERSIÓN", failed_value=[], failed_fun=[]), **kw}

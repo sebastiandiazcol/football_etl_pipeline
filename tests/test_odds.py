@@ -220,7 +220,7 @@ def test_normalize_team():
 
 
 def test_devig_double_chance_target_is_per_offer():
-    df = pd.DataFrame({"house": "H", "market_key": ["ft.dc.1X", "ft.dc.12", None], "odd": [1.2, 1.3, 3.0],
+    df = pd.DataFrame({"house": "H", "market_key": ["ft.dc.1X", "ft.dc.12", None], "odd": [1.2, 1.3, 2.5],
                        "offer_id": 1})
     out = odds.devig(df)
     assert out["fair_market"].sum() == pytest.approx(2.0)

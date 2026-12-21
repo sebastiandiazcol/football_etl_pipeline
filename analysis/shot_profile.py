@@ -2,7 +2,7 @@
 """B2 (informativo, no entra al modelo): perfil de remates de cada equipo desde el mapa de tiros de 365Scores.
 
 `chartEvents.events` trae un remate por fila con su xG. Penalti = subtipo 9 (xG fijo 0,79 en los 543 partidos
-revisados); gol en propia puerta = subtipo 10 (sin xG). Estado 6 = primer tiempo, 8 = segundo. Un partido sin mapa
+revisados); gol en propia puerta = subtipo 10 (sin xG). Estado 6 = primer tiempo, 8 = segundo; prórroga y tanda de penaltis no cuentan. Un partido sin mapa
 de tiros no aporta nada (nulo), nunca ceros. Cada cifra va con su n (partidos con el dato).
 """
 from __future__ import annotations
@@ -30,6 +30,12 @@ def _xg(v) -> Optional[float]:
     return None if np.isnan(x) else x
 
 
+def in_regulation(event: dict) -> bool:
+    """El mapa de tiros trae también la prórroga (172, 174) y la tanda de penaltis (11); las estadísticas del partido solo
+    cuentan los 90 minutos. Sin estado se da por bueno."""
+    return event.get("status") in (None, FIRST_HALF, SECOND_HALF)
+
+
 def match_stats(raw: dict, is_home: bool) -> Optional[dict]:
     """Cifras de un partido para el equipo (local si `is_home`). None si el partido no trae mapa de tiros."""
     events = ((_game(raw).get("chartEvents") or {}).get("events")) or []
@@ -41,7 +47,7 @@ def match_stats(raw: dict, is_home: bool) -> Optional[dict]:
     for e in events:
         side = "for" if e.get("competitorNum") == me else "against"
         sub, xg = e.get("subType"), _xg(e.get("xg"))
-        if sub == OWN_GOAL or xg is None:
+        if sub == OWN_GOAL or xg is None or not in_regulation(e):
             continue
         if sub == PENALTY:
             out[f"penalties_{side}"] += 1

@@ -14,6 +14,9 @@ from typing import List, Optional
 
 import pandas as pd
 
+from analysis.freshness import max_age_minutes
+from core.market import BAD_MARKET, impossible
+
 HIGH, MEDIUM, LOW = "ALTA", "MEDIA", "BAJA"
 MAX_ODDS_AGE_H = 6.0
 MIN_GAMES = 15
@@ -56,6 +59,7 @@ class Checks:
     names: List[object] = field(default_factory=list)       # core.names.Match
     lineup: Optional[str] = None                            # "oficial", "probable" o None
     providers: int = 1
+    odds_note: Optional[str] = None                         # la consulta de ahora falló (del todo o en una casa)
 
 
 def _utc(x) -> Optional[pd.Timestamp]:
@@ -81,6 +85,8 @@ def row_problem(r: dict) -> Optional[str]:
     n = r.get("sample")
     if n is not None and n < EXTREME_MIN_N and not EXTREME[0] <= model <= EXTREME[1]:
         return "probabilidad extrema con poca muestra"
+    if not _bad(fair) and not _bad(odds) and impossible(fair, odds):
+        return BAD_MARKET
     ci = r.get("ci90")
     if ci is not None and not any(_bad(x) for x in ci) and not ci[0] - 0.02 <= model <= ci[1] + 0.02:
         return "intervalo que no contiene la probabilidad"
@@ -98,7 +104,7 @@ def drop(rows: List[dict], reason_of, quality: Quality) -> List[dict]:
     for r in rows:
         why = reason_of(r)
         if why:
-            if r.get("column") is not None or why == BAD_MATH:
+            if r.get("column") is not None or why in (BAD_MATH, BAD_MARKET):
                 quality.excluded.append({"item": r.get("label"), "reason": why})
             r = _blocked(r, [why])
         out.append(r)
@@ -127,9 +133,13 @@ def review(checks: Checks, rows: List[dict], now: Optional[datetime] = None) -> 
     if checks.has_odds:
         if fetched is None:
             q.essential.append("no se sabe la hora de las cuotas")
-        elif now - fetched > pd.Timedelta(hours=MAX_ODDS_AGE_H):
-            hours = (now - fetched).total_seconds() / 3600
-            q.essential.append(f"cuotas de hace {hours:.0f} horas (máximo {MAX_ODDS_AGE_H:.0f})")
+        else:
+            age, limit = (now - fetched).total_seconds() / 60, MAX_ODDS_AGE_H * 60
+            if start is not None:                                      # cerca del inicio caducan antes
+                limit = min(limit, max_age_minutes((start - now).total_seconds() / 3600))
+            span = lambda m: f"{m / 60:.0f} horas" if m >= 120 else f"{m:.0f} minutos"  # noqa: E731
+            if age > limit:
+                q.essential.append(f"cuotas de hace {span(age)} (máximo {span(limit)} a esta distancia del inicio)")
     q.essential += [f"muestra insuficiente: {s} (mínimo {MIN_GAMES} partidos)" for s in checks.small_samples]
     rows = drop(rows, row_problem, q)
     if q.essential:
@@ -144,6 +154,8 @@ def review(checks: Checks, rows: List[dict], now: Optional[datetime] = None) -> 
     q.excluded += [{"item": m.house_name, "reason": f"nombre sin resolver: {m.reason}"} for m in unresolved]
     if not checks.has_odds:
         q.reasons.append("sin cuotas: archivo solo informativo")
+    if checks.odds_note:
+        q.reasons.append(checks.odds_note)
     if checks.lineup != "oficial":
         q.reasons.append("alineación " + (checks.lineup or "sin publicar"))
     if checks.providers < 2 and checks.has_odds:

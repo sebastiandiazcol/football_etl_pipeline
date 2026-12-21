@@ -209,7 +209,7 @@ def _compare_section(result) -> str:
     return "\n\n".join([
         "Partidos oficiales (sin amistosos). «en casa» / «fuera» = dentro de esos 10.", table,
         "**Remates y xG (informativo: no entra al modelo)**",
-        "Del mapa de tiros de 365Scores: sin penaltis (subtipo 9) ni goles en propia puerta; xG por remate = suma de xG / "
+        "Del mapa de tiros de 365Scores (solo los 90 minutos; su suma puede diferir un poco del xG oficial de la tabla de arriba): sin penaltis (subtipo 9) ni goles en propia puerta; xG por remate = suma de xG / "
         "remates; % en el área y ocasiones claras de las estadísticas del partido. «en su sede» = dentro de los últimos "
         "10. n = partidos con el dato.", shots,
         "**Por mitad, faltas y tarjetas (informativo: no entra al modelo)**",

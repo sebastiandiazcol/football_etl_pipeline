@@ -49,9 +49,8 @@ def short_competition_name(name: Optional[str]) -> str:
     """'España, LaLiga' → 'LaLiga'. Sin coma devuelve el nombre tal cual."""
     if not isinstance(name, str) or not name.strip():
         return "Desconocida"
-    if "," in name:
-        return name.rsplit(",", 1)[1].strip() or name.strip()
-    return name.strip()
+    short = (name.rsplit(",", 1)[1].strip() or name.strip()) if "," in name else name.strip()
+    return short.split(" - ")[0].strip() or short           # la base guarda un nombre por torneo: la ronda sería la del último partido
 
 
 def recency_weights(rank_recent: np.ndarray, half_life: float = DEFAULT_HALF_LIFE) -> np.ndarray:

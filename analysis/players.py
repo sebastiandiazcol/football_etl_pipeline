@@ -231,7 +231,7 @@ def player_rates(
         if not row["available"]:                       # baja, sanción o no convocado: no juega hoy
             row["expected_minutes"], row["minutes_basis"] = 0.0, "no disponible"
         row["probable_starter"] = int(pid) in probable_ids
-        rating = g["rating"].dropna()
+        rating = g["rating"][g["rating"] >= 0]          # -1 en la fuente = sin valoración
         row["rating_mean"] = float(rating.mean()) if not rating.empty else float("nan")
 
         for kind in ("goals", "sot", "fouls", "cards"):

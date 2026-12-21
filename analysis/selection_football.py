@@ -223,4 +223,15 @@ def quality_checks(result, start) -> quality.Checks:
     ref = getattr(result, "reference", None)
     return quality.Checks(start_utc=start, has_odds=ok, odds_fetched_at=odds.fetched_at if ok else None, small_samples=small,
                           missing=missing, names=list((getattr(odds, "names", None) or {}).values()), lineup=lineup,
-                          providers=2 if ref is not None and not ref.empty else 1)
+                          providers=2 if ref is not None and not ref.empty else 1, odds_note=_odds_note(odds) if ok else None)
+
+
+def _odds_note(odds) -> Optional[str]:
+    """Aviso de calidad si alguna casa no respondió ahora: con cuotas guardadas hay que confirmarlas en la casa."""
+    from analysis.odds import missing_text
+
+    why = missing_text(odds)
+    if getattr(odds, "saved", False):
+        at = pd.Timestamp(odds.fetched_at).tz_convert("America/Bogota").strftime("%H:%M")
+        return f"la consulta de cuotas falló ({why or 'sin respuesta'}): son las guardadas a las {at}, confírmalas en la casa"
+    return f"una casa no respondió ({why})" if why else None

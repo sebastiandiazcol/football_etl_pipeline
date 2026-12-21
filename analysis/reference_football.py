@@ -12,6 +12,8 @@ from typing import List, Optional
 
 import pandas as pd
 
+from core.market import valid_sum
+
 HOUSE = "bwin"
 BOOKMAKER_ID = 4
 COLUMNS = ["house", "market_key", "odd", "opening", "fair"]
@@ -70,6 +72,8 @@ def parse(payload: Optional[dict]) -> pd.DataFrame:
         if not keys or len(keys) != len(options) or None in odds:
             continue
         total, target = sum(1 / o for o in odds), 2.0 if line["lineTypeId"] == 14 else 1.0
+        if not valid_sum(total / target):
+            continue
         fair = [target / o / total for o in odds]
         item = dict(kind=line["lineTypeId"], keys=keys, odds=odds, opening=[_rate(o, "originalRate") for o in options], fair=fair)
         if line["lineTypeId"] in _TOTALS:

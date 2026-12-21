@@ -754,6 +754,8 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
     elif not sc.get("player_value_enabled", True):
         L += [f"**Jugadores fuera de CON VALOR: {sc.get('player_disabled_note')}.** Solo DIVERSIÓN en props.", ""]
     if weights:
+        L += ["Prueba histórica del modelo actual partido a partido, cada uno solo con datos anteriores, contra bwin; más lo ya "
+              "liquidado por la app:", ""]
         L += [_table(["Familia", "w", "Selecciones", "Partidos", "Brier modelo", "Brier mercado"], mixing.rows_text(weights)), ""]
     L.append(f"Mercados revisados: {len(sels)}. " + ("" if passing else "Ninguna selección pasa los filtros."))
     if passing:

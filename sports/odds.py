@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from analysis.odds import BASE_URL, HOUSES, PARAMS, kambi_json, match_event
+from core.market import valid_sum
 
 TIMEOUT_S = 10.0
 COLUMNS = ["house", "event_id", "offer_id", "family", "scope", "includes_ot", "includes_so", "label_en",
@@ -92,6 +93,8 @@ def devig(df: pd.DataFrame) -> pd.DataFrame:
     for _, g in out.groupby(["house", "offer_id"], sort=False):
         if set(g["side"]) in COMPLETE and len(g) == len(set(g["side"])):
             total = g["implied"].sum()
+            if not valid_sum(total):
+                continue
             out.loc[g.index, "fair"] = g["implied"] / total
             out.loc[g.index, "overround"] = total - 1.0
     return out

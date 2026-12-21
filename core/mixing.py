@@ -115,8 +115,13 @@ def weight_for(table: Optional[Dict[str, Weight]], family: str) -> Weight:
     return (table or {}).get(family, Weight(DEFAULT_W))
 
 
+LABELS = {"corners": "córners", "cards": "tarjetas", "fouls": "faltas", "shots": "remates", "sot": "tiros a puerta", "red": "tarjeta roja",
+          "ht_ft": "descanso/final", "goal_both_halves": "gol en ambas mitades", "win_to_nil": "gana sin recibir gol",
+          "both_halves": "gana ambas mitades", "clean_sheet": "portería a cero"}
+
+
 def rows_text(table: Dict[str, Weight]) -> List[list]:
     """Filas (familia, w, n, partidos, Brier modelo, Brier mercado) para el archivo y la app."""
     num = lambda x: "sin dato" if x is None else f"{x:.4f}"  # noqa: E731
-    return [[f, f"{w.w:.2f}" + ("" if w.estimated else " (por defecto)"), w.n, w.matches, num(w.brier_model),
+    return [[LABELS.get(f, f), f"{w.w:.2f}" + ("" if w.estimated else " (por defecto)"), w.n, w.matches, num(w.brier_model),
              num(w.brier_market)] for f, w in sorted(table.items())]

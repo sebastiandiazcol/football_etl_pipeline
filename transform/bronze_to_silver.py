@@ -184,7 +184,7 @@ class BronzeToSilverETL:
             formation = player.get('formation') or {}
             rating = player.get('ranking')
             try:
-                rating = float(rating) if rating is not None else None
+                rating = float(rating) if rating is not None and float(rating) >= 0 else None   # -1 = sin valoración
             except (TypeError, ValueError):
                 rating = None
 
@@ -273,6 +273,8 @@ class BronzeToSilverETL:
         }
         
         for idx, shot in enumerate(chart_events, start=1):
+            if shot.get('status') not in (None, 6, 8):      # prórroga (172, 174) y tanda de penaltis (11): fuera de los 90 minutos
+                continue
             comp_num = shot.get('competitorNum')
             team_id = comp_map.get(comp_num)
             
@@ -282,18 +284,18 @@ class BronzeToSilverETL:
             # Casteo seguro de xG (Expected Goals)
             xg_val = None             # sin xG en la API: nulo
             raw_xg = shot.get('xg')
-            if raw_xg:
+            if raw_xg and str(raw_xg).strip() != '-':     # «-» es sin dato, no 0
                 try:
-                    xg_val = float(str(raw_xg).replace('-', '0'))
+                    xg_val = float(raw_xg)
                 except ValueError:
                     pass
                     
             # Casteo seguro de xGOT (Expected Goals on Target)
             xgot_val = None
             raw_xgot = shot.get('xgot')
-            if raw_xgot:
+            if raw_xgot and str(raw_xgot).strip() != '-':
                 try:
-                    xgot_val = float(str(raw_xgot).replace('-', '0'))
+                    xgot_val = float(raw_xgot)
                 except ValueError:
                     pass
 

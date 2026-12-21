@@ -72,6 +72,9 @@ LADDER_SCOPE = {"ou": "total", "home_totals": "home", "away_totals": "away", "to
 LADDER_TRIM = (0.10, 0.90)
 ID_COLUMN_PATTERN = re.compile(r"(_id$|^id$|^date_key$)")
 MAX_PLAYERS_IN_MD = 60
+MIN_RATE_MINUTES = 90          # con menos, un solo remate da tasas absurdas
+MIN_BENCH = 7
+JSON_NAME = "datos_completos.json"
 MAX_PLAYERS_COMPACT = 24
 TOKENS_PER_CHAR = 0.27  # estimación conservadora para español con tablas
 
@@ -463,14 +466,37 @@ def _counts_section(result) -> str:
             "(Binomial Negativa cuando la varianza supera 1.1 × media). Las líneas más/menos están en Mercados.\n\n" + _df_table(t))
 
 
+def _split_unlisted(p: pd.DataFrame, info: Optional[dict]) -> tuple:
+    """(jugadores, nombres fuera de la lista del partido). Solo si la fuente ya dio titulares y banquillo de ese equipo."""
+    if "player_id" not in p.columns:
+        return p, []
+    out = pd.Series(False, index=p.index)
+    for side in ("home", "away"):
+        block = (info or {}).get(side) or {}
+        ids = block.get("_ids") or {}
+        if len(ids.get("starting") or []) < 11 or len(ids.get("substitute") or []) < MIN_BENCH or block.get("team_id") is None:
+            continue
+        listed = {int(x) for k in ("starting", "substitute", "missing", "doubtful") for x in ids.get(k) or [] if x is not None}
+        out |= (p["team_id"] == block["team_id"]) & ~p["player_id"].isin(listed)
+    played = pd.to_numeric(p["minutes"], errors="coerce").fillna(0) > 0            # sin técnicos ni quien no jugó
+    return p[~out], p.loc[out & played, "player_name"].tolist()
+
+
 def _players_section(result, size: str = "completo", cap: Optional[int] = None) -> str:
     p = result.players
     if p is None or p.empty:
         return "_Sin datos de jugadores._\n"
     limit = cap or (MAX_PLAYERS_IN_MD if size != "compacto" else MAX_PLAYERS_COMPACT)
-    show = p[p["apps"] >= 2].head(limit)
-    if show.empty:
-        show = p.head(limit)
+    p, unlisted = _split_unlisted(p, getattr(result, "match_info", None))
+    show = p[p["apps"] >= 2]
+    show = p if show.empty else show
+    total = len(show)
+    if total > limit:                       # si no caben todos, los que más minutos se espera que jueguen
+        keep = pd.to_numeric(show["expected_minutes"], errors="coerce").fillna(0).sort_values(ascending=False, kind="stable").index[:limit]
+        show = show[show.index.isin(keep)]
+    notes = f"Se muestran {len(show)} de {total} jugadores" + ("" if total == len(show) else f"; los demás, en `{JSON_NAME}`") + ". "
+    if unlisted:
+        notes += f"Fuera de la tabla por no figurar en la lista publicada del partido: {', '.join(unlisted)}. "
     rows = []
     for r in show.itertuples(index=False):
         basis = getattr(r, "minutes_basis", "estimado: historial")
@@ -482,11 +508,13 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
         estado += f" · minutos: {basis}"
         rows.append([
             r.player_name, r.team_name, r.position, _int(r.apps), _int(r.starts), _int(r.minutes), _num(r.expected_minutes, 0),
-            _num(r.total_shots_p90), _num(r.shots_on_target_p90), _num(r.goals_p90), _num(r.xg_p90), _num(r.key_passes_p90),
-            _num(r.fouls_committed_p90), _num(r.yellow_cards_p90), _num(r.rating_mean, 1),
+            *(_num(x) if r.minutes >= MIN_RATE_MINUTES else "pocos min" for x in (
+                r.total_shots_p90, r.shots_on_target_p90, r.goals_p90, r.xg_p90, r.key_passes_p90, r.fouls_committed_p90,
+                r.yellow_cards_p90)), _num(r.rating_mean, 1),
             _pct(r.p_sot_1), _pct(r.p_sot_2), _goal_text(r), _pct(r.p_foul_1), _pct(r.p_card), _factor_text(r), estado,
         ])
-    return ("Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
+    return (notes + f"Con menos de {MIN_RATE_MINUTES} minutos en la muestra no se da tasa. "
+            "Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
             "(mínimo 2 apariciones). Minutos esperados: con alineación oficial o probable, el titular usa sus minutos como titular y el "
             "que no figura sus minutos como suplente; si no es la oficial, los minutos dicen «estimado». Bajas, sancionados y no "
             "convocados (deducidos solo con alineación oficial) quedan en 0 minutos y sin probabilidades. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "

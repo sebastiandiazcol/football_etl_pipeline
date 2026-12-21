@@ -20,6 +20,7 @@ import pandas as pd
 import requests
 
 from core import names as N
+from core.market import valid_sum
 
 BASE_URL = "https://us1.offering-api.kambicdn.com/offering/v2018"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -478,7 +479,7 @@ def devig(df: pd.DataFrame) -> pd.DataFrame:
     size = group.transform("size")
     is_dc = out["market_key"].fillna("").str.contains(r"\.dc\.", regex=True).astype(float)
     target = 1.0 + is_dc.groupby([out["house"], out["offer_id"]]).transform("max")  # por oferta, no por fila
-    complete = size >= 2
+    complete = (size >= 2) & valid_sum(total / target)
     out["fair_market"] = (out["implied"] / total * target).where(complete)
     out["overround"] = (total / target - 1.0).where(complete)
     return out
@@ -499,7 +500,7 @@ def _reason(exc: Exception) -> str:
 
 
 def kambi_json(url: str, params: dict, timeout: float = 10.0) -> dict:
-    """JSON de Kambi. Reintenta solo fallos pasajeros (red, 5xx); ante 403/404/429 para de inmediato."""
+    """JSON de Kambi. Reintenta solo fallos pasajeros (red, 410, 5xx); ante 403/404/429 para de inmediato."""
     for wait in (*RETRY_WAITS_S, None):
         try:
             response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
@@ -509,7 +510,7 @@ def kambi_json(url: str, params: dict, timeout: float = 10.0) -> dict:
             code = getattr(exc.response, "status_code", None) or 0
             error = KambiError({403: "acceso rechazado (403)", 404: "la casa no ofrece este partido (404)",
                                 429: "límite de consultas (429)"}.get(code, f"error {code} de la casa"), code)
-            if code < 500:
+            if code < 500 and code != 410:              # 410 llegó en la nube con partidos abiertos: también es pasajero
                 raise error from exc
         except requests.Timeout:
             error = KambiError("tiempo de espera agotado")
@@ -675,11 +676,23 @@ def use_saved(result: Optional[OddsResult], snapshot: Optional[pd.DataFrame], ki
     return saved
 
 
+_OWN_OFFER = {"win_to_nil", "clean_sheet", "both_halves"}       # «gana A sin recibir gol» y «gana B...» no son contrarias
+
+
 def _snapshot_offer(market_key: str) -> str:
     """Oferta a la que pertenece una fila guardada: la clave sin el lado («ft.ou.2.5.over» → «ft.ou.2.5»). Las de
-    jugador son de un solo resultado en Kambi (cada umbral es su propia oferta)."""
+    jugador y las de `_OWN_OFFER` son su propia oferta: el otro lado no es el resultado contrario."""
     key = str(market_key)
-    return key if key.startswith("player.") else key.rsplit(".", 1)[0]
+    parts = key.split(".")
+    return key if parts[0] == "player" or len(parts) > 1 and parts[1] in _OWN_OFFER else key.rsplit(".", 1)[0]
+
+
+def _offer_size(offer: str) -> int:
+    """Resultados que tiene completa una oferta guardada: con menos, no se puede quitar el margen."""
+    parts = offer.split(".")
+    if "ht_ft" in parts:
+        return 9
+    return 3 if {"1x2", "dc", "h3w"} & set(parts) or any("_1x2" in p for p in parts) else 2
 
 
 def odds_from_snapshot(snapshot: pd.DataFrame, kickoff_utc) -> OddsResult:
@@ -702,4 +715,6 @@ def odds_from_snapshot(snapshot: pd.DataFrame, kickoff_utc) -> OddsResult:
                          "mapped": True, "approx": s["market_key"].str.startswith("count.cards"), "status": "OPEN",
                          "opta": None})                       # lo guardado no trae el texto de Kambi: sin dato
     df = devig(rows[ODDS_COLUMNS].reset_index(drop=True))
+    size = df.groupby(["house", "offer_id"])["market_key"].transform("size")
+    df.loc[size != df["offer_id"].map(_offer_size), ["fair_market", "overround"]] = float("nan")
     return OddsResult(STATUS_OK, None, "cuotas guardadas", 1.0, [], df, s["fetched_at"].max().to_pydatetime())
