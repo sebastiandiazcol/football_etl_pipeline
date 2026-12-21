@@ -1,5 +1,5 @@
 # analysis/selection_log.py
-"""B5: registro de selecciones CON VALOR / DIVERSIÓN.
+"""B5: registro de selecciones CON VALOR / CANDIDATA (DIVERSIÓN hasta el 21/12/2026).
 
 - Se guarda la última exportación antes del inicio, por partido y versión del modelo (otra exportación la reemplaza).
 - Se liquida con el resultado de 365Scores (fila del partido en Gold), igual que el registro de predicciones.
@@ -16,9 +16,10 @@ import pandas as pd
 from sqlalchemy import bindparam, text
 
 from analysis import tracking
+from core.selection import CANDIDATE, CON_VALOR, OLD_FUN
 
 OPTA_URL = "https://optaplayerstats.statsperform.com/"
-ODDS_BINS = (1.50, 1.80, 2.10, 2.36, 3.51)          # 1.50–1.79, 1.80–2.09, 2.10–2.35, 2.36–3.50
+ODDS_BINS = (1.30, 1.50, 1.80, 2.10, 2.36, 3.51)    # 1.30–1.49, 1.50–1.79, 1.80–2.09, 2.10–2.35, 2.36–3.50
 COLUMNS = ["match_id", "model_version", "market_key", "label", "family", "column", "house", "odds", "model", "fair",
            "mix", "value", "cost", "opta_settled", "fetched_at", "kickoff_utc", "home_name", "away_name", "created_at",
            "last_odds", "outcome", "settled_at", "manual", "note", "review", "retro", "hidden", "hidden_reason",
@@ -73,7 +74,7 @@ def needs_opta_check(market_key: str) -> bool:
 
 def record_selections(match_id: int, kickoff_utc, home: str, away: str, selections: List[dict], fetched_at,
                       version: str, now=None, retro: bool = False) -> int:
-    """Guarda las selecciones que pasan (CON VALOR o DIVERSIÓN). Antes del inicio reemplaza lo de esa versión;
+    """Guarda las selecciones que pasan (CON VALOR o CANDIDATA). Antes del inicio reemplaza lo de esa versión;
     después del inicio no guarda nada, salvo `retro=True` (recalculada con cuotas guardadas: «retrospectiva», no
     cuenta para el rendimiento). Devuelve filas guardadas."""
     now = _utc(now or datetime.now(timezone.utc))
@@ -91,7 +92,7 @@ def record_selections(match_id: int, kickoff_utc, home: str, away: str, selectio
                  hidden_reason=None if s.get("shown", True) else s.get("hidden_reason"), w=_num(s.get("w")),
                  w_n=None if s.get("w_n") is None else int(s["w_n"]), p05=_num((s.get("ci90") or (None, None))[0]),
                  p95=_num((s.get("ci90") or (None, None))[1]))
-            for s in selections if s.get("column") in ("CON VALOR", "DIVERSIÓN")]
+            for s in selections if s.get("column") in (CON_VALOR, CANDIDATE, OLD_FUN)]
     with _engine().begin() as conn:
         conn.execute(text("DELETE FROM selection_log WHERE match_id = :m AND model_version = :v"),
                      {"m": int(match_id), "v": str(version)})
@@ -205,7 +206,7 @@ def _odds_range(odds: float) -> str:
     for lo, hi in zip(ODDS_BINS[:-1], ODDS_BINS[1:]):
         if lo <= odds < hi:
             return f"{lo:.2f}–{hi - 0.01:.2f}"
-    return "fuera de 1.50–3.50"
+    return "fuera de 1.30–3.50"
 
 
 def _motive(reason) -> str:
@@ -256,7 +257,7 @@ def counted(log: pd.DataFrame) -> pd.DataFrame:
 
 
 def hidden(log: pd.DataFrame) -> pd.DataFrame:
-    """Las ocultas (misma idea, misma opinión o topes de DIVERSIÓN) guardadas antes del inicio: se liquidan igual,
+    """Las ocultas (misma idea, misma opinión o topes por tramo) guardadas antes del inicio: se liquidan igual,
     con su acierto y retorno aparte."""
     return log[~_flag(log, "retro") & _flag(log, "hidden")].copy()
 

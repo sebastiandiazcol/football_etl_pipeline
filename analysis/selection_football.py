@@ -1,5 +1,5 @@
 # analysis/selection_football.py
-"""B3 fútbol: columnas CON VALOR / DIVERSIÓN con las mismas reglas que NBA/NHL (`core.selection.classify`).
+"""B3 fútbol: columnas CON VALOR / CANDIDATA con las mismas reglas que NBA/NHL (`core.selection.classify`).
 
 Por fila de la tabla de valor: mezcla, valor, costo, diferencia modelo-mercado, observado total y por sede, valor con
 promedio simple (mismo modelo con todos los partidos oficiales al mismo peso), MISMO SESGO y, en jugadores, titular,
@@ -20,7 +20,7 @@ from scipy.stats import poisson
 from analysis import value as V
 from analysis.odds import normalize_player
 from core import quality
-from core.selection import classify, limit_diversion
+from core.selection import CANDIDATE, RANK, classify, limit_candidates
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "sports" / "football.toml"
 MINOR_TIER = 4
@@ -190,18 +190,18 @@ def selection_rows(result) -> List[dict]:
         for k in ("obs_total", "obs_venue"):
             if sel[k] is not None and not np.isfinite(float(sel[k])):
                 sel[k] = None
+        sel["fair_estimated"] = bool(r.get("fair_estimated"))
         res = classify(cfg, sel)
         if bool(r.get("approx")):                  # amarilla 1 / roja 2: la casa puede liquidar distinto
             sel["label"] = f"{sel['label']} (liquidación aprox.)"
             res["failed_value"] = list(res["failed_value"]) + ["liquidación aproximada"]
             if res["column"] == "CON VALOR":
-                res["column"] = "DIVERSIÓN"
+                res["column"] = None if res["failed_fun"] else CANDIDATE
         if bool(r.get("fair_estimated")):          # oferta de un solo lado: mercado sin margen con margen supuesto
             sel["label"] = f"{sel['label']} (mercado estimado)"
         out.append({**sel, **res})
-    rank = {"CON VALOR": 0, "DIVERSIÓN": 1, None: 2}
-    out = limit_diversion(out, cfg)
-    return sorted(out, key=lambda x: (rank[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))
+    out = limit_candidates(out, cfg)
+    return sorted(out, key=lambda x: (RANK[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))
 
 
 def quality_checks(result, start) -> quality.Checks:

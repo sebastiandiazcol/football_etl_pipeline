@@ -1,5 +1,5 @@
 # ui/selection_log_view.py
-"""Historial: registro de las selecciones CON VALOR y DIVERSIÓN, liquidadas con 365Scores, con informe por mercado,
+"""Historial: registro de las selecciones CON VALOR y CANDIDATA, liquidadas con 365Scores, con informe por mercado,
 tramo de cuota y columna. En tiros, tiros a puerta y faltas: enlace a Opta y «Corregir resultado» para los casos dudosos
 (Opta no se descarga ni se copia: el usuario lo mira y corrige a mano)."""
 from __future__ import annotations
@@ -10,7 +10,7 @@ import streamlit as st
 from analysis import selection_log as SL
 from ui import components, theme
 
-HELP = ("Cada análisis de un partido por jugar guarda sus selecciones CON VALOR y DIVERSIÓN (las anteriores del mismo "
+HELP = ("Cada análisis de un partido por jugar guarda sus selecciones CON VALOR y CANDIDATA (las anteriores del mismo "
         "partido se reemplazan hasta el inicio). Cuando el partido está jugado en la base, se marcan solas como acertada "
         "o fallada con las estadísticas de 365Scores. Un dato que falta queda nulo, nunca como fallo.")
 OPTA_NOTE = ("Opta: los mercados de tiros, tiros a puerta y faltas los liquida la casa con datos de Opta (columna "
@@ -77,7 +77,7 @@ def _report(log: pd.DataFrame, show_hidden: bool) -> None:
             _report_table(title, df)
     if show_hidden:
         with tabs[-1]:
-            st.caption("Filas ocultas en el resumen (misma idea, misma opinión o topes de DIVERSIÓN): se liquidan igual "
+            st.caption("Filas ocultas en el resumen (misma idea, misma opinión o topes por tramo): se liquidan igual "
                        "que las demás, pero su rendimiento va aquí, aparte.")
             hrep = SL.report(log, which="hidden")
             for title in ("Motivo", "Columna", "Mercado"):
@@ -106,7 +106,7 @@ def _correction(log: pd.DataFrame) -> None:
 
 def render_selection_log() -> None:
     _settle_once()
-    components.section("Registro de selecciones (CON VALOR y DIVERSIÓN)", help=HELP)
+    components.section("Registro de selecciones (CON VALOR y CANDIDATA)", help=HELP)
     try:
         log = SL.load_log()
     except Exception as e:  # noqa: BLE001

@@ -124,8 +124,8 @@ def test_players_off_the_published_list_leave_the_table():
 def test_template_explains_the_file_to_the_ai():
     from core import mixing, template
 
-    assert template.VERSION == "plantilla-2"
-    for text in ("CONTEXTO", "PASOS", "no rediseñar el modelo", "datos_completos.json", "Posibles errores del archivo", "NO APOSTAR"):
+    assert template.VERSION == "plantilla-3"
+    for text in ("CONTEXTO", "PASOS", "no rediseñar el modelo", "datos_completos.json", "Posibles errores del archivo", "NO APOSTAR", "VALE LA PENA", "SOLO DIVERSIÓN", "CANDIDATA"):
         assert text in template.PROMPT
     names = [r[0] for r in mixing.rows_text({"cards": mixing.Weight(0.15), "ht_ft": mixing.Weight(0.15)})]
     assert names == ["tarjetas", "descanso/final"]

@@ -1,4 +1,4 @@
-# Fútbol: solo los umbrales de las columnas CON VALOR / DIVERSIÓN (B3). El resto de la configuración de fútbol sigue en
+# Fútbol: solo los umbrales de las columnas CON VALOR / CANDIDATA (B3). El resto de la configuración de fútbol sigue en
 # config/settings.py y analysis/*. Mismas reglas que NBA/NHL (sports/selection.py).
 key = "football"
 label = "Fútbol"
@@ -11,10 +11,11 @@ player_disabled_note = "props sin calibración medida"
 same_bias = 0.08
 # ganador, empate, hándicap y total (para cuotas hasta 3,50 con valor ≥ 5 %), por prefijo de clave de mercado
 main_families = ["ft.1x2", "ft.ah", "ft.ou"]
-player_min_minutes = 75.0     # DIVERSIÓN en jugadores: titular con 75+ minutos esperados
+player_min_minutes = 75.0     # CANDIDATA en jugadores: titular con 75+ minutos esperados
 player_min_apps = 5           # «con historial por partido»: al menos 5 apariciones
 con_valor = { min_value = 0.03, max_cost = 0.08, max_diff = 0.15, min_odds = 1.50, max_odds = 2.35, max_odds_main = 3.50, min_value_main = 0.05, min_simple_value = 0.0 }
-diversion = { min_value = 0.0, max_cost = 0.11, max_diff = 0.20, min_odds = 1.50, max_odds = 3.50, max_per_match = 6, max_per_type = 2 }
+# CANDIDATA (antes DIVERSIÓN): el mejor resultado medio de cada tramo de cuota; sin exigir valor
+diversion = { ranges = [[1.30, 1.60], [1.65, 2.35]], max_cost = 0.08, max_diff = 0.20, max_per_range = 3, max_per_type = 2 }
 max_failing_shown = 20
 observed_text = "observado = frecuencia en los partidos oficiales de la muestra de cada equipo contra la línea de hoy (total y solo el local en casa y el visitante fuera; jugadores: sus últimos 10 partidos con minutos) · valor prom. simple = el mismo modelo con todos los partidos oficiales al mismo peso (sin recencia, sede ni atípicos)."
 

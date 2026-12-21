@@ -20,7 +20,8 @@ from core import absences, mixing, quality as Q, template
 from core.names import resolve
 from sports.compare import calibration_bins, season_games, walk_simple
 from sports.line_check import REASON as LINE_REASON, incoherent
-from core.selection import bias_sides, classify, favours, limit_diversion, observed_team
+from core import odds_history
+from core.selection import CANDIDATE, CON_VALOR, RANK, bias_sides, classify, favours, limit_candidates, observed_team, odds_range, ranges_text
 from sports.service import ODDS_MARKETS, _scope_text
 from sports.simple_model import market_interval, market_prob, project
 
@@ -493,7 +494,7 @@ def _weight_fields(cfg, weights: Optional[dict], family: str) -> dict:
 def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict], h: int, a: int,
                weights: Optional[dict] = None) -> List[dict]:
     """Cada fila con modelo: mezcla, valor, costo, observado (total y sede), valor con promedio simple, MISMO SESGO,
-    columna (CON VALOR / DIVERSIÓN / ninguna) y los filtros que falla."""
+    columna (CON VALOR / CANDIDATA / ninguna) y los filtros que falla."""
     c = cfg.raw["selection"]
     sides = bias_sides(mkts, float(c["same_bias"]))
     simple = _simple_projection(cfg, tg, proj, h, a)
@@ -505,7 +506,7 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
         ps = market_prob(simple, r["family"], r["scope"], r["side"], r["line"]) if simple is not None else None
         line = "" if r["line"] is None else f" {f(r['line'])}"
         sel = dict(kind="team", family=r["family"], side=r["side"], scope=r["scope"],
-                   label=f"{r['market']} · {r['side_text']}{line} ({r['scope_text']})", model=r["model"],
+                   line=r["line"], label=f"{r['market']} · {r['side_text']}{line} ({r['scope_text']})", model=r["model"],
                    fair=r["fair"], odds=r["best_odds"], house=r["best_house"], p_simple=ps, ci90=r["ci90"],
                    sample=r["n"], **_weight_fields(cfg, weights, r["family"]), same_bias=favours(r, sides), **obs)
         out.append({**sel, **classify(cfg, sel)})
@@ -521,9 +522,8 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
                    sample=r["n"], **_weight_fields(cfg, weights, r["family"]), p_simple=r.get("p_simple"), same_bias=False, starter=r.get("starter"),
                    has_history=r.get("has_history"), exp_minutes=r.get("exp_minutes"))
         out.append({**sel, **classify(cfg, sel)})
-    rank = {"CON VALOR": 0, "DIVERSIÓN": 1, None: 2}
-    out = limit_diversion(out, cfg)
-    return sorted(out, key=lambda x: (rank[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))
+    out = limit_candidates(out, cfg)
+    return sorted(out, key=lambda x: (RANK[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))
 
 
 # ----------------------------------------------------------------------------- armado
@@ -722,6 +722,19 @@ def _sel_rows(rows: List[dict], failed: bool) -> str:
     return _table(head, body)
 
 
+def _candidate_rows(rows: List[dict], dv: dict) -> str:
+    """Candidatas por tramo de cuota: qué tan probable es, cuánto debe acertar y qué deja de media."""
+    head = ["Tramo", "Selección", "Cuota", "Casa", "Probabilidad (mezcla)", "Debe acertar (1 ÷ cuota)", "Resultado medio por 100",
+            "Cuota mínima (1 ÷ mezcla)", "Modelo", "Mercado", "Costo", "Observado total (n)", "Observado sede (n)"]
+    body = []
+    for r in sorted(rows, key=lambda r: (odds_range(dv, r["odds"]) or 0, -r["value"])):
+        a, b = dv["ranges"][odds_range(dv, r["odds"]) or 0]
+        body.append([f"{a:.2f}–{b:.2f}", r["label"], f(r["odds"], 2), r["house"], pct(r["mix"]), pct(1 / r["odds"]), f"{r['value'] * 100:+.1f}",
+                     f(1 / r["mix"], 2), pct(r["model"]), pct(r["fair"]), _pp(r["cost"]), f"{pct(r.get('obs_total'))} ({r.get('n_total', 0)})",
+                     f"{pct(r.get('obs_venue'))} ({r.get('n_venue', 0)})"])
+    return _table(head, body)
+
+
 def _w_text(r: dict) -> str:
     return mixing.Weight(r["w"], int(r.get("w_n") or 0), int(r.get("w_matches") or 0), bool(r.get("w_estimated"))).text
 
@@ -746,29 +759,35 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
           f"modelo-mercado ≤ {cv['max_diff'] * 100:g} puntos, ambos observados > 1/cuota, valor prom. simple ≥ 0, sin "
           f"MISMO SESGO, cuota {cv['min_odds']:.2f}–{cv['max_odds']:.2f} (hasta {cv['max_odds_main']:.2f} en ganador, "
           f"empate, hándicap y total con valor ≥ {cv['min_value_main'] * 100:g} %); jugadores titulares y con historial.",
-          f"DIVERSIÓN: valor ≥ {dv['min_value'] * 100:g} %, costo ≤ {dv['max_cost'] * 100:g} %, diferencia ≤ "
-          f"{dv['max_diff'] * 100:g} puntos, sin MISMO SESGO, cuota {dv['min_odds']:.2f}–{dv['max_odds']:.2f}; jugadores "
-          f"titulares con {sc['player_min_minutes']:g}+ minutos esperados.", ""]
+          f"CANDIDATA (solo diversión, sin ventaja demostrada): cuota {ranges_text(dv)}, costo ≤ {dv['max_cost'] * 100:g} %, "
+          f"diferencia ≤ {dv['max_diff'] * 100:g} puntos, sin MISMO SESGO; jugadores titulares "
+          f"con {sc['player_min_minutes']:g}+ minutos esperados. Hasta {dv['max_per_range']} por tramo de cuota, las de mejor resultado medio (mezcla × cuota − 1), una por mercado y por jugador.", ""]
     if not sc.get("value_enabled", True):
-        L += [f"**CON VALOR desactivado en {cfg.label}: {sc.get('disabled_note')}.** Solo DIVERSIÓN.", ""]
+        L += [f"**CON VALOR desactivado en {cfg.label}: {sc.get('disabled_note')}.** Solo CANDIDATA.", ""]
     elif not sc.get("player_value_enabled", True):
-        L += [f"**Jugadores fuera de CON VALOR: {sc.get('player_disabled_note')}.** Solo DIVERSIÓN en props.", ""]
+        L += [f"**Jugadores fuera de CON VALOR: {sc.get('player_disabled_note')}.** Solo CANDIDATA en props.", ""]
     if weights:
         L += ["Prueba histórica del modelo actual partido a partido, cada uno solo con datos anteriores, contra bwin; más lo ya "
               "liquidado por la app:", ""]
         L += [_table(["Familia", "w", "Selecciones", "Partidos", "Brier modelo", "Brier mercado"], mixing.rows_text(weights)), ""]
-    L.append(f"Mercados revisados: {len(sels)}. " + ("" if passing else "Ninguna selección pasa los filtros."))
+    value_rows, fun_rows = ([r for r in passing if r["column"] == c] for c in (CON_VALOR, CANDIDATE))
+    L.append(f"Mercados revisados: {len(sels)}. CON VALOR: {len(value_rows) or 'ninguna'}. Candidatas: {len(fun_rows) or 'ninguna'}."
+             + ("" if passing else " Ninguna selección pasa los filtros."))
+    if value_rows:
+        L += ["", _sel_rows(value_rows, failed=False)]
+    if fun_rows:
+        L += ["", "### Candidatas (sin ventaja: a la larga se pierde lo que dice «Resultado medio»)", "", _candidate_rows(fun_rows, dv)]
     if passing:
-        L += ["", _sel_rows(passing, failed=False)]
+        L += ["", "### Antecedentes por tramo de cuota (fútbol)", "",
+              f"Apostar siempre lo mismo a todo lo que pagaba esa cuota ({odds_history.MATCHES} partidos desde 2010, 1X2 y 2.5 goles):", "",
+              _table(odds_history.HEAD, odds_history.rows_text()), "",
+              "Ningún tramo gana a precio normal. Cambia más el precio de la casa que el tramo.", "",
+              _table(odds_history.COMBO_HEAD, odds_history.combo_rows()), "",
+              "Combinar aumenta el premio y casi siempre la pérdida media. Reinvertir lo ganado equivale a una combinada."]
     if hidden:
-        n_cv = sum(r["column"] == "CON VALOR" for r in hidden)
-        more = f"{len(hidden) - n_cv} DIVERSIÓN" + (f" y {n_cv} CON VALOR" if n_cv else "")
-        idea = ("Una fila por idea (goles, remates, tiros a puerta y córners de un equipo en una dirección, y los "
-                "córners del rival en la contraria), contando CON VALOR y DIVERSIÓN juntas. "
-                if any(r.get("ideas") for r in sels) else "")
-        L += ["", f"{idea}DIVERSIÓN se muestra una por opinión, hasta {dv.get('max_per_match', 6)} por partido y "
-                  f"{dv.get('max_per_type', 2)} por tipo de mercado, por valor: {more} más en "
-                  "datos_completos.json (con el motivo)."]
+        n_cv = sum(r["column"] == CON_VALOR for r in hidden)
+        more = f"{len(hidden) - n_cv} CANDIDATA" + (f" y {n_cv} CON VALOR" if n_cv else "")
+        L += ["", f"No mostradas por repetir idea u opinión o por haber otras mejores: {more} más en datos_completos.json (con el motivo)."]
     L += ["", f"{fail_title} (hasta {sc['max_failing_shown']})", ""]
     L.append(_sel_rows(one, failed=True) if one else "Ninguna.")
     return L

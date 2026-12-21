@@ -1,4 +1,7 @@
-"""Selecciones de los tres deportes: columnas CON VALOR y DIVERSIÓN, con el filtro que falla en cada fila.
+"""Selecciones de los tres deportes: columnas CON VALOR y CANDIDATA, con el filtro que falla en cada fila.
+
+CANDIDATA = lo que menos pierde de media (mezcla × cuota − 1) en su tramo de cuota, con costo bajo. No exige valor: es para
+divertirse, y el archivo dice cuánto se pierde de media. Hasta el 21/12/2026 esa columna era DIVERSIÓN.
 
 mezcla = w · modelo + (1 − w) · mercado sin margen (`core.mixing`) · valor = mezcla × cuota − 1 · costo = 1 − mercado × cuota.
 MISMO SESGO: si el modelo se separa del mercado más de `same_bias` en ganador o total, toda selección que favorezca el
@@ -14,7 +17,8 @@ import pandas as pd
 from core.mixing import DEFAULT_W, MIN_SELECTIONS, mix as blend
 from sports.compare import season_games
 
-CON_VALOR, DIVERSION = "CON VALOR", "DIVERSIÓN"
+CON_VALOR, CANDIDATE, OLD_FUN = "CON VALOR", "CANDIDATA", "DIVERSIÓN"        # OLD_FUN: filas ya guardadas en el registro
+RANK = {CON_VALOR: 0, CANDIDATE: 1, None: 2}
 FAMILY_NOTE = f"familia sin error ≤ mercado en {MIN_SELECTIONS}+ selecciones"
 
 
@@ -26,6 +30,15 @@ def _num(x) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return None if np.isnan(v) else v
+
+
+def odds_range(dv: dict, odds) -> Optional[int]:
+    """Tramo de cuota (posición en `ranges`) o None si queda fuera de todos."""
+    return None if odds is None else next((i for i, (a, b) in enumerate(dv["ranges"]) if a <= odds <= b), None)
+
+
+def ranges_text(dv: dict) -> str:
+    return " o ".join(f"{a:.2f}–{b:.2f}" for a, b in dv["ranges"])
 
 
 def classify(cfg, s: dict) -> dict:
@@ -86,22 +99,22 @@ def classify(cfg, s: dict) -> dict:
         if not s.get("has_history"):
             fv.append("sin historial por partido")
     ff: List[str] = []
-    if value < dv["min_value"]:
-        ff.append("valor < 0 %")
+    if s.get("fair_estimated"):
+        ff.append("margen de la casa supuesto (un solo lado)")
     if cost > dv["max_cost"]:
         ff.append(f"costo > {dv['max_cost'] * 100:g} %")
     if diff > dv["max_diff"]:
         ff.append(f"diferencia > {dv['max_diff'] * 100:g} puntos")
     if s.get("same_bias"):
         ff.append("MISMO SESGO")
-    if not dv["min_odds"] <= odds <= dv["max_odds"]:
+    if odds_range(dv, odds) is None:
         ff.append("cuota fuera de rango")
     if player:
         if not s.get("starter"):
             ff.append("no titular")
         if (_num(s.get("exp_minutes")) or 0) < float(c["player_min_minutes"]):
             ff.append("minutos bajos")
-    out.update(failed_value=fv, failed_fun=ff, column=CON_VALOR if not fv else DIVERSION if not ff else None)
+    out.update(failed_value=fv, failed_fun=ff, column=CON_VALOR if not fv else CANDIDATE if not ff else None)
     return out
 
 
@@ -117,44 +130,66 @@ def _opinion(s: dict) -> str:
     return f"{s.get('family')}:{s.get('side')}"
 
 
-def limit_diversion(sels: List[dict], cfg) -> List[dict]:
-    """Filas visibles. MISMA IDEA (`ideas`, fútbol): como mucho una fila por idea, contando CON VALOR y DIVERSIÓN
-    juntas; gana CON VALOR y, dentro de cada columna, la de más valor. DIVERSIÓN además: una por opinión (las de CON
-    VALOR ya ocupan la suya), por valor de mayor a menor, no más de `max_per_type` del mismo tipo de mercado (familia)
-    y como mucho `max_per_match` por partido. Las demás quedan con `shown = False` y el motivo en `hidden_reason` (van
-    al JSON, no al resumen). Mismo orden de entrada."""
+def _market(s: dict) -> str:
+    """El mercado sin el lado: «más de 2.5» y «menos de 2.5» son el mismo."""
+    if s.get("market_key"):
+        return str(s["market_key"]).rsplit(".", 1)[0] if s.get("kind") != "player" else str(s["market_key"])
+    line = _num(s.get("line"))
+    who = s.get("label") if s.get("kind") == "player" or line is None and s.get("family") not in ("moneyline", "match_3way") else ""
+    return f"{s.get('family')}|{s.get('scope')}|{'' if line is None else abs(line)}|{who}"
+
+
+def _player(s: dict) -> Optional[str]:
+    """Jugador de una fila de props: sus puntos, sus rebotes y la suma de ambos son casi la misma apuesta."""
+    if s.get("kind") != "player":
+        return None
+    key = str(s.get("market_key") or "").split(".")
+    return key[2] if key[0] == "player" and len(key) > 3 else str(s.get("label", "")).split(" · ")[0]
+
+
+def limit_candidates(sels: List[dict], cfg) -> List[dict]:
+    """Filas visibles. MISMA IDEA (`ideas`, fútbol): como mucho una fila por idea, contando CON VALOR y CANDIDATA juntas; gana
+    CON VALOR. Las CANDIDATA además: una por mercado, opinión y jugador, no más de `max_per_type` del mismo tipo y `max_per_range` por
+    tramo de cuota, de mejor a peor resultado medio (`value`). Las demás quedan con `shown = False` y el motivo
+    en `hidden_reason` (van al JSON, no al resumen). Mismo orden de entrada."""
     dv = cfg.raw["selection"]["diversion"]
-    per_match, per_type = int(dv.get("max_per_match", 6)), int(dv.get("max_per_type", 2))
+    per_range, per_type = int(dv.get("max_per_range", 3)), int(dv.get("max_per_type", 2))
     out = [{**s, "shown": True, "hidden_reason": None} for s in sels]
-    by_value = lambda s: -(s["value"] if s.get("value") is not None else -9)  # noqa: E731
+    num = lambda s, k, default: default if s.get(k) is None else s[k]  # noqa: E731
     ideas: set = set()
 
     def idea_clash(s) -> Optional[str]:
         hit = next((i for i in s.get("ideas") or [] if i in ideas), None)
         return f"misma idea que otra fila mostrada ({hit})" if hit else None
 
-    for s in sorted((s for s in out if s.get("column") == CON_VALOR), key=by_value):
+    for s in sorted((s for s in out if s.get("column") == CON_VALOR), key=lambda s: -num(s, "value", -9)):
         reason = idea_clash(s)
         if reason:
             s.update(shown=False, hidden_reason=reason)
         else:
             ideas.update(s.get("ideas") or [])
     used = {_opinion(s) for s in out if s.get("column") == CON_VALOR and s["shown"]}
+    markets = {_market(s) for s in out if s.get("column") == CON_VALOR and s["shown"]}
+    players = {_player(s) for s in out if s.get("column") == CON_VALOR and s["shown"]} - {None}
     by_type: Dict[str, int] = {}
-    shown = 0
-    for s in sorted((s for s in out if s.get("column") == DIVERSION), key=by_value):
-        op, fam = _opinion(s), str(s.get("family"))
-        reason = ("misma opinión que otra fila mostrada" if op in used
+    by_range: Dict[Optional[int], int] = {}
+    for s in sorted((s for s in out if s.get("column") == CANDIDATE), key=lambda s: -num(s, "value", -9)):
+        op, fam, band = _opinion(s), str(s.get("family")), odds_range(dv, s.get("odds"))
+        reason = ("otro lado del mismo mercado ya mostrado" if _market(s) in markets
+                  else "misma opinión que otra fila mostrada" if op in used
+                  else "ya hay una de ese jugador" if _player(s) in players
                   else idea_clash(s)
                   or (f"ya hay {per_type} de {fam}" if by_type.get(fam, 0) >= per_type
-                      else f"límite de {per_match} por partido" if shown >= per_match else None))
+                      else f"ya hay {per_range} mejores en ese tramo de cuota" if by_range.get(band, 0) >= per_range else None))
         if reason:
             s.update(shown=False, hidden_reason=reason)
             continue
         used.add(op)
+        markets.add(_market(s))
+        players |= {_player(s)} - {None}
         ideas.update(s.get("ideas") or [])
         by_type[fam] = by_type.get(fam, 0) + 1
-        shown += 1
+        by_range[band] = by_range.get(band, 0) + 1
     return out
 
 

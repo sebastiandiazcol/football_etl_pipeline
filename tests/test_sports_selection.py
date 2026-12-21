@@ -1,4 +1,4 @@
-"""B3 para NBA/NHL: CON VALOR / DIVERSIÓN con umbrales por deporte y el filtro que falla en cada fila."""
+"""B3 para NBA/NHL: CON VALOR / CANDIDATA con umbrales por deporte y el filtro que falla en cada fila."""
 import pandas as pd
 import pytest
 
@@ -37,7 +37,7 @@ def test_single_failure_is_named(kw, flag):
 
     r = classify(load_sport("nba"), _sel(**kw))
     assert flag in r["failed_value"]
-    assert r["column"] in ("DIVERSIÓN", None)
+    assert r["column"] in ("CANDIDATA", None)
 
 
 def test_same_bias_blocks_both_columns():
@@ -69,7 +69,7 @@ def test_players_need_starter_history_and_minutes():
     r = classify(cfg, _sel(kind="player", family="player_points", starter=False, has_history=True, exp_minutes=20))
     assert "no titular" in r["failed_value"] and "minutos bajos" in r["failed_fun"] and r["column"] is None
     r = classify(cfg, _sel(kind="player", family="player_points", starter=True, has_history=False, exp_minutes=34))
-    assert "sin historial por partido" in r["failed_value"] and r["column"] == "DIVERSIÓN"
+    assert "sin historial por partido" in r["failed_value"] and r["column"] == "CANDIDATA"
 
 
 def test_nhl_value_column_disabled():
@@ -77,7 +77,7 @@ def test_nhl_value_column_disabled():
     from core.selection import classify
 
     r = classify(load_sport("nhl"), _sel())
-    assert r["column"] == "DIVERSIÓN" and "modelo sin ventaja demostrada" in r["failed_value"]
+    assert r["column"] == "CANDIDATA" and "modelo sin ventaja demostrada" in r["failed_value"]
 
 
 def test_same_bias_sides():
@@ -118,5 +118,5 @@ def test_nba_player_props_blocked_from_con_valor():
 
     cfg = load_sport("nba")
     r = classify(cfg, _sel(kind="player", family="player_points", starter=True, has_history=True, exp_minutes=34))
-    assert r["column"] == "DIVERSIÓN" and cfg.raw["selection"]["player_disabled_note"] in r["failed_value"]
+    assert r["column"] == "CANDIDATA" and cfg.raw["selection"]["player_disabled_note"] in r["failed_value"]
     assert classify(cfg, _sel())["column"] == "CON VALOR"                 # equipo: sin cambio

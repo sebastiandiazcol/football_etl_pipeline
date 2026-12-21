@@ -1,11 +1,11 @@
 """19/12 MISMA IDEA: goles, remates, tiros a puerta y córners de un equipo en una dirección, y los córners del rival en
-la contraria, son una sola idea. Se muestra como mucho una por idea, contando CON VALOR y DIVERSIÓN juntas."""
+la contraria, son una sola idea. Se muestra como mucho una por idea, contando CON VALOR y CANDIDATA juntas."""
 from types import SimpleNamespace
 
 from analysis.selection_football import ideas_of
-from core.selection import limit_diversion
+from core.selection import limit_candidates
 
-CFG = SimpleNamespace(raw={"selection": {"diversion": {"max_per_match": 6, "max_per_type": 2}}})
+CFG = SimpleNamespace(raw={"selection": {"diversion": {"ranges": [[1.3, 1.6], [1.65, 2.35]], "max_per_range": 6, "max_per_type": 2}}})
 H, A = "AC Milan", "Como"
 
 
@@ -21,7 +21,7 @@ def test_ideas_by_team_and_direction():
         assert ideas_of(other, H, A) == []
 
 
-def _s(value, label, ideas, column="DIVERSIÓN", family=None):
+def _s(value, label, ideas, column="CANDIDATA", family=None):
     return dict(label=label, family=family or label, opinion=label, value=value, column=column, ideas=ideas)
 
 
@@ -32,7 +32,7 @@ def test_one_per_idea_counting_con_valor_and_diversion():
             _s(0.07, "Como más córners 2T", ["más ataque de Como", "menos ataque de AC Milan"]),
             _s(0.13, "Da Cunha tiros", [], family="jugador"),
             _s(0.06, "Como más tiros a puerta", ["más ataque de Como"])]
-    out = {s["label"]: s for s in limit_diversion(sels, CFG)}
+    out = {s["label"]: s for s in limit_candidates(sels, CFG)}
     assert out["2T Milan menos 0.5"]["shown"]
     assert not out["Milan menos remates"]["shown"]
     assert out["Milan menos remates"]["hidden_reason"] == "misma idea que otra fila mostrada (menos ataque de AC Milan)"
@@ -43,4 +43,4 @@ def test_one_per_idea_counting_con_valor_and_diversion():
 def test_rows_without_ideas_unchanged():
     sels = [dict(label="a", family="total", side="over", value=0.1, column="CON VALOR"),
             dict(label="b", family="total", side="over", value=0.05, column="CON VALOR")]
-    assert all(s["shown"] for s in limit_diversion(sels, CFG))
+    assert all(s["shown"] for s in limit_candidates(sels, CFG))

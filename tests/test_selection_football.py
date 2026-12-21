@@ -1,4 +1,4 @@
-"""B3 fútbol: CON VALOR / DIVERSIÓN con los mismos filtros que NBA/NHL, umbrales en config/sports/football.toml."""
+"""B3 fútbol: CON VALOR / CANDIDATA con los mismos filtros que NBA/NHL, umbrales en config/sports/football.toml."""
 from types import SimpleNamespace
 
 import numpy as np
@@ -39,7 +39,7 @@ def test_rows_classified_and_plus_five_percent_not_hidden():
     rows = {r["market_key"]: r for r in selection_rows(res)}
     over = rows["ft.ou.2.5.over"]
     assert over["value"] == pytest.approx(0.555 * 1.95 - 1) and over["column"] == "CON VALOR"
-    assert rows["ft.1x2.1"]["column"] in ("DIVERSIÓN", None) and rows["ft.1x2.1"]["failed_value"]
+    assert rows["ft.1x2.1"]["column"] in ("CANDIDATA", None) and rows["ft.1x2.1"]["failed_value"]
 
 
 def test_same_bias_from_market_guard():
@@ -107,7 +107,7 @@ def test_approx_and_estimated_market_marked_and_never_con_valor():
                           players=pd.DataFrame(), home=_block("A"), away=_block("B"))
     rows = {r["market_key"]: r for r in selection_rows(res)}
     cards = rows["count.cards_total.3.5.over"]
-    assert cards["column"] == "DIVERSIÓN" and "liquidación aproximada" in cards["failed_value"]
+    assert cards["column"] == "CANDIDATA" and "liquidación aproximada" in cards["failed_value"]
     assert "(liquidación aprox.)" in cards["label"]
     assert "(mercado estimado)" in rows["count.corners_total.9.5.over"]["label"]
 
