@@ -202,8 +202,17 @@ def odds_fetcher(home, away, start_utc, event_id=None, player_names=None, compet
     return result
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def cached_reference(game_id: int):
+    """Cuotas de bwin del partido (5 min). Un fallo lanza y no queda en caché."""
+    from analysis.reference_football import fetch
+
+    return fetch(game_id)
+
+
 def refresh_odds() -> None:
     cached_odds.clear()
+    cached_reference.clear()
     st.session_state.pop("analysis_cache", None)
 
 
@@ -529,6 +538,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
             with st.spinner("Calculando modelos, intervalos (bootstrap) y jugadores..."):
                 result = run_analysis(home_id, away_id, home_name, away_name, settings, game_json=game_json,
                                       fixture_date=fixture_dt,
+                                      reference_fetcher=cached_reference,
                                       odds_fetcher=partial(odds_fetcher, competition=competition_name),
                                       competition_name=competition_name, is_scheduled=is_scheduled,
                                       match_id=int(m["game_id"]) if m.get("game_id") else None, kickoff_utc=kickoff)

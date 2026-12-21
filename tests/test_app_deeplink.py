@@ -21,6 +21,9 @@ def _patch_network(monkeypatch, fixture_json, detail):
     monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: detail)
     from analysis import odds
 
+    from analysis import reference_football
+
+    monkeypatch.setattr(reference_football, "fetch", lambda *a, **k: None)      # sin red
     monkeypatch.setattr(odds, "get_odds", lambda *a, **k: odds.OddsResult(odds.STATUS_NO_RESPONSE))  # sin red
 
 

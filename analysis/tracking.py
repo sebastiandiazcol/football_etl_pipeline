@@ -305,6 +305,9 @@ def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_
     return len(rows)
 
 
+BETTABLE_SQL = "house IN ('Rushbet', 'BetPlay')"      # en `odds_snapshot` también está bwin, que es solo referencia
+
+
 def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> int:
     """Agrega las cuotas mapeadas actuales (solo inserta). Devuelve las filas escritas."""
     if match_id is None or odds is None or odds.empty:
@@ -327,16 +330,24 @@ def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> 
     return len(rows)
 
 
+def log_reference(match_id: Optional[int], reference: Optional[pd.DataFrame]) -> int:
+    """Guarda las cuotas de bwin («bwin») y su apertura («bwin:apertura», sin hora real). Solo cambios."""
+    if reference is None or reference.empty:
+        return 0
+    opening = reference.dropna(subset=["opening"]).assign(house=lambda d: d["house"] + ":apertura", odd=lambda d: d["opening"])
+    return log_odds_snapshot(match_id, pd.concat([reference, opening], ignore_index=True).assign(mapped=True))
+
+
 def odds_history(match_id: int) -> pd.DataFrame:
-    """Todas las cuotas guardadas de un partido (casa, mercado, cuota y hora)."""
-    return pd.read_sql(text("SELECT house, market_key, odd, fetched_at FROM odds_snapshot WHERE match_id = :m"),
+    """Cuotas guardadas de Rushbet y BetPlay de un partido (casa, mercado, cuota y hora). bwin es solo referencia."""
+    return pd.read_sql(text(f"SELECT house, market_key, odd, fetched_at FROM odds_snapshot WHERE match_id = :m AND {BETTABLE_SQL}"),
                        _tracking_engine(), params={"m": int(match_id)})
 
 
 def odds_movement(match_id: int) -> pd.DataFrame:
     """Primera y última cuota observada por (mercado, casa); `change_pct` en porcentaje."""
     cols = ["market_key", "house", "first_odd", "last_odd", "change_pct"]
-    snap = pd.read_sql(text("SELECT market_key, house, odd, fetched_at, id FROM odds_snapshot WHERE match_id = :m "
+    snap = pd.read_sql(text(f"SELECT market_key, house, odd, fetched_at, id FROM odds_snapshot WHERE match_id = :m AND {BETTABLE_SQL} "
                             "ORDER BY fetched_at, id"), _tracking_engine(), params={"m": int(match_id)})
     if snap.empty:
         return pd.DataFrame(columns=cols)

@@ -132,7 +132,7 @@ def _last_odds(conn, match_id: int, market_key: str, house: Optional[str], kicko
     """Última cuota guardada antes del inicio (misma casa si se sabe). `odds_snapshot.fetched_at` es ISO UTC sin zona."""
     t = str(kickoff).rstrip("Z")
     sql = ("SELECT odd FROM odds_snapshot WHERE match_id = :m AND market_key = :k AND fetched_at <= :t"
-           + (" AND house = :h" if house else "") + " ORDER BY fetched_at DESC LIMIT 1")
+           + (" AND house = :h" if house else f" AND {tracking.BETTABLE_SQL}") + " ORDER BY fetched_at DESC LIMIT 1")
     params = {"m": int(match_id), "k": str(market_key), "t": t, **({"h": house} if house else {})}
     row = conn.execute(text(sql), params).fetchone()
     return None if row is None else float(row[0])

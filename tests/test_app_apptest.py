@@ -29,6 +29,9 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
         odds_calls.append({"home": home, "away": away, "start": start_utc, "event_id": event_id})
         return odds.OddsResult(odds.STATUS_NO_MATCH, candidates=[{"event_id": 5, "name": "A - B", "start": None, "score": 0.5}])
 
+    from analysis import reference_football
+
+    monkeypatch.setattr(reference_football, "fetch", lambda *a, **k: None)      # sin red
     monkeypatch.setattr(odds, "get_odds", fake_odds)
 
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)

@@ -252,6 +252,7 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
         "## 3. Alertas", _alerts_section(result),
         "## 4. Bajas", _absences_section(result),
         sel_body, "",
+        _consensus_section(result),
         "## 7. Comparación de equipos", _compare_section(result),
         "## 8. Últimos 10 partidos", _last_games_section(result),
         "## 9. Jugadores", D._S(D._players_section, result, "completo", player_cap), _player_games_md(result),
@@ -261,11 +262,25 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
     return "\n".join(parts) + "\n"
 
 
+def _consensus_table(result):
+    from analysis import reference_football as rf
+
+    return rf.consensus(result.odds.odds if D._odds_ok(result) else None, getattr(result, "reference", None))
+
+
+def _consensus_section(result) -> str:
+    from analysis import reference_football as rf
+
+    labels = result.markets.drop_duplicates("market_key").set_index("market_key")["label"].to_dict()
+    return rf.block(_consensus_table(result), labels)
+
+
 def build_json(result) -> dict:
     data = D.build_json(result)
     data["selections"] = D._jsonable(getattr(result, "selections", None) or [])
     data["shot_profile"] = shot_profiles(result)
     data["match_context"] = D._jsonable(match_context_of(result))
+    data["consensus"] = D._records(_consensus_table(result))
     data["player_games"] = D._jsonable(player_game_logs(result))
     data.setdefault("meta", {})["model_version"] = football_cfg().raw.get("dossier", {}).get("model_version")
     return data

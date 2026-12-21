@@ -119,6 +119,7 @@ class AnalysisResult:
     splits: dict = field(default_factory=dict)          # {"home": DataFrame, "away": DataFrame}
     absence_impact: dict = field(default_factory=dict)  # {"home": {...}, "away": {...}}
     xg_performance: dict = field(default_factory=dict)  # {"home": {...}, "away": {...}}
+    reference: Optional[pd.DataFrame] = None      # cuotas de bwin (segunda opinión, solo informativa)
     odds_movement: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=MOVEMENT_COLUMNS))
     competition_name: Optional[str] = None
     is_scheduled: bool = False
@@ -204,6 +205,7 @@ def run_analysis(
     is_scheduled: bool = False,
     match_id: Optional[int] = None,
     kickoff_utc: Optional[datetime] = None,
+    reference_fetcher: Optional[Callable[[int], pd.DataFrame]] = None,
 ) -> AnalysisResult:
     """`odds_fetcher(home, away, start_utc, event_id=..., player_names=...)` (por defecto `odds.get_odds`) solo se
     llama con `settings.fetch_odds` y partido programado. `kickoff_utc` es el inicio en UTC para emparejar con la
@@ -362,6 +364,9 @@ def run_analysis(
             elif getattr(odds_result, "missing", None):
                 warnings.append(f"Cuotas: falta una casa{detail}")
     has_odds = odds_result is not None and odds_result.status == od.STATUS_OK
+    reference = None
+    if reference_fetcher and settings.fetch_odds and is_scheduled and match_id is not None:
+        reference = _guard("cuotas de bwin", lambda: reference_fetcher(int(match_id)), lambda: None)
     value = (val.value_table(markets, odds_result.odds, home_name=home_name, away_name=away_name,
                              max_stake=settings.max_stake_per_bet) if has_odds
              else pd.DataFrame(columns=val.VALUE_COLUMNS))
@@ -385,6 +390,7 @@ def run_analysis(
             tr.log_predictions(int(match_id), fixture_date, home_name, away_name, markets, value, True)
             if has_odds:
                 tr.log_odds_snapshot(int(match_id), odds_result.odds)
+            tr.log_reference(int(match_id), reference)
         except Exception:  # noqa: BLE001 - el registro nunca rompe el análisis
             log.exception("Fallo al guardar el registro de predicciones del partido %s", match_id)
             warnings.append("No se pudo guardar el registro de predicciones de este partido")
@@ -481,6 +487,7 @@ def run_analysis(
         absence_impact=absence,
         xg_performance=xg_perf,
         odds_movement=movement,
+        reference=reference,
         competition_name=competition_name,
         is_scheduled=bool(is_scheduled),
     )

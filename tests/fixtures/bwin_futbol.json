@@ -1,0 +1,3457 @@
+{
+"lines": [
+{
+"lineId": 2518764678,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 1,
+"lineType": {
+"id": 1,
+"name": "Resultado final",
+"shortName": "1X2",
+"title": "Resultado final",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "1",
+"rate": {
+"decimal": 1.9,
+"fractional": "9/10",
+"american": "-111"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.0,
+"fractional": "1/1",
+"american": "+100"
+}
+},
+{
+"num": 2,
+"name": "X",
+"rate": {
+"decimal": 3.9,
+"fractional": "29/10",
+"american": "+290"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 3.59,
+"fractional": "13/5",
+"american": "+259"
+}
+},
+{
+"num": 3,
+"name": "2",
+"rate": {
+"decimal": 3.6,
+"fractional": "13/5",
+"american": "+260"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 3.39,
+"fractional": "12/5",
+"american": "+239"
+}
+}
+],
+"hasHistory": true
+},
+{
+"lineId": 2518868537,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 14,
+"lineType": {
+"id": 14,
+"name": "Doble chance",
+"title": "Doble chance",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "1X",
+"rate": {
+"decimal": 1.28,
+"fractional": "2/7",
+"american": "-357"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.29,
+"fractional": "2/7",
+"american": "-345"
+}
+},
+{
+"num": 2,
+"name": "12",
+"rate": {
+"decimal": 1.25,
+"fractional": "1/4",
+"american": "-400"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.27,
+"fractional": "3/11",
+"american": "-370"
+}
+},
+{
+"num": 3,
+"name": "X2",
+"rate": {
+"decimal": 1.85,
+"fractional": "6/7",
+"american": "-118"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.78,
+"fractional": "7/9",
+"american": "-128"
+}
+}
+]
+},
+{
+"lineId": 2518868731,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 3,
+"lineType": {
+"id": 3,
+"name": "Goles en el partido",
+"shortName": "+/-",
+"title": "Goles en el partido",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 1.58,
+"fractional": "7/12",
+"american": "-172"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.44,
+"fractional": "4/9",
+"american": "-227"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 2.2,
+"fractional": "6/5",
+"american": "+120"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.75,
+"fractional": "7/4",
+"american": "+175"
+}
+}
+],
+"internalOption": "3.5 Goles",
+"internalOptionValue": "3.5"
+},
+{
+"lineId": 2518764794,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 3,
+"lineType": {
+"id": 3,
+"name": "Goles en el partido",
+"shortName": "+/-",
+"title": "Goles en el partido",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 2.4,
+"fractional": "7/5",
+"american": "+140"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.1,
+"fractional": "10/9",
+"american": "+110"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 1.5,
+"fractional": "1/2",
+"american": "-200"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.72,
+"fractional": "5/7",
+"american": "-139"
+}
+}
+],
+"internalOption": "2.5 Goles",
+"internalOptionValue": "2.5"
+},
+{
+"lineId": 2518869574,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 3,
+"lineType": {
+"id": 3,
+"name": "Goles en el partido",
+"shortName": "+/-",
+"title": "Goles en el partido",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 1.24,
+"fractional": "1/4",
+"american": "-417"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.17,
+"fractional": "1/6",
+"american": "-588"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 3.8,
+"fractional": "14/5",
+"american": "+280"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 5.0,
+"fractional": "4/1",
+"american": "+400"
+}
+}
+],
+"internalOption": "4.5 Goles",
+"internalOptionValue": "4.5"
+},
+{
+"lineId": 2518868596,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 12,
+"lineType": {
+"id": 12,
+"name": "Ambos equipos marcarán",
+"shortName": "AEM",
+"title": "Ambos equipos marcarán",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Sí",
+"rate": {
+"decimal": 1.47,
+"fractional": "7/15",
+"american": "-213"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.62,
+"fractional": "5/8",
+"american": "-161"
+}
+},
+{
+"num": 2,
+"name": "No",
+"rate": {
+"decimal": 2.45,
+"fractional": "16/11",
+"american": "+145"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.21,
+"fractional": "11/9",
+"american": "+121"
+}
+}
+]
+},
+{
+"lineId": 2518868355,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 7,
+"lineType": {
+"id": 7,
+"name": "Primero en Marcar",
+"title": "Primero en Marcar",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Local",
+"rate": {
+"decimal": 1.62,
+"fractional": "5/8",
+"american": "-161"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.74,
+"fractional": "3/4",
+"american": "-135"
+}
+},
+{
+"num": 2,
+"name": "Sin Goles",
+"rate": {
+"decimal": 17.0,
+"fractional": "16/1",
+"american": "+1600"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 13.0,
+"fractional": "12/1",
+"american": "+1200"
+}
+},
+{
+"num": 3,
+"name": "Visitante",
+"rate": {
+"decimal": 2.26,
+"fractional": "14/11",
+"american": "+126"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.21,
+"fractional": "11/9",
+"american": "+121"
+}
+}
+]
+},
+{
+"lineId": 2518868415,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 11,
+"lineType": {
+"id": 11,
+"name": "Hándicap asiático",
+"shortName": "HA",
+"title": "Hándicap asiático",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Local",
+"rate": {
+"decimal": 1.83,
+"fractional": "5/6",
+"american": "-120"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.07,
+"fractional": "13/12",
+"american": "+107"
+},
+"lead": -0.5
+},
+{
+"num": 2,
+"name": "Visitante",
+"rate": {
+"decimal": 1.85,
+"fractional": "6/7",
+"american": "-118"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.82,
+"fractional": "5/6",
+"american": "-122"
+},
+"lead": 0.5
+}
+],
+"internalOption": "-0.5",
+"internalOptionValue": "-0.5"
+},
+{
+"lineId": 2518824163,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 11,
+"lineType": {
+"id": 11,
+"name": "Hándicap asiático",
+"shortName": "HA",
+"title": "Hándicap asiático",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Local",
+"rate": {
+"decimal": 2.1,
+"fractional": "10/9",
+"american": "+110"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.36,
+"fractional": "11/8",
+"american": "+136"
+},
+"lead": -0.75
+},
+{
+"num": 2,
+"name": "Visitante",
+"rate": {
+"decimal": 1.7,
+"fractional": "7/10",
+"american": "-143"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.58,
+"fractional": "7/12",
+"american": "-172"
+},
+"lead": 0.75
+}
+],
+"internalOption": "-0.75",
+"internalOptionValue": "-0.75"
+},
+{
+"lineId": 2518824286,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 11,
+"lineType": {
+"id": 11,
+"name": "Hándicap asiático",
+"shortName": "HA",
+"title": "Hándicap asiático",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Local",
+"rate": {
+"decimal": 1.66,
+"fractional": "2/3",
+"american": "-152"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.78,
+"fractional": "7/9",
+"american": "-128"
+},
+"lead": -0.25
+},
+{
+"num": 2,
+"name": "Visitante",
+"rate": {
+"decimal": 2.21,
+"fractional": "11/9",
+"american": "+121"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.03,
+"fractional": "25/24",
+"american": "+103"
+},
+"lead": 0.25
+}
+],
+"internalOption": "-0.25",
+"internalOptionValue": "-0.25"
+},
+{
+"lineId": 2518822467,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 15,
+"lineType": {
+"id": 15,
+"name": "Empate apuesta no valida",
+"shortName": "DNB",
+"title": "Empate apuesta no valida",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Local",
+"rate": {
+"decimal": 1.42,
+"fractional": "3/7",
+"american": "-238"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.49,
+"fractional": "1/2",
+"american": "-204"
+}
+},
+{
+"num": 2,
+"name": "Visitante",
+"rate": {
+"decimal": 2.6,
+"fractional": "8/5",
+"american": "+160"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.49,
+"fractional": "3/2",
+"american": "+149"
+}
+}
+]
+},
+{
+"lineId": 2518868174,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 5,
+"lineType": {
+"id": 5,
+"name": "Resultado Primer Tiempo",
+"shortName": "1H",
+"title": "Resultado Primer Tiempo",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "1",
+"rate": {
+"decimal": 2.3,
+"fractional": "13/10",
+"american": "+130"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.61,
+"fractional": "13/8",
+"american": "+161"
+}
+},
+{
+"num": 2,
+"name": "X",
+"rate": {
+"decimal": 2.4,
+"fractional": "7/5",
+"american": "+140"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.31,
+"fractional": "4/3",
+"american": "+131"
+}
+},
+{
+"num": 3,
+"name": "2",
+"rate": {
+"decimal": 3.6,
+"fractional": "13/5",
+"american": "+260"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 3.77,
+"fractional": "14/5",
+"american": "+277"
+}
+}
+]
+},
+{
+"lineId": 2533838760,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 6,
+"lineType": {
+"id": 6,
+"name": "Resultado Segundo Tiempo",
+"title": "Resultado Segundo Tiempo",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "1",
+"rate": {
+"decimal": 2.15,
+"fractional": "7/6",
+"american": "+115"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.3,
+"fractional": "13/10",
+"american": "+130"
+}
+},
+{
+"num": 2,
+"name": "X",
+"rate": {
+"decimal": 2.8,
+"fractional": "9/5",
+"american": "+180"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.6,
+"fractional": "8/5",
+"american": "+160"
+}
+},
+{
+"num": 3,
+"name": "2",
+"rate": {
+"decimal": 3.4,
+"fractional": "12/5",
+"american": "+240"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 3.25,
+"fractional": "9/4",
+"american": "+225"
+}
+}
+]
+},
+{
+"lineId": 2518821194,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 9,
+"lineType": {
+"id": 9,
+"name": "⁠⁠⁠Menos de/ más de - primer tiempo",
+"title": "⁠⁠⁠Menos de/ más de - primer tiempo",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 1.62,
+"fractional": "5/8",
+"american": "-161"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.5,
+"fractional": "1/2",
+"american": "-200"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 2.21,
+"fractional": "11/9",
+"american": "+121"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.51,
+"fractional": "29/19",
+"american": "+151"
+}
+}
+],
+"internalOption": "1.5 Goles",
+"internalOptionValue": "1.5"
+},
+{
+"lineId": 2518820956,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 9,
+"lineType": {
+"id": 9,
+"name": "⁠⁠⁠Menos de/ más de - primer tiempo",
+"title": "⁠⁠⁠Menos de/ más de - primer tiempo",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 3.75,
+"fractional": "11/4",
+"american": "+275"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 3.4,
+"fractional": "12/5",
+"american": "+240"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 1.25,
+"fractional": "1/4",
+"american": "-400"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.3,
+"fractional": "3/10",
+"american": "-333"
+}
+}
+],
+"internalOption": "0.5 Goles",
+"internalOptionValue": "0.5"
+},
+{
+"lineId": 2518821317,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 9,
+"lineType": {
+"id": 9,
+"name": "⁠⁠⁠Menos de/ más de - primer tiempo",
+"title": "⁠⁠⁠Menos de/ más de - primer tiempo",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 1.17,
+"fractional": "1/6",
+"american": "-588"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.13,
+"fractional": "2/15",
+"american": "-769"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 5.0,
+"fractional": "4/1",
+"american": "+400"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 6.0,
+"fractional": "5/1",
+"american": "+500"
+}
+}
+],
+"internalOption": "2.5 Goles",
+"internalOptionValue": "2.5"
+},
+{
+"lineId": 2533414233,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 137,
+"lineType": {
+"id": 137,
+"name": "Total de corners",
+"title": "Total de corners",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 1.82,
+"fractional": "5/6",
+"american": "-122"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.71,
+"fractional": "5/7",
+"american": "-141"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 1.82,
+"fractional": "5/6",
+"american": "-122"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.98,
+"fractional": "1/1",
+"american": "-102"
+}
+}
+],
+"internalOption": "10.5 Saques de Esquina",
+"internalOptionValue": "10.5"
+},
+{
+"lineId": 2518822831,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 3.49,
+"fractional": "5/2",
+"american": "+249"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 3.39,
+"fractional": "12/5",
+"american": "+239"
+}
+}
+],
+"internalOption": "0-0",
+"internalOptionValue": "0-0",
+"internalOptions": [
+0.0,
+0.0
+]
+},
+{
+"lineId": 2518821135,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 4.33,
+"fractional": "7/2",
+"american": "+333"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 4.33,
+"fractional": "7/2",
+"american": "+333"
+}
+}
+],
+"internalOption": "1-0",
+"internalOptionValue": "1-0",
+"internalOptions": [
+1.0,
+0.0
+]
+},
+{
+"lineId": 2518822588,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 6.0,
+"fractional": "5/1",
+"american": "+500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 5.5,
+"fractional": "9/2",
+"american": "+450"
+}
+}
+],
+"internalOption": "0-1",
+"internalOptionValue": "0-1",
+"internalOptions": [
+0.0,
+1.0
+]
+},
+{
+"lineId": 2518821918,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 7.0,
+"fractional": "6/1",
+"american": "+600"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 7.0,
+"fractional": "6/1",
+"american": "+600"
+}
+}
+],
+"internalOption": "1-1",
+"internalOptionValue": "1-1",
+"internalOptions": [
+1.0,
+1.0
+]
+},
+{
+"lineId": 2518821376,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 9.5,
+"fractional": "17/2",
+"american": "+850"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 11.0,
+"fractional": "10/1",
+"american": "+1000"
+}
+}
+],
+"internalOption": "2-0",
+"internalOptionValue": "2-0",
+"internalOptions": [
+2.0,
+0.0
+]
+},
+{
+"lineId": 2518822039,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 19.0,
+"fractional": "18/1",
+"american": "+1800"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 17.0,
+"fractional": "16/1",
+"american": "+1600"
+}
+}
+],
+"internalOption": "0-2",
+"internalOptionValue": "0-2",
+"internalOptions": [
+0.0,
+2.0
+]
+},
+{
+"lineId": 2518823554,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 17.0,
+"fractional": "16/1",
+"american": "+1600"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 19.0,
+"fractional": "18/1",
+"american": "+1800"
+}
+}
+],
+"internalOption": "2-1",
+"internalOptionValue": "2-1",
+"internalOptions": [
+2.0,
+1.0
+]
+},
+{
+"lineId": 2518822282,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 21.0,
+"fractional": "20/1",
+"american": "+2000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 23.0,
+"fractional": "22/1",
+"american": "+2200"
+}
+}
+],
+"internalOption": "1-2",
+"internalOptionValue": "1-2",
+"internalOptions": [
+1.0,
+2.0
+]
+},
+{
+"lineId": 2518821977,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 41.0,
+"fractional": "40/1",
+"american": "+4000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 41.0,
+"fractional": "40/1",
+"american": "+4000"
+}
+}
+],
+"internalOption": "2-2",
+"internalOptionValue": "2-2",
+"internalOptions": [
+2.0,
+2.0
+]
+},
+{
+"lineId": 2518822223,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+}
+}
+],
+"internalOption": "0-3",
+"internalOptionValue": "0-3",
+"internalOptions": [
+0.0,
+3.0
+]
+},
+{
+"lineId": 2518821543,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 29.0,
+"fractional": "28/1",
+"american": "+2800"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 34.0,
+"fractional": "33/1",
+"american": "+3300"
+}
+}
+],
+"internalOption": "3-0",
+"internalOptionValue": "3-0",
+"internalOptions": [
+3.0,
+0.0
+]
+},
+{
+"lineId": 2518823009,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 41.0,
+"fractional": "40/1",
+"american": "+4000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+}
+}
+],
+"internalOption": "3-1",
+"internalOptionValue": "3-1",
+"internalOptions": [
+3.0,
+1.0
+]
+},
+{
+"lineId": 2518822707,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 67.0,
+"fractional": "66/1",
+"american": "+6600"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 67.0,
+"fractional": "66/1",
+"american": "+6600"
+}
+}
+],
+"internalOption": "1-3",
+"internalOptionValue": "1-3",
+"internalOptions": [
+1.0,
+3.0
+]
+},
+{
+"lineId": 2518823796,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 126.0,
+"fractional": "125/1",
+"american": "+12500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 126.0,
+"fractional": "125/1",
+"american": "+12500"
+}
+}
+],
+"internalOption": "2-3",
+"internalOptionValue": "2-3",
+"internalOptions": [
+2.0,
+3.0
+]
+},
+{
+"lineId": 2518823373,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 81.0,
+"fractional": "80/1",
+"american": "+8000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 101.0,
+"fractional": "100/1",
+"american": "+10000"
+}
+}
+],
+"internalOption": "3-2",
+"internalOptionValue": "3-2",
+"internalOptions": [
+3.0,
+2.0
+]
+},
+{
+"lineId": 2518822157,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 351.0,
+"fractional": "350/1",
+"american": "+35000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 401.0,
+"fractional": "400/1",
+"american": "+40000"
+}
+}
+],
+"internalOption": "3-3",
+"internalOptionValue": "3-3",
+"internalOptions": [
+3.0,
+3.0
+]
+},
+{
+"lineId": 2518821498,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 81.0,
+"fractional": "80/1",
+"american": "+8000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 101.0,
+"fractional": "100/1",
+"american": "+10000"
+}
+}
+],
+"internalOption": "4-0",
+"internalOptionValue": "4-0",
+"internalOptions": [
+4.0,
+0.0
+]
+},
+{
+"lineId": 2518822341,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 201.0,
+"fractional": "200/1",
+"american": "+20000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 201.0,
+"fractional": "200/1",
+"american": "+20000"
+}
+}
+],
+"internalOption": "0-4",
+"internalOptionValue": "0-4",
+"internalOptions": [
+0.0,
+4.0
+]
+},
+{
+"lineId": 2518822527,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 251.0,
+"fractional": "250/1",
+"american": "+25000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 301.0,
+"fractional": "300/1",
+"american": "+30000"
+}
+}
+],
+"internalOption": "1-4",
+"internalOptionValue": "1-4",
+"internalOptions": [
+1.0,
+4.0
+]
+},
+{
+"lineId": 2518821859,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 126.0,
+"fractional": "125/1",
+"american": "+12500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 151.0,
+"fractional": "150/1",
+"american": "+15000"
+}
+}
+],
+"internalOption": "4-1",
+"internalOptionValue": "4-1",
+"internalOptions": [
+4.0,
+1.0
+]
+},
+{
+"lineId": 2551955629,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 501.0,
+"fractional": "500/1",
+"american": "+50000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 501.0,
+"fractional": "500/1",
+"american": "+50000"
+}
+}
+],
+"internalOption": "2-4",
+"internalOptionValue": "2-4",
+"internalOptions": [
+2.0,
+4.0
+]
+},
+{
+"lineId": 2518822890,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 301.0,
+"fractional": "300/1",
+"american": "+30000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 401.0,
+"fractional": "400/1",
+"american": "+40000"
+}
+}
+],
+"internalOption": "4-2",
+"internalOptionValue": "4-2",
+"internalOptions": [
+4.0,
+2.0
+]
+},
+{
+"lineId": 2518822062,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 301.0,
+"fractional": "300/1",
+"american": "+30000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 451.0,
+"fractional": "450/1",
+"american": "+45000"
+}
+}
+],
+"internalOption": "5-0",
+"internalOptionValue": "5-0",
+"internalOptions": [
+5.0,
+0.0
+]
+},
+{
+"lineId": 2550516973,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 127,
+"lineType": {
+"id": 127,
+"name": "Resultado correcto del Primer Tiempo",
+"title": "Resultado correcto del Primer Tiempo",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 501.0,
+"fractional": "500/1",
+"american": "+50000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 501.0,
+"fractional": "500/1",
+"american": "+50000"
+}
+}
+],
+"internalOption": "5-1",
+"internalOptionValue": "5-1",
+"internalOptions": [
+5.0,
+1.0
+]
+},
+{
+"lineId": 2518826735,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 15.0,
+"fractional": "14/1",
+"american": "+1400"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 13.0,
+"fractional": "12/1",
+"american": "+1200"
+}
+}
+],
+"internalOption": "0-0",
+"internalOptionValue": "0-0",
+"internalOptions": [
+0.0,
+0.0
+]
+},
+{
+"lineId": 2518824044,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 10.0,
+"fractional": "9/1",
+"american": "+900"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 9.5,
+"fractional": "17/2",
+"american": "+850"
+}
+}
+],
+"internalOption": "1-0",
+"internalOptionValue": "1-0",
+"internalOptions": [
+1.0,
+0.0
+]
+},
+{
+"lineId": 2518827650,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 15.0,
+"fractional": "14/1",
+"american": "+1400"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 13.0,
+"fractional": "12/1",
+"american": "+1200"
+}
+}
+],
+"internalOption": "0-1",
+"internalOptionValue": "0-1",
+"internalOptions": [
+0.0,
+1.0
+]
+},
+{
+"lineId": 2518826643,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 7.5,
+"fractional": "13/2",
+"american": "+650"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 7.0,
+"fractional": "6/1",
+"american": "+600"
+}
+}
+],
+"internalOption": "1-1",
+"internalOptionValue": "1-1",
+"internalOptions": [
+1.0,
+1.0
+]
+},
+{
+"lineId": 2518824104,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 11.0,
+"fractional": "10/1",
+"american": "+1000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 11.0,
+"fractional": "10/1",
+"american": "+1000"
+}
+}
+],
+"internalOption": "2-0",
+"internalOptionValue": "2-0",
+"internalOptions": [
+2.0,
+0.0
+]
+},
+{
+"lineId": 2518827532,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 21.0,
+"fractional": "20/1",
+"american": "+2000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 19.0,
+"fractional": "18/1",
+"american": "+1800"
+}
+}
+],
+"internalOption": "0-2",
+"internalOptionValue": "0-2",
+"internalOptions": [
+0.0,
+2.0
+]
+},
+{
+"lineId": 2518824528,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 8.5,
+"fractional": "15/2",
+"american": "+750"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 9.0,
+"fractional": "8/1",
+"american": "+800"
+}
+}
+],
+"internalOption": "2-1",
+"internalOptionValue": "2-1",
+"internalOptions": [
+2.0,
+1.0
+]
+},
+{
+"lineId": 2518827720,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 13.0,
+"fractional": "12/1",
+"american": "+1200"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 12.0,
+"fractional": "11/1",
+"american": "+1100"
+}
+}
+],
+"internalOption": "1-2",
+"internalOptionValue": "1-2",
+"internalOptions": [
+1.0,
+2.0
+]
+},
+{
+"lineId": 2518826905,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 12.0,
+"fractional": "11/1",
+"american": "+1100"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 13.0,
+"fractional": "12/1",
+"american": "+1200"
+}
+}
+],
+"internalOption": "2-2",
+"internalOptionValue": "2-2",
+"internalOptions": [
+2.0,
+2.0
+]
+},
+{
+"lineId": 2518827901,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 41.0,
+"fractional": "40/1",
+"american": "+4000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 41.0,
+"fractional": "40/1",
+"american": "+4000"
+}
+}
+],
+"internalOption": "0-3",
+"internalOptionValue": "0-3",
+"internalOptions": [
+0.0,
+3.0
+]
+},
+{
+"lineId": 2518824703,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 17.0,
+"fractional": "16/1",
+"american": "+1600"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 19.0,
+"fractional": "18/1",
+"american": "+1800"
+}
+}
+],
+"internalOption": "3-0",
+"internalOptionValue": "3-0",
+"internalOptions": [
+3.0,
+0.0
+]
+},
+{
+"lineId": 2518824597,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 13.0,
+"fractional": "12/1",
+"american": "+1200"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 15.0,
+"fractional": "14/1",
+"american": "+1400"
+}
+}
+],
+"internalOption": "3-1",
+"internalOptionValue": "3-1",
+"internalOptions": [
+3.0,
+1.0
+]
+},
+{
+"lineId": 2518828080,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 26.0,
+"fractional": "25/1",
+"american": "+2500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 26.0,
+"fractional": "25/1",
+"american": "+2500"
+}
+}
+],
+"internalOption": "1-3",
+"internalOptionValue": "1-3",
+"internalOptions": [
+1.0,
+3.0
+]
+},
+{
+"lineId": 2518828434,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 29.0,
+"fractional": "28/1",
+"american": "+2800"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 29.0,
+"fractional": "28/1",
+"american": "+2800"
+}
+}
+],
+"internalOption": "2-3",
+"internalOptionValue": "2-3",
+"internalOptions": [
+2.0,
+3.0
+]
+},
+{
+"lineId": 2518824840,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 21.0,
+"fractional": "20/1",
+"american": "+2000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 21.0,
+"fractional": "20/1",
+"american": "+2000"
+}
+}
+],
+"internalOption": "3-2",
+"internalOptionValue": "3-2",
+"internalOptions": [
+3.0,
+2.0
+]
+},
+{
+"lineId": 2518827099,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 34.0,
+"fractional": "33/1",
+"american": "+3300"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 41.0,
+"fractional": "40/1",
+"american": "+4000"
+}
+}
+],
+"internalOption": "3-3",
+"internalOptionValue": "3-3",
+"internalOptions": [
+3.0,
+3.0
+]
+},
+{
+"lineId": 2518825080,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 34.0,
+"fractional": "33/1",
+"american": "+3300"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 41.0,
+"fractional": "40/1",
+"american": "+4000"
+}
+}
+],
+"internalOption": "4-0",
+"internalOptionValue": "4-0",
+"internalOptions": [
+4.0,
+0.0
+]
+},
+{
+"lineId": 2518828672,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 81.0,
+"fractional": "80/1",
+"american": "+8000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 67.0,
+"fractional": "66/1",
+"american": "+6600"
+}
+}
+],
+"internalOption": "0-4",
+"internalOptionValue": "0-4",
+"internalOptions": [
+0.0,
+4.0
+]
+},
+{
+"lineId": 2518828684,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+}
+}
+],
+"internalOption": "1-4",
+"internalOptionValue": "1-4",
+"internalOptions": [
+1.0,
+4.0
+]
+},
+{
+"lineId": 2518824979,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 26.0,
+"fractional": "25/1",
+"american": "+2500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 29.0,
+"fractional": "28/1",
+"american": "+2800"
+}
+}
+],
+"internalOption": "4-1",
+"internalOptionValue": "4-1",
+"internalOptions": [
+4.0,
+1.0
+]
+},
+{
+"lineId": 2518828793,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+}
+}
+],
+"internalOption": "2-4",
+"internalOptionValue": "2-4",
+"internalOptions": [
+2.0,
+4.0
+]
+},
+{
+"lineId": 2518825145,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 34.0,
+"fractional": "33/1",
+"american": "+3300"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 41.0,
+"fractional": "40/1",
+"american": "+4000"
+}
+}
+],
+"internalOption": "4-2",
+"internalOptionValue": "4-2",
+"internalOptions": [
+4.0,
+2.0
+]
+},
+{
+"lineId": 2518828976,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 81.0,
+"fractional": "80/1",
+"american": "+8000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 81.0,
+"fractional": "80/1",
+"american": "+8000"
+}
+}
+],
+"internalOption": "3-4",
+"internalOptionValue": "3-4",
+"internalOptions": [
+3.0,
+4.0
+]
+},
+{
+"lineId": 2518825143,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 67.0,
+"fractional": "66/1",
+"american": "+6600"
+}
+}
+],
+"internalOption": "4-3",
+"internalOptionValue": "4-3",
+"internalOptions": [
+4.0,
+3.0
+]
+},
+{
+"lineId": 2518827469,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 126.0,
+"fractional": "125/1",
+"american": "+12500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 151.0,
+"fractional": "150/1",
+"american": "+15000"
+}
+}
+],
+"internalOption": "4-4",
+"internalOptionValue": "4-4",
+"internalOptions": [
+4.0,
+4.0
+]
+},
+{
+"lineId": 2518829156,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 201.0,
+"fractional": "200/1",
+"american": "+20000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 201.0,
+"fractional": "200/1",
+"american": "+20000"
+}
+}
+],
+"internalOption": "0-5",
+"internalOptionValue": "0-5",
+"internalOptions": [
+0.0,
+5.0
+]
+},
+{
+"lineId": 2518825452,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 67.0,
+"fractional": "66/1",
+"american": "+6600"
+}
+}
+],
+"internalOption": "5-0",
+"internalOptionValue": "5-0",
+"internalOptions": [
+5.0,
+0.0
+]
+},
+{
+"lineId": 2518825515,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 51.0,
+"fractional": "50/1",
+"american": "+5000"
+}
+}
+],
+"internalOption": "5-1",
+"internalOptionValue": "5-1",
+"internalOptions": [
+5.0,
+1.0
+]
+},
+{
+"lineId": 2518829004,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 126.0,
+"fractional": "125/1",
+"american": "+12500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 126.0,
+"fractional": "125/1",
+"american": "+12500"
+}
+}
+],
+"internalOption": "1-5",
+"internalOptionValue": "1-5",
+"internalOptions": [
+1.0,
+5.0
+]
+},
+{
+"lineId": 2518825634,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 67.0,
+"fractional": "66/1",
+"american": "+6600"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 81.0,
+"fractional": "80/1",
+"american": "+8000"
+}
+}
+],
+"internalOption": "5-2",
+"internalOptionValue": "5-2",
+"internalOptions": [
+5.0,
+2.0
+]
+},
+{
+"lineId": 2518829337,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 151.0,
+"fractional": "150/1",
+"american": "+15000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 151.0,
+"fractional": "150/1",
+"american": "+15000"
+}
+}
+],
+"internalOption": "2-5",
+"internalOptionValue": "2-5",
+"internalOptions": [
+2.0,
+5.0
+]
+},
+{
+"lineId": 2518829578,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 201.0,
+"fractional": "200/1",
+"american": "+20000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 251.0,
+"fractional": "250/1",
+"american": "+25000"
+}
+}
+],
+"internalOption": "3-5",
+"internalOptionValue": "3-5",
+"internalOptions": [
+3.0,
+5.0
+]
+},
+{
+"lineId": 2518825757,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 101.0,
+"fractional": "100/1",
+"american": "+10000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 151.0,
+"fractional": "150/1",
+"american": "+15000"
+}
+}
+],
+"internalOption": "5-3",
+"internalOptionValue": "5-3",
+"internalOptions": [
+5.0,
+3.0
+]
+},
+{
+"lineId": 2518825999,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 301.0,
+"fractional": "300/1",
+"american": "+30000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 401.0,
+"fractional": "400/1",
+"american": "+40000"
+}
+}
+],
+"internalOption": "5-4",
+"internalOptionValue": "5-4",
+"internalOptions": [
+5.0,
+4.0
+]
+},
+{
+"lineId": 2518826186,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 126.0,
+"fractional": "125/1",
+"american": "+12500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 151.0,
+"fractional": "150/1",
+"american": "+15000"
+}
+}
+],
+"internalOption": "6-0",
+"internalOptionValue": "6-0",
+"internalOptions": [
+6.0,
+0.0
+]
+},
+{
+"lineId": 2518829638,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 501.0,
+"fractional": "500/1",
+"american": "+50000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 451.0,
+"fractional": "450/1",
+"american": "+45000"
+}
+}
+],
+"internalOption": "1-6",
+"internalOptionValue": "1-6",
+"internalOptions": [
+1.0,
+6.0
+]
+},
+{
+"lineId": 2518826252,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 101.0,
+"fractional": "100/1",
+"american": "+10000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 151.0,
+"fractional": "150/1",
+"american": "+15000"
+}
+}
+],
+"internalOption": "6-1",
+"internalOptionValue": "6-1",
+"internalOptions": [
+6.0,
+1.0
+]
+},
+{
+"lineId": 2518826371,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 151.0,
+"fractional": "150/1",
+"american": "+15000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 201.0,
+"fractional": "200/1",
+"american": "+20000"
+}
+}
+],
+"internalOption": "6-2",
+"internalOptionValue": "6-2",
+"internalOptions": [
+6.0,
+2.0
+]
+},
+{
+"lineId": 2518826436,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 301.0,
+"fractional": "300/1",
+"american": "+30000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 451.0,
+"fractional": "450/1",
+"american": "+45000"
+}
+}
+],
+"internalOption": "6-3",
+"internalOptionValue": "6-3",
+"internalOptions": [
+6.0,
+3.0
+]
+},
+{
+"lineId": 2538505406,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 401.0,
+"fractional": "400/1",
+"american": "+40000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 501.0,
+"fractional": "500/1",
+"american": "+50000"
+}
+}
+],
+"internalOption": "7-0",
+"internalOptionValue": "7-0",
+"internalOptions": [
+7.0,
+0.0
+]
+},
+{
+"lineId": 2518823861,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 126,
+"lineType": {
+"id": 126,
+"name": "Resultado exacto",
+"title": "Resultado exacto",
+"internalOptionType": 1
+},
+"options": [
+{
+"num": 1,
+"name": "Si",
+"rate": {
+"decimal": 301.0,
+"fractional": "300/1",
+"american": "+30000"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 501.0,
+"fractional": "500/1",
+"american": "+50000"
+}
+}
+],
+"internalOption": "7-1",
+"internalOptionValue": "7-1",
+"internalOptions": [
+7.0,
+1.0
+]
+},
+{
+"lineId": 2519037043,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 144,
+"lineType": {
+"id": 144,
+"name": "Equipo local - Valla invicta",
+"title": "Equipo local - Valla invicta",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Sí",
+"rate": {
+"decimal": 3.25,
+"fractional": "9/4",
+"american": "+225"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 3.25,
+"fractional": "9/4",
+"american": "+225"
+}
+},
+{
+"num": 2,
+"name": "No",
+"rate": {
+"decimal": 1.33,
+"fractional": "1/3",
+"american": "-303"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.33,
+"fractional": "1/3",
+"american": "-303"
+}
+}
+]
+},
+{
+"lineId": 2519036982,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 145,
+"lineType": {
+"id": 145,
+"name": "Equipo visitante - Valla invicta",
+"title": "Equipo visitante - Valla invicta",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Sí",
+"rate": {
+"decimal": 6.0,
+"fractional": "5/1",
+"american": "+500"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 4.49,
+"fractional": "7/2",
+"american": "+349"
+}
+},
+{
+"num": 2,
+"name": "No",
+"rate": {
+"decimal": 1.12,
+"fractional": "1/8",
+"american": "-833"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.18,
+"fractional": "2/11",
+"american": "-556"
+}
+}
+]
+},
+{
+"lineId": 2548645571,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 143,
+"lineType": {
+"id": 143,
+"name": "Penaltis en el partido",
+"title": "Penaltis en el partido",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Sí",
+"rate": {
+"decimal": 2.74,
+"fractional": "7/4",
+"american": "+174"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.74,
+"fractional": "7/4",
+"american": "+174"
+}
+},
+{
+"num": 2,
+"name": "No",
+"rate": {
+"decimal": 1.4,
+"fractional": "2/5",
+"american": "-250"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.4,
+"fractional": "2/5",
+"american": "-250"
+}
+}
+]
+},
+{
+"lineId": 2548741100,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 141,
+"lineType": {
+"id": 141,
+"name": "Total de tarjetas",
+"title": "Total de tarjetas",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 1.72,
+"fractional": "5/7",
+"american": "-139"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.9,
+"fractional": "9/10",
+"american": "-111"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 1.99,
+"fractional": "1/1",
+"american": "-101"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.79,
+"fractional": "4/5",
+"american": "-127"
+}
+}
+],
+"internalOption": "4.5 Tarjetas",
+"internalOptionValue": "4.5"
+},
+{
+"lineId": 2548832257,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 142,
+"lineType": {
+"id": 142,
+"name": "Tarjetas rojas en el partido",
+"title": "Tarjetas rojas en el partido",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Sí",
+"rate": {
+"decimal": 3.41,
+"fractional": "17/7",
+"american": "+241"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 3.41,
+"fractional": "17/7",
+"american": "+241"
+}
+},
+{
+"num": 2,
+"name": "No",
+"rate": {
+"decimal": 1.3,
+"fractional": "3/10",
+"american": "-333"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.3,
+"fractional": "3/10",
+"american": "-333"
+}
+}
+]
+},
+{
+"lineId": 2539204179,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 139,
+"lineType": {
+"id": 139,
+"name": "Total de Remates a puerta",
+"title": "Total de Remates a puerta",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Menos de",
+"rate": {
+"decimal": 1.78,
+"fractional": "7/9",
+"american": "-128"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.78,
+"fractional": "7/9",
+"american": "-128"
+}
+},
+{
+"num": 2,
+"name": "Más de",
+"rate": {
+"decimal": 1.89,
+"fractional": "8/9",
+"american": "-112"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.89,
+"fractional": "8/9",
+"american": "-112"
+}
+}
+],
+"internalOption": "9.5 Remates a Puerta",
+"internalOptionValue": "9.5"
+},
+{
+"lineId": 2533838761,
+"gameId": 4750750,
+"bookmakerId": 4,
+"lineTypeId": 13,
+"lineType": {
+"id": 13,
+"name": "Ambos equipos marcarán en el segundo tiempo",
+"title": "Ambos equipos marcarán en el segundo tiempo",
+"internalOptionType": -1
+},
+"options": [
+{
+"num": 1,
+"name": "Sí",
+"rate": {
+"decimal": 2.5,
+"fractional": "3/2",
+"american": "+150"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 2.75,
+"fractional": "7/4",
+"american": "+175"
+}
+},
+{
+"num": 2,
+"name": "No",
+"rate": {
+"decimal": 1.46,
+"fractional": "5/11",
+"american": "-217"
+},
+"bookmakerId": 4,
+"originalRate": {
+"decimal": 1.39,
+"fractional": "2/5",
+"american": "-256"
+}
+}
+]
+}
+],
+"bookmakers": [
+{
+"id": 4,
+"name": "BWIN"
+}
+]
+}
