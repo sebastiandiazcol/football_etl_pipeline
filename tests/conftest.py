@@ -25,6 +25,14 @@ os.environ["FOOTBALL_TRACKING_LOCAL"] = "1"   # las pruebas nunca escriben en la
 FIXTURES = ROOT / "tests" / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def _house_not_blocked(monkeypatch):
+    """Un 410 simulado en una prueba no deja la casa bloqueada para las demás."""
+    from analysis import odds
+
+    monkeypatch.setattr(odds, "_BLOCK", {"at": None})
+
+
 @pytest.fixture
 def fresh_dbs():
     """Bronze/Silver/Gold empty, with all tables created."""

@@ -26,7 +26,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Football Analytics", page_icon="⚽", layout="wide", initial_sidebar_state="collapsed")
 
-from ui import components, theme  # noqa: E402
+from ui import browser_odds, components, theme  # noqa: E402
 
 UI_MODE = theme.current_mode()
 components.inject_css(UI_MODE)
@@ -38,6 +38,7 @@ from analysis.pipeline import AnalysisSettings, InsufficientDataError, kickoff_t
 from analysis.robust import OUTLIER_MODES  # noqa: E402
 from analysis.text import plural  # noqa: E402
 from analysis.strength import fetch_team_results  # noqa: E402
+from core import browser_fetch  # noqa: E402
 from core.absences import ENABLED  # noqa: E402
 from core.squads import fetch_squads  # noqa: E402
 from db.database import init_db  # noqa: E402
@@ -206,6 +207,8 @@ def cached_odds(home: str, away: str, start_iso: str, event_id, competition=None
 def odds_fetcher(home, away, start_utc, event_id=None, player_names=None, competition=None):
     """Solo se guarda en caché un resultado "ok": un fallo pasajero de la casa (sin respuesta, partido no encontrado)
     se borra de la caché para que el siguiente análisis vuelva a consultar."""
+    if browser_fetch.current() is not None:                    # las trae el navegador: nada que guardar en la caché del servidor
+        return odds_api.get_odds(home, away, start_utc, event_id=event_id, player_names=list(player_names or ()), competition=competition)
     start_iso = start_utc.isoformat() if start_utc is not None else ""
     players = tuple(player_names or ())
     result = cached_odds(home, away, start_iso, event_id, competition, players)
@@ -225,6 +228,7 @@ def cached_reference(game_id: int):
 def refresh_odds() -> None:
     cached_odds.clear()
     cached_reference.clear()
+    browser_odds.forget()
     st.session_state.pop("analysis_cache", None)
 
 
@@ -543,12 +547,16 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
     if cache and cache.get("key") == cache_key:
         result = cache["result"]
     else:
+        odds_key, ask_odds = f"futbol_{m.get('game_id')}_{odds_event_id}", partial(odds_fetcher, competition=competition_name)
+        if is_scheduled and fetch_odds and not browser_odds.ready(
+                odds_key, lambda: ask_odds(home_name, away_name, kickoff, event_id=odds_event_id)):
+            st.stop()
         try:
-            with st.spinner("Calculando modelos, intervalos (bootstrap) y jugadores..."):
+            with browser_odds.context(odds_key), st.spinner("Calculando modelos, intervalos (bootstrap) y jugadores..."):
                 result = run_analysis(home_id, away_id, home_name, away_name, settings, game_json=game_json,
                                       fixture_date=fixture_dt,
                                       reference_fetcher=cached_reference, squad_fetcher=fetch_squads,
-                                      odds_fetcher=partial(odds_fetcher, competition=competition_name),
+                                      odds_fetcher=ask_odds,
                                       competition_name=competition_name, is_scheduled=is_scheduled,
                                       match_id=int(m["game_id"]) if m.get("game_id") else None, kickoff_utc=kickoff)
         except InsufficientDataError as e:

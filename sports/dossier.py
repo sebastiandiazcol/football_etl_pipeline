@@ -631,19 +631,30 @@ def _goalies(cfg, view: dict, pg, h: int, a: int) -> Optional[dict]:
     return out
 
 
+def _goalie_source(g: dict) -> str:
+    if g["status"] == "sin dato":
+        return SIN
+    if not g.get("source"):
+        return "alineación de 365Scores"
+    at = pd.to_datetime(g.get("at"), utc=True, errors="coerce")
+    when = "" if pd.isna(at) else f", {at.tz_convert('America/Bogota'):%d/%m %H:%M}"
+    return g["source"] + (f" ({g['by']}{when})" if g.get("by") else " (sin noticia)")
+
+
 def _goalie_block(goalies: dict, home: str, away: str) -> List[str]:
     from sports.hockey.goalies import CONFIRMED
 
     L = ["### Portero titular", ""]
     if any(g["status"] != CONFIRMED for g in goalies.values()):
-        L += ["**Portero sin confirmar: no hay selecciones.** Se toma solo de la alineación publicada por 365Scores, y hoy no está.", ""]
+        L += ["**Portero sin confirmar: no hay selecciones.** Se toma de la alineación de 365Scores o de Daily Faceoff, y solo cuenta "
+              "«confirmado». Suele publicarse el mismo día: vuelve a exportar más cerca del partido.", ""]
     rows = []
     for side, name in (("home", home), ("away", away)):
         g = goalies[side]
-        rows.append([name, g["name"] or SIN, g["status"], pct(g["save_pct"]), g["shots"] if g["shots"] is not None else SIN,
+        rows.append([name, g["name"] or SIN, g["status"], _goalie_source(g), pct(g["save_pct"]), g["shots"] if g["shots"] is not None else SIN,
                      g["starts_7d"] if g["starts_7d"] is not None else SIN,
                      g["days_since_start"] if g["days_since_start"] is not None else SIN, f(g["factor"], 3)])
-    L.append(_table(["Equipo", "Titular", "Estado", "% de paradas", "Tiros recibidos", "Titularidades últ. 7 días",
+    L.append(_table(["Equipo", "Titular", "Estado", "Fuente", "% de paradas", "Tiros recibidos", "Titularidades últ. 7 días",
                      "Días desde la última", "Factor de goles en contra"], rows))
     L += ["", _table(["Equipo", "Portero", "Titularidades", "% de paradas", "Tiros recibidos", "Últ. 7 días", "Días desde la última"],
                      [[name, r["name"], r["starts"], pct(r["save_pct"]), r["shots"], r["starts_7d"],
@@ -822,6 +833,21 @@ def _game_cell(v, nd: int) -> str:
     return str(int(v)) if float(v).is_integer() else f(v, nd)
 
 
+def _source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref) -> List[tuple]:
+    until = f"hasta el {local_day(cfg, last_data):%d/%m/%Y}" if last_data is not None else SIN
+    checked = next((i.get("checked_at") for i in view.get("injuries") or [] if i.get("checked_at")), None)
+    rows = [("Resultados, estadísticas y jugadores", "365Scores, base propia",
+             f"temporada {until} ({view['home']['name']} {proj.n_h} partidos, {view['away']['name']} {proj.n_a}); lo más reciente pesa "
+             f"más (cada {proj.half_life:g} partidos el peso baja a la mitad)"),
+            ("Probabilidad del modelo", "cálculo propio con esos partidos", "no usa noticias ni cuotas"),
+            ("Cuotas", "Rushbet y BetPlay (mismo proveedor, Kambi)", f"{price}, {fetched}" if fetched else "sin cuotas"),
+            ("Cuotas de contraste", "bwin, por 365Scores", "misma consulta" if any(r["ref_odds"] for r in ref or []) else SIN),
+            ("Alineaciones, bajas y dudas", "365Scores", f"consultado a las {checked}" if checked else "sin bajas informadas")]
+    if goalies:
+        rows.append(("Portero titular", "; ".join(dict.fromkeys(_goalie_source(goalies[s]) for s in ("home", "away"))), "sección 4"))
+    return rows
+
+
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
               include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None,
               goalies: Optional[dict] = None, ref: Optional[List[dict]] = None, quality: Optional[Q.Quality] = None,
@@ -845,7 +871,8 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           "bajas y dudas en la sección 4.",
           f"- Descanso: back-to-back local {_yn(proj.b2b_h)}, visitante {_yn(proj.b2b_a)}"
           + ("" if "b2b" in proj.features else " (informativo: este modelo no lo usa)") + ".",
-          "- Viajes y husos horarios: " + SIN + " (tabla de sedes pendiente).", ""]
+          "- Viajes y husos horarios: " + SIN + " (tabla de sedes pendiente).", "",
+          *template.sources(_source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref))]
     # 3. alertas
     from sports.freshness import banner
 

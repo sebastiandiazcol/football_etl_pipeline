@@ -11,7 +11,7 @@ import streamlit as st
 from sports import service
 from sports.config import SportConfig, load_sport
 from sports.http import ApiClient, StopRun
-from ui import components
+from ui import browser_odds, components
 from ui.page_fixtures import render_fixtures
 
 PHASE_NOTE = "Pendiente: aproximaciones (portero, sin un compañero), viajes y ajuste por bajas."
@@ -118,8 +118,16 @@ def _render_odds(cfg: SportConfig, view: dict) -> None:
     components.section("Cuotas (Rushbet y BetPlay)", help="Kambi: Rushbet y BetPlay usan el mismo proveedor y cuentan como "
                        "una sola referencia. Probabilidad sin margen = promedio de las dos casas. Cada consulta se guarda.")
     key = f"sp_odds_{cfg.key}_{view['game_id']}"
+    ask = lambda: sodds.get_sport_odds(cfg, home, away, view["start_utc"])  # noqa: E731
     if st.button("Consultar cuotas", key="sp_odds"):
-        o = sodds.get_sport_odds(cfg, home, away, view["start_utc"])
+        browser_odds.forget()
+        st.session_state[f"{key}_asked"] = True             # el navegador puede tardar varias pasadas en responder
+    if st.session_state.get(f"{key}_asked"):
+        if not browser_odds.ready(key, ask):
+            return
+        st.session_state.pop(f"{key}_asked")
+        with browser_odds.context(key):
+            o = ask()
         saved = save_snapshot(cfg, int(view["game_id"]), view["start_utc"], o) if o.status == "ok" else 0
         from analysis.odds_raw import save_raw_safe     # respuesta completa, para repetir la prueba después
 
@@ -178,13 +186,21 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
                            + (f", {up['failed']} sin datos completos" if up["failed"] else "") + ".")
                 _cached_projection.clear()
     if cfg.key == "nhl":
-        st.caption("Portero titular: se toma solo de la alineación que publique 365Scores. Mientras no la publique, el archivo sale sin "
-                   "selecciones.")
+        st.caption("Portero titular: de la alineación de 365Scores o, si no está, de Daily Faceoff. Mientras los dos no estén "
+                   "confirmados, el archivo sale sin selecciones; suele confirmarse el mismo día del partido.")
     from sports.update_log import caption, last_update
 
     st.caption(caption(cfg, last_update(cfg)))
     if c_exp.button("Exportar dossier", key="sp_export", type="primary", width="stretch"):
-        with st.spinner("Comprobando que no falten partidos y armando el dossier..."):
+        browser_odds.forget()
+        st.session_state[f"{key}_asked"] = True
+    if st.session_state.get(f"{key}_asked"):
+        from sports import odds as sodds
+
+        if not browser_odds.ready(key, lambda: sodds.get_sport_odds(cfg, view["home"]["name"], view["away"]["name"], view["start_utc"])):
+            return
+        st.session_state.pop(f"{key}_asked")
+        with browser_odds.context(key), st.spinner("Comprobando que no falten partidos y armando el dossier..."):
             st.session_state[key] = service.export_dossier(cfg, view, _client(cfg))
     res = st.session_state.get(key)
     if not res:

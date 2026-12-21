@@ -1,4 +1,4 @@
-"""Mercados imposibles, cuotas guardadas, reintento ante 410 y datos de fuera de los 90 minutos."""
+"""Mercados imposibles, cuotas guardadas, reintento ante fallos pasajeros y datos de fuera de los 90 minutos."""
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
@@ -71,7 +71,7 @@ def test_failed_query_is_a_quality_reason():
     assert q.level == "MEDIA" and "la consulta falló" in q.reasons
 
 
-def test_410_is_retried(monkeypatch):
+def test_server_error_is_retried(monkeypatch):
     import requests
 
     calls = []
@@ -88,7 +88,7 @@ def test_410_is_retried(monkeypatch):
             return {"ok": 1}
 
     monkeypatch.setattr(O, "RETRY_WAITS_S", (0.0, 0.0))
-    monkeypatch.setattr(O.requests, "get", lambda *a, **k: calls.append(1) or R(410 if len(calls) < 3 else 200))
+    monkeypatch.setattr(O.requests, "get", lambda *a, **k: calls.append(1) or R(503 if len(calls) < 3 else 200))
     assert O.kambi_json("u", {}) == {"ok": 1} and len(calls) == 3
 
 
@@ -124,8 +124,8 @@ def test_players_off_the_published_list_leave_the_table():
 def test_template_explains_the_file_to_the_ai():
     from core import mixing, template
 
-    assert template.VERSION == "plantilla-3"
-    for text in ("CONTEXTO", "PASOS", "no rediseñar el modelo", "datos_completos.json", "Posibles errores del archivo", "NO APOSTAR", "VALE LA PENA", "SOLO DIVERSIÓN", "CANDIDATA"):
+    assert template.VERSION == "plantilla-4"
+    for text in ("CONTEXTO", "PASOS", "el archivo pone la estadística", "El archivo NO sabe", "datos_completos.json", "Posibles errores del archivo", "NO APOSTAR", "VALE LA PENA", "SOLO DIVERSIÓN", "CANDIDATA"):
         assert text in template.PROMPT
     names = [r[0] for r in mixing.rows_text({"cards": mixing.Weight(0.15), "ht_ft": mixing.Weight(0.15)})]
     assert names == ["tarjetas", "descanso/final"]

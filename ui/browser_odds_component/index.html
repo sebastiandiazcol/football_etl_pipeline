@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Cuotas desde el navegador</title></head>
+<body>
+<script>
+// Pide al navegador las cuotas públicas de Kambi y devuelve las respuestas a la app. Sin cookies ni datos del usuario.
+const HOST = "https://us1.offering-api.kambicdn.com/";
+const TIMEOUT_MS = 15000;
+const send = (type, data) => window.parent.postMessage({isStreamlitMessage: true, type, ...data}, "*");
+let last = null;
+
+async function ask(url) {
+  if (!url.startsWith(HOST)) return {status: 0, body: ""};
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+  try {
+    const r = await fetch(url, {signal: stop.signal, credentials: "omit"});
+    return {status: r.status, body: r.ok ? await r.text() : ""};
+  } catch (e) {
+    return {status: 0, body: ""};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+window.addEventListener("message", async (event) => {
+  if (!event.data || event.data.type !== "streamlit:render") return;
+  const urls = (event.data.args && event.data.args.urls) || [];
+  const id = JSON.stringify(urls);
+  if (!urls.length || id === last) return;
+  last = id;
+  const value = {};
+  await Promise.all(urls.map(async (url) => { value[url] = await ask(url); }));
+  send("streamlit:setComponentValue", {value, dataType: "json"});
+});
+send("streamlit:componentReady", {apiVersion: 1});
+send("streamlit:setFrameHeight", {height: 0});
+</script>
+</body>
+</html>

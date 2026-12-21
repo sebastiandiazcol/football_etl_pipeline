@@ -18,7 +18,7 @@ from typing import Callable, Optional
 import numpy as np
 import pandas as pd
 
-from analysis.odds import BASE_URL, HOUSES, PARAMS, kambi_json, match_event
+from analysis.odds import BASE_URL, HOUSES, PARAMS, asked_at, kambi_json, match_event
 from core.market import valid_sum
 
 TIMEOUT_S = 10.0
@@ -171,7 +171,7 @@ class SportOdds:
 
 
 def get_sport_odds(cfg, home: str, away: str, start_utc, list_fetcher: Callable = fetch_list,
-                   event_fetcher: Callable = fetch_event, now: Callable = lambda: datetime.now(timezone.utc)) -> SportOdds:
+                   event_fetcher: Callable = fetch_event, now: Callable = asked_at) -> SportOdds:
     houses = list((getattr(cfg, "odds", None) or {}).get("houses", ["rsico", "betplay"]))
     items: list = []
     for op in houses:

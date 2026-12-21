@@ -4,12 +4,19 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-VERSION = "plantilla-3"
+VERSION = "plantilla-4"
 NO_ODDS_LINE = "INFORMATIVO, SIN CUOTAS"
 PROMPT = """Actúa como analista de apuestas escéptico. Analiza solo este partido.
 
 CONTEXTO
-- Tu tarea es dar un veredicto, no rediseñar el modelo.
+- Reparto del trabajo: el archivo pone la estadística; tú pones lo que pasa
+  fuera de ella (noticias, clima, contexto) y das un veredicto. No rediseñes
+  el modelo.
+- De dónde sale cada dato y de cuándo es: tabla al final de la sección 2.
+- Las probabilidades salen de los partidos recientes de cada equipo: lo más
+  nuevo pesa más y, en fútbol, lo atípico pesa menos.
+- El archivo NO sabe: noticias de última hora, clima, estado de la cancha,
+  rotaciones anunciadas, motivación, problemas internos ni cambio de técnico.
 - CON VALOR = posible ventaja. Que salga vacía es normal y correcto.
 - CANDIDATA = solo diversión: lo que menos pierde en cada tramo de cuota. A la
   larga deja lo que dice "Resultado medio por 100". Que sea probable no la
@@ -35,8 +42,12 @@ PASOS
 1. Si la calidad es BAJA o el partido empezó: NO APOSTAR.
 2. Compara la hora de las cuotas con la hora actual (Colombia). Si son viejas o
    la consulta falló, pide confirmar la cuota en la casa.
-3. Busca noticias de las últimas 48 horas en fuentes oficiales y prensa. Cita
-   fuente y fecha. En NHL confirma los porteros.
+3. Busca lo que el archivo no sabe, de las últimas 48 horas, en fuentes
+   oficiales y prensa, con fuente y fecha: bajas y alineación, rotación por
+   calendario, técnico, motivación y, si es al aire libre, lluvia y viento.
+   En NHL confirma los porteros. Para cada hallazgo di a qué selección afecta,
+   en qué sentido, y si es anterior a la hora de las cuotas (entonces es
+   probable que el precio ya lo incluya). Si no encuentras nada, dilo.
 4. Parte solo de CON VALOR y CANDIDATA. Las noticias descartan o bajan la
    confianza, nunca suben una probabilidad.
 5. Comprueba mezcla, valor y costo. Un costo muy negativo (el mercado supera
@@ -69,6 +80,13 @@ def names_lines(matches) -> List[str]:
     if out:
         text += " Sin resolver, sus mercados quedan fuera: " + "; ".join(f"{m.house_name} ({m.reason})" for m in out) + "."
     return [text, ""]
+
+
+def sources(rows: List[tuple]) -> List[str]:
+    """Tabla de procedencia: (dato, fuente, de cuándo es o qué abarca). Cierra con lo que el archivo no trae."""
+    rows = [*rows, ("Noticias, clima, estado de la cancha, motivación, cambios de técnico", "NO está en el archivo", "búscalo tú")]
+    return ["### De dónde sale cada dato", "", "| Dato | Fuente | De cuándo es o qué abarca |", "|---|---|---|",
+            *(f"| {a} | {b} | {c} |" for a, b, c in rows), ""]
 
 
 def header(quality, has_odds: bool, title: str, model_version: str, note: Optional[str] = None) -> List[str]:

@@ -7,6 +7,7 @@ dice el motivo (`OddsResult.missing`).
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 import time
@@ -19,6 +20,7 @@ from typing import List, Optional, Tuple
 import pandas as pd
 import requests
 
+from core import browser_fetch
 from core import names as N
 from core.market import valid_sum
 
@@ -499,8 +501,50 @@ def _reason(exc: Exception) -> str:
     return str(exc) if isinstance(exc, KambiError) else "error al leer la respuesta"
 
 
+BLOCK_TTL_S = 3600.0
+_BLOCK: dict = {"at": None}
+_ERRORS = {0: "tu navegador no pudo consultar la casa", 403: "acceso rechazado (403)", 404: "la casa no ofrece este partido (404)",
+           410: "la casa no atiende a servidores en la nube (410)", 429: "límite de consultas (429)"}
+
+
+def server_blocked() -> bool:
+    """La casa respondió 410 a este servidor hace menos de una hora: no se insiste, pregunta el navegador."""
+    return _BLOCK["at"] is not None and time.monotonic() - _BLOCK["at"] < BLOCK_TTL_S
+
+
+def check_server() -> None:
+    """Una consulta pequeña para saber si la casa atiende a este servidor (deja anotado el bloqueo en `server_blocked`)."""
+    try:
+        kambi_json(f"{BASE_URL}/rsico/group.json", PARAMS, 6.0)
+    except KambiError:
+        pass
+
+
+def _http_error(code: int) -> KambiError:
+    return KambiError(_ERRORS.get(code, f"error {code} de la casa"), code)
+
+
+def _from_browser(asker, url: str, params: dict) -> dict:
+    full = requests.Request("GET", url, params=params).prepare().url
+    found = asker.get(full)
+    if found is None:
+        raise KambiError("esperando a tu navegador")
+    if found["status"] != 200:
+        raise _http_error(found["status"])
+    try:
+        return json.loads(found["body"]) or {}
+    except ValueError as exc:
+        raise KambiError("respuesta ilegible de la casa") from exc
+
+
 def kambi_json(url: str, params: dict, timeout: float = 10.0) -> dict:
-    """JSON de Kambi. Reintenta solo fallos pasajeros (red, 410, 5xx); ante 403/404/429 para de inmediato."""
+    """JSON de Kambi. Reintenta solo fallos pasajeros (red, 5xx); ante cualquier otro rechazo para de inmediato. Dentro de
+    `core.browser_fetch.using` no sale a la red: usa lo que trajo el navegador."""
+    asker = browser_fetch.current()
+    if asker is not None:
+        return _from_browser(asker, url, params)
+    if server_blocked():
+        raise _http_error(410)
     for wait in (*RETRY_WAITS_S, None):
         try:
             response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
@@ -508,9 +552,10 @@ def kambi_json(url: str, params: dict, timeout: float = 10.0) -> dict:
             return response.json() or {}
         except requests.HTTPError as exc:
             code = getattr(exc.response, "status_code", None) or 0
-            error = KambiError({403: "acceso rechazado (403)", 404: "la casa no ofrece este partido (404)",
-                                429: "límite de consultas (429)"}.get(code, f"error {code} de la casa"), code)
-            if code < 500 and code != 410:              # 410 llegó en la nube con partidos abiertos: también es pasajero
+            error = _http_error(code) if code else KambiError("error de la casa")
+            if code == 410 and "/betoffer/" not in url:  # bloqueo de centros de datos; en un partido suelto puede ser que ya cerró
+                _BLOCK["at"] = time.monotonic()
+            if code < 500:
                 raise error from exc
         except requests.Timeout:
             error = KambiError("tiempo de espera agotado")
@@ -552,6 +597,11 @@ _REGION_ALIASES = {"arabia saudita": "arabia saudi", "eau": "emiratos arabes uni
 
 def known_regions() -> dict:
     """`fetch_regions` con una hora de memoria; vacío si la casa no responde (se usa la lista general)."""
+    if browser_fetch.current() is not None:              # lo que trae un navegador solo sirve a esa sesión: no pasa a la memoria común
+        try:
+            return fetch_regions()
+        except Exception:  # noqa: BLE001
+            return _REGIONS["names"]
     now = time.monotonic()
     if _REGIONS["at"] is None or now - _REGIONS["at"] > REGIONS_TTL_S:
         try:
@@ -653,9 +703,15 @@ def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", 
     if not frames:
         return OddsResult(STATUS_NO_RESPONSE, event["id"], event.get("name"), score, candidates, missing=missing)
     return OddsResult(STATUS_OK, event["id"], event.get("name"), score, candidates,
-                      pd.concat(frames, ignore_index=True), datetime.now(timezone.utc),
+                      pd.concat(frames, ignore_index=True), asked_at(),
                       names,
                       {"event": event, "responses": responses, "player_names": list(player_names or [])}, missing)
+
+
+def asked_at() -> datetime:
+    """Hora de la consulta: la del navegador si las trajo él."""
+    asker = browser_fetch.current()
+    return asker.at if asker is not None and asker.at else datetime.now(timezone.utc)
 
 
 def missing_text(result) -> str:

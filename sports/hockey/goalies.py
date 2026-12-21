@@ -1,6 +1,6 @@
-"""Portero de NHL: quién sale (solo si la alineación publicada lo dice), su % de paradas y su carga reciente.
+"""Portero de NHL: quién sale (solo si una fuente lo publica), su % de paradas y su carga reciente.
 
-365Scores casi nunca publica el titular antes del partido (21/12/2026: 0 de 16). Adivinarlo con el historial acierta 64 % (848 casos de la temporada
+365Scores casi nunca publica el titular antes del partido (21/12/2026: 0 de 16); entonces se toma de Daily Faceoff (`starters`). Adivinarlo con el historial acierta 64 % (848 casos de la temporada
 2026-27), así que nunca se adivina: sin una fuente el estado es «sin dato» y no hay selecciones.
 """
 from __future__ import annotations
@@ -42,7 +42,7 @@ def _line(g: pd.DataFrame, start) -> dict:
 
 
 def report(pg: Optional[pd.DataFrame], team_id: int, start, choice: Optional[dict]) -> dict:
-    """Titular elegido (`choice` = {"player_id", "status"}) y porteros del equipo, de más a menos titularidades."""
+    """Titular elegido (`choice` = {"player_id", "status"} y, si no viene de la alineación, "source", "by", "at") y porteros del equipo, de más a menos titularidades."""
     g = _before(pg, start).sort_values("start_utc")
     g = g[g["team_id"].astype(float) == float(team_id)]
     roster: List[dict] = sorted((_line(x, start) for _, x in g.groupby("player_id")), key=lambda r: -r["starts"])
@@ -50,7 +50,8 @@ def report(pg: Optional[pd.DataFrame], team_id: int, start, choice: Optional[dic
                  days_since_start=None)
     picked = next((r for r in roster if choice and r["player_id"] == choice.get("player_id")), None)
     status = choice.get("status") if picked and choice.get("status") in (CONFIRMED, PROBABLE) else UNKNOWN
-    return {**(picked or empty), "status": status, "roster": roster, "factor": 1.0}
+    return {**(picked or empty), "status": status, "roster": roster, "factor": 1.0,
+            **{k: (choice or {}).get(k) if status != UNKNOWN else None for k in ("source", "by", "at")}}
 
 
 def factor(pg: Optional[pd.DataFrame], team_id: int, player_id: Optional[int], start, k_shots: float) -> float:

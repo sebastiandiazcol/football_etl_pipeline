@@ -324,6 +324,10 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
         pg = remote.read_player_games(cfg, [int(home["id"]), int(away["id"])], strict=True)
     except remote.RemoteUnavailable as exc:
         return blocked([str(exc)], fresh)
+    if cfg.key == "nhl" and check_data:
+        from sports.hockey import starters
+
+        view = starters.fill(view, pg)
     o = sodds.get_sport_odds(cfg, home["name"], away["name"], view["start_utc"])
     if o.status == "ok" and check_data:
         o.reference = _reference(cfg, int(view["game_id"]), client)

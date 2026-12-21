@@ -79,6 +79,24 @@ def _times_section(result) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _source_rows(result) -> List[tuple]:
+    info, s, h, a = result.match_info or {}, result.settings, result.home, result.away
+    sides = [info.get(x) or {} for x in ("home", "away")]
+    lineup = ("sin publicar" if not all(b.get("starting") for b in sides)
+              else "probable" if any(b.get("is_probable") for b in sides) else "oficial")
+    ok = D._odds_ok(result)
+    ref = getattr(result, "reference", None)
+    recent = f"lo más reciente pesa más (cada {s.half_life:g} partidos el peso baja a la mitad)"
+    odd = {"atenuar": "los partidos atípicos pesan menos", "excluir": "los partidos atípicos se excluyen"}.get(
+        s.outlier_mode, "los partidos atípicos cuentan completo")
+    return [("Resultados, estadísticas y jugadores", "365Scores", f"últimos {s.n_matches} partidos por equipo; {recent}; {odd}"),
+            ("Probabilidad del modelo", "cálculo propio con esos partidos", "no usa noticias ni cuotas"),
+            ("Cuotas", "Rushbet y BetPlay (mismo proveedor, Kambi)", D._fetched_text(result.odds) if ok else "sin cuotas"),
+            ("Cuotas de contraste", "bwin, por 365Scores", "misma consulta" if ref is not None and len(ref) else "sin dato"),
+            ("Alineaciones, bajas y dudas", "365Scores", f"alineación: {lineup}"),
+            ("Árbitro", "365Scores; su historial, base propia", "sección 10")]
+
+
 def _alerts_section(result) -> str:
     parts = [D._S(D._warnings_section, result).rstrip()]
     review = D._player_review_lines(result)
@@ -249,7 +267,7 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
                     "que evaluar.\n\n## 6. Fallan un solo filtro\n\nNinguna (sin cuotas).")
     parts = [
         *template.header(getattr(result, "quality", None) or Quality(), D._odds_ok(result), f"Fútbol: {home} vs {away}", version),
-        "## 2. Partido, horarios y alineaciones", _times_section(result),
+        "## 2. Partido, horarios y alineaciones", _times_section(result), *template.sources(_source_rows(result)),
         "## 3. Alertas", _alerts_section(result),
         "## 4. Bajas", _absences_section(result),
         sel_body, "",
