@@ -59,7 +59,22 @@ def season_games(cfg, tg: pd.DataFrame) -> pd.DataFrame:
             g[f"{short}_h"] = t[col].to_numpy()
             g = g.merge(away[["game_id", col]].rename(columns={col: f"{short}_a"}), on="game_id", how="left")
     g["day"] = (g["start_utc"] - pd.Timedelta(hours=5)).dt.date
-    return g.sort_values("start_utc").reset_index(drop=True)
+    return _fill_b2b(g.sort_values("start_utc").reset_index(drop=True))
+
+
+def _fill_b2b(g: pd.DataFrame) -> pd.DataFrame:
+    """Descanso que falta (los partidos de la actualización diaria no lo traen): sale de los partidos guardados del
+    equipo. Lo que ya se conoce no se cambia. Vale porque no se exporta si la muestra no cuadra con el récord."""
+    if "b2b_h" not in g.columns:
+        return g
+    last: Dict[int, object] = {}
+    cols = {"b2b_h": [], "b2b_a": []}
+    for r in g.itertuples(index=False):
+        for col, team in (("b2b_h", r.home_id), ("b2b_a", r.away_id)):
+            known, prev = getattr(r, col), last.get(team)
+            cols[col].append(float(prev is not None and (r.day - prev).days == 1) if pd.isna(known) else float(known))
+            last[team] = r.day
+    return g.assign(**cols)
 
 
 def _team_strength(train: pd.DataFrame, lh: float, la: float, half_life: float, k: float) -> Dict[int, tuple]:
@@ -172,7 +187,7 @@ def walk_simple(cfg, tg: pd.DataFrame, half_life: float, k: float, features: tup
                 continue
             mu_h, mu_a = lh + sh[0] + sa[1], la + sa[0] + sh[1]
             if eff_f or eff_a:
-                bh, ba = float(getattr(g, "b2b_h", 0) or 0), float(getattr(g, "b2b_a", 0) or 0)
+                bh, ba = getattr(g, "b2b_h", 0.0), getattr(g, "b2b_a", 0.0)
                 mu_h += eff_f * bh + eff_a * ba
                 mu_a += eff_f * ba + eff_a * bh
             if gf:
