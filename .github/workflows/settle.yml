@@ -1,12 +1,12 @@
 # Liquida los partidos terminados (fútbol), reintenta los que fallan y guarda la cuota de cierre de los tres deportes.
-# Por ahora SOLO a mano (Actions > "Liquidar partidos" > Run workflow). El horario se activa quitando el comentario.
+# También a mano: Actions > "Liquidar partidos" > Run workflow.
 # La conexión viene del secreto DATABASE_URL del repositorio y no se imprime.
 name: Liquidar partidos
 
 on:
   workflow_dispatch:
-  # schedule:
-  #   - cron: "30 10,22 * * *"   # 05:30 y 17:30 de Bogotá
+  schedule:
+    - cron: "30 10,22 * * *"   # 05:30 y 17:30 de Bogotá
 
 permissions:
   contents: read

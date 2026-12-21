@@ -1,12 +1,12 @@
 # Cuota de cierre de los partidos ya analizados: espera hasta 8 minutos antes de cada inicio y consulta una vez.
-# Por ahora SOLO a mano (Actions > "Cuota de cierre" > Run workflow). El horario se activa quitando el comentario.
+# También a mano: Actions > "Cuota de cierre" > Run workflow.
 # La conexión viene del secreto DATABASE_URL del repositorio y no se imprime.
 name: Cuota de cierre
 
 on:
   workflow_dispatch:
-  # schedule:
-  #   - cron: "5 * * * *"    # cada hora; sin partidos analizados por empezar termina enseguida
+  schedule:
+    - cron: "5 * * * *"    # cada hora; sin partidos analizados por empezar termina enseguida
 
 permissions:
   contents: read
