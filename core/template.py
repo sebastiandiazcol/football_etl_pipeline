@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-VERSION = "plantilla-4"
+VERSION = "plantilla-5"
 NO_ODDS_LINE = "INFORMATIVO, SIN CUOTAS"
 PROMPT = """Actúa como analista de apuestas escéptico. Analiza solo este partido.
 
@@ -14,7 +14,8 @@ CONTEXTO
   el modelo.
 - De dónde sale cada dato y de cuándo es: tabla al final de la sección 2.
 - Las probabilidades salen de los partidos recientes de cada equipo: lo más
-  nuevo pesa más y, en fútbol, lo atípico pesa menos.
+  nuevo pesa más. En fútbol pesan menos los partidos con roja temprana, tiempo
+  extra o de competición menor.
 - El archivo NO sabe: noticias de última hora, clima, estado de la cancha,
   rotaciones anunciadas, motivación, problemas internos ni cambio de técnico.
 - CON VALOR = posible ventaja. Que salga vacía es normal y correcto.
@@ -30,7 +31,8 @@ CONTEXTO
   solo cuenta lo publicado por la app.
 - Fútbol: peso de un partido = fecha × sede × competición × atípico. El
   descuento por rival de división inferior ya está incluido.
-- Reglas fijadas a propósito: árbitro con menos de 10 partidos = 1.00; menos
+- Reglas fijadas a propósito: las goleadas se marcan pero cuentan completas
+  (restarles peso empeoró el pronóstico en 69 455 partidos); árbitro con menos de 10 partidos = 1.00; menos
   de 15 partidos de muestra = sin probabilidad; la sección 4 dice si las bajas
   entran al modelo.
 - "Informativo" = no entra al modelo. "Sin dato" no es 0.
@@ -48,6 +50,9 @@ PASOS
    En NHL confirma los porteros. Para cada hallazgo di a qué selección afecta,
    en qué sentido, y si es anterior a la hora de las cuotas (entonces es
    probable que el precio ya lo incluya). Si no encuentras nada, dilo.
+   Hecho confirmado (baja, titular, sede, aplazamiento) puede descartar una
+   selección. Opinión o declaración (estado del césped, ánimo, motivación) solo
+   baja la confianza: no la descarta ni favorece a la contraria.
 4. Parte solo de CON VALOR y CANDIDATA. Las noticias descartan o bajan la
    confianza, nunca suben una probabilidad.
 5. Comprueba mezcla, valor y costo. Un costo muy negativo (el mercado supera
@@ -55,8 +60,8 @@ PASOS
 6. Un veredicto por selección:
    VALE LA PENA = está en CON VALOR y la casa paga al menos la cuota mínima
    (1 ÷ mezcla).
-   SOLO DIVERSIÓN = CANDIDATA sin noticias en contra; el precio no compensa.
-   NO APOSTAR = noticias en contra, datos que faltan o cuotas viejas.
+   SOLO DIVERSIÓN = CANDIDATA sin hechos en contra; el precio no compensa.
+   NO APOSTAR = un hecho confirmado en contra, datos que faltan o cuotas viejas.
    Si falta la alineación oficial, dilo y qué cambiaría.
 7. Ordena las que queden y di cuál es la mejor de cada tramo de cuota y por
    qué: probabilidad, cuota, cuánto debe acertar, resultado medio, riesgo,

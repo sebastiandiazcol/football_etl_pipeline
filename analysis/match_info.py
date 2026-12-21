@@ -52,6 +52,7 @@ def _side(competitor: dict, names: Dict[int, str]) -> dict:
     out = {
         "team_id": competitor.get("id"),
         "name": competitor.get("name"),
+        "league_id": competitor.get("mainCompetitionId"),
         "is_probable": bool(lineups.get("isProbable", False)),
         "formation": lineups.get("formation"),
         "starting": [],

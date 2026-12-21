@@ -26,14 +26,15 @@ COUNT_METRICS = [c for c in METRIC_COLUMNS if c not in ("goals_for", "goals_agai
 
 FLAG_REASONS = {
     "roja_temprana": "Roja antes del minuto 60",
-    "goleada": "Diferencia de 4 o más goles",
+    "goleada": "Diferencia de 4 o más goles (cuenta completa)",
     "tiempo_extra": "Partido con tiempo extra",
     "sin_stats": "La API no entregó estadísticas",
     "competicion_menor": "Competición menor (amistoso, juvenil o reserva)",
 }
 # 'sin_stats' tiene tratamiento propio (peso 0 en conteos) y no marca el partido como atípico.
 # 'goleada' se marca y se muestra, pero NO baja el peso: un marcador abultado no vuelve atípicos sus tiros ni córners
-# (decisión del usuario, 2026-12-18). Los valores extremos de cada métrica siguen cubiertos por el z robusto.
+# (decisión del usuario, 2026-12-18). Medido el 21/12/2026 en 69 455 partidos de liga: bajarle el peso empeora el 1X2 (Brier +0,0037
+# con x0,3 y +0,0014 con x0,6) y no mejora los goles. Los valores extremos de cada métrica siguen cubiertos por el z robusto.
 OUTLIER_FLAGS = {"roja_temprana", "tiempo_extra", "competicion_menor"}
 
 

@@ -87,7 +87,8 @@ def _source_rows(result) -> List[tuple]:
     ok = D._odds_ok(result)
     ref = getattr(result, "reference", None)
     recent = f"lo más reciente pesa más (cada {s.half_life:g} partidos el peso baja a la mitad)"
-    odd = {"atenuar": "los partidos atípicos pesan menos", "excluir": "los partidos atípicos se excluyen"}.get(
+    odd = {"atenuar": "pesan menos los partidos con roja temprana, tiempo extra o de competición menor; las goleadas cuentan completas",
+           "excluir": "se excluyen los partidos con roja temprana, tiempo extra o de competición menor; las goleadas cuentan completas"}.get(
         s.outlier_mode, "los partidos atípicos cuentan completo")
     return [("Resultados, estadísticas y jugadores", "365Scores", f"últimos {s.n_matches} partidos por equipo; {recent}; {odd}"),
             ("Probabilidad del modelo", "cálculo propio con esos partidos", "no usa noticias ni cuotas"),

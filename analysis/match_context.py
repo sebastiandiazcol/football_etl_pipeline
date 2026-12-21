@@ -3,7 +3,7 @@
 
 Endpoints verificados con una llamada real el 19/12/2026: `web/standings/?competitions=<id>` (filas con position,
 points, gamePlayed, gamesWon, gamesEven, gamesLost, for, against) y `web/games/fixtures/?competitors=<id>` (próximos
-partidos). Tres llamadas por exportación con pausa entre ellas y caché de 30 minutos; si algo falla, «sin dato».
+partidos). Tres llamadas por exportación (hasta dos más si el torneo no tiene tabla) con pausa entre ellas y caché de 30 minutos; si algo falla, «sin dato».
 """
 from __future__ import annotations
 
@@ -72,6 +72,10 @@ def table_text(standings: Optional[dict], team_id: int) -> Optional[str]:
             f"{r.get('gamesLost')} P; goles {r.get('for')}:{r.get('against')})")
 
 
+def _competition_name(standings: Optional[dict]) -> Optional[str]:
+    return next((c["name"] for c in (standings or {}).get("competitions") or [] if c.get("name")), None)
+
+
 def next_match(fixtures: Optional[dict], team_id: int, game_id, kickoff) -> Optional[dict]:
     """Primer partido del equipo que empieza después del de hoy."""
     start = pd.Timestamp(kickoff) if kickoff else None
@@ -108,6 +112,11 @@ def match_context(info: Optional[dict]) -> dict:
     for s, b in sides.items():
         tid = b.get("team_id")
         out["table"][s] = table_text(standings, tid) if tid is not None else None
+        league = b.get("league_id")
+        if tid is not None and out["table"][s] is None and league is not None and league != info.get("competition_id"):
+            own = _cached(f"{BASE}/standings/", {"competitions": int(league)})      # copa o final sin tabla: la de su liga
+            text = table_text(own, tid)
+            out["table"][s] = f"{text} en {_competition_name(own) or 'su liga'}" if text else None
         fx = _cached(f"{BASE}/games/fixtures/", {"competitors": int(tid)}) if tid is not None else None
         out["next"][s] = next_match(fx, tid, info.get("game_id"), info.get("start_time")) if tid is not None else None
     return out

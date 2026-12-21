@@ -66,3 +66,32 @@ def test_export_shows_table_and_next_match(fixture_json, fresh_dbs, monkeypatch)
     sec = out["md"][out["md"].index("## 2. Partido"):out["md"].index("## 3. Alertas")]
     assert "**Tabla (365Scores, informativo):**" in sec and "Próximo partido de" in sec
     assert "match_context" in out["json"]
+
+
+def test_cup_without_table_uses_each_teams_league(monkeypatch):
+    asked = []
+
+    def fake(url, params):
+        asked.append(params.get("competitions"))
+        if "standings" not in url:
+            return FIXTURES
+        return {**STANDINGS, "competitions": [{"id": 17, "name": "Serie A"}]} if params["competitions"] == 17 else {"standings": []}
+    monkeypatch.setattr(MC, "_get_json", fake)
+    monkeypatch.setattr(MC, "_pause", lambda: None)
+    MC._CACHE.clear()
+    info = {"competition_id": 900, "game_id": 1, "start_time": "2026-12-19T12:00:00-05:00",
+            "home": {"team_id": 227, "name": "AC Milan", "league_id": 17}, "away": {"team_id": 555, "name": "Otro", "league_id": 17}}
+    table = MC.match_context(info)["table"]
+    assert table["home"].startswith("3.º, 34 pts") and table["home"].endswith("en Serie A") and table["away"] is None
+    assert asked.count(17) == 1                                   # la misma liga se pide una sola vez
+
+
+def test_blowout_is_marked_and_says_it_counts_in_full():
+    import pandas as pd
+
+    from analysis import robust
+    from core import template
+
+    d = robust.flag_matches(pd.DataFrame({"match_id": [1, 2], "goals_for": [0, 1], "goals_against": [5, 1]}))
+    assert "cuenta completa" in d["flag_reasons"][0] and list(robust.outlier_weights(d, "atenuar")) == [1.0, 1.0]
+    assert "las goleadas se marcan pero cuentan completas" in template.PROMPT and "estado del césped" in template.PROMPT
