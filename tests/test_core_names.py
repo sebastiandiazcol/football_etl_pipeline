@@ -25,7 +25,8 @@ def _one(house, *players, markets=()):
     ("Heung-Min Son", [("Son Heung-min",), ("James Maddison",)]), ("Evgeny Kuznetsov", [("Evgeni Kuznetsov",), ("Tom Wilson",)]),
     ("Alexandre Texier", [("Alex Texier",), ("Nick Suzuki",)]), ("Natan Bernanrdo de Souza", [("Natan",), ("Marc Bartra",)]),
     ("Gabriel Magalhães", [("Gabriel", "gabriel-magalhaes"), ("Ben White",)]), ("Matías Viña", [("Matias Vina",), ("Luiz Araújo",)]),
-    ("Robert Williams III", [("Robert Williams",), ("Deni Avdija",)]), ("Şükrü Yılmaz", [("Sukru Yilmaz",), ("Arda Güler",)])])
+    ("Robert Williams III", [("Robert Williams",), ("Deni Avdija",)]), ("Şükrü Yılmaz", [("Sukru Yilmaz",), ("Arda Güler",)]),
+    ("Viktor Nygaard", [("Victor Nygaard",), ("Emil Holm",)]), ("Alexei Sidorenko", [("Aliaksei Sidorenko",), ("Ilya Sidorenko",)])])
 def test_same_person_is_found(house, players):
     m = _one(house, *players)
     assert m.ok and m.player_id == 1 and 0.7 <= m.confidence <= 1.0 and m.method
@@ -137,3 +138,8 @@ def test_namesakes_of_two_teams_stay_apart():
     people = roster([dict(id=1, name="Sebastian Aho", team_id=1, last="2026-12-01"),
                      dict(id=2, name="Sebastian Aho", team_id=2, last="2026-12-02")], {1: sq, 2: sq})
     assert len(people) == 2 and not resolve(["Sebastian Aho"], people)["Sebastian Aho"].ok
+
+
+def test_similar_sound_never_beats_two_candidates():
+    m = _one("Erik Larsen", ("Eric Larsen",), ("Erick Larsen",))
+    assert not m.ok and "varios candidatos" in m.reason

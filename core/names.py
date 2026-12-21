@@ -45,8 +45,8 @@ _SHORT_FORMS = [
     ("thomas", "tom", "tommy", "tomas"), ("zachary", "zach", "zack", "zac"), ("joshua", "josh"), ("jacob", "jake", "jakob"),
     ("patrick", "pat", "paddy", "patric", "patrik"), ("kenneth", "ken", "kenny"), ("ronald", "ron", "ronnie"), ("daniel", "dan", "danny", "dani"),
     ("david", "dave", "davey"), ("joseph", "joe", "joey"), ("samuel", "sam", "sammy"), ("steven", "steve", "stephen", "stephon"),
-    ("gregory", "greg", "gregg"), ("jeffrey", "jeff", "geoff", "geoffrey"), ("phillip", "phil", "philip"), ("alexander", "alex", "sasha", "xander", "aleksandar", "aleksandr", "alexandre"),
-    ("yevgeny", "evgeni", "evgeny", "evgenii"), ("aleksei", "alexei", "alexey"), ("nikolai", "nikolay", "nicolai"), ("dmitri", "dmitry", "dmitrii"),
+    ("gregory", "greg", "gregg"), ("jeffrey", "jeff", "geoff", "geoffrey"), ("phillip", "phil", "philip"), ("alexander", "alex", "sasha", "xander", "aleksandar", "aleksandr", "alexandre", "aleksanteri", "aliaksandr", "oleksandr"),
+    ("yevgeny", "evgeni", "evgeny", "evgenii"), ("aleksei", "alexei", "alexey", "aliaksei", "oleksii"), ("nikolai", "nikolay", "nicolai"), ("dmitri", "dmitry", "dmitrii"),
     ("mohamed", "mohammed", "muhammad", "mohammad", "mo"), ("yusuf", "youssef", "yousef"), ("ibrahim", "ibra", "ibrahima"), ("vinicius", "vini"),
     ("gabriel", "gabi", "gabe"), ("ricardo", "richi", "ricky"), ("mitchell", "mitch"), ("maximilian", "max", "maxi"),
 ]
@@ -100,9 +100,16 @@ def _close(a: str, b: str) -> bool:
     return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.85
 
 
+def _sound(t: str) -> str:
+    """Grafías de un mismo nombre entre idiomas: «Viktor»/«Victor», «Erik»/«Eric», «Christoph»/«Kristof»."""
+    for old, new in (("ph", "f"), ("ch", "k"), ("ck", "k"), ("c", "k"), ("y", "i"), ("w", "v")):
+        t = t.replace(old, new)
+    return re.sub(r"(.)\1", r"\1", t)
+
+
 def _given_match(a: str, b: str) -> bool:
     """¿Dos nombres de pila pueden ser el mismo? Igual, inicial, forma corta por prefijo, diminutivo o errata."""
-    if a == b:
+    if a == b or min(len(a), len(b)) >= 4 and _sound(a) == _sound(b):
         return True
     short, long_ = sorted((a, b), key=len)
     if len(short) == 1:
