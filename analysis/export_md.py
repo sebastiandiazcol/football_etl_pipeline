@@ -14,7 +14,7 @@ from analysis import match_context as MC
 from analysis import player_games as PG
 from analysis import shot_profile as SP
 from analysis.selection_football import football_cfg
-from core import template
+from core import absences, template
 from core.quality import Quality
 from sports.dossier import selection_block
 
@@ -89,7 +89,7 @@ def _alerts_section(result) -> str:
 
 def _absences_section(result) -> str:
     info = result.match_info
-    parts = []
+    parts = [absences.note("football")]
     if not info or not info.get("has_lineups"):
         parts.append("_La API no informa bajas ni dudas para este partido._")
     else:
@@ -287,6 +287,9 @@ def build_json(result) -> dict:
     data["meta"]["template_version"] = template.VERSION
     q = getattr(result, "quality", None)
     data["quality"] = q.as_dict() if q is not None else None
+    if q is not None and q.hide_probabilities:              # muestra insuficiente: tampoco en el JSON
+        for key in ("signals", "markets", "scores", "value", "blue_oceans"):
+            data[key] = None
     data["player_names"] = [m.as_dict() for m in (getattr(result.odds, "names", None) or {}).values()]
     data["weights"] = {k: w._asdict() for k, w in ((getattr(result, "aux", None) or {}).get("weights") or {}).items()}
     return data

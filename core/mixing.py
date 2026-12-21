@@ -34,6 +34,11 @@ class Weight(NamedTuple):
     brier_market: Optional[float] = None
 
     @property
+    def beats_market(self) -> bool:
+        """¿La familia tiene muestra suficiente y su error (Brier) es igual o menor que el del mercado?"""
+        return bool(self.estimated and self.brier_model is not None and self.brier_model <= self.brier_market)
+
+    @property
     def text(self) -> str:
         why = "" if self.estimated else ", por defecto"
         return f"{self.w:.2f} (n={self.n}, {self.matches} partidos{why})"

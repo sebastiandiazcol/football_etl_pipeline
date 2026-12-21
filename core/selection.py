@@ -11,10 +11,11 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from core.mixing import DEFAULT_W, mix as blend
+from core.mixing import DEFAULT_W, MIN_SELECTIONS, mix as blend
 from sports.compare import season_games
 
 CON_VALOR, DIVERSION = "CON VALOR", "DIVERSIÓN"
+FAMILY_NOTE = f"familia sin error ≤ mercado en {MIN_SELECTIONS}+ selecciones"
 
 
 def _num(x) -> Optional[float]:
@@ -29,7 +30,7 @@ def _num(x) -> Optional[float]:
 
 def classify(cfg, s: dict) -> dict:
     """`s`: kind (team/player), family, side, model, fair, odds, w, ci90 (intervalo del 90 % del modelo), p_simple,
-    obs_total, obs_venue, same_bias y, en jugadores, starter, has_history, exp_minutes. Devuelve w, mix, value,
+    family_ok (`core.mixing.Weight.beats_market`), obs_total, obs_venue, same_bias y, en jugadores, starter, has_history, exp_minutes. Devuelve w, mix, value,
     value_simple, cost, diff, column, failed_value, failed_fun."""
     c = cfg.raw["selection"]
     cv, dv = c["con_valor"], c["diversion"]
@@ -53,6 +54,8 @@ def classify(cfg, s: dict) -> dict:
         fv.append(c.get("disabled_note", "modelo sin ventaja demostrada"))
     if value < cv["min_value"]:
         fv.append(f"valor < {cv['min_value'] * 100:g} %")
+    if not s.get("family_ok"):
+        fv.append(FAMILY_NOTE)
     low = _num((s.get("ci90") or (None,))[0])
     if low is None:
         fv.append("sin intervalo")

@@ -21,8 +21,10 @@ OPTA_URL = "https://optaplayerstats.statsperform.com/"
 ODDS_BINS = (1.50, 1.80, 2.10, 2.36, 3.51)          # 1.50–1.79, 1.80–2.09, 2.10–2.35, 2.36–3.50
 COLUMNS = ["match_id", "model_version", "market_key", "label", "family", "column", "house", "odds", "model", "fair",
            "mix", "value", "cost", "opta_settled", "fetched_at", "kickoff_utc", "home_name", "away_name", "created_at",
-           "last_odds", "outcome", "settled_at", "manual", "note", "review", "retro", "hidden", "hidden_reason"]
-_ADDED = {"review": "VARCHAR", "retro": "INTEGER", "hidden": "INTEGER", "hidden_reason": "VARCHAR"}  # columnas nuevas: se agregan a tablas ya creadas
+           "last_odds", "outcome", "settled_at", "manual", "note", "review", "retro", "hidden", "hidden_reason",
+           "w", "w_n", "p05", "p95"]
+_ADDED = {"review": "VARCHAR", "retro": "INTEGER", "hidden": "INTEGER", "hidden_reason": "VARCHAR",
+          "w": "DOUBLE PRECISION", "w_n": "INTEGER", "p05": "DOUBLE PRECISION", "p95": "DOUBLE PRECISION"}  # columnas nuevas: se agregan a tablas ya creadas
 _OPTA_KINDS = ("sot", "shots", "fouls")
 
 
@@ -86,7 +88,9 @@ def record_selections(match_id: int, kickoff_utc, home: str, away: str, selectio
                  created_at=_iso(now), last_odds=None, outcome=None, settled_at=None, manual=None, note=None,
                  review=None, retro=1 if retro else None,
                  hidden=None if s.get("shown", True) else 1,
-                 hidden_reason=None if s.get("shown", True) else s.get("hidden_reason"))
+                 hidden_reason=None if s.get("shown", True) else s.get("hidden_reason"), w=_num(s.get("w")),
+                 w_n=None if s.get("w_n") is None else int(s["w_n"]), p05=_num((s.get("ci90") or (None, None))[0]),
+                 p95=_num((s.get("ci90") or (None, None))[1]))
             for s in selections if s.get("column") in ("CON VALOR", "DIVERSIÓN")]
     with _engine().begin() as conn:
         conn.execute(text("DELETE FROM selection_log WHERE match_id = :m AND model_version = :v"),

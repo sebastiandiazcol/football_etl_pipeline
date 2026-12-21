@@ -5,7 +5,7 @@ import pytest
 
 def _sel(**kw):
     base = dict(kind="team", family="total", side="over", model=0.58, fair=0.53, odds=1.95, obs_total=0.60,
-                obs_venue=0.62, w=0.5, ci90=(0.54, 0.62), p_simple=0.56, same_bias=False, starter=None, has_history=None, exp_minutes=None)
+                obs_venue=0.62, w=0.5, family_ok=True, ci90=(0.54, 0.62), p_simple=0.56, same_bias=False, starter=None, has_history=None, exp_minutes=None)
     base.update(kw)
     return base
 
@@ -28,6 +28,7 @@ def test_formulas_and_con_valor_pass_nba():
     (dict(model=0.56, fair=0.52, odds=1.88), "valor < 3 %"),
     (dict(w=0.15, odds=1.90), "valor < 3 %"),            # con el peso por defecto la misma ventaja ya no alcanza
     (dict(ci90=None), "sin intervalo"),
+    (dict(family_ok=False), "familia sin error ≤ mercado en 200+ selecciones"),
     (dict(ci90=(0.53, 0.63)), "mínimo del intervalo ≤ mercado"),
 ])
 def test_single_failure_is_named(kw, flag):

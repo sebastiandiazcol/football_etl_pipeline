@@ -257,9 +257,9 @@ def test_calibration_block(fixture_json, fresh_dbs, monkeypatch):
 
     monkeypatch.setattr(tracking, "load_log", boom)
     broken = build_markdown(res).lower()           # no poder leer el registro no es «no hay historial»
-    assert "no se pudo leer el registro" in broken and "sin historial todavía" not in broken
+    assert "no se pudo leer el registro" in broken and "todavía no hay predicciones liquidadas" not in broken
     monkeypatch.setattr(tracking, "load_log", lambda: pd.DataFrame(columns=tracking.LOG_COLUMNS))
-    assert "sin historial todavía" in build_markdown(res).lower()
+    assert "todavía no hay predicciones liquidadas" in build_markdown(res).lower()
 
 
 def test_json_new_keys_and_ids_only_under_ids(fixture_json, fresh_dbs):

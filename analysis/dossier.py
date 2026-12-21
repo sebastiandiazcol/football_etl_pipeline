@@ -1141,6 +1141,22 @@ def _closing_block() -> str:
                          for r in cl.itertuples(index=False)]))
 
 
+def _beats_closing_block() -> str:
+    """Selecciones publicadas frente al cierre de bwin (otro proveedor), por familia y columna."""
+    from core.settle import beats_closing
+
+    try:
+        t = beats_closing()
+    except Exception:  # noqa: BLE001
+        t = None
+    if t is None or t.empty:
+        return "**Selecciones publicadas frente al cierre de bwin:** sin datos todavía.\n"
+    return ("**Selecciones publicadas frente al cierre de bwin** (cuota publicada × probabilidad de cierre sin margen − 1; "
+            "positivo = mejor que el cierre):\n\n"
+            + _md_table(["Familia", "Columna", "Selecciones", "Partidos", "Diferencia media"],
+                        [[FAMILY_LABEL.get(r.family, r.family), r.column, _int(r.n), _int(r.matches), _ev(r.clv)] for r in t.itertuples(index=False)]))
+
+
 def _versions_block() -> str:
     """La versión actual y, aparte, las anteriores: un cambio de versión nunca parece un historial vacío."""
     from analysis.pipeline import model_version
@@ -1188,6 +1204,7 @@ def _calibration_body(cal, total: int, pending: int) -> str:
                     _num(r.brier, 3), _int(r.n_market), _num(r.brier_model_priced, 3), _num(r.brier_market, 3), _ev(r.roi)]
                    for r in cal["by_family"].itertuples(index=False)]),
         _closing_block(),
+        _beats_closing_block(),
         "**Rendimiento por bandera**",
         _md_table(["Bandera", "Predicciones", "Acierto", "ROI"],
                   [[r.flag, _int(r.n), _pct(r.hit_rate), _ev(r.roi)] for r in cal["by_flag"].itertuples(index=False)]),

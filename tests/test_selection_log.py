@@ -185,3 +185,12 @@ def test_insert_quotes_reserved_column_name(monkeypatch, tmp_path):
     assert slog.record_selections(1, "2030-01-01T00:00:00Z", "A", "B", sel, "2029-12-31T00:00:00Z", "v", now="2029-12-31T00:00:00Z") == 1
     inserts = [s for s in seen if s.lstrip().upper().startswith("INSERT INTO SELECTION_LOG")]
     assert inserts and all(not re.search(r'(?<!")\bcolumn\b(?!")', s) for s in inserts), inserts
+
+
+def test_log_keeps_weight_and_interval(fresh_dbs):
+    from analysis import selection_log as SL
+
+    SL.record_selections(9, KICK, "A", "B", [{**_sel("ft.btts.yes", "DIVERSIÓN"), "w": 0.11, "w_n": 546, "ci90": (0.41, 0.63)}],
+                         KICK - timedelta(hours=1), "futbol-v5", now=KICK - timedelta(hours=1))
+    r = SL.load_log().query("match_id == 9").iloc[0]
+    assert (r["w"], r["w_n"], r["p05"], r["p95"]) == (0.11, 546, 0.41, 0.63)

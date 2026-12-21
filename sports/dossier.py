@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm, poisson
 
-from core import mixing, quality as Q, template
+from core import absences, mixing, quality as Q, template
 from core.names import resolve
 from sports.compare import calibration_bins, season_games, walk_simple
 from sports.line_check import REASON as LINE_REASON, incoherent
@@ -487,7 +487,7 @@ def prop_label(cfg, family: str) -> str:
 
 def _weight_fields(cfg, weights: Optional[dict], family: str) -> dict:
     w = mixing.weight_for(weights, mixing.group(cfg.key, family))
-    return dict(w=w.w, w_n=w.n, w_matches=w.matches, w_estimated=w.estimated)
+    return dict(w=w.w, w_n=w.n, w_matches=w.matches, w_estimated=w.estimated, family_ok=w.beats_market)
 
 
 def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict], h: int, a: int,
@@ -741,7 +741,8 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
                    "de hoy) · valor prom. simple = valor usando promedios simples de la temporada en vez del modelo."),
           f"w = peso del modelo por familia de mercado, calculado solo con selecciones liquidadas con cuota antes de este "
           f"partido; con menos de {mixing.MIN_SELECTIONS} selecciones o {mixing.MIN_MATCHES} partidos, w = {mixing.DEFAULT_W:.2f}.",
-          f"CON VALOR: valor ≥ {cv['min_value'] * 100:g} %, mínimo del intervalo del 90 % mayor que el mercado, costo ≤ {cv['max_cost'] * 100:g} %, diferencia "
+          f"CON VALOR: valor ≥ {cv['min_value'] * 100:g} %, mínimo del intervalo del 90 % mayor que el mercado, familia con error "
+          f"(Brier) igual o menor que el mercado en {mixing.MIN_SELECTIONS}+ selecciones con cuota, costo ≤ {cv['max_cost'] * 100:g} %, diferencia "
           f"modelo-mercado ≤ {cv['max_diff'] * 100:g} puntos, ambos observados > 1/cuota, valor prom. simple ≥ 0, sin "
           f"MISMO SESGO, cuota {cv['min_odds']:.2f}–{cv['max_odds']:.2f} (hasta {cv['max_odds_main']:.2f} en ganador, "
           f"empate, hándicap y total con valor ≥ {cv['min_value_main'] * 100:g} %); jugadores titulares y con historial.",
@@ -846,7 +847,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     L += ["", *template.names_lines((matched or {}).values())]
     # 4. bajas
     L += ["", "## 4. Bajas (API, con hora de consulta)", "",
-          "«Doubtful» (duda) no cuenta como ausencia en el modelo; el modelo no ajusta por bajas.", ""]
+          "«Doubtful» (duda) no cuenta como ausencia en el modelo.", "", absences.note(cfg.key), ""]
     inj = view.get("injuries") or []
     L.append(_table(["Equipo", "Jugador", "Estado", "Motivo", "Consultado"],
                     [[i.get("team") or SIN, i.get("player") or SIN, i.get("status") or SIN, i.get("reason") or SIN,

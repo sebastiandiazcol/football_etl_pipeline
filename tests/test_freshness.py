@@ -24,7 +24,7 @@ def test_started_match_unknown_times_and_lineup():
     assert not F.check(None, NOW, now=NOW)["stale"] and F.check(None, None, now=NOW)["message"] == ""
     assert F.check("2026-12-12T12:00:00", "2026-12-12T15:00:00-05:00", now=NOW)["stale"]   # texto sin zona = UTC; inicio 20:00 UTC
     r = _check(5, 50, probable=True)
-    assert r["lineup_pending"] and not r["stale"] and "alineación sigue siendo la probable" in r["message"]
+    assert r["lineup_pending"] and not r["stale"] and "aún no está la alineación oficial" in r["message"]
     assert not _check(5, 50, probable=False)["lineup_pending"] and not _check(5, 300, probable=True)["lineup_pending"]
 
 

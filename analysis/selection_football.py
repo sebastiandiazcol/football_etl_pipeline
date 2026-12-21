@@ -169,7 +169,8 @@ def selection_rows(result) -> List[dict]:
         main = any(key.startswith(p + ".") for p in c["main_families"])
         sel = dict(market_key=key, label=r.get("label"), family=r.get("family"),
                    main=main, side=None, model=prob, fair=fair, odds=odd, house=r.get("house"), p_simple=ps, ci90=ci,
-                   w=r.get("w"), w_n=r.get("w_n"), w_matches=r.get("w_matches"), w_estimated=r.get("w_estimated"), same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"),
+                   w=r.get("w"), w_n=r.get("w_n"), w_matches=r.get("w_matches"), w_estimated=r.get("w_estimated"),
+                   family_ok=r.get("family_ok"), same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"),
                    opta_settled=_opta(r.get("opta")), ideas=ideas_of(key, home, away))
         if key.startswith("player."):
             norm = key.split(".")[2] if key.count(".") >= 3 else ""

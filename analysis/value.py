@@ -41,7 +41,7 @@ VALUE_COLUMNS = ["market_key", "label", "family", "period", "prob", "p05", "p95"
                  "prob_blend", "ev_blend", "kelly_quarter", "stake_quarter_kelly", "opinion", "opinion_lead",
                  "approx", "niche", "flag", "equivalents", "required_prob", "cost", "fair_estimated", "margin_used",
                  "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate", "agreement", "agreement_of",
-                 "obs_venue_hits", "obs_venue_n", "obs_venue_rate", "opta", "w", "w_n", "w_matches", "w_estimated"]
+                 "obs_venue_hits", "obs_venue_n", "obs_venue_rate", "opta", "w", "w_n", "w_matches", "w_estimated", "family_ok"]
 FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR = "Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor"
 FLAGS = (FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR)
 VALUE_FLAGS = (FIRME, POSIBLE)
@@ -428,6 +428,7 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
     picked = [mixing.weight_for(weights, mixing.group("football", f, k)) for f, k in zip(df["family"], df["market_key"])]
     df["w"], df["w_n"] = [w.w for w in picked], [w.n for w in picked]
     df["w_matches"], df["w_estimated"] = [w.matches for w in picked], [w.estimated for w in picked]
+    df["family_ok"] = [w.beats_market for w in picked]
     df["prob_blend"] = mixing.mix(df["prob"], ref, df["w"])
     df["ev_blend"] = df["prob_blend"] * df["odd"] - 1.0
     b = df["odd"] - 1.0

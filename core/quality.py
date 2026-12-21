@@ -30,6 +30,7 @@ class Quality:
     reasons: List[str] = field(default_factory=list)
     essential: List[str] = field(default_factory=list)
     excluded: List[dict] = field(default_factory=list)      # {"item", "reason"}
+    hide_probabilities: bool = False                        # muestra de equipo insuficiente: no se publica ninguna
 
     def lines(self) -> List[str]:
         out = [f"**Calidad de datos: {self.level}**", ""]
@@ -109,6 +110,11 @@ def _blocked(r: dict, reasons: List[str]) -> dict:
             "failed_fun": [*reasons, *r.get("failed_fun", [])]}
 
 
+def _unpublished(r: dict) -> dict:
+    """La fila sin probabilidad ni nada que se calcule con ella (modelo, intervalo, mezcla y valor)."""
+    return {**r, **{k: None for k in ("model", "ci90", "mix", "value", "value_simple", "p_simple", "diff") if k in r}}
+
+
 def review(checks: Checks, rows: List[dict], now: Optional[datetime] = None) -> tuple:
     """(calidad, filas revisadas)."""
     q, now = Quality(), _utc(now or datetime.now(timezone.utc))
@@ -128,6 +134,12 @@ def review(checks: Checks, rows: List[dict], now: Optional[datetime] = None) -> 
     rows = drop(rows, row_problem, q)
     if q.essential:
         rows = [_blocked(r, q.essential) for r in rows]                   # ninguna fila pasa, y todas dicen por qué
+    q.hide_probabilities = bool(checks.small_samples)
+    few = [r.get("sample") is not None and r["sample"] < MIN_GAMES and not _bad(r.get("model")) for r in rows]
+    if any(few) and not q.hide_probabilities:
+        q.reasons.append(f"{sum(few)} mercados con menos de {MIN_GAMES} partidos de muestra: sin probabilidad")
+    rows = [_unpublished(r if q.hide_probabilities else _blocked(r, [f"muestra menor de {MIN_GAMES} partidos"]))
+            if hide or q.hide_probabilities else r for r, hide in zip(rows, few)]
     unresolved = [m for m in checks.names if not m.ok]
     q.excluded += [{"item": m.house_name, "reason": f"nombre sin resolver: {m.reason}"} for m in unresolved]
     if not checks.has_odds:

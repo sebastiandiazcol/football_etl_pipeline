@@ -44,6 +44,9 @@ def base(fresh_dbs):
 
     ensure_tracking_schema()
     selection_log._engine()
+    with database.engine_tracking.begin() as conn:                # la base es la misma en toda la sesión de pruebas
+        for table in ("settle_attempts", "closing_price"):
+            conn.execute(text(f"DROP TABLE IF EXISTS {table}"))
     return database.engine_tracking
 
 

@@ -109,3 +109,19 @@ def test_w_never_leaves_zero_one():
     ("nba", "player_points", None, "jugadores"), ("nhl", "match_3way", None, "ganador"), ("nba", "team_total_away", None, "total por equipo")])
 def test_market_groups(sport, family, key, expected):
     assert mixing.group(sport, family, key) == expected
+
+
+def test_family_needs_sample_and_error_not_above_market():
+    good = mixing.weights("nba", "2027-01-01", history=_hist(50, 6, 0.6))["total"]
+    assert good.beats_market
+    assert not mixing.weights("nba", "2027-01-01", history=_hist(30, 6, 0.6))["total"].beats_market      # 180 selecciones
+    assert not mixing.weights("nba", "2027-01-01", history=_hist(50, 6, 0.6).assign(se_model=.26))["total"].beats_market
+    assert not mixing.weight_for({}, "jugadores").beats_market
+
+
+def test_insufficient_sample_publishes_no_probability():
+    q, rows = Q.review(_checks(), [_row(sample=9), _row()], NOW)                       # poca muestra solo en una fila
+    assert rows[0]["model"] is None and rows[0]["ci90"] is None and rows[0]["value"] is None and rows[0]["column"] is None
+    assert "muestra menor de 15" in rows[0]["failed_fun"][0] and rows[1]["model"] == 0.55 and rows[1]["column"] == "DIVERSIÓN"
+    q, rows = Q.review(_checks(small_samples=["Equipo Y n=4"]), [_row(), _row()], NOW)  # equipo corto: ninguna
+    assert q.hide_probabilities and all(r["model"] is None and r["mix"] is None for r in rows)

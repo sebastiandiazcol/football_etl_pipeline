@@ -12,7 +12,7 @@ def _block(name, n=20):
 
 def _value(rows):
     base = dict(label="x", family="resultado", period="FT", tier="Media", house="Rushbet", obs_rate=0.6, obs_venue_rate=0.6,
-                obs_home_n=10, obs_away_n=10, obs_venue_n=10, opinion="x", w=0.5)
+                obs_home_n=10, obs_away_n=10, obs_venue_n=10, opinion="x", w=0.5, family_ok=True)
     return pd.DataFrame([{**base, **r} for r in rows])
 
 

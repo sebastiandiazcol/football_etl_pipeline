@@ -445,6 +445,10 @@ class SelectionLog(BaseGold):
     retro = Column(Integer, nullable=True)          # 1 = retrospectiva (recalculada después): no cuenta
     hidden = Column(Integer, nullable=True)         # 1 = oculta (misma idea / opinión / topes): liquidada, aparte
     hidden_reason = Column(String, nullable=True)
+    w = Column(Float, nullable=True)                # peso del modelo usado en la mezcla, y su muestra
+    w_n = Column(Integer, nullable=True)
+    p05 = Column(Float, nullable=True)              # intervalo del 90 % del modelo
+    p95 = Column(Float, nullable=True)
 
 
 class OddsRaw(BaseGold):
