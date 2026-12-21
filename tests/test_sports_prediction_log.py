@@ -68,3 +68,16 @@ def test_progress_counts_by_version(sport_dbs, monkeypatch):
     p = progress(cfg)
     assert p["version"] == cfg.raw["dossier"]["model_version"] and p["games_logged"] == 1
     assert p["by_version"]["viejo"]["games_logged"] == 1
+
+
+def test_last_export_with_odds_counts_over_a_later_one_without():
+    import pandas as pd
+
+    from sports.prediction_log import scored_log
+
+    row = lambda g, at, odds: dict(game_id=g, start_utc="2027-01-09T23:00:00Z", created_at=at, model_version="v", excluded=None, best_odds=odds)  # noqa: E731
+    log = pd.DataFrame([row(1, "2027-01-09T10:00:00Z", 1.8), row(1, "2027-01-09T12:00:00Z", 1.9), row(1, "2027-01-09T12:00:00Z", None),
+                        row(1, "2027-01-09T15:00:00Z", None), row(2, "2027-01-09T10:00:00Z", None), row(2, "2027-01-09T11:00:00Z", None)])
+    out = scored_log(log)
+    assert out[out.game_id == 1]["created_at"].unique().tolist() == ["2027-01-09T12:00:00Z"] and (out.game_id == 1).sum() == 2
+    assert out[out.game_id == 2]["created_at"].tolist() == ["2027-01-09T11:00:00Z"]

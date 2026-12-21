@@ -77,7 +77,8 @@ def exclude_game(cfg, game_id: int, reason: str) -> int:
 
 
 def scored_log(log: pd.DataFrame) -> pd.DataFrame:
-    """Por partido y versión, solo la última exportación anterior al inicio (las posteriores no cuentan)."""
+    """Por partido y versión, solo la última exportación anterior al inicio (las posteriores no cuentan). Si alguna tuvo
+    cuotas, la última con cuotas: una consulta fallida no reemplaza a un análisis que se puede comparar con el mercado."""
     if log.empty:
         return log
     t = log.copy()
@@ -90,6 +91,10 @@ def scored_log(log: pd.DataFrame) -> pd.DataFrame:
     t = t[created < start]
     if t.empty:
         return t
+    if "best_odds" in t:
+        priced = t["best_odds"].notna().groupby([t["game_id"], t["model_version"], t["created_at"]]).transform("any")
+        ever = priced.groupby([t["game_id"], t["model_version"]]).transform("any")
+        t = t[priced | ~ever]
     last = t.groupby(["game_id", "model_version"])["created_at"].transform("max")
     return t[t["created_at"] == last].reset_index(drop=True)
 

@@ -271,7 +271,8 @@ def select_log_rows(markets: pd.DataFrame, value: Optional[pd.DataFrame]) -> pd.
 def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_name: str,
                     markets: pd.DataFrame, value: pd.DataFrame, is_scheduled: bool, version: Optional[str] = None) -> int:
     """Guarda un lado por mercado (ver `select_log_rows`) de los mercados rankeados y los que tienen cuota.
-    Re-analizar reemplaza lo no liquidado del partido."""
+    Re-analizar reemplaza lo no liquidado del partido, salvo que ahora no haya ninguna cuota y lo guardado sí la tenga: sin
+    cuota no se puede comparar con el mercado, así que se conserva lo anterior (devuelve 0)."""
     if not is_scheduled or match_id is None or markets is None or markets.empty:
         return 0
     has_value = value is not None and not value.empty
@@ -300,6 +301,10 @@ def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_
         ":created_at, :home_name, :away_name, :fixture_date, NULL, NULL, :version, :w)"
     )
     with _tracking_engine().begin() as conn:
+        if all(r["odd"] is None for r in rows) and conn.execute(
+                text("SELECT COUNT(*) FROM prediction_log WHERE match_id = :m AND settled_at IS NULL AND odd IS NOT NULL"),
+                {"m": int(match_id)}).scalar():
+            return 0
         conn.execute(text("DELETE FROM prediction_log WHERE match_id = :m AND settled_at IS NULL"), {"m": int(match_id)})
         _delete_keys(conn, rows)
         conn.execute(sql, rows)

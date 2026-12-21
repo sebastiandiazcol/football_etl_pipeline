@@ -74,7 +74,7 @@ def test_relog_replaces(fresh_dbs):
     markets2 = markets.copy()
     markets2.loc[markets2.market_key == "ft.1x2.1", "prob"] = 0.65
     markets2 = markets2[markets2.market_key != "ft.btts.yes"]
-    T.log_predictions(10, "2026-12-20", "A", "B", markets2, value.iloc[0:0], True)
+    T.log_predictions(10, "2026-12-20", "A", "B", markets2, value.assign(market_key="ft.1x2.1"), True)
     log = T.load_log()
     assert list(log["market_key"]) == ["ft.1x2.1"] and log["prob"].iloc[0] == 0.65
 
@@ -281,3 +281,16 @@ def test_closing_line_and_player_settlement(fresh_dbs):
     assert T.settle_pending() == 4
     out = T.load_log().set_index("market_key")["outcome"]
     assert out["player.goal.juan perez.1"] == 1 and out["ft.ou.2.5.over"] == 1 and out["ft.btts.yes"] == 1
+
+
+def test_analysis_without_odds_never_replaces_one_with_odds(fresh_dbs):
+    markets, value = _mk(21)
+    nothing = value.iloc[0:0]
+    save = lambda v, m=21: T.log_predictions(m, "2027-01-09", "A", "B", markets, v, True)  # noqa: E731
+    odds = lambda m=21: T.load_log().query("match_id == @m")["odd"].dropna().tolist()  # noqa: E731
+    assert save(nothing) > 0 and odds() == []                      # sin nada antes, se guarda aunque no haya cuota
+    assert save(value) > 0 and odds() == [1.9]                     # con cuota sí reemplaza
+    before = len(T.load_log())
+    assert save(nothing) == 0 and odds() == [1.9] and len(T.load_log()) == before
+    assert save(value.assign(odd=2.05)) > 0 and odds() == [2.05]   # una cuota nueva reemplaza a la vieja
+    assert save(nothing, 22) > 0                                   # otro partido no se ve afectado
