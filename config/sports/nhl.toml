@@ -81,7 +81,7 @@ bootstrap = 2000
 
 # Dossier (paso 3). Método simple elegido en el paso 2 (comparación del 2026-12-18).
 [dossier]
-model_version = "nhl-simple-v3"       # se guarda en cada predicción; la prueba B cuenta 200 partidos por versión
+model_version = "nhl-simple-v4"       # se guarda en cada predicción; la prueba B cuenta 200 partidos por versión
 features = ["tie", "b2b"]             # hockey: "tie" corrección de empate a 60 min, "b2b" descanso (elegidos en la 1.ª mitad)
 hidden_props = ["player_goal"]
 starter_from = "minutes"          # titular: "started" (3 de los últimos 5) o "minutes" (minutos esperados ≥ player_min_minutes) # «anotará»: oculto hasta que apruebes su calibración
@@ -95,6 +95,8 @@ outlier_sd = 2.5
 max_bytes = 60000
 min_games_for_rate = 3
 min_games_publish = 15        # con menos partidos no se publica probabilidad (equipo ni jugador)
+goalie_k_shots = 2500.0       # portero confirmado: % de paradas contraído con estos tiros, relativo a los porteros del
+                              # equipo. Prueba en orden temporal (499 partidos): no mejora ni empeora con ningún valor
 player_variance_k = 20.0      # sin uso mientras no haya mercados con distribución normal en NHL
 team_metrics = [["goals_final", "Goles a favor (con prórroga y penaltis)"], ["opp_goals_final", "Goles en contra (con prórroga y penaltis)"],
                 ["goals_reg", "Goles a favor (60 min)"], ["opp_goals_reg", "Goles en contra (60 min)"],

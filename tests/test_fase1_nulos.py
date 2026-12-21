@@ -92,7 +92,9 @@ def test_referee_profile_ignores_missing_fouls(fresh_dbs):
     assert p["matches"] == 3 and p["cards_pg"] == 4.0
     assert p["fouls_pg"] == 24.0 and p["n_fouls"] == 2
     ref = {"cards_pg": 4.0, "fouls_pg": 20.0, "reds_pg": 0.17}
-    assert rf.referee_factors(p, ref)["fouls"] == pytest.approx((2 * 24 + 8 * 20) / 10 / 20)
+    assert rf.referee_factors(p, ref)["fouls"] == 1.0                    # 2 partidos con faltas: menos de 10
+    many = {**p, "matches": 13, "n_fouls": 12}
+    assert rf.referee_factors(many, ref)["fouls"] == pytest.approx((12 * 24 + 8 * 20) / 20 / 20)
 
 
 def test_referee_without_any_fouls_has_factor_one(fresh_dbs):

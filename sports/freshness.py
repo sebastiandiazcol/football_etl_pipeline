@@ -116,13 +116,13 @@ def check_and_update(cfg, home_id: int, away_id: int, client, now=None, download
 
 # ----------------------------------------------------------------------------- efecto en el dossier
 
-def block_selections(sels: List[dict]) -> List[dict]:
-    """Con datos desactualizados ninguna fila pasa: columna vacía y el motivo en los filtros que falla."""
+def block_selections(sels: List[dict], reason: str = STALE_REASON) -> List[dict]:
+    """Ninguna fila pasa (datos desactualizados, portero sin confirmar): columna vacía y el motivo en los filtros."""
     out = []
     for s in sels:
         s = dict(s)
-        s["failed_value"] = [STALE_REASON] + [x for x in s.get("failed_value") or [] if x != STALE_REASON]
-        s["failed_fun"] = [STALE_REASON] + [x for x in s.get("failed_fun") or [] if x != STALE_REASON]
+        s["failed_value"] = [reason] + [x for x in s.get("failed_value") or [] if x != reason]
+        s["failed_fun"] = [reason] + [x for x in s.get("failed_fun") or [] if x != reason]
         s["column"] = None
         out.append(s)
     return out

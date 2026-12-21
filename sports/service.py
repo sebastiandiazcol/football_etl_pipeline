@@ -251,6 +251,27 @@ def _sample_reasons(cfg: SportConfig, view: dict, tg: pd.DataFrame, fresh: Optio
     return [r for r in reasons if r] + drops
 
 
+def _reference(cfg: SportConfig, game_id: int, client) -> pd.DataFrame:
+    """Cuotas de la segunda casa; vacío si no responde (el dossier dice que solo hay un proveedor)."""
+    from sports.reference_odds import COLUMNS, fetch
+
+    try:
+        return fetch(cfg, game_id, client)
+    except Exception as exc:  # noqa: BLE001 - la segunda casa nunca impide exportar
+        log.warning("Sin cuotas de la segunda casa: %s", type(exc).__name__)
+        return pd.DataFrame(columns=COLUMNS)
+
+
+def goalie_roster(cfg: SportConfig, view: dict) -> dict:
+    """{"home": [...], "away": [...]}: porteros con partidos esta temporada, para que el usuario confirme el titular."""
+    from sports import remote
+    from sports.hockey.goalies import report
+
+    ids = {side: int(view[side]["id"]) for side in ("home", "away")}
+    pg = remote.read_player_games(cfg, list(ids.values()))
+    return {side: report(pg, tid, view["start_utc"], None)["roster"] for side, tid in ids.items()}
+
+
 def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, check_data: bool = True,
                    now: Optional[datetime] = None) -> dict:
     """Primero baja los partidos que falten de los dos equipos y de sus últimos rivales (`sports.freshness`); luego
@@ -274,7 +295,7 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     client = client or ApiClient(cfg.ui_pause_s, cfg.max_requests)
     if check_data:
         try:
-            view = _fresh_view(cfg, view, client)
+            view = {**_fresh_view(cfg, view, client), "goalies": view.get("goalies")}
         except StopRun as exc:
             log.warning("Sin releer el partido antes de exportar: %s", exc)
     started = started_reason(view.get("start_utc"), clock(), view.get("status_group"))
@@ -305,6 +326,8 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     except remote.RemoteUnavailable as exc:
         return blocked([str(exc)], fresh)
     o = sodds.get_sport_odds(cfg, home["name"], away["name"], view["start_utc"])
+    if o.status == "ok" and check_data:
+        o.reference = _reference(cfg, int(view["game_id"]), client)
     started = started_reason(view.get("start_utc"), clock())      # descargar lo que faltaba puede tardar minutos
     if started:
         return blocked([started], fresh)

@@ -142,6 +142,21 @@ def _render_odds(cfg: SportConfig, view: dict) -> None:
                f"({when}, Colombia) · {saved} cuotas guardadas · cada mercado dice si incluye prórroga.")
 
 
+def _goalie_inputs(cfg: SportConfig, view: dict) -> dict:
+    """El usuario confirma el portero titular: ninguna fuente gratuita y permitida lo da por API."""
+    roster = service.goalie_roster(cfg, view)
+    st.caption("Portero titular: confírmalo en la web o las redes del equipo. Sin los dos confirmados no hay selecciones.")
+    out = {}
+    for col, side in zip(st.columns(2), ("home", "away")):
+        names = {r["player_id"]: f"{r['name']} ({r['starts']} titularidades)" for r in roster[side]}
+        pid = col.selectbox(f"Portero de {view[side]['name']}", [None, *names], key=f"sp_goalie_{side}_{view['game_id']}",
+                            format_func=lambda p, names=names: "Sin dato" if p is None else names[p])
+        status = col.radio("Estado", ["probable", "confirmado"], key=f"sp_goalie_st_{side}_{view['game_id']}",
+                           horizontal=True, disabled=pid is None)
+        out[side] = None if pid is None else {"player_id": pid, "status": status}
+    return out
+
+
 def _render_export(cfg: SportConfig, view: dict) -> None:
     """Dossier para la IA: Markdown (≤ 60 KB) + datos_completos.json. Cada exportación guarda cuota y predicción."""
     import io
@@ -177,12 +192,13 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
                 st.success(f"Revisados {up['days']} días: faltaban {up['missing']} partidos, bajados {up['downloaded']}"
                            + (f", {up['failed']} sin datos completos" if up["failed"] else "") + ".")
                 _cached_projection.clear()
+    goalies = _goalie_inputs(cfg, view) if cfg.key == "nhl" else None
     from sports.update_log import caption, last_update
 
     st.caption(caption(cfg, last_update(cfg)))
     if c_exp.button("Exportar dossier", key="sp_export", type="primary", width="stretch"):
         with st.spinner("Comprobando que no falten partidos y armando el dossier..."):
-            st.session_state[key] = service.export_dossier(cfg, view, _client(cfg))
+            st.session_state[key] = service.export_dossier(cfg, {**view, "goalies": goalies}, _client(cfg))
     res = st.session_state.get(key)
     if not res:
         return

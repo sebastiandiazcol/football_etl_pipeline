@@ -28,11 +28,11 @@ def test_referee_factor_no_history_is_one():
 
 def test_referee_factor_shrinks_and_clips():
     ref = {"cards_pg": 4.2, "fouls_pg": 24.0, "reds_pg": 0.17}
-    prof = {"name": "X", "matches": 2, "cards_pg": 8.0, "fouls_pg": 24.0, "reds_pg": 0.17}
+    prof = {"name": "X", "matches": 12, "cards_pg": 5.0, "fouls_pg": 24.0, "reds_pg": 0.17}
     out = rf.referee_factors(prof, ref)
-    assert out["cards"] == pytest.approx((2 * 8 + 8 * 4.2) / 10 / 4.2)
-    assert out["source"] == "historial" and out["n"] == 2
-    big = rf.referee_factors({**prof, "matches": 200}, ref)
+    assert out["cards"] == pytest.approx((12 * 5 + 8 * 4.2) / 20 / 4.2)
+    assert out["source"] == "historial" and out["n"] == 12
+    big = rf.referee_factors({**prof, "matches": 200, "cards_pg": 8.0}, ref)
     assert big["cards"] == 1.35
 
 

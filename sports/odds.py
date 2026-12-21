@@ -169,6 +169,7 @@ class SportOdds:
     fetched_at: Optional[datetime] = None
     markets: pd.DataFrame = field(default_factory=pd.DataFrame)   # combine + is_main
     by_house: pd.DataFrame = field(default_factory=pd.DataFrame)  # devig por casa (para guardar)
+    reference: pd.DataFrame = field(default_factory=pd.DataFrame)  # otra casa con otro proveedor (`reference_odds`)
     raw: dict = field(default_factory=dict)                       # {"event", "responses": {casa: JSON completo}}
 
 
@@ -196,4 +197,4 @@ def get_sport_odds(cfg, home: str, away: str, start_utc, list_fetcher: Callable 
         return SportOdds("sin_respuesta", event["id"], event.get("name"))
     by_house = devig(pd.concat(frames, ignore_index=True))
     return SportOdds("ok", event["id"], event.get("name"), now(), main_lines(combine(by_house)), by_house,
-                     {"event": event, "responses": responses})
+                     raw={"event": event, "responses": responses})

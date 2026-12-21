@@ -58,9 +58,11 @@ def _team(train: pd.DataFrame, team: int, lh: float, la: float, half_life: float
 
 def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life: float, k: float,
             walk: Optional[pd.DataFrame] = None, features: tuple = (), b2b_h: Optional[bool] = None,
-            b2b_a: Optional[bool] = None, min_games: Optional[int] = None) -> Projection:
+            b2b_a: Optional[bool] = None, min_games: Optional[int] = None,
+            goalies: Tuple[float, float] = (1.0, 1.0)) -> Projection:
     """Medias esperadas (tiempo reglamentario) y su error estándar con los partidos de la temporada antes de `as_of`.
-    `features`: "tie" (corrección de empates aprendida), "b2b" (descanso; solo si `b2b_h`/`b2b_a` no son None)."""
+    `features`: "tie" (corrección de empates aprendida), "b2b" (descanso; solo si `b2b_h`/`b2b_a` no son None).
+    `goalies`: factor de los goles que recibe cada equipo con su portero de hoy (local, visitante)."""
     c = cfg.raw["compare"]
     games = season_games(cfg, tg)
     as_of = pd.Timestamp(as_of).tz_localize(None) if pd.Timestamp(as_of).tzinfo else pd.Timestamp(as_of)
@@ -89,6 +91,7 @@ def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life:
         eff_f, eff_a = _rest_effects(train, lh, la, float(c.get("rest_k", 30.0)))
         bh, ba = float(bool(b2b_h)), float(bool(b2b_a))
         mu_h, mu_a = mu_h + eff_f * bh + eff_a * ba, mu_a + eff_f * ba + eff_a * bh
+    mu_h, mu_a = mu_h * goalies[1], mu_a * goalies[0]
     prior_sd, prior_n = float(c["prior_sd_margin"]), float(c["prior_sd_games"])
     if len(walk):
         rm = (walk["margin"] - walk["exp_margin"]).to_numpy(float)

@@ -544,8 +544,10 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     hl, k = float(d["half_life_games"]), float(d["k"])
     feats = tuple(d.get("features", []))
     cal = calibration(cfg, tg, hl, k, feats)
+    goalies = _goalies(cfg, view, pg, h, a)
     proj = project(cfg, tg, h, a, view["start_utc"], hl, k, walk=cal.get("walk"), features=feats,
                    min_games=int(d["min_games_publish"]),
+                   goalies=(goalies["home"]["factor"], goalies["away"]["factor"]) if goalies else (1.0, 1.0),
                    b2b_h=_b2b(cfg, tg, h, view["start_utc"]), b2b_a=_b2b(cfg, tg, a, view["start_utc"]))
     ctx = {"home": team_context(cfg, tg, h), "away": team_context(cfg, tg, a)}
     outs = outliers(cfg, tg, h, names) + outliers(cfg, tg, a, names)
@@ -558,6 +560,12 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
         from sports.freshness import block_selections
 
         sels = block_selections(sels)
+    if goalies and any(g["status"] != "confirmado" for g in goalies.values()):
+        from sports.freshness import block_selections
+        from sports.hockey.goalies import REASON
+
+        sels = block_selections(sels, REASON)
+    ref = _consensus_rows(odds, home, away)
     from sports.odds_store import price_label
 
     window = float(cfg.odds.get("closing_window_minutes", 15))
@@ -569,10 +577,10 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     last_data = games["start_utc"].max() if len(games) else None
     last = {"home": last_games(cfg, tg, h, names, outs), "away": last_games(cfg, tg, a, names, outs)}
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
-                   include_all=True, sels=sels, last=last, freshness=freshness)
+                   include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
-                       include_all=False, sels=sels, last=last, freshness=freshness)
+                       include_all=False, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
@@ -592,9 +600,87 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
                         for k2, v in cal.items() if k2 != "walk"},
         "odds_by_house": ([] if odds is None or odds.status != "ok" else
                           [{k2: _clean(v) for k2, v in r.items()} for r in odds.by_house.to_dict("records")]),
-        "injuries": view.get("injuries", []),
+        "injuries": view.get("injuries", []), "goalies": goalies,
+        "consensus": [{k2: _clean(v) for k2, v in r.items()} for r in ref],
     }
     return {"md": md, "json": payload, "filenames": {"md": base + ".md", "json": "datos_completos.json"}}
+
+
+def _goalies(cfg, view: dict, pg, h: int, a: int) -> Optional[dict]:
+    """NHL: titular de cada equipo (lo que confirmó el usuario en `view["goalies"]`), con su efecto si está confirmado."""
+    if cfg.key != "nhl":
+        return None
+    from sports.hockey import goalies as G
+
+    out = {}
+    for side, team in (("home", h), ("away", a)):
+        r = G.report(pg, team, view["start_utc"], (view.get("goalies") or {}).get(side))
+        if r["status"] == G.CONFIRMED:
+            r["factor"] = G.factor(pg, team, r["player_id"], view["start_utc"], float(cfg.raw["dossier"]["goalie_k_shots"]))
+        out[side] = r
+    return out
+
+
+def _goalie_block(goalies: dict, home: str, away: str) -> List[str]:
+    from sports.hockey.goalies import CONFIRMED
+
+    L = ["### Portero titular", ""]
+    if any(g["status"] != CONFIRMED for g in goalies.values()):
+        L += ["**Portero sin confirmar: no hay selecciones.** 365Scores no publica el titular; se confirma en la app antes "
+              "de exportar.", ""]
+    rows = []
+    for side, name in (("home", home), ("away", away)):
+        g = goalies[side]
+        rows.append([name, g["name"] or SIN, g["status"], pct(g["save_pct"]), g["shots"] if g["shots"] is not None else SIN,
+                     g["starts_7d"] if g["starts_7d"] is not None else SIN,
+                     g["days_since_start"] if g["days_since_start"] is not None else SIN, f(g["factor"], 3)])
+    L.append(_table(["Equipo", "Titular", "Estado", "% de paradas", "Tiros recibidos", "Titularidades últ. 7 días",
+                     "Días desde la última", "Factor de goles en contra"], rows))
+    L += ["", _table(["Equipo", "Portero", "Titularidades", "% de paradas", "Tiros recibidos", "Últ. 7 días", "Días desde la última"],
+                     [[name, r["name"], r["starts"], pct(r["save_pct"]), r["shots"], r["starts_7d"],
+                       r["days_since_start"] if r["days_since_start"] is not None else SIN]
+                      for side, name in (("home", home), ("away", away)) for r in goalies[side]["roster"]])]
+    return L
+
+
+def _consensus_rows(odds, home: str, away: str) -> List[dict]:
+    """Líneas principales con el precio de cada proveedor y el consenso sin margen (informativo hasta la Fase 3)."""
+    ref = getattr(odds, "reference", None)
+    if odds is None or odds.status != "ok" or odds.by_house is None or odds.by_house.empty:
+        return []
+    from sports.reference_odds import KEYS, consensus
+
+    parts = [odds.by_house] + ([ref] if ref is not None and not ref.empty else [])
+    c = consensus(pd.concat(parts, ignore_index=True)[[*KEYS, "house", "fair"]])
+    m = odds.markets[odds.markets["is_main"] & odds.markets["family"].isin(ODDS_MARKETS)]
+    m = m[[*KEYS, "best_odds", "best_house", "fair"]].merge(c, on=KEYS, how="inner")
+    m = m[m["scope"] == "game"]
+    ref_key = {} if ref is None or ref.empty else {(r.family, r.side, None if _missing(r.line) else r.line): r
+                                                   for r in ref.itertuples(index=False)}
+    sides = {"home": home, "away": away, "over": "Más de", "under": "Menos de"}
+    rows = []
+    for r in m.itertuples(index=False):
+        line = None if _missing(r.line) else float(r.line)
+        x = ref_key.get((r.family, r.side, line))
+        rows.append(dict(market=ODDS_MARKETS[r.family].format(home=home, away=away), side_text=sides.get(r.side, r.side),
+                         family=r.family, side=r.side, line=line, kambi=r.fair, kambi_odds=r.best_odds,
+                         ref_house=x.house if x else None, ref_odds=x.odds if x else None,
+                         ref_opening=x.opening if x else None, ref_fair=x.fair if x else None,
+                         consensus=r.consensus, n_providers=int(r.n_providers), providers=r.providers))
+    return rows
+
+
+def _consensus_block(ref: List[dict]) -> List[str]:
+    L = ["### Consenso de casas (sin margen)", "",
+         "Rushbet y BetPlay comparten proveedor (Kambi): son UNA opinión. bwin (Entain) llega por 365Scores. El consenso "
+         "promedia proveedores. Apertura = primera cuota que vio 365Scores, sin hora.", ""]
+    if all(r["n_providers"] < 2 for r in ref):
+        L += ["**Solo hay un proveedor: no es una comparación independiente; confianza baja.**", ""]
+    L.append(_table(["Mercado", "Lado", "Kambi", "Cuota Kambi", "bwin", "Cuota bwin", "Apertura bwin", "Consenso", "Proveedores"],
+                    [[r["market"], r["side_text"] + ("" if r["line"] is None else f" {f(r['line'])}"), pct(r["kambi"]),
+                      f(r["kambi_odds"], 2), pct(r["ref_fair"]), f(r["ref_odds"], 2), f(r["ref_opening"], 2),
+                      pct(r["consensus"]), r["n_providers"]] for r in ref]))
+    return L
 
 
 def _nd(row: dict) -> int:
@@ -696,7 +782,8 @@ def _game_cell(v, nd: int) -> str:
 
 
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
-              include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None) -> str:
+              include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None,
+              goalies: Optional[dict] = None, ref: Optional[List[dict]] = None) -> str:
     d = cfg.raw["dossier"]
     home, away = view["home"]["name"], view["away"]["name"]
     start = (view.get("start_local") or "")[:16].replace("T", " ")
@@ -744,6 +831,10 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     L.append(_table(["Equipo", "Jugador", "Estado", "Motivo", "Consultado"],
                     [[i.get("team") or SIN, i.get("player") or SIN, i.get("status") or SIN, i.get("reason") or SIN,
                       i.get("checked_at") or SIN] for i in inj]) if inj else "La API no informa bajas ni dudas.")
+    if goalies:
+        L += ["", *_goalie_block(goalies, home, away)]
+    if ref:
+        L += ["", *_consensus_block(ref)]
     # 5-6. selecciones
     L += ["", *selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro")]
     # 7. comparación

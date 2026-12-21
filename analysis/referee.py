@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 REF_DEFAULTS = {"cards_pg": 4.2, "fouls_pg": 24.0, "reds_pg": 0.17}
 FACTOR_CLIP = (0.75, 1.35)
 MANUAL_N = 20
+MIN_MATCHES = 10          # con menos partidos del árbitro el factor es 1.00
 
 _FAMILIES = {"cards": "yellows", "fouls": "fouls", "reds": "reds"}
 
@@ -73,13 +74,16 @@ def _factor(value: Optional[float], n: float, ref: float, k: float) -> float:
 
 def referee_factors(profile: Optional[dict], reference: dict, manual_cards_pg: Optional[float] = None,
                     k: float = 8.0) -> dict:
-    """Factor multiplicativo por familia = (n·árbitro + k·referencia)/(n+k)/referencia, acotado a [0.75, 1.35]."""
+    """Factor multiplicativo por familia = (n·árbitro + k·referencia)/(n+k)/referencia, acotado a [0.75, 1.35].
+    Con menos de `MIN_MATCHES` partidos con ese dato, 1.00."""
     out = {"cards": 1.0, "fouls": 1.0, "reds": 1.0, "source": "sin datos", "n": 0}
     if profile:
         n = int(profile["matches"])
         for fam in ("cards", "fouls", "reds"):         # n propio de cada dato: los partidos sin faltas no cuentan ahí
-            out[fam] = _factor(profile[f"{fam}_pg"], int(profile.get(f"n_{fam}", n)), reference[f"{fam}_pg"], k)
-        out.update({"source": "historial", "n": n})
+            n_fam = int(profile.get(f"n_{fam}", n))
+            if n_fam >= MIN_MATCHES:
+                out[fam] = _factor(profile[f"{fam}_pg"], n_fam, reference[f"{fam}_pg"], k)
+        out.update({"source": "historial" if n >= MIN_MATCHES else f"menos de {MIN_MATCHES} partidos: sin ajuste", "n": n})
     if manual_cards_pg is not None:
         out["cards"] = _factor(float(manual_cards_pg), MANUAL_N, reference["cards_pg"], k)
         out.update({"source": "manual", "n": MANUAL_N})

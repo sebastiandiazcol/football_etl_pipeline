@@ -31,6 +31,7 @@ def _patch(monkeypatch):
         raise AssertionError("la vista no descarga nada sin que el usuario lo pida")
 
     monkeypatch.setattr(service, "ensure_teams_history", no_download)
+    monkeypatch.setattr(service, "_reference", lambda *a, **k: __import__("pandas").DataFrame())      # sin red
 
 
 def _app():

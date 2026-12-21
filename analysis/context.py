@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 
 TIER_WEIGHTS = {1: 1.0, 2: 0.85, 3: 0.9, 4: 0.5}
+LOWER_DIVISION_WEIGHT = 0.5      # copa contra rival de división inferior. Prueba de 98 partidos: sin mejora ni daño claros
+MIN_LEAGUE_TEAMS = 15            # equipos de liga conocidos del país para poder decir que un rival es de otra división
 DEFAULT_HALF_LIFE = 6.0
 AWAY_VENUE_WEIGHT = 0.6
 
@@ -75,7 +77,33 @@ def context_weights(df: pd.DataFrame, analyzing_home: bool, half_life: float = D
     w = w * venue_weights(df["is_home"].to_numpy(), analyzing_home)
     if "competition_tier" in df.columns:
         w = w * tier_weights(df["competition_tier"])
+        if "lower_division" in df.columns:
+            lower = df["lower_division"].fillna(False).to_numpy(dtype=bool)
+            w = np.where(lower, w * LOWER_DIVISION_WEIGHT / TIER_WEIGHTS[2], w)
     return pd.Series(w, index=df.index, name="w_ctx")
+
+
+def mark_lower_division(df: pd.DataFrame) -> pd.DataFrame:
+    """Columna `lower_division`: partido de copa contra un rival que nunca aparece en la liga de ese país. En liga un
+    equipo grande marca 1,50 goles por partido y contra estos rivales 3,16. Si la base conoce menos de
+    `MIN_LEAGUE_TEAMS` equipos de esa liga, no se marca nada."""
+    from sqlalchemy import text
+
+    from db.database import engine_gold
+
+    out = df.assign(lower_division=False)
+    if df.empty or not {"competition_tier", "competition_name", "opponent_id"} <= set(df.columns):
+        return out
+    cup = pd.to_numeric(df["competition_tier"], errors="coerce") == 2
+    if not cup.any():
+        return out
+    rows = pd.read_sql(text("SELECT c.competition_name, f.team_id, f.opponent_id FROM fact_team_match f "
+                            "JOIN dim_competition c ON c.competition_id = f.competition_id WHERE c.tier = 1"), engine_gold)
+    country = lambda s: s.astype(str).str.split(",").str[0].str.strip()  # noqa: E731
+    known = {c: set(g["team_id"]) | set(g["opponent_id"]) for c, g in rows.groupby(country(rows["competition_name"]))}
+    out["lower_division"] = [bool(k and len(known.get(c, ())) >= MIN_LEAGUE_TEAMS and o not in known[c])
+                             for k, c, o in zip(cup, country(df["competition_name"]), df["opponent_id"])]
+    return out
 
 
 def rest_days(df: pd.DataFrame) -> pd.Series:

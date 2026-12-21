@@ -49,6 +49,13 @@ def save_snapshot(cfg, game_id: int, start_utc, odds) -> int:
     if odds is None or odds.status != "ok" or odds.by_house is None or odds.by_house.empty:
         return 0
     df = odds.by_house.copy()
+    ref = getattr(odds, "reference", None)
+    if ref is not None and not ref.empty:              # NBA y NHL: ganador, hándicap y total incluyen prórroga
+        now = ref.assign(event_id=int(game_id), includes_ot=True, includes_so=cfg.key == "nhl", label_en="365Scores")
+        opening = now.dropna(subset=["opening"]).assign(house=lambda d: d["house"] + ":apertura", odds=lambda d: d["opening"],
+                                                        fair=None, overround=None, label_en="365Scores · apertura sin hora")
+        df = pd.concat([df, now[df.columns.intersection(now.columns)], opening[df.columns.intersection(opening.columns)]],
+                       ignore_index=True)
     df["fetched_at"] = _iso(odds.fetched_at)
     df["game_id"] = int(game_id)
     df["start_utc"] = _iso(start_utc)

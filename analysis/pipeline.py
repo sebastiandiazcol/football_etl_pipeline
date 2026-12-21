@@ -175,7 +175,7 @@ def build_weights(sample: pd.DataFrame, analyzing_home: bool, settings: Analysis
 
 def _prepare_team(sample: pd.DataFrame, events: pd.DataFrame, analyzing_home: bool, settings: AnalysisSettings):
     sample = robust.flag_matches(sample, events)
-    sample = robust.flag_metric_outliers(sample)
+    sample = ctx.mark_lower_division(robust.flag_metric_outliers(sample))
     weights = build_weights(sample, analyzing_home, settings)
     sample["w_ctx"] = ctx.context_weights(sample, analyzing_home, settings.half_life).to_numpy()
     sample["w_out"] = robust.outlier_weights(sample, settings.outlier_mode).to_numpy()
