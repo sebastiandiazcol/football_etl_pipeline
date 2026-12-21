@@ -307,6 +307,7 @@ def _render_match(cfg: SportConfig, m: dict) -> None:
             msg = f"{rep.downloaded} partidos nuevos, {rep.skipped} ya estaban, {rep.failed} sin datos completos."
             (st.warning(f"Descarga detenida: {rep.stopped}. {msg}") if rep.stopped else st.success(msg))
             _cached_projection.clear()        # la proyección debe ver lo recién descargado
+            _cached_goalies.clear()
             if rep.published is False:
                 st.warning("No se pudo guardar en la base externa: estos datos se pierden si la app se reinicia. "
                            "Vuelve a descargar más tarde.")
