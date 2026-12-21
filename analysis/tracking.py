@@ -308,17 +308,19 @@ def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_
 BETTABLE_SQL = "house IN ('Rushbet', 'BetPlay')"      # en `odds_snapshot` también está bwin, que es solo referencia
 
 
-def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> int:
-    """Agrega las cuotas mapeadas actuales (solo inserta). Devuelve las filas escritas."""
+def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame], only_changes: bool = True) -> int:
+    """Agrega las cuotas mapeadas actuales (solo inserta). Devuelve las filas escritas. `only_changes=False` guarda
+    también las que no cambiaron: así queda constancia de que ese era el precio al cierre."""
     if match_id is None or odds is None or odds.empty:
         return 0
     od = odds[odds["mapped"].eq(True) & odds["market_key"].notna() & odds["odd"].notna()]
     if od.empty:
         return 0
-    last = pd.read_sql(text("SELECT house, market_key, odd FROM odds_snapshot WHERE match_id = :m ORDER BY fetched_at, id"),
-                       _tracking_engine(), params={"m": int(match_id)})
-    latest = {(r.house, r.market_key): r.odd for r in last.itertuples(index=False)}
-    od = od[[latest.get((r.house, r.market_key)) != float(r.odd) for r in od.itertuples(index=False)]]
+    if only_changes:
+        last = pd.read_sql(text("SELECT house, market_key, odd FROM odds_snapshot WHERE match_id = :m ORDER BY fetched_at, id"),
+                           _tracking_engine(), params={"m": int(match_id)})
+        latest = {(r.house, r.market_key): r.odd for r in last.itertuples(index=False)}
+        od = od[[latest.get((r.house, r.market_key)) != float(r.odd) for r in od.itertuples(index=False)]]
     if od.empty:
         return 0
     now = _now()
@@ -330,12 +332,13 @@ def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame]) -> 
     return len(rows)
 
 
-def log_reference(match_id: Optional[int], reference: Optional[pd.DataFrame]) -> int:
+def log_reference(match_id: Optional[int], reference: Optional[pd.DataFrame], only_changes: bool = True) -> int:
     """Guarda las cuotas de bwin («bwin») y su apertura («bwin:apertura», sin hora real). Solo cambios."""
     if reference is None or reference.empty:
         return 0
     opening = reference.dropna(subset=["opening"]).assign(house=lambda d: d["house"] + ":apertura", odd=lambda d: d["opening"])
-    return log_odds_snapshot(match_id, pd.concat([reference, opening], ignore_index=True).assign(mapped=True))
+    return (log_odds_snapshot(match_id, reference.assign(mapped=True), only_changes)
+            + log_odds_snapshot(match_id, opening.assign(mapped=True)))      # la apertura no cambia: una sola vez
 
 
 def odds_history(match_id: int) -> pd.DataFrame:

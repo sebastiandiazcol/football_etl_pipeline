@@ -1,0 +1,36 @@
+# Cuota de cierre de los partidos ya analizados: espera hasta 8 minutos antes de cada inicio y consulta una vez.
+# Por ahora SOLO a mano (Actions > "Cuota de cierre" > Run workflow). El horario se activa quitando el comentario.
+# La conexión viene del secreto DATABASE_URL del repositorio y no se imprime.
+name: Cuota de cierre
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "5 * * * *"    # cada hora; sin partidos analizados por empezar termina enseguida
+
+permissions:
+  contents: read
+
+concurrency:
+  group: closing-odds
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar dependencias
+        run: pip install --quiet -r requirements.txt
+      - name: Guardar cuotas de cierre
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PYTHONIOENCODING: utf-8
+        run: python -m tools.capture_odds --horizon 90 --lead 8
