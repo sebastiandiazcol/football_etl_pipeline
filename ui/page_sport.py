@@ -203,6 +203,9 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
         st.info("No hay partidos de la temporada en la base. Usa «Descargar datos de ambos equipos».")
         return
     d = res["dossier"]
+    from ui.page_export import stored_export
+
+    stored_export(cfg.key, view["game_id"], (d["json"].get("meta") or {}).get("generated_utc"))
     md, js = d["md"], to_json(d["json"])
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

@@ -77,7 +77,7 @@ def test_run_waits_until_minutes_before_each_kickoff(base, monkeypatch):
     done = []
     monkeypatch.setattr(cap, "capture", lambda sport, mid, now: done.append((sport, mid, now())) or "ok")
     monkeypatch.setattr(cap, "_sleep", lambda s: clock.__setitem__(0, clock[0] + timedelta(seconds=s)))
-    assert cap.run(base, 75, 8, lambda: clock[0]) == 0
+    assert cap.run(base, 75, 8, lambda: clock[0], exports=False) == 0
     assert done == [("football", 1, KICK - timedelta(minutes=8)), ("nba", 9, KICK + timedelta(minutes=22))]
 
 
@@ -87,6 +87,35 @@ def test_one_failure_does_not_stop_the_rest_and_hides_the_connection(base, monke
 
     monkeypatch.setattr(cap, "capture", boom)
     monkeypatch.setattr(cap, "_sleep", lambda s: None)
-    assert cap.run(base, 75, 8, lambda: NOW) == 1
+    assert cap.run(base, 75, 8, lambda: NOW, exports=False) == 1
     out = capsys.readouterr().out
     assert out.count("falló") == 2 and "clave" not in out and "neon.tech" not in out
+
+
+def test_file_is_exported_again_until_the_official_lineup(base, monkeypatch):
+    """Partido 1: a las 19:30 toca el intento de 30 min (probable), luego el de 15 (oficial) y al final el cierre."""
+    clock, done = [NOW], []
+    answers = {("football", 1): [("x", False), ("x", True)], ("nba", 9): [("x", True)]}
+
+    def fake(sport, mid, kick, now):
+        done.append(("archivo", sport, round((kick - now()).total_seconds() / 60)))
+        return answers[(sport, mid)].pop(0)
+
+    monkeypatch.setattr(cap, "reexport", fake)
+    monkeypatch.setattr(cap, "capture", lambda sport, mid, now: done.append(("cierre", sport, None)) or "ok")
+    monkeypatch.setattr(cap, "_sleep", lambda s: clock.__setitem__(0, clock[0] + timedelta(seconds=s)))
+    assert cap.run(base, 75, 8, lambda: clock[0]) == 0
+    assert done == [("archivo", "football", 30), ("archivo", "nba", 50), ("archivo", "football", 15), ("cierre", "football", None),
+                    ("cierre", "nba", None)]
+
+
+def test_stored_export_is_replaced_and_read_back(base):
+    from core import exports
+
+    out = lambda n: {"md": f"versión {n} ñ", "json": {"n": n}, "filenames": {"md": "a.md", "json": "datos_completos.json"}}  # noqa: E731
+    assert exports.latest("football", 1, base) is None
+    assert exports.save("football", 1, KICK, "probable", out(1), base, NOW) and exports.save("football", 1, KICK, "oficial", out(2), base, NOW)
+    got = exports.latest("football", 1, base)
+    assert got["md"] == "versión 2 ñ" and got["lineup"] == "oficial" and '"n": 2' in got["json"]
+    exports.save("nba", 5, KICK + timedelta(days=10), None, out(3), base, NOW + timedelta(days=10))
+    assert exports.latest("football", 1, base) is None                      # los viejos se borran

@@ -81,7 +81,8 @@ def stored_game_json(match_id: int):
         return None
 
 
-def run(n: int = 15, min_prior: int = 8, limit: int = 0, settings_kwargs: dict | None = None) -> pd.DataFrame:
+def run(n: int = 15, min_prior: int = 8, limit: int = 0, settings_kwargs: dict | None = None,
+        shard: tuple = (0, 1)) -> pd.DataFrame:
     """Una fila por partido con probabilidades del modelo, goles esperados y resultados."""
     from analysis import tracking
     from analysis.pipeline import AnalysisSettings, run_analysis
@@ -90,6 +91,7 @@ def run(n: int = 15, min_prior: int = 8, limit: int = 0, settings_kwargs: dict |
     matches = eligible_matches(min_prior)
     if limit:
         matches = matches.tail(limit)
+    matches = matches.iloc[shard[0]::shard[1]]                # partes independientes, para repartir entre procesos
     rows = []
     for m in matches.itertuples(index=False):
         date = pd.to_datetime(str(int(m.date_key)), format="%Y%m%d")

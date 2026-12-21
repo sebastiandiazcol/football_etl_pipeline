@@ -57,7 +57,7 @@ def check(fetched_at, kickoff, lineup_probable: Optional[bool] = None, now: Opti
         when = f"faltan {_span(to_kick)} para el inicio" if to_kick is not None else "hora de inicio desconocida"
         parts.append(f"las cuotas se consultaron hace {_span(age)} ({when}; a esta distancia conviene que tengan menos de {_span(limit)})")
     if lineup_pending:
-        parts.append(f"faltan {_span(to_kick)} y la alineación sigue siendo la probable: la confirmada suele salir una hora antes")
+        parts.append(f"faltan {_span(to_kick)} y aún no está la alineación oficial, que suele salir una hora antes")
     message = ("Vuelve a consultar antes de apostar: " + "; ".join(parts) + ".") if parts else ""
     return {"age_min": age, "to_kickoff_min": to_kick, "limit_min": limit, "stale": stale, "lineup_pending": lineup_pending,
             "message": message}
@@ -81,7 +81,7 @@ def check_result(result, now: Optional[datetime] = None) -> dict:
     fetched = getattr(odds, "fetched_at", None) if odds is not None and getattr(odds, "status", None) == "ok" else None
     kickoff = info.get("start_time") or getattr(result, "fixture_date", None)
     probable = None
-    if info.get("has_lineups"):
+    if info:                                   # sin alineación publicada también está pendiente la oficial
         blocks = [info.get(s) or {} for s in ("home", "away")]
-        probable = any(b.get("is_probable") for b in blocks) or not any(b.get("starting") for b in blocks)
+        probable = any(b.get("is_probable") for b in blocks) or not all(b.get("starting") for b in blocks)
     return check(fetched, kickoff, probable, now)

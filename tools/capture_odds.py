@@ -3,7 +3,8 @@
 
 Sin esto solo se guardan cuotas al abrir o exportar un partido, y casi nunca queda la del cierre, que es la medida más
 exigente de un modelo. Mira en la base qué partidos analizados empiezan pronto, espera hasta `lead` minutos antes de
-cada uno y consulta Rushbet, BetPlay y bwin una sola vez. No calcula probabilidades ni cambia predicciones.
+cada uno y consulta Rushbet, BetPlay y bwin una sola vez. Antes, entre 50 y 15 minutos antes, recalcula el análisis y guarda
+una versión nueva del archivo; deja de intentarlo cuando ya salió con la alineación oficial (`tools/auto_export.py`).
 
 Nunca guarda un precio de un partido empezado o aplazado. No imprime la conexión (los registros de Actions son públicos).
 Uso: python -m tools.capture_odds [--horizon 75] [--lead 8]
@@ -24,6 +25,7 @@ from sqlalchemy import inspect, text  # noqa: E402
 from tools.daily_update import _setup_logging, safe_text  # noqa: E402
 
 BOGOTA = timezone(timedelta(hours=-5))          # `prediction_log.fixture_date` guarda la hora local sin zona
+EXPORT_MIN = (50.0, 30.0, 15.0)                 # intentos de nueva versión: para cuando la alineación es la oficial
 MAX_SHIFT = timedelta(hours=1)                  # si el inicio se movió más que esto, el partido se aplazó
 _sleep = time.sleep
 
@@ -114,19 +116,49 @@ def capture(sport: str, match_id: int, now: Callable[[], datetime]) -> str:
     return capture_sport(sport, match_id, now, detail)
 
 
-def run(engine, horizon_min: float, lead_min: float, now: Callable[[], datetime]) -> int:
-    games, code = upcoming(engine, now(), horizon_min), 0
+def reexport(sport: str, match_id: int, kick: datetime, now: Callable[[], datetime]) -> Tuple[str, bool]:
+    """Nueva versión del archivo con lo publicado hasta ahora. (texto, ¿con alineación oficial?)."""
+    from analysis.match_info import fetch_game_detail
+    from tools import auto_export
+
+    detail = fetch_game_detail(match_id)
+    game, why = _open_game(detail, now())
+    if game is None:
+        return why, False
+    done, lineup = auto_export.run(sport, match_id, detail, kick, now)
+    return done, lineup == "oficial"
+
+
+def plan(games: List[tuple], lead_min: float) -> List[tuple]:
+    """[(hora, tarea, deporte, partido, inicio)] en orden: nueva versión del archivo y, al final, la cuota de cierre."""
+    jobs = [(kick - timedelta(minutes=m), "archivo", sport, mid, kick) for sport, mid, kick in games for m in EXPORT_MIN]
+    jobs += [(kick - timedelta(minutes=lead_min), "cierre", sport, mid, kick) for sport, mid, kick in games]
+    return sorted(jobs, key=lambda x: (x[0], x[1] != "cierre", x[2], x[3]))
+
+
+def run(engine, horizon_min: float, lead_min: float, now: Callable[[], datetime], exports: bool = True) -> int:
+    games, code, official = upcoming(engine, now(), horizon_min), 0, set()
     engine.dispose()                                       # la espera no debe mantener despierta la base
     print(f"Partidos analizados que empiezan en {horizon_min:.0f} min: {len(games)}", flush=True)
-    for sport, match_id, kick in games:
-        wait = (kick - timedelta(minutes=lead_min) - now()).total_seconds()
+    jobs = plan(games, lead_min)
+    for n, (when, task, sport, match_id, kick) in enumerate(jobs):
+        if task == "archivo":
+            later = any(t == "archivo" and (s, m) == (sport, match_id) and w <= now() for w, t, s, m, _ in jobs[n + 1:])
+            if not exports or later or (sport, match_id) in official:
+                continue                                   # ya salió con la oficial, o toca el siguiente intento
+        wait = (when - now()).total_seconds()
         if wait > 0:
             _sleep(wait)
         try:
-            outcome = capture(sport, match_id, now)
+            if task == "archivo":
+                outcome, done = reexport(sport, match_id, kick, now)
+                if done:
+                    official.add((sport, match_id))
+            else:
+                outcome = capture(sport, match_id, now)
         except Exception as exc:  # noqa: BLE001 - un partido no detiene a los demás
             outcome, code = f"falló: {type(exc).__name__}", 1
-        print(f"{sport} {match_id}: {safe_text(outcome)}", flush=True)
+        print(f"{sport} {match_id} {task}: {safe_text(outcome)}", flush=True)
     return code
 
 
@@ -138,11 +170,14 @@ def main() -> int:
     _setup_logging()
     from analysis import tracking
     from db import database
+    from db.migrations import ensure_tracking_schema
 
     if not database.TRACKING_IS_EXTERNAL:
         print("Sin DATABASE_URL: no hay base externa donde guardar. Nada que hacer.")
         return 1
     try:
+        database.init_db()
+        ensure_tracking_schema()
         return run(tracking._tracking_engine(), args.horizon, args.lead, lambda: datetime.now(timezone.utc))
     except Exception as exc:  # noqa: BLE001 - sin traza: los registros son públicos
         print(f"No se pudo leer la base: {type(exc).__name__}")

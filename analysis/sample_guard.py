@@ -89,10 +89,7 @@ def check_drop(engine, sport: str, season, samples: Dict[str, int], labels: Opti
 
 
 def football_reasons(result, now=None) -> List[str]:
-    """Motivos para no exportar un partido de fútbol; lista vacía si se puede."""
-    from analysis import tracking
-    from db import database
-
+    """Motivos para no exportar nada de un partido de fútbol (empezó o no hay historial); lista vacía si se puede."""
     info = getattr(result, "match_info", None) or {}
     start = info.get("start_time")
     if not start and getattr(result, "fixture_date", None) is not None:      # hora local de la cartelera, sin zona
@@ -102,8 +99,14 @@ def football_reasons(result, now=None) -> List[str]:
     if started:
         return [started]
     problem = history_problem()
-    if problem:
-        return [problem]
+    return [problem] if problem else []
+
+
+def football_drops(result, now=None) -> List[str]:
+    """Muestra que bajó sin explicación: el archivo sale, pero sin selecciones y con el motivo arriba (`core.quality`)."""
+    from analysis import tracking
+    from db import database
+
     try:
         log = tracking.load_log()
         samples, labels = {"liquidadas": int(log["settled_at"].notna().sum())}, {"liquidadas": "Predicciones liquidadas"}

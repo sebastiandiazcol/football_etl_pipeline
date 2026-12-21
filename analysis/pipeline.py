@@ -375,7 +375,7 @@ def run_analysis(
     start = kickoff_utc if kickoff_utc is not None else kickoff_to_utc((match_info or {}).get("start_time"))
     weights = (_guard("peso del modelo", lambda: mixing.weights("football", start or datetime.now(timezone.utc), tr.evidence_rows()),
                       lambda: {}) if has_odds else {})
-    aux["weights"] = weights
+    aux["weights"], aux["match_id"] = weights, match_id
     value = (val.value_table(markets, odds_result.odds, home_name=home_name, away_name=away_name,
                              max_stake=settings.max_stake_per_bet, weights=weights) if has_odds
              else pd.DataFrame(columns=val.VALUE_COLUMNS))
@@ -505,7 +505,12 @@ def run_analysis(
         is_scheduled=bool(is_scheduled),
     )
     result.selections = _guard("columnas CON VALOR / DIVERSIÓN", lambda: sfb.selection_rows(result), lambda: [])
-    result.quality, result.selections = quality.review(sfb.quality_checks(result, start), result.selections, now)
+    checks = sfb.quality_checks(result, start)
+    if is_scheduled and settings.log_prediction and match_id is not None:
+        from analysis.sample_guard import football_drops
+
+        checks.sample_drops = football_drops(result, now)
+    result.quality, result.selections = quality.review(checks, result.selections, now)
     if settings.log_prediction and is_scheduled and match_id is not None and has_odds:
         kick = kickoff_utc if kickoff_utc is not None else kickoff_to_utc((match_info or {}).get("start_time"))
         if kick is not None:

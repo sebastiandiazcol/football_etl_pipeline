@@ -12,7 +12,7 @@ import hmac
 import os
 import sys
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from functools import partial
 from pathlib import Path
 
@@ -137,6 +137,16 @@ for key, default in (("selected_match", None), ("analysis_confirmed", False), ("
 # ==============================================================================
 # API CON CACHÉ
 # ==============================================================================
+@st.fragment(run_every="5m")
+def lineup_watch(kickoff) -> None:
+    """Con la página abierta y cerca del inicio, repite el análisis solo: cuotas nuevas y alineación oficial."""
+    left = (kickoff - datetime.now(timezone.utc)).total_seconds() / 60 if kickoff is not None else None
+    before, st.session_state["lineup_watch_at"] = st.session_state.get("lineup_watch_at"), datetime.now(timezone.utc)
+    timer = before is not None and (st.session_state["lineup_watch_at"] - before).total_seconds() >= 280     # no por un clic
+    if timer and left is not None and 0 < left <= 75:
+        st.rerun()
+
+
 @st.cache_data(ttl=180)
 def fetch_day_fixtures(date_str: str) -> list:
     """Cartelera del día. La categoría (Programado / En Vivo / Finalizado) sale de `statusGroup`, no del texto."""
@@ -554,6 +564,8 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
             st.stop()
         st.session_state["analysis_cache"] = {"key": cache_key, "result": result}
 
+    if is_scheduled and fetch_odds:
+        lineup_watch(kickoff)
     components.match_header(result, UI_MODE)
     tabs = st.tabs(["Resumen", "Cuotas y valor", "Mercados", "Jugadores", "Rendimiento", "Contexto", "Combinadas",
                     "Historial", "Exportar"])

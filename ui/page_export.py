@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pandas as pd
 import streamlit as st
 
 from analysis import jornada
@@ -45,6 +46,23 @@ def _render_ai_export(result) -> None:
         st.code(md, language="markdown")
 
 
+def stored_export(sport: str, match_id, made_at) -> None:
+    """Ofrece la versión recalculada sola (alineación oficial) si es más nueva que la que está en pantalla."""
+    from core import exports
+
+    new = exports.latest(sport, int(match_id)) if match_id else None
+    made = pd.to_datetime(made_at, utc=True, errors="coerce")
+    if new is None or (not pd.isna(made) and pd.Timestamp(new["created_at"]) <= made):
+        return
+    at = pd.Timestamp(new["created_at"]).tz_convert("America/Bogota").strftime("%H:%M")
+    st.success(f"Hay una versión recalculada a las {at} (alineación {new['lineup'] or 'sin publicar'}).", icon=":material/update:")
+    c1, c2 = st.columns(2)
+    c1.download_button("Archivo recalculado (.md)", new["md"].encode("utf-8"), file_name=new["filenames"]["md"], mime="text/markdown",
+                       width="stretch", key=f"new_md_{sport}")
+    c2.download_button("datos_completos.json recalculado", new["json"].encode("utf-8"), file_name=new["filenames"]["json"],
+                       mime="application/json", width="stretch", key=f"new_json_{sport}")
+
+
 def render_export(result) -> None:
     reasons = football_reasons(result)
     if reasons:
@@ -52,6 +70,8 @@ def render_export(result) -> None:
         _render_odd_calculator(result)
         return
     names = dossier_filenames(result)
+    odds = getattr(result, "odds", None)
+    stored_export("football", (getattr(result, "aux", None) or {}).get("match_id"), getattr(odds, "fetched_at", None))
     _render_ai_export(result)
     components.section("Otros formatos", help="ZIP con los CSV (partidos, jugadores, tiros, eventos, mercados, señales, "
                                                "rivales, cuotas, valor, historial).")
