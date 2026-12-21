@@ -19,6 +19,14 @@ def _odds(rows):
     return out
 
 
+class _Half(dict):
+    """w = 0.5 en todas las familias: estas pruebas miden banderas y topes, no el peso."""
+    def get(self, key, default=None):
+        from core.mixing import Weight
+
+        return Weight(0.5, 400, 60, True)
+
+
 def test_value_flags():
     markets = _markets([
         {"market_key": "ft.1x2.1", "prob": .60, "p05": .55},
@@ -34,7 +42,7 @@ def test_value_flags():
         {"market_key": "ft.btts.yes", "odd": 2.0, "fair_market": .50},
         {"market_key": "count.cards_total.4.5.over", "odd": 2.0, "fair_market": .50, "approx": True},
     ])
-    t = V.value_table(markets, odds).set_index("market_key")
+    t = V.value_table(markets, odds, weights=_Half(a=1)).set_index("market_key")
     assert list(V.value_table(markets, odds).columns) == V.VALUE_COLUMNS
     # 12 puntos sobre el mercado en el 1X2: la guardia de mercado deja la fila en Valor posible
     assert t.loc["ft.1x2.1", "flag"] == "Valor posible"
@@ -78,7 +86,8 @@ def test_blend_uses_implied_when_no_fair_market():
     # oferta de un solo lado: la justa se estima con el margen por defecto y la fila queda marcada
     fair = 0.5 / (1 + V.DEFAULT_MARGIN)
     assert row["fair_estimated"] and abs(row["fair_market"] - fair) < 1e-12 and row["margin_used"] == V.DEFAULT_MARGIN
-    assert abs(row["prob_blend"] - (0.60 + fair) / 2) < 1e-9
+    assert row["w"] == 0.15 and not row["w_estimated"]        # sin 200 selecciones liquidadas
+    assert abs(row["prob_blend"] - (0.15 * 0.60 + 0.85 * fair)) < 1e-9
     assert row["flag"] != "Valor firme"
 
 
@@ -101,11 +110,11 @@ def test_one_sided_offer_uses_family_margin_of_the_match():
 def test_cost_required_prob_and_stake_cap():
     markets = _markets([{"market_key": "ft.ou.1.5.over", "prob": .80, "p05": .76, "family": "goles"}])
     odds = _odds([{"market_key": "ft.ou.1.5.over", "odd": 1.40, "fair_market": .69, "overround": .05}])
-    r = V.value_table(markets, odds).iloc[0]
+    r = V.value_table(markets, odds, weights=_Half(a=1)).iloc[0]
     assert abs(r["required_prob"] - 1 / 1.40) < 1e-12 and abs(r["cost"] - (.69 * 1.40 - 1)) < 1e-12
     assert r["kelly_quarter"] > V.MAX_STAKE_PER_BET          # la fórmula pide más del tope
     assert r["stake_quarter_kelly"] == V.MAX_STAKE_PER_BET   # la columna ya trae el tope aplicado
-    assert V.value_table(markets, odds, max_stake=0.01).iloc[0]["stake_quarter_kelly"] == 0.01
+    assert V.value_table(markets, odds, max_stake=0.01, weights=_Half(a=1)).iloc[0]["stake_quarter_kelly"] == 0.01
 
 
 def test_best_odd_across_houses():
@@ -232,7 +241,7 @@ def test_team_names_inferred_from_labels():
 
 
 def test_one_stake_per_opinion_and_lead():
-    t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla")
+    t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla", weights=_Half(a=1))
     flagged = t[t["flag"].isin(["Valor firme", "Valor posible"])]
     leads = t[t["opinion_lead"]]
     assert leads["opinion"].is_unique
@@ -263,7 +272,7 @@ def test_total_stake_capped_proportionally():
 
 
 def test_market_gap_guard_caps_result_rows():
-    t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla")
+    t = V.value_table(_elche_markets(), _elche_odds(), home_name="Elche", away_name="Sevilla", weights=_Half(a=1))
     g = V.value_guard(t)
     assert g["result"] is not None and g["result"]["team"] == "Elche"
     assert abs(g["result"]["gap"] - 0.11) < 1e-9

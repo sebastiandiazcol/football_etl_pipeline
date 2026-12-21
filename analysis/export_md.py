@@ -14,7 +14,9 @@ from analysis import match_context as MC
 from analysis import player_games as PG
 from analysis import shot_profile as SP
 from analysis.selection_football import football_cfg
-from sports.dossier import NO_ODDS_LINE, PROMPT, selection_block
+from core import template
+from core.quality import Quality
+from sports.dossier import selection_block
 
 MAX_BYTES = 60_000
 PLAYER_CAPS = (40, 25, 15, 8)
@@ -240,14 +242,13 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
     version = cfg.raw.get("dossier", {}).get("model_version", "sin versión")
     sels = getattr(result, "selections", None) or []
     if D._odds_ok(result):
-        sel_body = "\n".join(selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro"))
+        sel_body = "\n".join(selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro",
+                                             (getattr(result, "aux", None) or {}).get("weights")))
     else:
         sel_body = ("## 5. Selecciones que PASAN\n\nSin cuotas de Rushbet / BetPlay para este partido: no hay selecciones "
                     "que evaluar.\n\n## 6. Fallan un solo filtro\n\nNinguna (sin cuotas).")
     parts = [
-        *([] if D._odds_ok(result) else [NO_ODDS_LINE, ""]),
-        "## PROMPT PARA LA IA", "", "```", PROMPT, "```", "",
-        f"# Fútbol: {home} vs {away}", "", f"Versión del modelo: {version}.", "",
+        *template.header(getattr(result, "quality", None) or Quality(), D._odds_ok(result), f"Fútbol: {home} vs {away}", version),
         "## 2. Partido, horarios y alineaciones", _times_section(result),
         "## 3. Alertas", _alerts_section(result),
         "## 4. Bajas", _absences_section(result),
@@ -283,6 +284,11 @@ def build_json(result) -> dict:
     data["consensus"] = D._records(_consensus_table(result))
     data["player_games"] = D._jsonable(player_game_logs(result))
     data.setdefault("meta", {})["model_version"] = football_cfg().raw.get("dossier", {}).get("model_version")
+    data["meta"]["template_version"] = template.VERSION
+    q = getattr(result, "quality", None)
+    data["quality"] = q.as_dict() if q is not None else None
+    data["player_names"] = [m.as_dict() for m in (getattr(result.odds, "names", None) or {}).values()]
+    data["weights"] = {k: w._asdict() for k, w in ((getattr(result, "aux", None) or {}).get("weights") or {}).items()}
     return data
 
 

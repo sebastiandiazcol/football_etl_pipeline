@@ -1,5 +1,5 @@
 # analysis/selection_football.py
-"""B3 fútbol: columnas CON VALOR / DIVERSIÓN con las mismas reglas que NBA/NHL (`sports.selection.classify`).
+"""B3 fútbol: columnas CON VALOR / DIVERSIÓN con las mismas reglas que NBA/NHL (`core.selection.classify`).
 
 Por fila de la tabla de valor: mezcla, valor, costo, diferencia modelo-mercado, observado total y por sede, valor con
 promedio simple (mismo modelo con todos los partidos oficiales al mismo peso), MISMO SESGO y, en jugadores, titular,
@@ -19,7 +19,8 @@ from scipy.stats import poisson
 
 from analysis import value as V
 from analysis.odds import normalize_player
-from sports.selection import classify, limit_diversion
+from core import quality
+from core.selection import classify, limit_diversion
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "sports" / "football.toml"
 MINOR_TIER = 4
@@ -162,25 +163,27 @@ def selection_rows(result) -> List[dict]:
             continue
         fair, odd, prob = float(fair), float(odd), float(prob)
         ps = simple.get(key, (pobs.get(key) or {}).get("p_simple"))
-        vs = ((float(ps) + fair) / 2 * odd - 1) if ps is not None and np.isfinite(ps) else None
+        ps = float(ps) if ps is not None and np.isfinite(ps) else None
+        ci = (r.get("p05"), r.get("p95"))
+        ci = tuple(float(x) for x in ci) if all(x is not None and np.isfinite(float(x)) for x in ci) else None
         main = any(key.startswith(p + ".") for p in c["main_families"])
         sel = dict(market_key=key, label=r.get("label"), family=r.get("family"),
-                   main=main, side=None, model=prob, fair=fair, odds=odd, house=r.get("house"), value_simple=vs,
-                   p_simple=ps, same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"),
+                   main=main, side=None, model=prob, fair=fair, odds=odd, house=r.get("house"), p_simple=ps, ci90=ci,
+                   w=r.get("w"), w_n=r.get("w_n"), w_matches=r.get("w_matches"), w_estimated=r.get("w_estimated"), same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"),
                    opta_settled=_opta(r.get("opta")), ideas=ideas_of(key, home, away))
         if key.startswith("player."):
             norm = key.split(".")[2] if key.count(".") >= 3 else ""
             info = pinfo.get(norm, {})
             ob = pobs.get(key, {})
             apps = pd.to_numeric(info.get("apps"), errors="coerce")
-            sel.update(kind="player", starter=bool(info.get("probable_starter", False)),
+            sel.update(kind="player", sample=int(apps) if pd.notna(apps) else 0, starter=bool(info.get("probable_starter", False)),
                        has_history=bool(pd.notna(apps) and apps >= float(c.get("player_min_apps", 5))),
                        exp_minutes=float(info.get("expected_minutes") or 0.0),
                        obs_total=ob.get("obs_total"), n_total=ob.get("n_total", 0),
                        obs_venue=ob.get("obs_venue"), n_venue=ob.get("n_venue", 0))
         else:
             n_tot = int((r.get("obs_home_n") or 0) + (r.get("obs_away_n") or 0))
-            sel.update(kind="team", obs_total=r.get("obs_rate") if n_tot else None, n_total=n_tot,
+            sel.update(kind="team", sample=min(len(result.home.sample), len(result.away.sample)), obs_total=r.get("obs_rate") if n_tot else None, n_total=n_tot,
                        obs_venue=r.get("obs_venue_rate") if r.get("obs_venue_n") else None,
                        n_venue=int(r.get("obs_venue_n") or 0))
         for k in ("obs_total", "obs_venue"):
@@ -198,3 +201,25 @@ def selection_rows(result) -> List[dict]:
     rank = {"CON VALOR": 0, "DIVERSIÓN": 1, None: 2}
     out = limit_diversion(out, cfg)
     return sorted(out, key=lambda x: (rank[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))
+
+
+def quality_checks(result, start) -> quality.Checks:
+    """Lo que el control común necesita saber de un partido de fútbol."""
+    info, odds = getattr(result, "match_info", None) or {}, getattr(result, "odds", None)
+    ok = odds is not None and getattr(odds, "status", None) == "ok"
+    small, missing = [], []
+    for block in (result.home, result.away):
+        tier = pd.to_numeric(block.sample.get("competition_tier", pd.Series(np.nan, index=block.sample.index)), errors="coerce")
+        n = int((tier != MINOR_TIER).sum())
+        if n < quality.MIN_GAMES:
+            small.append(f"{block.name} n={n}")
+        gaps = int((pd.to_numeric(block.sample.get("stats_missing", 0), errors="coerce") == 1).sum())
+        if gaps:
+            missing.append(f"{block.name}: {gaps} de {len(block.sample)} partidos sin estadísticas (nulos, no cuentan)")
+    sides = [info.get(s) or {} for s in ("home", "away")]
+    published = [s for s in sides if s.get("starting")]
+    lineup = None if len(published) < 2 else "probable" if any(s.get("is_probable") for s in published) else "oficial"
+    ref = getattr(result, "reference", None)
+    return quality.Checks(start_utc=start, has_odds=ok, odds_fetched_at=odds.fetched_at if ok else None, small_samples=small,
+                          missing=missing, names=list((getattr(odds, "names", None) or {}).values()), lineup=lineup,
+                          providers=2 if ref is not None and not ref.empty else 1)

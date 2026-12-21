@@ -17,7 +17,7 @@ from sports.remote import read_all_team_games, remote_engine, remote_table
 TABLE = "prediction_log"
 TARGET_GAMES = 200
 COLUMNS = ["created_at", "game_id", "start_utc", "family", "scope", "side", "line", "model", "fair", "mix",
-           "best_odds", "best_house", "n", "price_label", "odds_fetched_at", "model_version", "column", "excluded"]
+           "best_odds", "best_house", "n", "price_label", "odds_fetched_at", "model_version", "column", "excluded", "w"]
 
 
 def _target(cfg):
@@ -58,6 +58,8 @@ def _ensure_columns(eng, table: str) -> None:
         for c in ("model_version", "column", "excluded"):
             if c not in have:
                 conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "{c}" TEXT'))
+        if "w" not in have:
+            conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "w" DOUBLE PRECISION'))
 
 
 def exclude_game(cfg, game_id: int, reason: str) -> int:
@@ -130,6 +132,21 @@ def read_log(cfg, settle: bool = False) -> pd.DataFrame:
         log = log.merge(_results(cfg), on="game_id", how="left")
         log["won"] = [_won(r) for r in log.itertuples(index=False)]
     return log
+
+
+def evidence_rows(cfg) -> pd.DataFrame:
+    """Predicciones liquidadas con cuota, para calcular w (`core.mixing`)."""
+    from core import mixing
+
+    log = scored_log(read_log(cfg, settle=True))
+    if log.empty or "won" not in log:
+        return pd.DataFrame(columns=mixing.ROW_COLUMNS)
+    d = log[log["won"].notna() & log["fair"].notna() & log["best_odds"].notna()]
+    d = d.sort_values("created_at").drop_duplicates(["game_id", "family", "scope", "side", "line"], keep="last")
+    d = d[~(d["side"].isin(["away", "under"]) & d["family"].ne("match_3way"))]       # un lado por mercado
+    return pd.DataFrame({"family": d["family"].map(lambda f: mixing.group(cfg.key, f)), "match_id": d["game_id"],
+                         "known_at": d["start_utc"], "model": d["model"], "fair": d["fair"], "y": d["won"]},
+                        columns=mixing.ROW_COLUMNS)
 
 
 def progress(cfg) -> dict:

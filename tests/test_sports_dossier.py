@@ -116,9 +116,6 @@ def test_overtime_and_regulation_markets_never_mixed(sport_json):
 def test_size_prompt_and_files(sport_json):
     for sport, (_, d) in (("nhl", _nhl(sport_json)), ("nba", _nba(sport_json))):
         assert len(d["md"].encode("utf-8")) <= 60000
-        add = ("NHL: portero titular de ambos equipos. Sin confirmar, el veredicto es" if sport == "nhl" else
-               "NBA: reporte oficial de lesiones y restricciones de minutos. Si una")
-        assert add in d["md"]
         assert d["filenames"]["json"] == "datos_completos.json" and d["filenames"]["md"].endswith(".md")
         assert "Doubtful" in d["md"] and "no cuenta como ausencia" in d["md"]
 
@@ -216,19 +213,12 @@ def test_deduced_zeros_are_marked_in_markdown(sport_json):
         not (p["stats"].get("sog") or {}).get("deduced") for p in d["json"]["players"])
 
 
-USER_PROMPT_START = "Actúa como analista de apuestas deportivas, escéptico y prudente. Apuesto poco\ny por diversión."
-USER_PROMPT_END = "Cuotas y estadísticas: solo las de este documento. No inventes datos ni\nfuentes. Di cuándo algo es " \
-                  "diversión y no valor. No propongas montos."
+def test_same_template_in_every_sport(sport_json):
+    from core.template import PROMPT, VERSION
 
-
-def test_new_prompt_first_and_verbatim(sport_json):
-    from sports.dossier import PROMPT
-
-    assert PROMPT.startswith(USER_PROMPT_START) and PROMPT.endswith(USER_PROMPT_END)
-    assert "ESPERAR ALINEACIÓN" in PROMPT and "PARA COMBINAR" not in PROMPT
     for _, d in (_nhl(sport_json), _nba(sport_json)):
-        md = d["md"]
-        assert md.startswith("## PROMPT PARA LA IA") and PROMPT in md
+        assert PROMPT in d["md"] and VERSION in d["md"] and "Calidad de datos: " in d["md"]
+        assert d["json"]["meta"]["template_version"] == VERSION
 
 
 def test_nhl_selections_never_con_valor_and_goal_hidden(sport_json):
@@ -298,15 +288,3 @@ def test_prop_names_are_clear_spanish_not_internal(sport_json):
     assert prop_label(load_sport("nhl"), "player_points_1plus") == "puntos (gol o asistencia)"
     for _, d in (_nhl(sport_json), _nba(sport_json)):
         assert not re.search(r"\bplayer_[a-z0-9_]+", d["md"])
-
-
-def test_prompt_summary_per_selection_has_all_columns():
-    """19/12 RESUMEN POR PARTIDO: por selección, cuota, modelo, mercado, mezcla, valor, costo, observado total y sede."""
-    from sports.dossier import PROMPT
-
-    line = " ".join(PROMPT.split("Hasta 2 CON VALOR y 2 de DIVERSIÓN:", 1)[1].split("- Favorita")[0].split())
-    cols = [c.strip(" .") for c in line.split("|")]
-    for need in ("selección", "cuota", "casa", "modelo", "mercado", "mezcla", "valor", "costo", "observado total",
-                 "observado sede", "confianza"):
-        assert need in cols, (need, cols)
-    assert max(len(x) for x in PROMPT.splitlines()) <= 80

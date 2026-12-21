@@ -19,6 +19,8 @@ from typing import List, Optional, Tuple
 import pandas as pd
 import requests
 
+from core import names as N
+
 BASE_URL = "https://us1.offering-api.kambicdn.com/offering/v2018"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                          "Chrome/124.0 Safari/537.36"}
@@ -39,8 +41,6 @@ MIN_AVG, MIN_TEAM, MIN_AVG_NO_START = 0.72, 0.55, 0.85
 MAX_KICKOFF_GAP = timedelta(hours=3)
 CANDIDATE_WINDOW = timedelta(hours=12)
 MAX_CANDIDATES = 8
-PLAYER_MIN_SIM = 0.85
-PLAYER_DOUBT_SIM = 0.55     # entre esto y PLAYER_MIN_SIM (o mismo apellido): emparejamiento dudoso, se lista
 
 _STOP_TOKENS = {
     "fc", "cf", "sc", "ac", "cd", "ca", "afc", "aif", "if", "ik", "fk", "bk", "sk", "jk", "sv", "tsv", "vfb", "vfl",
@@ -69,7 +69,7 @@ class OddsResult:
     candidates: list = field(default_factory=list)
     odds: pd.DataFrame = field(default_factory=lambda: _empty_odds())
     fetched_at: Optional[datetime] = None
-    player_review: list = field(default_factory=list)     # nombres de jugador dudosos (para confirmar)
+    names: dict = field(default_factory=dict)             # {nombre en la casa: core.names.Match}
     raw: dict = field(default_factory=dict)               # {"event": evento Kambi, "responses": {casa: JSON completo}}
     missing: dict = field(default_factory=dict)           # {casa: motivo} de las casas que no dieron cuotas
     saved: bool = False                                   # True: última cuota guardada, no una consulta de ahora
@@ -295,56 +295,6 @@ def normalize_player(name: str) -> str:
     return " ".join(_tokens(name))
 
 
-def _player_aliases() -> dict:
-    try:
-        from config.player_aliases import PLAYER_ALIASES
-    except ImportError:
-        return {}
-    return {normalize_player(k): normalize_player(v) for k, v in PLAYER_ALIASES.items()}
-
-
-def _best_player(target: str, player_names: list) -> Tuple[Optional[str], Optional[str], float]:
-    best, best_raw, best_sim = None, None, 0.0
-    for name in player_names:
-        norm = normalize_player(name)
-        sim = SequenceMatcher(None, target, norm).ratio() if norm else 0.0
-        if sim > best_sim:
-            best, best_raw, best_sim = norm, name, sim
-    return best, best_raw, best_sim
-
-
-def doubtful_player_matches(participants, player_names: Optional[list]) -> List[dict]:
-    """Nombres de la casa que NO se emparejaron pero se parecen a alguien del plantel (similitud ≥ 0.55 o mismo
-    apellido). No se usan: se listan para que el usuario confirme y los añada a `config/player_aliases.py`."""
-    out, seen = [], set()
-    for part in participants or []:
-        target = normalize_player(part or "")
-        if not target or target in seen or not player_names or _match_player(part, player_names):
-            continue
-        seen.add(target)
-        best, raw, sim = _best_player(target, player_names)
-        same_last = bool(best) and target.split()[-1] == best.split()[-1]
-        if best and (sim >= PLAYER_DOUBT_SIM or same_last):
-            out.append({"kambi": part, "candidate": raw, "similarity": round(sim, 3)})
-    return out
-
-
-def _match_player(participant: Optional[str], player_names: Optional[list]) -> Optional[str]:
-    target = normalize_player(participant or "")
-    if not target or not player_names:
-        return None
-    alias = _player_aliases().get(target)
-    if alias and alias in {normalize_player(n) for n in player_names}:
-        return alias
-    best, best_sim = None, 0.0
-    for name in player_names:
-        norm = normalize_player(name)
-        sim = SequenceMatcher(None, target, norm).ratio() if norm else 0.0
-        if sim > best_sim:
-            best, best_sim = norm, sim
-    return best if best_sim >= PLAYER_MIN_SIM else None
-
-
 def _outcome_value(outcome: dict, key: str) -> Optional[float]:
     value = outcome.get(key)
     return None if value is None else value / 1000.0
@@ -359,15 +309,15 @@ def english_names(event: dict) -> Tuple[Optional[str], Optional[str]]:
     return parts[0].strip(), parts[1].strip()
 
 
-def _map_offer(offer: dict, home: str, away: str, player_names: Optional[list],
+def _map_offer(offer: dict, home: str, away: str, names: Optional[dict],
                home_en: Optional[str] = None, away_en: Optional[str] = None):
     """Devuelve (lista de (clave | None) por resultado, approx) para una oferta. Clave None = sin mapear."""
     criterion = offer.get("criterion") or {}
     outcomes = offer.get("outcomes") or []
     none = [None] * len(outcomes)
     label = _SETTLED_RE.sub("", criterion.get("englishLabel") or "").strip()
-    names = [(home, "{home}"), (away, "{away}"), (home_en, "{home}"), (away_en, "{away}")]
-    for name, token in sorted(names, key=lambda p: -len(p[0] or "")):
+    teams = [(home, "{home}"), (away, "{away}"), (home_en, "{home}"), (away_en, "{away}")]
+    for name, token in sorted(teams, key=lambda p: -len(p[0] or "")):
         if name:
             label = label.replace(name, token)
     low = label.lower()
@@ -448,7 +398,8 @@ def _map_offer(offer: dict, home: str, away: str, player_names: Optional[list],
                 keys = []
                 for o in outcomes:
                     line = _outcome_value(o, "line")
-                    player = _match_player(o.get("participant"), player_names)
+                    match = (names or {}).get(o.get("participant"))
+                    player = normalize_player(match.player_name) if match is not None and match.ok else None
                     ok = mid(o) in ("OT_YES", "OT_OVER") and player and line is not None and line > 0
                     keys.append(f"player.{kind}.{player}.{math.ceil(line)}" if ok else None)
                 # la casa cuenta cualquier tarjeta (también la roja directa); el modelo, amarillas: comparación aproximada
@@ -464,23 +415,36 @@ def _display(offer: dict, outcome: dict) -> str:
     return " | ".join(p for p in parts if p)
 
 
-def _player_participants(offers: list) -> List[str]:
-    """Nombres de jugador de las ofertas de props (las etiquetas de `_PLAYER_LABELS`)."""
-    out = []
+def _player_participants(offers: list) -> List[dict]:
+    """Jugadores de las ofertas de props (`_PLAYER_LABELS`): nombre, identificador en la casa y mercados en que sale."""
+    out: dict = {}
     for offer in offers or []:
         label = _SETTLED_RE.sub("", (offer.get("criterion") or {}).get("englishLabel") or "").strip()
-        if any(rx.match(label) for rx, _ in _PLAYER_LABELS):
-            out += [o["participant"] for o in offer.get("outcomes") or [] if o.get("participant")]
-    return out
+        kind = next((k for rx, k in _PLAYER_LABELS if rx.match(label)), None)
+        for o in offer.get("outcomes") or [] if kind else []:
+            if o.get("participant"):
+                item = out.setdefault(o["participant"], {"name": o["participant"], "participant_id": o.get("participantId"),
+                                                         "markets": set()})
+                item["markets"].add(kind)
+    return list(out.values())
+
+
+def resolve_players(participants: List[dict], players: Optional[list]) -> dict:
+    """{nombre en la casa: Match}. `players`: plantilla de los dos equipos (`core.squads.roster`) o solo los nombres."""
+    roster = [p if isinstance(p, dict) else {"name": p} for p in players or []]
+    return N.resolve(participants, roster) if roster else {}
 
 
 def parse_offers(offers: list, home_kambi: str, away_kambi: str, house: str,
                  player_names: Optional[list] = None, home_en: Optional[str] = None,
-                 away_en: Optional[str] = None) -> pd.DataFrame:
-    """Una fila por resultado abierto con cuota. `fair_market` queda NaN si a la oferta le falta algún resultado."""
+                 away_en: Optional[str] = None, names: Optional[dict] = None) -> pd.DataFrame:
+    """Una fila por resultado abierto con cuota. `fair_market` queda NaN si a la oferta le falta algún resultado.
+    `names` = jugadores ya resueltos; si falta, se resuelven aquí contra `player_names`."""
     rows, incomplete = [], set()
+    if names is None:
+        names = resolve_players(_player_participants(offers), player_names)
     for offer in offers or []:
-        keys, approx = _map_offer(offer, home_kambi, away_kambi, player_names, home_en, away_en)
+        keys, approx = _map_offer(offer, home_kambi, away_kambi, names, home_en, away_en)
         opta = bool(_SETTLED_RE.search((offer.get("criterion") or {}).get("englishLabel") or ""))
         for outcome, key in zip(offer.get("outcomes") or [], keys):
             if outcome.get("status") != "OPEN" or not outcome.get("odds"):
@@ -669,7 +633,7 @@ def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", 
 
     home_k, away_k = event.get("homeName") or home, event.get("awayName") or away
     home_en, away_en = english_names(event)
-    frames, participants, responses, missing = [], [], {}, {}
+    offered, participants, responses, missing = [], [], {}, {}
     for op in ops:
         house = HOUSES.get(op, op)
         try:
@@ -681,13 +645,15 @@ def get_odds(home: str, away: str, start_utc: Optional[datetime], ops=("rsico", 
             missing[house] = "sin mercados abiertos para este partido"
             continue
         responses[house] = full
-        frames.append(parse_offers(offers, home_k, away_k, house, player_names, home_en, away_en))
+        offered.append((house, offers))
         participants += _player_participants(offers)
+    names = resolve_players(participants, player_names)          # con los nombres de todas las casas a la vez
+    frames = [parse_offers(offers, home_k, away_k, house, None, home_en, away_en, names) for house, offers in offered]
     if not frames:
         return OddsResult(STATUS_NO_RESPONSE, event["id"], event.get("name"), score, candidates, missing=missing)
     return OddsResult(STATUS_OK, event["id"], event.get("name"), score, candidates,
                       pd.concat(frames, ignore_index=True), datetime.now(timezone.utc),
-                      doubtful_player_matches(participants, player_names),
+                      names,
                       {"event": event, "responses": responses, "player_names": list(player_names or [])}, missing)
 
 

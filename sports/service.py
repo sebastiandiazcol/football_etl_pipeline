@@ -278,8 +278,8 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     consulta y guarda las cuotas (con su hora), arma el dossier y guarda las predicciones (prueba B). Con datos
     desactualizados ninguna fila pasa y las predicciones se guardan marcadas como excluidas de la prueba.
 
-    No exporta («bloqueado», con `reasons`) si el partido ya empezó, si la base del historial no responde o si la muestra
-    es menor de lo que debería sin explicación.
+    No exporta («bloqueado», con `reasons`) si el partido ya empezó o si la base del historial no responde. Si la muestra es
+    menor de lo que debería sin explicación, el archivo sale sin selecciones y con el motivo en la primera línea.
     {"status": "ok"|"sin_datos"|"bloqueado", "reasons", "dossier", "odds", "saved_odds", "saved_predictions", "progress",
     "freshness"}."""
     from analysis.sample_guard import started_reason
@@ -288,7 +288,7 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     from sports.dossier import build_dossier
     from sports.http import ApiClient, StopRun
     from sports.odds_store import price_label, save_snapshot
-    from sports.prediction_log import log_predictions, progress
+    from sports.prediction_log import evidence_rows, log_predictions, progress
 
     clock = lambda: now or datetime.now(timezone.utc)  # noqa: E731
     blocked = lambda reasons, fresh=None: {"status": "bloqueado", "reasons": reasons, "freshness": fresh}  # noqa: E731
@@ -319,9 +319,7 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
         tg = remote.read_all_team_games(cfg, strict=True)
         if tg is None or tg.empty:
             return {"status": "sin_datos", "freshness": fresh}
-        reasons = _sample_reasons(cfg, view, tg, fresh)
-        if reasons:
-            return blocked(reasons, fresh)
+        reasons = _sample_reasons(cfg, view, tg, fresh)       # no se oculta el archivo: sale sin selecciones y con el motivo
         pg = remote.read_player_games(cfg, [int(home["id"]), int(away["id"])], strict=True)
     except remote.RemoteUnavailable as exc:
         return blocked([str(exc)], fresh)
@@ -335,11 +333,22 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     from analysis.odds_raw import save_raw_safe
 
     save_raw_safe(cfg.key, int(view["game_id"]), o, view["start_utc"])
-    d = build_dossier(cfg, view, tg, pg, o, names=remote.team_names(cfg), freshness=fresh)
+    from core import mixing, name_store
+    from core.squads import fetch_squads
+
+    ids = (int(home["id"]), int(away["id"]))
+    aliases: Dict[int, list] = {}
+    for house_key, row in name_store.load(cfg.key, ids).items():
+        aliases.setdefault(int(row["player_id"]), []).append(house_key)
+    d = build_dossier(cfg, view, tg, pg, o, names=remote.team_names(cfg), freshness=fresh, now=clock(),
+                      weights=mixing.weights(cfg.key, view["start_utc"], evidence_rows(cfg)),
+                      squads=fetch_squads(ids, client) if check_data else None, aliases=aliases, sample_reasons=reasons)
+    name_store.save(cfg.key, ids, d["names"].values())
     label = price_label(o.fetched_at if o.status == "ok" else None, view["start_utc"],
                         float(cfg.odds.get("closing_window_minutes", 15)))
     n_pred = log_predictions(cfg, int(view["game_id"]), view["start_utc"], d["json"]["markets"], label,
                              o.fetched_at if o.status == "ok" else None,
-                             excluded="datos desactualizados" if fresh and fresh.get("stale") else None)
+                             excluded="datos desactualizados" if fresh and fresh.get("stale") else
+                             "muestra incompleta" if reasons else None)
     return {"status": "ok", "dossier": d, "odds": o, "saved_odds": saved, "saved_predictions": n_pred,
             "progress": progress(cfg), "freshness": fresh, "start_utc": view["start_utc"]}

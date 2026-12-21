@@ -38,6 +38,7 @@ from analysis.pipeline import AnalysisSettings, InsufficientDataError, kickoff_t
 from analysis.robust import OUTLIER_MODES  # noqa: E402
 from analysis.text import plural  # noqa: E402
 from analysis.strength import fetch_team_results  # noqa: E402
+from core.squads import fetch_squads  # noqa: E402
 from db.database import init_db  # noqa: E402
 from main import finished_match_ids, process_team_matches, run_full_pipeline  # noqa: E402
 from transform.reprocess import needs_reprocess, reprocess_all_from_bronze  # noqa: E402
@@ -129,7 +130,7 @@ def check_authentication() -> bool:
 if not check_authentication():
     st.stop()
 
-for key, default in (("selected_match", None), ("analysis_confirmed", False), ("n_history", 10), ("force_redownload", False)):
+for key, default in (("selected_match", None), ("analysis_confirmed", False), ("n_history", 20), ("force_redownload", False)):
     st.session_state.setdefault(key, default)
 
 
@@ -247,7 +248,7 @@ def apply_deep_link() -> None:
         return
     try:
         url_home, url_away, game_id = int(qp["home"]), int(qp["away"]), int(qp["game"])
-        n = int(qp.get("n", st.session_state.get("n_history", 10)))
+        n = int(qp.get("n", st.session_state.get("n_history", 20)))
     except (TypeError, ValueError):
         _discard_deep_link("El enlace directo trae parámetros inválidos. Elige un partido en la cartelera.", "warning")
         return
@@ -538,7 +539,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
             with st.spinner("Calculando modelos, intervalos (bootstrap) y jugadores..."):
                 result = run_analysis(home_id, away_id, home_name, away_name, settings, game_json=game_json,
                                       fixture_date=fixture_dt,
-                                      reference_fetcher=cached_reference,
+                                      reference_fetcher=cached_reference, squad_fetcher=fetch_squads,
                                       odds_fetcher=partial(odds_fetcher, competition=competition_name),
                                       competition_name=competition_name, is_scheduled=is_scheduled,
                                       match_id=int(m["game_id"]) if m.get("game_id") else None, kickoff_utc=kickoff)

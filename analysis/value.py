@@ -33,6 +33,7 @@ import pandas as pd
 from analysis.confidence import COUNT_NOUN
 from analysis.odds import HOUSES
 from analysis.parlays import parse_key
+from core import mixing
 
 NICHE_FAMILIES = {"corners", "tarjetas", "faltas", "tiros", "mitades", "equipo", "handicap", "jugadores"}
 VALUE_COLUMNS = ["market_key", "label", "family", "period", "prob", "p05", "p95", "tier", "odd", "house",
@@ -40,7 +41,7 @@ VALUE_COLUMNS = ["market_key", "label", "family", "period", "prob", "p05", "p95"
                  "prob_blend", "ev_blend", "kelly_quarter", "stake_quarter_kelly", "opinion", "opinion_lead",
                  "approx", "niche", "flag", "equivalents", "required_prob", "cost", "fair_estimated", "margin_used",
                  "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate", "agreement", "agreement_of",
-                 "obs_venue_hits", "obs_venue_n", "obs_venue_rate", "opta"]
+                 "obs_venue_hits", "obs_venue_n", "obs_venue_rate", "opta", "w", "w_n", "w_matches", "w_estimated"]
 FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR = "Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor"
 FLAGS = (FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR)
 VALUE_FLAGS = (FIRME, POSIBLE)
@@ -112,9 +113,9 @@ def _is_contradiction(prob: float, fair: float) -> bool:
 def _flag(prob: float, fair: float, p05: float, ev_low: float, ev_blend: float, tier: str, approx: bool) -> str:
     if _is_contradiction(prob, fair):
         return REVISAR
-    if np.isfinite(ev_low) and ev_low > 0 and tier != "Baja" and not approx:
-        return FIRME
     blend_ok = np.isfinite(ev_blend) and ev_blend > BLEND_MIN_EV
+    if blend_ok and np.isfinite(ev_low) and ev_low > 0 and tier != "Baja" and not approx:
+        return FIRME
     if blend_ok and not np.isfinite(p05):
         return SIN_INTERVALO  # ventaja aparente, sin intervalo para confirmarla
     if blend_ok and tier != "Baja":
@@ -347,7 +348,7 @@ def _stakes(df: pd.DataFrame, max_stake: float = MAX_STAKE_PER_BET) -> pd.DataFr
 
 
 def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: Optional[str] = None,
-                away_name: Optional[str] = None, max_stake: float = MAX_STAKE_PER_BET) -> pd.DataFrame:
+                away_name: Optional[str] = None, max_stake: float = MAX_STAKE_PER_BET, weights: Optional[dict] = None) -> pd.DataFrame:
     """Una fila por `market_key` con cuota mapeada; la mejor cuota entre casas (se conservan ambas).
 
     `home_name` / `away_name` nombran las opiniones; si faltan se leen de las etiquetas del 1X2.
@@ -424,7 +425,10 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
     df["ev"] = df["prob"] * df["odd"] - 1.0
     df["ev_low"] = df["p05"] * df["odd"] - 1.0
     ref = df["fair_market"].where(df["fair_market"].notna(), df["implied"])
-    df["prob_blend"] = (df["prob"] + ref) / 2.0
+    picked = [mixing.weight_for(weights, mixing.group("football", f, k)) for f, k in zip(df["family"], df["market_key"])]
+    df["w"], df["w_n"] = [w.w for w in picked], [w.n for w in picked]
+    df["w_matches"], df["w_estimated"] = [w.matches for w in picked], [w.estimated for w in picked]
+    df["prob_blend"] = mixing.mix(df["prob"], ref, df["w"])
     df["ev_blend"] = df["prob_blend"] * df["odd"] - 1.0
     b = df["odd"] - 1.0
     df["kelly_quarter"] = (((b * df["prob_blend"] - (1.0 - df["prob_blend"])) / b).clip(lower=0.0) / 4.0)

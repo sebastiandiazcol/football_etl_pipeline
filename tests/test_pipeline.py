@@ -92,7 +92,7 @@ def test_run_analysis_with_injected_odds(fixture_json, fresh_dbs):
     assert len(calls) == 1
     # el inicio del partido llega en UTC (06:30 -05:00 -> 11:30 UTC) y con los nombres de los jugadores de la base
     assert calls[0]["start"] == datetime(2026, 12, 6, 11, 30, tzinfo=timezone.utc)
-    assert calls[0]["players"] and all(isinstance(n, str) for n in calls[0]["players"])
+    assert calls[0]["players"] and all({"id", "name", "team_id"} <= set(p) for p in calls[0]["players"])
     assert res.is_scheduled is True and res.competition_name == "España, LaLiga"
     # programado + match_id: registro de predicciones y foto de cuotas
     from db.database import engine_gold

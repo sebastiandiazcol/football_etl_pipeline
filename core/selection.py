@@ -1,6 +1,6 @@
-"""Selecciones NBA/NHL (B3): columnas CON VALOR y DIVERSIÓN, con el filtro que falla en cada fila.
+"""Selecciones de los tres deportes: columnas CON VALOR y DIVERSIÓN, con el filtro que falla en cada fila.
 
-mezcla = (modelo + mercado sin margen) / 2 · valor = mezcla × cuota − 1 · costo = 1 − mercado × cuota.
+mezcla = w · modelo + (1 − w) · mercado sin margen (`core.mixing`) · valor = mezcla × cuota − 1 · costo = 1 − mercado × cuota.
 MISMO SESGO: si el modelo se separa del mercado más de `same_bias` en ganador o total, toda selección que favorezca el
 lado sobreestimado queda fuera de ambas columnas. Umbrales en `[selection]` del TOML del deporte.
 """
@@ -11,6 +11,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from core.mixing import DEFAULT_W, mix as blend
 from sports.compare import season_games
 
 CON_VALOR, DIVERSION = "CON VALOR", "DIVERSIÓN"
@@ -27,18 +28,24 @@ def _num(x) -> Optional[float]:
 
 
 def classify(cfg, s: dict) -> dict:
-    """`s`: kind (team/player), family, side, model, fair, odds, obs_total, obs_venue, value_simple, same_bias y, en
-    jugadores, starter, has_history, exp_minutes. Devuelve mix, value, cost, diff, column, failed_value, failed_fun."""
+    """`s`: kind (team/player), family, side, model, fair, odds, w, ci90 (intervalo del 90 % del modelo), p_simple,
+    obs_total, obs_venue, same_bias y, en jugadores, starter, has_history, exp_minutes. Devuelve w, mix, value,
+    value_simple, cost, diff, column, failed_value, failed_fun."""
     c = cfg.raw["selection"]
     cv, dv = c["con_valor"], c["diversion"]
     model, fair, odds = _num(s.get("model")), _num(s.get("fair")), _num(s.get("odds"))
-    out = dict(mix=None, value=None, cost=None, diff=None, column=None, failed_value=[], failed_fun=[])
+    w = _num(s.get("w"))
+    w = DEFAULT_W if w is None else w
+    out = dict(w=w, mix=None, value=None, value_simple=None, cost=None, diff=None, column=None, failed_value=[],
+               failed_fun=[])
     if model is None or fair is None or odds is None:
         out["failed_value"] = out["failed_fun"] = ["sin modelo" if model is None else "sin cuota o mercado"]
         return out
-    mix = (model + fair) / 2
+    mix = blend(model, fair, w)
     value, cost, diff = mix * odds - 1, 1 - fair * odds, abs(model - fair)
-    out.update(mix=mix, value=value, cost=cost, diff=diff)
+    ps = _num(s.get("p_simple"))
+    vs = None if ps is None else blend(ps, fair, w) * odds - 1
+    out.update(mix=mix, value=value, value_simple=vs, cost=cost, diff=diff)
     player = s.get("kind") == "player"
     main = bool(s["main"]) if "main" in s else s.get("family") in c["main_families"]   # fútbol pasa `main`
     fv: List[str] = []
@@ -46,6 +53,11 @@ def classify(cfg, s: dict) -> dict:
         fv.append(c.get("disabled_note", "modelo sin ventaja demostrada"))
     if value < cv["min_value"]:
         fv.append(f"valor < {cv['min_value'] * 100:g} %")
+    low = _num((s.get("ci90") or (None,))[0])
+    if low is None:
+        fv.append("sin intervalo")
+    elif low <= fair:
+        fv.append("mínimo del intervalo ≤ mercado")
     if cost > cv["max_cost"]:
         fv.append(f"costo > {cv['max_cost'] * 100:g} %")
     if diff > cv["max_diff"]:
@@ -55,7 +67,6 @@ def classify(cfg, s: dict) -> dict:
         fv.append("observado sin dato")
     elif not (ot > 1 / odds and ov > 1 / odds):
         fv.append("observado ≤ 1/cuota")
-    vs = _num(s.get("value_simple"))
     if vs is None or vs < cv["min_simple_value"]:
         fv.append("valor con promedio simple < 0" if vs is not None else "promedio simple sin dato")
     if s.get("same_bias"):

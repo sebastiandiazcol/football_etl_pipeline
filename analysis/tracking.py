@@ -16,7 +16,8 @@ from sqlalchemy import bindparam, text
 from analysis.parlays import parse_key
 
 LOG_COLUMNS = ["match_id", "market_key", "label", "family", "period", "prob", "p05", "p95", "tier", "odd", "house",
-               "fair_market", "flag", "created_at", "home_name", "away_name", "fixture_date", "outcome", "settled_at"]
+               "fair_market", "flag", "created_at", "home_name", "away_name", "fixture_date", "outcome", "settled_at",
+               "model_version", "w", "close_odd", "close_at"]
 _COUNT_BASES = {"sot": "shots_on_target", "shots": "total_shots", "corners": "corners", "fouls": "fouls",
                 "cards": "card_points"}
 RED_CARD_POINTS = 2.0
@@ -268,7 +269,7 @@ def select_log_rows(markets: pd.DataFrame, value: Optional[pd.DataFrame]) -> pd.
 
 
 def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_name: str,
-                    markets: pd.DataFrame, value: pd.DataFrame, is_scheduled: bool) -> int:
+                    markets: pd.DataFrame, value: pd.DataFrame, is_scheduled: bool, version: Optional[str] = None) -> int:
     """Guarda un lado por mercado (ver `select_log_rows`) de los mercados rankeados y los que tienen cuota.
     Re-analizar reemplaza lo no liquidado del partido."""
     if not is_scheduled or match_id is None or markets is None or markets.empty:
@@ -290,19 +291,33 @@ def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_
             "p05": _clean(getattr(r, "p05", None)), "p95": _clean(getattr(r, "p95", None)),
             "tier": _clean(getattr(r, "tier", None)), "odd": pick("odd"), "house": pick("house"),
             "fair_market": pick("fair_market"), "flag": pick("flag"), "created_at": now,
-            "home_name": home_name, "away_name": away_name, "fixture_date": date_text,
+            "home_name": home_name, "away_name": away_name, "fixture_date": date_text, "version": version, "w": pick("w"),
         })
     sql = text(
         "INSERT INTO prediction_log (match_id, market_key, label, family, period, prob, p05, p95, tier, odd, "
-        "house, fair_market, flag, created_at, home_name, away_name, fixture_date, outcome, settled_at) VALUES "
+        "house, fair_market, flag, created_at, home_name, away_name, fixture_date, outcome, settled_at, model_version, w) VALUES "
         "(:match_id, :market_key, :label, :family, :period, :prob, :p05, :p95, :tier, :odd, :house, :fair_market, :flag, "
-        ":created_at, :home_name, :away_name, :fixture_date, NULL, NULL)"
+        ":created_at, :home_name, :away_name, :fixture_date, NULL, NULL, :version, :w)"
     )
     with _tracking_engine().begin() as conn:
         conn.execute(text("DELETE FROM prediction_log WHERE match_id = :m AND settled_at IS NULL"), {"m": int(match_id)})
         _delete_keys(conn, rows)
         conn.execute(sql, rows)
     return len(rows)
+
+
+def evidence_rows(log: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """Predicciones liquidadas con cuota, para calcular w (`core.mixing`). Cuentan en el día del partido."""
+    from core import mixing
+
+    log = load_log() if log is None else log
+    if log is None or log.empty:
+        return pd.DataFrame(columns=mixing.ROW_COLUMNS)
+    d = log[log["outcome"].notna() & log["fair_market"].notna() & log["odd"].notna() & log["fixture_date"].notna()]
+    day = pd.to_datetime(d["fixture_date"], errors="coerce").dt.tz_localize("America/Bogota").dt.tz_convert("UTC")
+    return pd.DataFrame({"family": [mixing.group("football", f, k) for f, k in zip(d["family"], d["market_key"])],
+                         "match_id": d["match_id"], "known_at": day, "model": d["prob"], "fair": d["fair_market"],
+                         "y": d["outcome"]}, columns=mixing.ROW_COLUMNS)
 
 
 BETTABLE_SQL = "house IN ('Rushbet', 'BetPlay')"      # en `odds_snapshot` también está bwin, que es solo referencia

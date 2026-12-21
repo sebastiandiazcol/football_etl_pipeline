@@ -110,7 +110,9 @@ def test_export_is_blocked_when_sample_is_below_the_record(sport_dbs, monkeypatc
     assert _export(monkeypatch, _view(rec_h=f"{n}-0-0"))["status"] == "ok"
     assert _export(monkeypatch, _view(rec_h=f"{n}-1-0"))["status"] == "ok"          # 1 de margen: recién terminado
     out = _export(monkeypatch, _view(rec_h=f"{n}-20-6"))
-    assert out["status"] == "bloqueado" and f"{n} partidos guardados" in out["reasons"][0]
+    first = out["dossier"]["md"].splitlines()[0]                        # sale, sin selecciones y con el motivo arriba
+    assert "SIN SELECCIONES" in first and f"{n} partidos guardados" in first
+    assert all(s["column"] is None for s in out["dossier"]["selections"]) and out["dossier"]["quality"].level == "BAJA"
 
 
 def test_export_is_blocked_when_sample_drops(sport_dbs, monkeypatch):
@@ -119,7 +121,7 @@ def test_export_is_blocked_when_sample_drops(sport_dbs, monkeypatch):
     tg[tg.start_utc > tg.start_utc.max() - pd.Timedelta(days=30)].to_sql("team_game", sport_dbs("nhl").gold, index=False,
                                                                         if_exists="replace")
     out = _export(monkeypatch, _view())
-    assert out["status"] == "bloqueado" and any("bajó de" in r for r in out["reasons"])
+    assert "SIN SELECCIONES" in out["dossier"]["md"].splitlines()[0] and "bajó de" in out["dossier"]["md"].splitlines()[0]
 
 
 def test_known_missing_games_explain_the_difference():
@@ -240,15 +242,19 @@ def test_first_line_without_odds(sport_dbs, monkeypatch, fixture_json, fresh_dbs
 
     _league(sport_dbs)
     md = _export(monkeypatch, _view())["dossier"]["md"]
-    assert md.splitlines()[0] == "INFORMATIVO, SIN CUOTAS"
-    assert build_export(_result(fixture_json, fresh_dbs))["md"].splitlines()[0] == "INFORMATIVO, SIN CUOTAS"
+    assert md.splitlines()[0].startswith("INFORMATIVO, SIN CUOTAS")
+    assert build_export(_result(fixture_json, fresh_dbs))["md"].splitlines()[0].startswith("INFORMATIVO, SIN CUOTAS")
 
 
 def test_first_line_with_odds_is_the_prompt(fixture_json, fresh_dbs):
     from analysis.export_md import build_export
     from tests.test_dossier import _result_odds
 
-    assert build_export(_result_odds(fixture_json, fresh_dbs))["md"].startswith("## PROMPT PARA LA IA")
+    from core.quality import Quality
+
+    res = _result_odds(fixture_json, fresh_dbs)
+    res.quality = Quality()                                                # sin fallos esenciales
+    assert build_export(res)["md"].startswith("## PROMPT PARA LA IA")
 
 
 # ------------------------------------------------------------------- 6. hora de Colombia

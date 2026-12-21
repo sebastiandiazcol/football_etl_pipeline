@@ -2,7 +2,7 @@
 tipo de mercado. El resto queda en el JSON (marcado), no en el resumen."""
 from types import SimpleNamespace
 
-from sports.selection import limit_diversion
+from core.selection import limit_diversion
 
 CFG = SimpleNamespace(raw={"selection": {"diversion": {"max_per_match": 6, "max_per_type": 2}}})
 
@@ -46,7 +46,7 @@ def test_dossier_block_shows_only_shown_rows():
                          "diversion": {"min_value": 0.0, "max_cost": 0.11, "max_diff": 0.2, "min_odds": 1.5,
                                        "max_odds": 3.5, "max_per_match": 6, "max_per_type": 2}}}
     cfg = SimpleNamespace(raw=raw, label="Fútbol")
-    row = lambda lab, shown: dict(label=lab, odds=2.0, house="Rushbet", column="DIVERSIÓN", model=0.5, fair=0.45,
+    row = lambda lab, shown: dict(label=lab, odds=2.0, house="Rushbet", column="DIVERSIÓN", model=0.5, fair=0.45, w=0.15,
                                   mix=0.475, value=0.01, cost=0.1, failed_value=["x"], failed_fun=[], shown=shown,
                                   hidden_reason=None if shown else "ya hay 2 de corners")
     text = "\n".join(selection_block(cfg, [row("VISIBLE", True), row("OCULTA", False)]))

@@ -8,11 +8,11 @@ ORDER = ["## PROMPT PARA LA IA", "## 2. Partido, horarios y alineaciones", "## 3
 
 def test_sections_in_order_and_old_parts_removed(fixture_json, fresh_dbs):
     from analysis.export_md import build_export
-    from sports.dossier import PROMPT
+    from core.template import PROMPT
 
     out = build_export(_result_odds(fixture_json, fresh_dbs))
     md = out["md"]
-    assert md.startswith("## PROMPT PARA LA IA") and PROMPT in md
+    assert PROMPT in md
     pos = [md.index(h) for h in ORDER]
     assert pos == sorted(pos)
     for gone in ("Glosario", "Otras cuotas de la casa", "Escaleras", "Prompt sugerido"):
@@ -32,9 +32,11 @@ def test_without_odds_says_so(fixture_json, fresh_dbs):
 def test_selection_table_has_opta_column(fixture_json, fresh_dbs):
     from analysis.export_md import build_export
 
-    md = build_export(_result_odds(fixture_json, fresh_dbs))["md"]
-    sel = md[md.index("## 5. Selecciones que PASAN"):md.index("## 7. Comparación de equipos")]
-    assert "Resuelto con Opta" in sel
+    from sports.dossier import _sel_rows
+
+    res = _result_odds(fixture_json, fresh_dbs)
+    assert res.selections and "Resuelto con Opta" in _sel_rows(res.selections, failed=True)
+    assert "## 5. Selecciones que PASAN" in build_export(res)["md"]
 
 
 def test_compare_has_informative_shot_profile(fixture_json, fresh_dbs):

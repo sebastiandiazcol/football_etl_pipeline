@@ -333,22 +333,16 @@ def test_english_names_split_from_event():
     assert odds.english_names({}) == (None, None)
 
 
-def test_player_alias_and_doubtful_matches():
-    """B1.6: 'Pio Esposito' (Kambi) = 'Francesco Pio Esposito' (plantel) por alias; lo dudoso se lista, no se adivina."""
-    squad = ["Francesco Pio Esposito", "Lautaro Martínez", "Marcus Thuram"]
-    assert odds._match_player("Pio Esposito", squad) == "francesco pio esposito"            # alias confirmado
-    review = odds.doubtful_player_matches(["Lautaro Martinez", "M. Thuram", "Nadie Conocido"], squad)
-    assert [r["kambi"] for r in review] == ["M. Thuram"]
-    assert review[0]["candidate"] == "Marcus Thuram" and 0 < review[0]["similarity"] < odds.PLAYER_MIN_SIM
-
-
-def test_get_odds_reports_doubtful_player_names():
+def test_get_odds_resolves_players_or_says_why_not():
+    """El mercado de un nombre resuelto entra; el del que tiene dos candidatos queda fuera, sin pedir confirmación."""
     event = {"id": 5, "englishName": "A - B", "homeName": "A", "awayName": "B"}
-    offer = {"id": 1, "criterion": {"englishLabel": "Player's shots on target", "label": "Tiros"},
-             "outcomes": [{"type": "OT_OVER", "line": 500, "odds": 1800, "status": "OPEN", "participant": "M. Thuram"}]}
-    res = odds.get_odds("A", "B", None, ops=("rsico",), event_id=5, player_names=["Marcus Thuram"],
+    offer = {"id": 1, "criterion": {"englishLabel": "Player's shots on target", "label": "Tiros", "lifetime": "FULL_TIME"},
+             "outcomes": [{"type": "OT_OVER", "line": 500, "odds": 1800, "status": "OPEN", "participant": p}
+                          for p in ("Pio Esposito", "M. Thuram", "Martínez")]}
+    res = odds.get_odds("A", "B", None, ops=("rsico",), event_id=5, player_names=["Marcus Thuram", "Francesco Pio Esposito", "Lautaro Martínez", "Josep Martínez"],
                         list_fetcher=lambda op: [event], offers_fetcher=lambda op, i: [offer])
-    assert [r["kambi"] for r in res.player_review] == ["M. Thuram"]
+    assert set(res.odds["market_key"].dropna()) == {"player.sot.francesco pio esposito.1", "player.sot.marcus thuram.1"}
+    assert not res.names["Martínez"].ok and res.names["Martínez"].reason
 
 
 def test_club_suffixes_and_acronyms_match():

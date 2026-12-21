@@ -33,6 +33,7 @@ from analysis import strength as st
 from analysis import tracking as tr
 from analysis import value as val
 from analysis.text import plural
+from core import mixing, quality
 
 log = logging.getLogger(__name__)
 ProgressCb = Optional[Callable[[int, int, str], None]]
@@ -124,6 +125,7 @@ class AnalysisResult:
     competition_name: Optional[str] = None
     is_scheduled: bool = False
     selections: list = field(default_factory=list)      # B3: CON VALOR / DIVERSIÓN y filtros que fallan
+    quality: Optional[quality.Quality] = None           # control automático (`core.quality`)
 
 
 def kickoff_to_utc(value) -> Optional[datetime]:
@@ -206,6 +208,8 @@ def run_analysis(
     match_id: Optional[int] = None,
     kickoff_utc: Optional[datetime] = None,
     reference_fetcher: Optional[Callable[[int], pd.DataFrame]] = None,
+    squad_fetcher: Optional[Callable[[List[int]], dict]] = None,
+    now: Optional[datetime] = None,
 ) -> AnalysisResult:
     """`odds_fetcher(home, away, start_utc, event_id=..., player_names=...)` (por defecto `odds.get_odds`) solo se
     llama con `settings.fetch_odds` y partido programado. `kickoff_utc` es el inicio en UTC para emparejar con la
@@ -337,7 +341,8 @@ def run_analysis(
     odds_result: Optional[od.OddsResult] = None
     if settings.fetch_odds and is_scheduled:
         kickoff = kickoff_utc if kickoff_utc is not None else kickoff_to_utc((match_info or {}).get("start_time"))
-        player_names = players.loc[players["available"], "player_name"].dropna().astype(str).tolist() if not players.empty else []
+        player_names = _guard("plantillas", lambda: _roster(players_raw, home_id, away_id, home_name, away_name, squad_fetcher),
+                              lambda: [])
         fetcher = odds_fetcher or partial(od.get_odds, competition=competition_name)
         try:
             odds_result = fetcher(home_name, away_name, kickoff, event_id=settings.odds_event_id, player_names=player_names)
@@ -367,8 +372,12 @@ def run_analysis(
     reference = None
     if reference_fetcher and settings.fetch_odds and is_scheduled and match_id is not None:
         reference = _guard("cuotas de bwin", lambda: reference_fetcher(int(match_id)), lambda: None)
+    start = kickoff_utc if kickoff_utc is not None else kickoff_to_utc((match_info or {}).get("start_time"))
+    weights = (_guard("peso del modelo", lambda: mixing.weights("football", start or datetime.now(timezone.utc), tr.evidence_rows()),
+                      lambda: {}) if has_odds else {})
+    aux["weights"] = weights
     value = (val.value_table(markets, odds_result.odds, home_name=home_name, away_name=away_name,
-                             max_stake=settings.max_stake_per_bet) if has_odds
+                             max_stake=settings.max_stake_per_bet, weights=weights) if has_odds
              else pd.DataFrame(columns=val.VALUE_COLUMNS))
     if not value.empty:
         value = _guard("frecuencia observada",
@@ -386,8 +395,12 @@ def run_analysis(
 
     movement = pd.DataFrame(columns=MOVEMENT_COLUMNS)
     if settings.log_prediction and is_scheduled and match_id is not None:
+        if has_odds and odds_result.names:
+            from core import name_store
+
+            name_store.save("football", (home_id, away_id), odds_result.names.values())
         try:
-            tr.log_predictions(int(match_id), fixture_date, home_name, away_name, markets, value, True)
+            tr.log_predictions(int(match_id), fixture_date, home_name, away_name, markets, value, True, model_version())
             if has_odds:
                 tr.log_odds_snapshot(int(match_id), odds_result.odds)
             tr.log_reference(int(match_id), reference)
@@ -492,6 +505,7 @@ def run_analysis(
         is_scheduled=bool(is_scheduled),
     )
     result.selections = _guard("columnas CON VALOR / DIVERSIÓN", lambda: sfb.selection_rows(result), lambda: [])
+    result.quality, result.selections = quality.review(sfb.quality_checks(result, start), result.selections, now)
     if settings.log_prediction and is_scheduled and match_id is not None and has_odds:
         kick = kickoff_utc if kickoff_utc is not None else kickoff_to_utc((match_info or {}).get("start_time"))
         if kick is not None:
@@ -499,8 +513,38 @@ def run_analysis(
 
             _guard("registro de selecciones", lambda: slog.record_selections(
                 int(match_id), kick, home_name, away_name, result.selections, odds_result.fetched_at,
-                sfb.football_cfg().raw.get("dossier", {}).get("model_version", "sin versión")), lambda: 0)
+                model_version()), lambda: 0)
     return result
+
+
+def model_version() -> str:
+    return str(sfb.football_cfg().raw.get("dossier", {}).get("model_version", "sin versión"))
+
+
+RECENT_TEAM_GAMES = 5
+
+
+def _roster(players_raw: pd.DataFrame, home_id: int, away_id: int, home_name: str, away_name: str, squad_fetcher) -> list:
+    """Jugadores de los dos equipos (también las bajas) para emparejar los nombres de las casas."""
+    from core import name_store
+    from core.squads import roster
+
+    saved = []
+    if players_raw is not None and not players_raw.empty:
+        for tid, g in players_raw.groupby("team_id"):
+            dates = sorted(g["match_date"].dropna().unique())[-RECENT_TEAM_GAMES:]
+            for (pid, name), p in g.groupby(["player_id", "player_name"]):
+                position = next((x for x in p.get("position_name", pd.Series(dtype=object)) if isinstance(x, str)), None)
+                saved.append(dict(id=int(pid), name=str(name), team_id=int(tid), position=position,
+                                  last=str(p["match_date"].max()), recent=bool(dates) and p["match_date"].max() >= dates[0]))
+    squads = squad_fetcher([home_id, away_id]) if squad_fetcher else {}
+    people = roster(saved, squads, {int(home_id): home_name, int(away_id): away_name})
+    if squad_fetcher:                                     # con red: también las equivalencias ya guardadas
+        aliases: dict = {}
+        for house_key, row in name_store.load("football", (home_id, away_id)).items():
+            aliases.setdefault(row["player_id"], []).append(house_key)
+        people = [{**p, "aliases": aliases.get(p["id"], [])} for p in people]
+    return people
 
 
 def absence_ids(match_info: Optional[dict]) -> set:

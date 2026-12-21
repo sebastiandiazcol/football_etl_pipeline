@@ -26,79 +26,14 @@ from analysis import tracking
 from analysis import value as value_mod
 from analysis.confidence import SIGNAL_WINDOW
 from analysis.text import plural
+from core.template import PROMPT
 
 log = logging.getLogger(__name__)
-
-SUGGESTED_PROMPT = """Actúa como analista de apuestas de fútbol, escéptico y prudente. Apuesto
-poco y por diversión. Prefiero "no apostar" a una selección forzada.
-
-FUENTES
-- Cuotas, probabilidades y estadísticas: SOLO las del documento.
-- Noticias: búscalas en la web. Nunca inventes datos, cuotas ni fuentes.
-
-PASO 1. NOTICIAS (antes de mirar las cuotas)
-Toma equipos, liga y fecha del documento. Busca en el idioma local de cada
-equipo, con prioridad a las últimas 48 horas:
-a) Convocados, bajas, sanciones y dudas.
-b) Alineación probable: compara al menos 3 medios.
-c) Rueda de prensa de ambos entrenadores.
-d) Rotación: partidos anteriores y siguientes, viajes, copas.
-e) Motivación: tabla, crisis, cambio de técnico.
-f) Árbitro, clima y estado del campo.
-Orden de confianza: web oficial del club o liga > prensa deportiva
-nacional > prensa local > agregadores. No uses pronósticos como evidencia.
-Descarta páginas con jugadores que ya no están en el equipo.
-Entrega una tabla: noticia | fuente y fecha | confirmada, probable o
-contradictoria | qué dato del documento cambia | mercados afectados.
-Si algo no aparece, escribe "no encontrado".
-
-PASO 2. REVISA EL DOCUMENTO
-- Señala bajas, dudas o titulares que las noticias contradigan.
-- Señala errores de cálculo, nombres sin cruzar y cuotas de más de 6 horas.
-- Lee la calibración. Con menos de 50 partidos, trátala como insuficiente.
-
-PASO 3. EVALÚA
-1. Mezcla = (prob. modelo + prob. mercado sin margen) / 2.
-2. Valor = mezcla × cuota − 1. Exige +3% o más.
-3. Observado: suma ambos equipos (X de Y) y cuenta aparte local en casa y
-   visitante fuera. Debe superar 1 / cuota.
-4. Si modelo y mercado difieren más de 15 puntos, la confianza máxima es
-   BAJA y debes explicar qué puede saber el mercado.
-5. Si el documento avisa distancia al mercado, descarta lo que dependa de
-   esa misma opinión.
-6. Las noticias sirven para descartar o bajar la confianza. No inventes un
-   ajuste numérico ni subas una probabilidad por una noticia.
-7. Jugadores: solo si es titular en la mayoría de los medios. Indica
-   minutos esperados. Si hay duda, descarta.
-8. Filas con la misma Opinión son una sola apuesta. Si dos filas son la
-   misma apuesta, usa la que paga más.
-
-RANGO
-Cuota de 1.30 a 2.35. No rellenes para llegar a una cuota objetivo.
-
-ENTREGA
-1. Veredicto en una línea: APOSTAR, ESPERAR ALINEACIÓN o NO APOSTAR.
-2. Tabla de noticias.
-3. Máximo 3 selecciones: selección | cuota | casa | modelo | mercado |
-   mezcla | observado | valor | confianza.
-4. Favorita: 2 o 3 razones, riesgo principal, cuota mínima aceptable y qué
-   noticia la anularía.
-5. Descartadas tentadoras, una línea cada una.
-6. Qué revisar cuando salga la alineación oficial.
-7. Línea final: PARA COMBINAR: partido | selección | cuota | mezcla |
-   confianza. Solo UNA por partido, o "ninguna".
-No propongas montos."""
-
-
-def suggested_prompt() -> str:
-    """Prompt de salida del paquete: texto fijo definido por el apostador (rango 1.30 a 2.35, valor con la mezcla
-    modelo + mercado). No depende de `AnalysisSettings.target_*`, que siguen filtrando las candidatas."""
-    return SUGGESTED_PROMPT
 
 
 def _prompt_block(result) -> str:
     """El prompt como cita Markdown (cada línea con «> »)."""
-    return "\n".join(f"> {line}" if line else ">" for line in suggested_prompt().split("\n")) + "\n"
+    return "\n".join(f"> {line}" if line else ">" for line in PROMPT.split("\n")) + "\n"
 
 
 def _S(fn, *args, **kwargs) -> str:
@@ -769,15 +704,10 @@ def _fetched_text(odds) -> str:
 
 
 def _player_review_lines(result) -> str:
-    """Nombres de jugador de la casa sin emparejar que se parecen a alguien del plantel: no se usan; el usuario confirma."""
-    odds = getattr(result, "odds", None)
-    review = getattr(odds, "player_review", None) or []
-    if not review:
-        return ""
-    rows = [[r["kambi"], r["candidate"], _num(r["similarity"] * 100, 0) + " %"] for r in review]
-    return ("**Nombres de jugador por confirmar** (sus props quedan fuera hasta confirmar; si son el mismo jugador, "
-            "añade el par en `config/player_aliases.py`):\n\n" + _md_table(["Nombre en la casa", "Candidato del plantel",
-                                                                         "Parecido"], rows) + "\n")
+    """Nombres de jugador de la casa: cuántos se resolvieron y cuáles quedaron fuera (nunca se pide confirmar)."""
+    from core.template import names_lines
+
+    return "\n".join(names_lines((getattr(getattr(result, "odds", None), "names", None) or {}).values()))
 
 
 def _odds_section(result) -> str:

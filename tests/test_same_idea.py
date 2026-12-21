@@ -3,7 +3,7 @@ la contraria, son una sola idea. Se muestra como mucho una por idea, contando CO
 from types import SimpleNamespace
 
 from analysis.selection_football import ideas_of
-from sports.selection import limit_diversion
+from core.selection import limit_diversion
 
 CFG = SimpleNamespace(raw={"selection": {"diversion": {"max_per_match": 6, "max_per_type": 2}}})
 H, A = "AC Milan", "Como"

@@ -8,7 +8,8 @@ import streamlit as st
 
 from analysis import jornada
 from analysis.export_md import build_export
-from analysis.dossier import build_zip, dossier_filenames, suggested_prompt
+from analysis.dossier import build_zip, dossier_filenames
+from core.template import PROMPT
 from analysis.sample_guard import blocked_text, football_reasons, started_reason
 from ui import components
 
@@ -120,7 +121,7 @@ def _render_jornada(result) -> None:
     with_cand = sum(1 for e in entries if e["n_candidates"] > 0)
     st.caption(f"{len(entries)} partidos en la jornada ({with_cand} con candidatas): " + " · ".join(e["match"] for e in entries)
                + ". Analiza otro partido y vuelve a esta pestaña para sumarlo.")
-    md = jornada.build_jornada_markdown(entries, prompt=suggested_prompt())
+    md = jornada.build_jornada_markdown(entries, prompt=PROMPT)
     c1, c2 = st.columns([3, 1])
     with c1:
         st.download_button("Descargar archivo de jornada (Markdown)", md.encode("utf-8"), file_name=jornada.jornada_filename(entries),

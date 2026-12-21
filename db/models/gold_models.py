@@ -398,6 +398,10 @@ class PredictionLog(BaseGold):
     fixture_date = Column(String, nullable=True)
     outcome = Column(Integer, nullable=True)   # 1 | 0 | NULL (nula o dato faltante)
     settled_at = Column(String, nullable=True)
+    model_version = Column(String, nullable=True)
+    w = Column(Float, nullable=True)           # peso del modelo en la mezcla de ese día
+    close_odd = Column(Float, nullable=True)   # última cuota guardada antes del inicio, misma casa
+    close_at = Column(String, nullable=True)
 
 
 class OddsSnapshot(BaseGold):

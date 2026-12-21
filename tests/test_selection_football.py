@@ -6,9 +6,13 @@ import pandas as pd
 import pytest
 
 
+def _block(name, n=20):
+    return SimpleNamespace(name=name, sample=pd.DataFrame({"competition_tier": [1] * n}))
+
+
 def _value(rows):
     base = dict(label="x", family="resultado", period="FT", tier="Media", house="Rushbet", obs_rate=0.6, obs_venue_rate=0.6,
-                obs_home_n=10, obs_away_n=10, obs_venue_n=10, opinion="x")
+                obs_home_n=10, obs_away_n=10, obs_venue_n=10, opinion="x", w=0.5)
     return pd.DataFrame([{**base, **r} for r in rows])
 
 
@@ -26,12 +30,12 @@ def test_rows_classified_and_plus_five_percent_not_hidden():
     """B1.7: una fila con mezcla +5,1 % ya no queda «Sin valor» por nivel Baja: pasa por los filtros de B3."""
     from analysis.selection_football import selection_rows
 
-    v = _value([dict(market_key="ft.ou.2.5.over", prob=0.58, fair_market=0.53, odd=1.95, tier="Baja",
+    v = _value([dict(market_key="ft.ou.2.5.over", prob=0.58, p05=0.54, p95=0.62, fair_market=0.53, odd=1.95, tier="Baja",
                      opinion="Más goles", label="Más de 2.5"),
                 dict(market_key="ft.1x2.1", prob=0.50, fair_market=0.49, odd=1.98, opinion="A favor de A",
                      label="Gana A")])
     res = SimpleNamespace(value=v, aux={"simple_prob": {"ft.ou.2.5.over": 0.56, "ft.1x2.1": 0.47}, "player_obs": {}},
-                          players=pd.DataFrame(), home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+                          players=pd.DataFrame(), home=_block("A"), away=_block("B"))
     rows = {r["market_key"]: r for r in selection_rows(res)}
     over = rows["ft.ou.2.5.over"]
     assert over["value"] == pytest.approx(0.555 * 1.95 - 1) and over["column"] == "CON VALOR"
@@ -45,7 +49,7 @@ def test_same_bias_from_market_guard():
                 dict(market_key="ft.dc.1X", prob=0.80, fair_market=0.72, odd=1.30, opinion="A favor de A"),
                 dict(market_key="ft.ou.2.5.over", prob=0.56, fair_market=0.53, odd=1.95, opinion="Más goles")])
     res = SimpleNamespace(value=v, aux={"simple_prob": {}, "player_obs": {}}, players=pd.DataFrame(),
-                          home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+                          home=_block("A"), away=_block("B"))
     rows = {r["market_key"]: r for r in selection_rows(res)}
     assert rows["ft.1x2.1"]["same_bias"] and rows["ft.dc.1X"]["same_bias"] and not rows["ft.ou.2.5.over"]["same_bias"]
 
@@ -53,14 +57,14 @@ def test_same_bias_from_market_guard():
 def test_player_rows_use_minutes_starter_and_history():
     from analysis.selection_football import selection_rows
 
-    v = _value([dict(market_key="player.sot.nueve.1", prob=0.62, fair_market=0.52, odd=1.85, family="jugadores",
+    v = _value([dict(market_key="player.sot.nueve.1", prob=0.62, p05=0.53, p95=0.71, fair_market=0.52, odd=1.85, family="jugadores",
                      label="Nueve: 1+ tiros a puerta", opinion="Nueve: tiros a puerta")])
     players = pd.DataFrame([dict(player_name="Nueve", probable_starter=True, expected_minutes=82.0, apps=9,
                                  available=True)])
     res = SimpleNamespace(value=v, aux={"simple_prob": {"player.sot.nueve.1": 0.6},
                                         "player_obs": {"player.sot.nueve.1": dict(obs_total=0.7, n_total=9,
                                                                                     obs_venue=0.75, n_venue=4)}},
-                          players=players, home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+                          players=players, home=_block("A"), away=_block("B"))
     r = selection_rows(res)[0]
     assert r["kind"] == "player" and r["starter"] and r["has_history"] and r["exp_minutes"] == 82.0
     assert r["column"] == "CON VALOR"
@@ -100,7 +104,7 @@ def test_approx_and_estimated_market_marked_and_never_con_valor():
                      fair_estimated=True, label="Córners más de 9.5", opinion="Más córners")])
     res = SimpleNamespace(value=v, aux={"simple_prob": {"count.cards_total.3.5.over": 0.58,
                                                         "count.corners_total.9.5.over": 0.56}, "player_obs": {}},
-                          players=pd.DataFrame(), home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+                          players=pd.DataFrame(), home=_block("A"), away=_block("B"))
     rows = {r["market_key"]: r for r in selection_rows(res)}
     cards = rows["count.cards_total.3.5.over"]
     assert cards["column"] == "DIVERSIÓN" and "liquidación aproximada" in cards["failed_value"]
@@ -116,7 +120,7 @@ def test_selection_carries_opta_settled_flag():
                 dict(market_key="ft.ou.2.5.over", prob=0.56, fair_market=0.52, odd=1.90, opta=None, label="Más de 2.5",
                      opinion="Más goles")])
     res = SimpleNamespace(value=v, aux={"simple_prob": {}, "player_obs": {}}, players=pd.DataFrame(),
-                          home=SimpleNamespace(name="A"), away=SimpleNamespace(name="B"))
+                          home=_block("A"), away=_block("B"))
     rows = {r["market_key"]: r for r in selection_rows(res)}
     assert rows["count.sot_total.8.5.over"]["opta_settled"] is True and rows["ft.ou.2.5.over"]["opta_settled"] is None
 

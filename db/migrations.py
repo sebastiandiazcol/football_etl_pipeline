@@ -7,7 +7,7 @@ un par clave/valor (`meta_info`) para guardar la versión del esquema.
 """
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 
 from sqlalchemy import inspect, text
 
@@ -21,13 +21,13 @@ SCHEMA_VERSION = 4   # 3: prórroga separada (goles y estadísticas a 90 minutos
 _tracking_ready = None      # id del motor externo cuyo esquema ya se comprobó en este proceso
 
 
-def _add_missing_columns(engine, base) -> List[str]:
-    """Agrega a cada tabla existente las columnas del modelo que falten."""
+def _add_missing_columns(engine, base, only: Optional[set] = None) -> List[str]:
+    """Agrega a cada tabla existente (o solo a las de `only`) las columnas del modelo que falten."""
     added: List[str] = []
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     for table in base.metadata.sorted_tables:
-        if table.name not in existing_tables:
+        if table.name not in existing_tables or (only and table.name not in only):
             continue
         existing_cols = {c["name"] for c in inspector.get_columns(table.name)}
         for col in table.columns:
@@ -74,6 +74,7 @@ def ensure_tracking_schema() -> None:
         engine = database.tracking_schema_engine()
         database.BaseGold.metadata.create_all(bind=engine, tables=[PredictionLog.__table__, OddsSnapshot.__table__,
                                                              SelectionLog.__table__, OddsRaw.__table__])
+        _add_missing_columns(engine, database.BaseGold, {PredictionLog.__tablename__})
         if engine is not database.engine_tracking:
             engine.dispose()
         _tracking_ready = id(database.engine_tracking)

@@ -79,11 +79,6 @@ def test_absence_display_uses_only_players_the_api_marks():
     assert pipeline.absence_ids(None) == set()
 
 
-def test_alias_alexander_freeman():
-    from analysis.odds import _match_player
-
-    assert _match_player("Alexander Freeman", ["Alex Freeman", "Pape Gueye"]) == "alex freeman"
-
 
 def test_times_in_bogota():
     from analysis import dossier as D
