@@ -1,6 +1,6 @@
-"""Portero de NHL: quién sale (solo si alguien lo confirmó), su % de paradas y su carga reciente.
+"""Portero de NHL: quién sale (solo si la alineación publicada lo dice), su % de paradas y su carga reciente.
 
-365Scores no publica el titular antes del partido. Adivinarlo con el historial acierta 64 % (848 casos de la temporada
+365Scores casi nunca publica el titular antes del partido (21/12/2026: 0 de 16). Adivinarlo con el historial acierta 64 % (848 casos de la temporada
 2026-27), así que nunca se adivina: sin una fuente el estado es «sin dato» y no hay selecciones.
 """
 from __future__ import annotations

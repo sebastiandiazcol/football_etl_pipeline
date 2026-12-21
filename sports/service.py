@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from core.names import GOALKEEPERS
 from sports.config import SportConfig
 from sports.http import BASE, BASE_PARAMS
 
@@ -48,13 +49,15 @@ def match_view(cfg: SportConfig, game_json: dict, fetched_at: datetime) -> dict:
     game = (game_json or {}).get("game") or {}
     names = {m.get("id"): m.get("name") for m in game.get("members") or []}
     sides = {}
-    injuries = []
+    injuries, starters = [], {}
     checked = _local_hhmm(fetched_at, cfg.timezone)
     for key, side in (("home", "homeCompetitor"), ("away", "awayCompetitor")):
         comp = game.get(side) or {}
         sides[key] = {"id": comp.get("id"), "name": comp.get("name"), "record": _record(comp),
                       "score": score_value(comp.get("score")) if game.get("statusGroup") != 2 else None}
-        for m in (comp.get("lineups") or {}).get("members") or []:
+        lineup = comp.get("lineups") or {}
+        starters[key] = [m for m in lineup.get("members") or [] if m.get("statusText") == "Starting"]
+        for m in lineup.get("members") or []:
             status = STATUS_ES.get(m.get("statusText"))
             if not status:
                 continue
@@ -71,7 +74,15 @@ def match_view(cfg: SportConfig, game_json: dict, fetched_at: datetime) -> dict:
             "venue": (game.get("venue") or {}).get("name"), "status_text": game.get("statusText"),
             "status_group": game.get("statusGroup"),
             "game_type": cfg.stage_types.get(int(stage), "desconocido") if stage is not None else "desconocido",
+            "lineup": "oficial" if all(starters.values()) else None,
+            "goalies": {k: _starting_goalie(v) for k, v in starters.items()},
             "injuries": injuries, "periods": periods if game.get("statusGroup") != 2 else []}
+
+
+def _starting_goalie(members: List[dict]) -> Optional[dict]:
+    """El portero de la alineación publicada; None si no hay alineación. Nunca se adivina ni se pide confirmarlo."""
+    g = [m for m in members if str((m.get("position") or {}).get("name") or "").lower() in GOALKEEPERS]
+    return {"player_id": g[0].get("id"), "status": "confirmado"} if len(g) == 1 else None
 
 
 def team_recent(cfg: SportConfig, team_id: int, n: int) -> pd.DataFrame:
@@ -262,16 +273,6 @@ def _reference(cfg: SportConfig, game_id: int, client) -> pd.DataFrame:
         return pd.DataFrame(columns=COLUMNS)
 
 
-def goalie_roster(cfg: SportConfig, view: dict) -> dict:
-    """{"home": [...], "away": [...]}: porteros con partidos esta temporada, para que el usuario confirme el titular."""
-    from sports import remote
-    from sports.hockey.goalies import report
-
-    ids = {side: int(view[side]["id"]) for side in ("home", "away")}
-    pg = remote.read_player_games(cfg, list(ids.values()))
-    return {side: report(pg, tid, view["start_utc"], None)["roster"] for side, tid in ids.items()}
-
-
 def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, check_data: bool = True,
                    now: Optional[datetime] = None) -> dict:
     """Primero baja los partidos que falten de los dos equipos y de sus últimos rivales (`sports.freshness`); luego
@@ -295,7 +296,7 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     client = client or ApiClient(cfg.ui_pause_s, cfg.max_requests)
     if check_data:
         try:
-            view = {**_fresh_view(cfg, view, client), "goalies": view.get("goalies")}
+            view = _fresh_view(cfg, view, client)
         except StopRun as exc:
             log.warning("Sin releer el partido antes de exportar: %s", exc)
     started = started_reason(view.get("start_utc"), clock(), view.get("status_group"))

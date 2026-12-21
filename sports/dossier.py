@@ -617,7 +617,7 @@ def _checks(cfg, view: dict, odds, proj, matched: dict, freshness, goalies, samp
 
 
 def _goalies(cfg, view: dict, pg, h: int, a: int) -> Optional[dict]:
-    """NHL: titular de cada equipo (lo que confirmó el usuario en `view["goalies"]`), con su efecto si está confirmado."""
+    """NHL: titular de cada equipo según la alineación publicada (`view["goalies"]`), con su efecto si está confirmado."""
     if cfg.key != "nhl":
         return None
     from sports.hockey import goalies as G
@@ -636,8 +636,7 @@ def _goalie_block(goalies: dict, home: str, away: str) -> List[str]:
 
     L = ["### Portero titular", ""]
     if any(g["status"] != CONFIRMED for g in goalies.values()):
-        L += ["**Portero sin confirmar: no hay selecciones.** 365Scores no publica el titular; se confirma en la app antes "
-              "de exportar.", ""]
+        L += ["**Portero sin confirmar: no hay selecciones.** Se toma solo de la alineación publicada por 365Scores, y hoy no está.", ""]
     rows = []
     for side, name in (("home", home), ("away", away)):
         g = goalies[side]
@@ -820,7 +819,8 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           f"- Generado: {pd.Timestamp(now).tz_convert(cfg.timezone):%d/%m/%Y %H:%M} · Datos hasta: "
           + (f"{local_day(cfg, last_data):%d/%m/%Y}" if last_data is not None else SIN),
           f"- Cuotas: {price}" + (f" (consultadas {fetched}, Colombia)." if fetched else "."),
-          "- Alineaciones: la app no guarda alineaciones de NBA/NHL antes del partido; solo bajas y dudas (sección 4).",
+          f"- Alineaciones: {'oficiales, publicadas por 365Scores' if view.get('lineup') == 'oficial' else 'sin publicar en 365Scores'}; "
+          "bajas y dudas en la sección 4.",
           f"- Descanso: back-to-back local {_yn(proj.b2b_h)}, visitante {_yn(proj.b2b_a)}"
           + ("" if "b2b" in proj.features else " (informativo: este modelo no lo usa)") + ".",
           "- Viajes y husos horarios: " + SIN + " (tabla de sedes pendiente).", ""]
