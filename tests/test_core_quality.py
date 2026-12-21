@@ -86,7 +86,9 @@ def test_w_default_below_200_and_estimated_above():
     few = mixing.weights("nba", "2027-01-01", history=_hist(30, 6, 0.6))["total"]
     many = mixing.weights("nba", "2027-01-01", history=_hist(50, 6, 0.6))["total"]
     assert few.w == 0.15 and few.n == 180 and not few.estimated
-    assert many.w == pytest.approx(0.6) and many.estimated and "n=300" in many.text
+    big = mixing.weights("nba", "2027-12-01", history=_hist(400, 60, 0.6))["total"]
+    assert 0.15 < many.w < 0.6 and many.estimated and "n=300" in many.text        # contraído hacia 0,15 con poca muestra
+    assert big.w == pytest.approx(0.6, abs=0.03)
 
 
 def test_w_only_uses_days_before_the_match_and_its_own_sport():
@@ -97,8 +99,8 @@ def test_w_only_uses_days_before_the_match_and_its_own_sport():
 
 
 def test_w_never_leaves_zero_one():
-    assert mixing.weights("nba", "2027-01-01", history=_hist(50, 6, -0.5))["total"].w == 0.0
-    assert mixing.weights("nba", "2027-01-01", history=_hist(50, 6, 1.7))["total"].w == 1.0
+    assert mixing.weights("nba", "2027-01-01", history=_hist(50, 60, -2.0))["total"].w == 0.0
+    assert mixing.weights("nba", "2027-01-01", history=_hist(50, 60, 4.0))["total"].w == 1.0
 
 
 @pytest.mark.parametrize("sport,family,key,expected", [

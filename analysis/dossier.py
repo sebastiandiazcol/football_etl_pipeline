@@ -1141,12 +1141,33 @@ def _closing_block() -> str:
                          for r in cl.itertuples(index=False)]))
 
 
+def _versions_block() -> str:
+    """La versión actual y, aparte, las anteriores: un cambio de versión nunca parece un historial vacío."""
+    from analysis.pipeline import model_version
+
+    try:
+        t = tracking.by_version(tracking.load_log(), model_version())
+    except Exception:  # noqa: BLE001
+        return ""
+    return "**Historial por versión del modelo**\n" + _md_table(
+        ["Versión", "Partidos", "Predicciones", "Liquidadas", "Liquidadas con cuota", "Brier modelo", "Brier mercado"],
+        [[r.version + (" (actual)" if r.current else ""), _int(r.matches), _int(r.n), _int(r.settled), _int(r.priced),
+          _num(r.brier_model, 3), _num(r.brier_market, 3)] for r in t.itertuples(index=False)])
+
+
 def _calibration_section(result) -> str:
     cal, total, pending = _calibration_data()
+    if cal is not None:
+        return _versions_block() + "\n" + _calibration_body(cal, total, pending)
+    return _calibration_body(cal, total, pending)
+
+
+def _calibration_body(cal, total: int, pending: int) -> str:
     if cal is None:
         return "sin dato: no se pudo leer el registro de predicciones (no significa que esté vacío).\n"
     if not cal.get("n"):
-        return "Sin historial todavía: aún no hay predicciones liquidadas, así que no se puede medir qué tanto acierta el modelo. Trátalo con cautela.\n"
+        return (f"Todavía no hay predicciones liquidadas ({total} registradas, {pending} pendientes): no se puede medir qué tanto acierta el "
+                "modelo. Trátalo con cautela.\n")
     parts = [
         f"{plural(cal['n'], 'predicción liquidada', 'predicciones liquidadas')} en {plural(cal.get('n_matches', 0), 'partido', 'partidos')} "
         f"({plural(total, 'registrada', 'registradas')}, {plural(pending, 'pendiente', 'pendientes')}; un lado por mercado). "

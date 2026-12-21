@@ -17,7 +17,7 @@ from analysis.parlays import parse_key
 
 LOG_COLUMNS = ["match_id", "market_key", "label", "family", "period", "prob", "p05", "p95", "tier", "odd", "house",
                "fair_market", "flag", "created_at", "home_name", "away_name", "fixture_date", "outcome", "settled_at",
-               "model_version", "w", "close_odd", "close_at"]
+               "model_version", "w"]
 _COUNT_BASES = {"sot": "shots_on_target", "shots": "total_shots", "corners": "corners", "fouls": "fouls",
                 "cards": "card_points"}
 RED_CARD_POINTS = 2.0
@@ -505,6 +505,29 @@ def load_log() -> pd.DataFrame:
                            f"SELECT {', '.join(LOG_COLUMNS)} FROM prediction_log ORDER BY match_id, market_key",
                            "SELECT COUNT(*), COUNT(settled_at), COUNT(outcome), MAX(created_at), MAX(settled_at) "
                            "FROM prediction_log")
+
+
+NO_VERSION = "anteriores al 21/12/2026 (sin versión guardada)"
+
+
+def by_version(log: pd.DataFrame, current: str) -> pd.DataFrame:
+    """Una fila por versión del modelo, la actual primero. Cambiar de versión no borra ni mezcla lo anterior."""
+    cols = ["version", "current", "matches", "n", "settled", "priced", "brier_model", "brier_market"]
+    if log is None or log.empty:
+        return pd.DataFrame([dict(version=current, current=True, matches=0, n=0, settled=0, priced=0, brier_model=None,
+                                  brier_market=None)], columns=cols)
+    d = log.assign(version=log["model_version"].fillna(NO_VERSION) if "model_version" in log else NO_VERSION)
+    rows = []
+    for v, g in d.groupby("version"):
+        y = pd.to_numeric(g["outcome"], errors="coerce")
+        p, m = pd.to_numeric(g["prob"], errors="coerce"), pd.to_numeric(g["fair_market"], errors="coerce")
+        ok = y.notna() & p.notna() & m.notna()
+        rows.append(dict(version=str(v), current=v == current, matches=int(g["match_id"].nunique()), n=len(g), settled=int(y.notna().sum()),
+                         priced=int(ok.sum()), brier_model=float(((p - y)[ok] ** 2).mean()) if ok.any() else None,
+                         brier_market=float(((m - y)[ok] ** 2).mean()) if ok.any() else None))
+    if current not in set(d["version"]):
+        rows.append(dict(version=current, current=True, matches=0, n=0, settled=0, priced=0, brier_model=None, brier_market=None))
+    return pd.DataFrame(rows, columns=cols).sort_values(["current", "version"], ascending=[False, False]).reset_index(drop=True)
 
 
 def import_log(df: pd.DataFrame) -> int:

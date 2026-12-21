@@ -28,10 +28,32 @@ CALIBRATION_HELP = (
 )
 
 
-def _settle_once() -> Optional[int]:
+MAX_PER_VISIT = 5              # la tarea programada hace el resto
+
+
+def _versions_table(log: pd.DataFrame) -> None:
+    from analysis.pipeline import model_version
+
+    t = tracking.by_version(log, model_version())
+    components.section("Por versión del modelo", help="Cambiar de versión no borra lo anterior: cada versión se mide aparte.")
+    components.data_table(pd.DataFrame({
+        "Versión": [v + (" (actual)" if c else "") for v, c in zip(t["version"], t["current"])], "Partidos": t["matches"],
+        "Predicciones": t["n"], "Liquidadas": t["settled"], "Con cuota": t["priced"], "Brier modelo": t["brier_model"],
+        "Brier mercado": t["brier_market"]}), {
+        "Brier modelo": st.column_config.NumberColumn("Brier modelo", format="%.3f"),
+        "Brier mercado": st.column_config.NumberColumn("Brier mercado", format="%.3f")})
+
+
+def _settle_once(downloader: Optional[Callable[[int], None]] = None) -> Optional[int]:
     if "hist_settled" not in st.session_state:
         try:
-            st.session_state["hist_settled"] = tracking.settle_pending()
+            if downloader is None:
+                st.session_state["hist_settled"] = tracking.settle_pending()
+            else:
+                from core.settle import settle_football
+
+                with st.spinner("Liquidando partidos terminados..."):
+                    st.session_state["hist_settled"] = settle_football(limit=MAX_PER_VISIT, download=downloader).settled_rows
         except Exception:  # noqa: BLE001 - la liquidación nunca rompe la página
             st.session_state["hist_settled"] = None
     return st.session_state.get("hist_settled")
@@ -130,8 +152,8 @@ def calibration_caption(cal: dict) -> str:
 
 
 def render_history(downloader: Optional[Callable[[int], None]] = None) -> None:
-    """`downloader(match_id)` baja un partido jugado a la base (el pipeline ETL); si es None no se ofrece."""
-    settled_now = _settle_once()
+    """`downloader(match_id)` baja un partido jugado a la base (el pipeline ETL); si es None solo se liquida lo ya guardado."""
+    settled_now = _settle_once(downloader)
     try:
         log = tracking.load_log()
     except Exception as e:  # noqa: BLE001
@@ -158,18 +180,10 @@ def render_history(downloader: Optional[Callable[[int], None]] = None) -> None:
         st.caption(f"Liquidadas ahora: {theme.plural(settled_now, 'predicción', 'predicciones')} con resultados que ya estaban en la base.")
 
     pending = _pending_past_matches(log)
-    if pending and downloader is not None:
-        st.caption(f"{theme.plural(len(pending), 'partido ya jugado sigue pendiente', 'partidos ya jugados siguen pendientes')} "
-                   "porque su resultado no está en la base.")
-        if st.button("Descargar resultados pendientes", key="hist_download", icon=":material/cloud_download:"):
-            with st.spinner("Descargando resultados..."):
-                for mid in pending:
-                    try:
-                        downloader(mid)
-                    except Exception:  # noqa: BLE001
-                        continue
-            st.session_state.pop("hist_settled", None)
-            st.rerun()
+    if pending:
+        st.caption(f"{theme.plural(len(pending), 'partido ya jugado sigue pendiente', 'partidos ya jugados siguen pendientes')}: se descargan y "
+                   "liquidan solos, unos pocos en cada visita, y los que fallan se reintentan después.")
+    _versions_table(log)
 
     if cal["n"]:
         components.section("Calibración", help=CALIBRATION_HELP)

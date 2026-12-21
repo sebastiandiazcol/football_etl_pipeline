@@ -2,8 +2,9 @@
 """mezcla = w · modelo + (1 − w) · mercado, igual para los tres deportes.
 
 w sale, por deporte y familia de mercado, de selecciones ya liquidadas con cuota y conocidas ANTES del partido: es el
-peso que habría dado el menor error cuadrático (Brier) a la mezcla, limitado a [0, 1]. Con menos de `MIN_SELECTIONS`
-selecciones o `MIN_MATCHES` partidos distintos se usa `DEFAULT_W`. Se recalcula solo en cada análisis.
+peso que habría dado el menor error cuadrático (Brier) a la mezcla, contraído hacia `DEFAULT_W` según la muestra (unos
+cientos de selecciones dejan un intervalo de w casi tan ancho como [0, 1]) y limitado a [0, 1]. Con menos de
+`MIN_SELECTIONS` selecciones o `MIN_MATCHES` partidos distintos se usa `DEFAULT_W`. Se recalcula solo en cada análisis.
 
 Dos fuentes que se suman: el registro de la app y la prueba histórica (`config/w_evidence.csv`, `tools/market_backtest.py`),
 guardada como sumas por día para poder cortar en cualquier fecha.
@@ -18,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULT_W, MIN_SELECTIONS, MIN_MATCHES = 0.15, 200, 30
+PRIOR = 0.25 / 0.15 ** 2                # varianza de un resultado sí/no entre la de w alrededor de DEFAULT_W (0,15 de desviación)
 EVIDENCE = Path(__file__).resolve().parents[1] / "config" / "w_evidence.csv"
 SUM_COLUMNS = ["sport", "family", "day", "source", "n", "matches", "sxy", "sxx", "se_model", "se_market"]
 ROW_COLUMNS = ["family", "match_id", "known_at", "model", "fair", "y"]
@@ -88,7 +90,7 @@ def _fit(g: pd.DataFrame) -> Weight:
     sxx = float(g["sxx"].sum())
     if n < MIN_SELECTIONS or matches < MIN_MATCHES or sxx <= 0:
         return Weight(DEFAULT_W, n, matches, False, *brier)
-    return Weight(float(np.clip(g["sxy"].sum() / sxx, 0.0, 1.0)), n, matches, True, *brier)
+    return Weight(float(np.clip((g["sxy"].sum() + PRIOR * DEFAULT_W) / (sxx + PRIOR), 0.0, 1.0)), n, matches, True, *brier)
 
 
 def weights(sport: str, before, live: Optional[pd.DataFrame] = None, history: Optional[pd.DataFrame] = None) -> Dict[str, Weight]:

@@ -1,0 +1,36 @@
+# Liquida los partidos terminados (fútbol), reintenta los que fallan y guarda la cuota de cierre de los tres deportes.
+# Por ahora SOLO a mano (Actions > "Liquidar partidos" > Run workflow). El horario se activa quitando el comentario.
+# La conexión viene del secreto DATABASE_URL del repositorio y no se imprime.
+name: Liquidar partidos
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "30 10,22 * * *"   # 05:30 y 17:30 de Bogotá
+
+permissions:
+  contents: read
+
+concurrency:
+  group: settle
+  cancel-in-progress: false
+
+jobs:
+  settle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar dependencias
+        run: pip install --quiet -r requirements.txt
+      - name: Liquidar y guardar cierres
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PYTHONIOENCODING: utf-8
+        run: python -m tools.settle
