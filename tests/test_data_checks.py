@@ -3,6 +3,7 @@ tiros repetidos) se marca en `data_check` y se excluye solo esa estadística de 
 import json
 
 import pandas as pd
+import pytest
 
 from transform import data_checks as dc
 
@@ -221,6 +222,38 @@ def test_right_ninety_minute_score_is_kept(fixture_json, fresh_dbs):
 def test_extra_time_without_ninety_minute_score_is_unknown(fixture_json, fresh_dbs):
     eng = _gold(fixture_json, lambda g: g.update(stages=[{"id": 10}]))    # el marcador final no son los 90 minutos
     assert pd.isna(_team(eng, AWAY).goals_for) and (0, "sin_marcador", "") in _checks(eng)
+
+
+def _half_time(game, home, away):
+    game["stages"] = [{"id": 7, "homeCompetitorScore": home, "awayCompetitorScore": away}]
+
+
+def test_half_time_score_fills_goals_the_events_do_not_explain(fixture_json, fresh_dbs):
+    def missing_goals(game):                                       # 1-4 con un solo gol en los eventos (minuto 51)
+        game["homeCompetitor"]["score"] = 1
+        goals = [e for e in game["events"] if (e.get("eventType") or {}).get("name") == "Gol"]
+        game["events"] = [e for e in game["events"] if e not in goals[1:]]
+        _half_time(game, 1, 2)
+
+    eng = _gold(fixture_json, missing_goals)
+    home, away = _team(eng, HOME), _team(eng, AWAY)
+    assert (away.ht_available, away.goals_ht_for, away.goals_ht_against, away.goals_2h_for) == (1, 2, 1, 2)
+    assert (home.goals_ht_for, home.goals_2h_for, home.result_ht) == (1, 0, "L")
+    assert not [c for c in _checks(eng) if c[1] == "mitades"]
+
+
+@pytest.mark.parametrize("half_time, drop_events", [((0, 1), False), ((1, 0), True)])
+def test_half_time_score_that_contradicts_goals_or_final_is_excluded(fixture_json, fresh_dbs, half_time, drop_events):
+    """0-1 al descanso con el primer gol al 51; o 1-0 al descanso de un partido que terminó 0-4."""
+    def wrong(game):
+        _half_time(game, *half_time)
+        if drop_events:
+            game["events"] = []
+
+    eng = _gold(fixture_json, wrong)
+    row = _team(eng, AWAY)
+    assert row.ht_available == 0 and pd.isna(row.goals_ht_for) and pd.isna(row.goals_2h_for) and pd.isna(row.is_btts_ht)
+    assert row.goals_for == 4 and (0, "mitades", "goals_ht") in _checks(eng)
 
 
 def test_empty_half_is_missing_data_not_a_mismatch(fixture_json, fresh_dbs):

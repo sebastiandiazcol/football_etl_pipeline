@@ -54,6 +54,7 @@ def test_unknown_score_gives_null_goals_and_flags(fixture_json, fresh_dbs):
 def test_goal_without_minute_makes_half_time_unknown(fixture_json, fresh_dbs):
     def drop_minute(g):
         next(e for e in g["events"] if (e.get("eventType") or {}).get("name") == "Gol")["gameTime"] = None
+        g["stages"] = []                                            # tampoco hay marcador al descanso
 
     row = _team(_gold(fixture_json, drop_minute), AWAY)
     assert row.ht_available == 0 and pd.isna(row.goals_ht_for) and pd.isna(row.is_over_0_5_ht)

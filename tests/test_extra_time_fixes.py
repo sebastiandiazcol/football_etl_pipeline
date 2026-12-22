@@ -27,6 +27,17 @@ def test_metadata_marks_extra_time_and_90_minute_score():
     assert normal["extra_time"] == 0 and normal["home_score_90"] is None
 
 
+@pytest.mark.parametrize("stages, expected", [
+    ([{"id": 7, "homeCompetitorScore": 1, "awayCompetitorScore": 0}], (1.0, 0.0)),
+    ([{"id": 7, "homeCompetitorScore": -1, "awayCompetitorScore": -1}], (None, None)),       # −1 = sin marcador
+    ([{"id": 7}], (None, None)), ([], (None, None)), (None, (None, None))])
+def test_half_time_score_comes_from_its_stage(stages, expected):
+    from transform.bronze_to_silver import BronzeToSilverETL
+
+    meta = BronzeToSilverETL.__new__(BronzeToSilverETL)._parse_match_metadata(_game(stages))
+    assert (meta["home_score_ht"], meta["away_score_ht"]) == expected
+
+
 def test_ninety_minute_counts_are_the_two_halves():
     from transform.silver_to_gold import ninety_minute_stats
 

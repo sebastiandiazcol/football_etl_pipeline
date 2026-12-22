@@ -339,8 +339,10 @@ class SilverToGoldETL:
         stats_dict, present = self._get_pivoted_stats(match_id)
 
         xg = self._xg_by_team(stats_dict, shots, home_id, away_id, ninety_only=extra)
-        ht = self._get_ht_goals(events, match_id, home_id, away_id, home_score, away_score)
-        first_goal_info = self._get_first_goal_info(events, home_score, away_score)
+        goals = self._goals_until_90(events, {home_id: home_score, away_id: away_score})
+        home_ht, away_ht = self._half_time_goals(match_s, goals, home_score, away_score)
+        ht_known = home_ht is not None and away_ht is not None
+        first_goal_info = self._first_goal_info(goals)
         reds = self._first_red_minutes(events, home_id, away_id)
 
         base = {
@@ -355,10 +357,9 @@ class SilverToGoldETL:
             (home_id, away_id, 1, home_score, away_score),
             (away_id, home_id, 0, away_score, home_score),
         ):
-            ht_for = ht['home_ht'] if is_home else ht['away_ht']
-            ht_against = ht['away_ht'] if is_home else ht['home_ht']
+            ht_for, ht_against = (home_ht, away_ht) if is_home else (away_ht, home_ht)
             known = gf is not None and ga is not None
-            if ht['available']:
+            if ht_known:
                 total_ht = ht_for + ht_against
                 if known:
                     goals_2h_for, goals_2h_against = gf - ht_for, ga - ht_against
@@ -385,7 +386,7 @@ class SilverToGoldETL:
                 goals_ht_for=ht_for,
                 goals_ht_against=ht_against,
                 total_goals_ht=total_ht,
-                ht_available=int(ht['available']),
+                ht_available=int(ht_known),
                 goals_2h_for=goals_2h_for,
                 goals_2h_against=goals_2h_against,
                 total_goals_2h=total_2h,
@@ -398,7 +399,7 @@ class SilverToGoldETL:
                 overperformance=round(gf - xg_for, 2) if xg_for is not None and gf is not None else None,
                 first_red_for_minute=reds.get(team_id),
                 first_red_against_minute=reds.get(opp_id),
-                **self._betting_flags(gf, ga, ht_for, ht_against, ht['available']),
+                **self._betting_flags(gf, ga, ht_for, ht_against, ht_known),
                 **self._first_goal_flags(first_goal_info, team_id),
             )
             self.db_gold.add(row)
@@ -489,33 +490,43 @@ class SilverToGoldETL:
     # ===========================================================
     # Goles del Primer Tiempo (NULL si no se pueden conocer)
     # ===========================================================
-    def _get_ht_goals(self, events: List[MatchEventSilver], match_id: int, home_id: int, away_id: int,
-                      home_ft: int, away_ft: int) -> dict:
-        goal_events = [e for e in events if classify_event(e.event_type_id, e.event_type_name, e.event_sub_type)['is_goal']]
-        score_known = home_ft is not None and away_ft is not None
-        if score_known and len(goal_events) == home_ft + away_ft and all(e.game_minute is not None for e in goal_events):
-            home_ht = sum(1 for e in goal_events if e.team_id == home_id and e.game_minute <= 45)
-            away_ht = sum(1 for e in goal_events if e.team_id == away_id and e.game_minute <= 45)
-            return {'home_ht': home_ht, 'away_ht': away_ht, 'available': True}
+    def _goals_until_90(self, events: List[MatchEventSilver], score: Dict[int, Optional[int]]) -> Optional[List[MatchEventSilver]]:
+        """Goles de los 90 minutos (un gol de la prórroga no cuenta). None = no se sabe: falta el marcador, un gol no
+        trae minuto o los eventos no explican el marcador de cada equipo."""
+        goals = [e for e in events if _is_goal(e)]
+        if None in score.values() or any(e.game_minute is None for e in goals):
+            return None
+        goals = [e for e in goals if e.game_minute <= 90]
+        by_team = {team_id: sum(e.team_id == team_id for e in goals) for team_id in score}
+        return goals if by_team == score else None
 
-        stats = self.db_silver.query(MatchStatSilver).filter_by(match_id=match_id, period='Primer_Tiempo').all()
-        goles = {s.team_id: s.value_numeric for s in stats if _norm(s.stat_name) == 'goles' and s.value_numeric is not None}
-        if home_id in goles and away_id in goles:           # con un equipo sin dato no se supone 0
-            return {'home_ht': int(goles[home_id]), 'away_ht': int(goles[away_id]), 'available': True}
-
-        return {'home_ht': None, 'away_ht': None, 'available': False}
+    def _half_time_goals(self, match_s: MatchSilver, goals: Optional[List[MatchEventSilver]], home_score,
+                         away_score) -> Tuple[Optional[int], Optional[int]]:
+        """Goles al descanso: los de los eventos o, si no se conocen, el marcador de la etapa «Descanso». Si los dos se
+        conocen y no coinciden, o si al descanso hay más goles que al final, se marca y queda nulo."""
+        by_events = by_stage = None
+        if goals is not None:
+            by_events = tuple(sum(e.team_id == team_id and e.game_minute <= 45 for e in goals)
+                              for team_id in (match_s.home_team_id, match_s.away_team_id))
+        if match_s.home_score_ht is not None and match_s.away_score_ht is not None:
+            by_stage = int(match_s.home_score_ht), int(match_s.away_score_ht)
+        if by_events is not None and by_stage is not None and by_events != by_stage:
+            self._mark(0, 'mitades', 'goals_ht', 'descanso: {}-{}; goles hasta el 45: {}-{}'.format(*by_stage, *by_events))
+            return None, None
+        half = by_stage if by_events is None else by_events
+        if half is None:
+            return None, None
+        if any(final is not None and ht > final for ht, final in zip(half, (home_score, away_score))):
+            self._mark(0, 'mitades', 'goals_ht', 'descanso: {}-{}; final: {}-{}'.format(*half, home_score, away_score))
+            return None, None
+        return half
 
     # ===========================================================
     # Primer gol y rojas
     # ===========================================================
-    def _get_first_goal_info(self, events: List[MatchEventSilver], home_score, away_score) -> Optional[dict]:
-        """Primer gol de los 90 minutos (un gol de la prórroga no cuenta). None = no se sabe: falta el marcador o los
-        eventos no explican todos los goles."""
-        goals = [e for e in events if classify_event(e.event_type_id, e.event_type_name, e.event_sub_type)['is_goal']]
-        if home_score is None or away_score is None or any(e.game_minute is None for e in goals):
-            return None
-        goals = [e for e in goals if e.game_minute <= 90]
-        if len(goals) != home_score + away_score:
+    def _first_goal_info(self, goals: Optional[List[MatchEventSilver]]) -> Optional[dict]:
+        """Primer gol de los 90 minutos. None = no se sabe (`_goals_until_90`)."""
+        if goals is None:
             return None
         if not goals:
             return {'team_id': None, 'minute': None}

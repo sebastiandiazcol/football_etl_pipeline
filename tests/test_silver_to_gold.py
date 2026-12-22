@@ -73,7 +73,8 @@ def test_friendly_without_stats_is_flagged_and_xg_null(fixture_json, fresh_dbs):
 
 def test_ht_null_when_events_do_not_match_score(fixture_json, fresh_dbs):
     g = fixture_json("game_4750685_general.json")
-    g["game"]["events"] = []  # sin eventos pero 4 goles en el marcador
+    g["game"]["events"] = []  # sin eventos pero 4 goles en el marcador, y sin marcador al descanso
+    g["game"]["stages"] = []
     from db.database import SessionSilver, SessionGold, engine_gold
     from transform.bronze_to_silver import BronzeToSilverETL
     from transform.silver_to_gold import SilverToGoldETL

@@ -142,16 +142,17 @@ class BronzeToSilverETL:
 
         stages = {s.get('id'): s for s in (game.get('stages') or []) if isinstance(s, dict)}
         extra = int(bool(set(stages) & {10, 11}))      # 10 = Suplementario, 11 = Penaltis
-        s90 = stages.get(9) if extra else None          # 9 = Fin de los 90 minutos
 
-        def _score90(key):
-            v = (s90 or {}).get(key)
+        def stage_score(stage_id, key):
+            v = (stages.get(stage_id) or {}).get(key)
             return float(v) if v is not None and float(v) >= 0 else None       # −1 = sin marcador
 
         return {
             "extra_time": extra,
-            "home_score_90": _score90('homeCompetitorScore'),
-            "away_score_90": _score90('awayCompetitorScore'),
+            "home_score_90": stage_score(9, 'homeCompetitorScore') if extra else None,     # 9 = Fin de los 90 minutos
+            "away_score_90": stage_score(9, 'awayCompetitorScore') if extra else None,
+            "home_score_ht": stage_score(7, 'homeCompetitorScore'),                        # 7 = Descanso
+            "away_score_ht": stage_score(7, 'awayCompetitorScore'),
             "match_id": game.get('id'),
             "url": f"https://www.365scores.com/es/football/game/{game.get('id')}",
             "match_date": match_date,
