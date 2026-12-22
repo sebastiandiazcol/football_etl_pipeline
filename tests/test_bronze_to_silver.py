@@ -102,3 +102,12 @@ def test_stoppage_time_shot_keeps_minute_and_added_time(fixture_json, fresh_dbs)
     assert len(late) == 1 and late[0].shot_minute == 90.0
     assert not [x for x in shots if x.shot_minute == 0.0]
     s.close()
+
+
+def test_own_goal_is_not_a_shot_of_the_player():
+    """Un autogol llega en el mapa de tiros con el equipo y el nombre de quien se lo mete: ni lo remató ni lo marcó."""
+    from transform.bronze_to_silver import BronzeToSilverETL
+
+    goal = {"status": 6, "subType": 7, "competitorNum": 1, "playerId": 7, "time": "30'", "xg": "0.10", "outcome": {"id": 1, "name": "Gol"}}
+    shots = BronzeToSilverETL._parse_shotmap(None, 1, [goal, {**goal, "subType": 10, "xg": "-"}], 10, 20, {})
+    assert [s["xg"] for s in shots] == [0.10]

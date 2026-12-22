@@ -300,6 +300,8 @@ class BronzeToSilverETL:
         for idx, shot in enumerate(chart_events, start=1):
             if shot.get('status') not in (None, 6, 8):      # prórroga (172, 174) y tanda de penaltis (11): fuera de los 90 minutos
                 continue
+            if shot.get('subType') == 10:                   # gol en propia puerta: no es un tiro de quien se lo mete
+                continue
             comp_num = shot.get('competitorNum')
             team_id = comp_map.get(comp_num)
             

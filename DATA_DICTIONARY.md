@@ -84,7 +84,7 @@ Promedios móviles: `goals_roll3/5`, `total_shots_roll3/5`, `sot_roll3/5`, `key_
 `fouls_committed_roll3`, `passes_completed_roll3`. Una estadística que la API no trae de un jugador es NULL.
 
 ### `fact_shot` (nueva)
-Grano: un tiro. `match_id`, `date_key`, `team_id`, `opponent_id`, `player_id`, `minute`, `added_time` (minutos de adición: «90 + 2»
+Grano: un tiro de los 90 minutos (sin prórroga, tandas ni goles en propia puerta). `match_id`, `date_key`, `team_id`, `opponent_id`, `player_id`, `minute`, `added_time` (minutos de adición: «90 + 2»
 es `minute` 90 y `added_time` 2), `xg`, `xgot`, `body_part`,
 `outcome_name` (Gol / Atajado / Bloqueado / Fallado / Poste), `is_goal`, `is_on_target` (Gol + Atajado),
 `position_x` (posición lateral 0–100, `line` en la API), `position_y` (profundidad hacia el arco 0–100, `side` en la API; verificado con datos reales: goles cerca de 100).

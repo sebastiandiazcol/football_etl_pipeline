@@ -93,20 +93,21 @@ qué y qué pasa si estuvo mal. «Sin costo» quiere decir que no se encontró n
 59. En el perfil de árbitros compartido, «sin dato» reemplaza al número anterior. Si está mal: una máquina con una copia incompleta borra un número hasta que otra lo publique.
 60. Si Neon no responde, la tarea de cuotas de cierre falla en vez de decir «0 partidos». Si está mal: GitHub manda un correo por cada corrida fallida (una por hora mientras dure).
 61. Dos sesiones que abren la app a la vez tras actualizar reconstruyen las dos. Si está mal: ese minuto se gasta dos veces.
+62. Un gol en propia puerta no es un tiro de quien se lo mete. Había 50 (29 de defensores) y salían en la tabla de tiros por jugador como tiro a puerta y gol. No entraban en el modelo. Sin costo.
 
 ## Lo que el revisor dejó sin juzgar
 
-62. **Usuario y clave por defecto en un repositorio público**, y la reconstrucción de la base antes de iniciar sesión. Son anteriores y me pediste no tocar el acceso. Si está mal: si la app de la nube no tiene `AUTH_USER` y `AUTH_PASSWORD` en sus secretos, cualquiera que lea el código entra. Se comprueba mirando: en ese caso la pantalla de acceso avisa «Credenciales por defecto activas».
-63. La app se presenta a 365Scores como un navegador. Era así antes y ningún bloqueo lo exige. Si está mal: para la fuente no se distingue de una visita normal; cambiarlo es una línea.
-64. Las páginas de NBA y NHL siguen con su propia pausa hasta que llegue su fase. Si está mal: a 365Scores le puede llegar una petición de fútbol y otra de NBA a la vez.
-65. La prueba de velocidad que fallaba era del portátil, con el procesador frenado. Tras reiniciar pasa. Sin costo.
-66. Con el procesador frenado hubo un «base bloqueada» en 248 escrituras. No se repitió. Si está mal: un partido se vuelve a procesar en la siguiente visita.
-67. Los promedios móviles se siguen calculando aunque ninguna página los usa. Si está mal: unos segundos por actualización.
-68. Abrir otro partido, también desde otra pestaña, reemplaza la descarga de historial en curso. Si está mal: ese historial se completa al volver a abrir el partido.
-69. Editar el código con la app abierta puede crear un segundo control de pausa. Solo pasa al desarrollar. Si está mal: dos peticiones seguidas.
-70. Cada partido analizado ocupa unos 0,4 MB en el registro de Neon, y unos 0,3 pasados 30 días, cuando la app borra las respuestas completas de las casas. Si está mal: el plan gratis (1 GB por proyecto) se llena hacia los 3.000 partidos.
-71. Un jugador sin eventos en el partido queda con 0 tarjetas, no «sin dato». Hoy no hay ningún partido sin eventos con planilla.
-72. Las fórmulas del modelo no se tocaron: son las secciones 2 a 4.
+63. **Usuario y clave por defecto en un repositorio público**, y la reconstrucción de la base antes de iniciar sesión. Son anteriores y me pediste no tocar el acceso. Si está mal: si la app de la nube no tiene `AUTH_USER` y `AUTH_PASSWORD` en sus secretos, cualquiera que lea el código entra. Se comprueba mirando: en ese caso la pantalla de acceso avisa «Credenciales por defecto activas».
+64. La app se presenta a 365Scores como un navegador. Era así antes y ningún bloqueo lo exige. Si está mal: para la fuente no se distingue de una visita normal; cambiarlo es una línea.
+65. Las páginas de NBA y NHL siguen con su propia pausa hasta que llegue su fase. Si está mal: a 365Scores le puede llegar una petición de fútbol y otra de NBA a la vez.
+66. La prueba de velocidad que fallaba era del portátil, con el procesador frenado. Tras reiniciar pasa. Sin costo.
+67. Con el procesador frenado hubo un «base bloqueada» en 248 escrituras. No se repitió. Si está mal: un partido se vuelve a procesar en la siguiente visita.
+68. Los promedios móviles se siguen calculando aunque ninguna página los usa. Si está mal: unos segundos por actualización.
+69. Abrir otro partido, también desde otra pestaña, reemplaza la descarga de historial en curso. Si está mal: ese historial se completa al volver a abrir el partido.
+70. Editar el código con la app abierta puede crear un segundo control de pausa. Solo pasa al desarrollar. Si está mal: dos peticiones seguidas.
+71. Cada partido analizado ocupa unos 0,4 MB en el registro de Neon, y unos 0,3 pasados 30 días, cuando la app borra las respuestas completas de las casas. Si está mal: el plan gratis (1 GB por proyecto) se llena hacia los 3.000 partidos.
+72. Un jugador sin eventos en el partido queda con 0 tarjetas, no «sin dato». Hoy no hay ningún partido sin eventos con planilla.
+73. Las fórmulas del modelo no se tocaron: son las secciones 2 a 4.
 
 ## Menores aplazados
 
@@ -118,5 +119,4 @@ Ninguno cambia una probabilidad. Dime si quieres alguno antes de seguir.
 - El aviso «Control de datos» cuenta como estadísticas los tiros repetidos, y no menciona partidos sin marcador o sin fecha.
 - Si la actualización de la liga falla por algo distinto de la base de datos, el análisis se corta en vez de seguir con lo guardado.
 - Al revisar un partido ya jugado, cada cambio de ajustes vuelve a pedir la fuerza de los rivales (alrededor de un minuto).
-- El impacto de las bajas y la suma de xG del mapa de tiros tratan un dato que falta como 0 al sumar.
 - La app dice que la primera descarga de una liga tarda «un par de minutos»; medido, son unos 50 segundos.

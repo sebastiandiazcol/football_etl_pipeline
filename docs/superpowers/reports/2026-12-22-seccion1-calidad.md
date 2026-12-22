@@ -19,10 +19,11 @@ dato» porque no cuadraba, o ahora existe y antes no. Aparte quedan los promedio
 |---|---|---|
 | Partido y equipo repetidos | 0 | 0 |
 | Partido y jugador repetidos | 0 | 0 |
-| Tiros | 14.499 | 14.374 |
+| Tiros | 14.499 | 14.324 |
 | Tiros repetidos | 15 | 0 |
+| Autogoles guardados como tiro y gol de quien se lo mete | 50 | 0 |
 | Tiros en el minuto 0 | 1.335 | 0 |
-| Tiros con minutos de adición | no existía | 1.263 |
+| Tiros con minutos de adición | no existía | 1.261 |
 | 1T + 2T distinto del total: córners | 13 | 0 |
 | 1T + 2T distinto del total: amarillas | 10 | 0 |
 | 1T + 2T distinto del total: tiros en el área | 6 | 0 |
@@ -46,14 +47,15 @@ dato» porque no cuadraba, o ahora existe y antes no. Aparte quedan los promedio
 ## Qué explica cada diferencia
 
 - **Minuto 0**: 365Scores escribe «90 + 2» y se leía como 0. Ahora el tiro es del minuto 90 con 2 de adición.
-- **Tiros de menos (125)**: 15 repetidos, 57 de prórrogas y 53 penaltis de tandas. Las tandas contaban como tiros del partido. Los 247
-  tiros de los 90 minutos de esos partidos siguen todos.
+- **Tiros de menos (175)**: 15 repetidos, 57 de prórrogas, 53 penaltis de tandas y 50 autogoles. Las tandas contaban como tiros del
+  partido, y un autogol como tiro a puerta y gol de quien se lo mete. En los partidos con prórroga siguen los 247 tiros de los 90
+  minutos.
 - **Sin córners, sin amarillas…**: son las filas que no cuadraban. Se saca esa estadística de ese partido, no el partido.
 - **Sin marcador**: el 4865446 no trae marcador y estaba guardado como «−1 a −1», un empate. En 4870812 y 4899387 hubo prórroga y los
   goles con minuto no explican el marcador de los 90.
 - **Goles por mitad**: 18 partidos los ganan con el marcador al descanso que da la API.
 - **Quién marcó primero**: 13 partidos pasan a «sin dato». Un 7 a 0 decía «nadie marcó primero» porque la API no trae sus goles.
-- **xG de un gol igual a 0**: 10 tiros. Un gol con xG 0 es un dato que falta.
+- **xG**: los 50 tiros que no lo traían (10 figuraban con 0) eran esos autogoles. Ahora todos los tiros tienen xG.
 
 ## Comprobaciones con datos reales (22/12/2026)
 
@@ -96,7 +98,7 @@ El primer punto importaba: con la fuerza de solo una parte de los rivales, 17 de
 entre el primer análisis y el siguiente (el máximo, 9,4).
 
 Los arreglos no cambian el modelo: 73.267 probabilidades de 49 partidos ya jugados dan lo mismo antes y después (diferencia máxima
-4·10⁻¹⁶). Suite completa: 1.175 pruebas, 0 fallos.
+4·10⁻¹⁶). Suite completa: 1.176 pruebas, 0 fallos.
 
 Las decisiones tomadas en el camino y lo que queda aplazado están en `2026-12-22-seccion1-decisiones.md`.
 
