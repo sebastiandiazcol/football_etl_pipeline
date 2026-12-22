@@ -250,21 +250,10 @@ def fig_radar(home_stats: Dict[str, float], away_stats: Dict[str, float], home_n
 def fig_goal_minutes(events: pd.DataFrame, team_id: int, team_name: str, match_ids: Optional[Iterable[int]] = None,
                      color: Optional[str] = None, mode: Optional[str] = None) -> go.Figure:
     t = _t(mode)
-    labels = [b[2] for b in MINUTE_BINS]
-    scored, conceded = [0] * len(labels), [0] * len(labels)
-    if events is not None and not events.empty and "is_goal" in events.columns:
-        ev = events[events["is_goal"].astype(int) == 1]
-        if match_ids is not None:
-            ev = ev[ev["match_id"].isin(list(match_ids))]
-        for r in ev.itertuples(index=False):
-            minute = float(r.minute) if pd.notna(r.minute) else 0.0
-            for i, (lo, hi, _l) in enumerate(MINUTE_BINS):
-                if lo <= minute <= hi:
-                    if int(r.team_id) == int(team_id):
-                        scored[i] += 1
-                    else:
-                        conceded[i] += 1
-                    break
+    from analysis.summaries import goal_minutes
+
+    table = goal_minutes(events, team_id, match_ids)        # un gol sin minuto no entra en ningún tramo
+    labels, scored, conceded = list(table["Tramo"]), list(table["Marcados"]), list(table["Recibidos"])
     fig = go.Figure()
     fig.add_bar(x=labels, y=scored, name="Marcados", marker_color=color or t["home"], marker_line_width=0)
     fig.add_bar(x=labels, y=conceded, name="Recibidos", marker_color=t["neutral"], marker_line_width=0)

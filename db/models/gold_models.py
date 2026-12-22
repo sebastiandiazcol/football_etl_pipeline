@@ -340,6 +340,7 @@ class FactShot(BaseGold):
     opponent_id = Column(Integer)
     player_id = Column(Integer, index=True)
     minute = Column(Float)
+    added_time = Column(Float)   # minutos de adición del tiro («90 + 2» → 2)
     xg = Column(Float)
     xgot = Column(Float)
     body_part = Column(String)

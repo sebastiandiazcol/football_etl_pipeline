@@ -1,8 +1,9 @@
 # transform/bronze_to_silver.py
 import json
 import logging
+import re
 from datetime import datetime
-from typing import Dict, List, Any
+from typing import Any, Dict, List, Optional, Tuple
 
 # Asumiendo que ya tienes tus modelos configurados como lo vimos
 from db.database import SessionSilver
@@ -67,6 +68,28 @@ def _parse_stat_number(raw, as_float: bool = False):
         return None
     return number if as_float else int(round(number))
 
+_SHOT_TIME = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*'?\s*(?:\+\s*(\d+(?:\.\d+)?))?\s*'?\s*$")
+
+
+def parse_shot_time(raw) -> Tuple[Optional[float], Optional[float]]:
+    """Minuto del tiro y minutos de adición: «90 + 2» → (90, 2), «3'» → (3, 0); vacío o ilegible → (None, None)."""
+    if raw is None:
+        return None, None
+    found = _SHOT_TIME.match(str(raw))
+    if not found:
+        return None, None
+    return float(found.group(1)), float(found.group(2) or 0)
+
+
+def _score(competitor: Optional[dict]) -> Optional[float]:
+    """Goles de un equipo; None si la API no los trae o trae un negativo (partido sin jugar)."""
+    try:
+        value = float((competitor or {}).get('score'))
+    except (TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
 class BronzeToSilverETL:
     """
     Motor de transformación Medallion: De JSON Crudo (Bronze) a Modelo Relacional Limpio (Silver).
@@ -109,8 +132,8 @@ class BronzeToSilverETL:
                 # 365Scores usa formato ISO con timezone (ej. 2024-10-27T07:30:00-05:00)
                 match_date = datetime.strptime(start_time_str[:19], "%Y-%m-%dT%H:%M:%S")
             except Exception as e:
-                logger.warning(f"Error parseando fecha {start_time_str}: {e}")
-                match_date = datetime.utcnow()
+                logger.warning(f"Fecha ilegible {start_time_str!r}: queda vacía ({e})")
+                match_date = None
 
         # Extraer árbitro principal si existe
         referee = None
@@ -143,8 +166,8 @@ class BronzeToSilverETL:
             "away_team_id": away_comp.get('id'),
             "away_team_name": away_comp.get('name'),
             
-            "home_score": float(home_comp.get('score', 0)),
-            "away_score": float(away_comp.get('score', 0)),
+            "home_score": _score(home_comp),
+            "away_score": _score(away_comp),
             "status_text": game.get('statusText'),
             
             "venue_name": venue.get('name'),
@@ -299,12 +322,8 @@ class BronzeToSilverETL:
                 except ValueError:
                     pass
 
-            # Limpiar el tiempo (viene como "3'" a veces)
-            shot_time = str(shot.get('time', '0')).replace("'", "")
-            try:
-                minute = float(shot_time)
-            except ValueError:
-                minute = 0.0
+            # «3'», «90 + 2»: minuto y adición; si no viene o no se entiende, queda vacío (no 0)
+            minute, added = parse_shot_time(shot.get('time'))
 
             shot_entry = {
                 "match_id": match_id,
@@ -312,6 +331,7 @@ class BronzeToSilverETL:
                 "player_id": player_id,
                 "player_name": player_name,
                 "shot_minute": minute,
+                "shot_added_time": added,
                 
                 # Métricas Avanzadas
                 "xg": xg_val,

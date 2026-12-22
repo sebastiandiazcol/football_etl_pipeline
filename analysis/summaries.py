@@ -20,7 +20,7 @@ VARIANT_LABEL = {"mezcla": "Mezcla (titular)", "goles": "Solo goles", "xg": "Sol
 
 
 def goal_minutes(events: pd.DataFrame, team_id: int, match_ids: Optional[Iterable[int]] = None) -> pd.DataFrame:
-    """Goles marcados y recibidos por tramo de 15 minutos."""
+    """Goles marcados y recibidos por tramo de 15 minutos. Un gol sin minuto conocido no entra en ningún tramo."""
     scored = [0] * len(MINUTE_BINS)
     conceded = [0] * len(MINUTE_BINS)
     if events is not None and not events.empty and "is_goal" in events.columns:
@@ -28,7 +28,9 @@ def goal_minutes(events: pd.DataFrame, team_id: int, match_ids: Optional[Iterabl
         if match_ids is not None:
             ev = ev[ev["match_id"].isin(list(match_ids))]
         for r in ev.itertuples(index=False):
-            minute = float(r.minute) if pd.notna(r.minute) else 0.0
+            if pd.isna(r.minute):
+                continue
+            minute = float(r.minute)
             for i, (lo, hi, _label) in enumerate(MINUTE_BINS):
                 if lo <= minute <= hi:
                     if int(r.team_id) == int(team_id):

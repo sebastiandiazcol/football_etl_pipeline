@@ -41,3 +41,9 @@ def test_count_summary_rows():
     t = sm.count_summary({"counts": counts}, "H", "A")
     assert list(t.columns)[:3] == ["Período", "Métrica", "Media total"]
     assert t.iloc[0]["Distribución H"] == "Binomial Negativa" and t.iloc[0]["P50 total"] == 8
+
+
+def test_goal_without_minute_is_left_out_of_the_bins():
+    ev = pd.DataFrame({"match_id": [1, 1], "team_id": [131, 131], "is_goal": [1, 1], "minute": [None, 80.0]})
+    t = sm.goal_minutes(ev, 131)
+    assert int(t["Marcados"].sum()) == 1 and int(t["Marcados"].iloc[0]) == 0

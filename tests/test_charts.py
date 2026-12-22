@@ -172,3 +172,12 @@ def test_css_has_phone_breakpoint():
 
     css = components.css("light")
     assert "@media (max-width: 760px)" in css and "grid-template-columns: repeat(2, minmax(0, 1fr)) !important" in css
+
+
+def test_goal_minute_chart_leaves_out_goals_without_minute():
+    import pandas as pd
+    from ui import charts
+
+    ev = pd.DataFrame({"match_id": [1, 1], "team_id": [131, 131], "is_goal": [1, 1], "minute": [None, 80.0]})
+    fig = charts.fig_goal_minutes(ev, 131, "X")
+    assert sum(fig.data[0].y) == 1 and fig.data[0].y[0] == 0

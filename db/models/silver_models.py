@@ -120,6 +120,7 @@ class MatchShotSilver(BaseSilver):
     player_id = Column(Integer, index=True)
     player_name = Column(String)
     shot_minute = Column(Float)
+    shot_added_time = Column(Float)   # minutos de adición («90 + 2» → 2)
     xg = Column(Float)
     xgot = Column(Float)
     body_part = Column(String)

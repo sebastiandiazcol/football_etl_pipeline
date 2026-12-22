@@ -561,6 +561,7 @@ class SilverToGoldETL:
                 opponent_id=opponent,
                 player_id=s.player_id,
                 minute=s.shot_minute,
+                added_time=s.shot_added_time,
                 xg=s.xg,
                 xgot=s.xgot,
                 body_part=s.body_part,
