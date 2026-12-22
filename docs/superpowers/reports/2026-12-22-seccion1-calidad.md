@@ -64,8 +64,9 @@ dato» porque no cuadraba, o ahora existe y antes no. Aparte quedan los promedio
   LaLiga son 382 resultados en 21 peticiones (51 s); Liga BetPlay, 420 en 18 (43 s).
 - **Muestra de 40**: con las páginas reales de un equipo guarda 51 partidos, de los que exactamente 40 son oficiales.
 - **Una sola descarga**: con la base real, 0 partidos se vuelven a pedir.
-- **Base compartida**, en un PostgreSQL 16 real de prueba: 554 partidos ocupan 10,4 MB; subirlos otra vez no transfiere nada. Un equipo
-  vacío preparó 20 partidos en 32 s y solo pidió a la API los 2 jugados después de la copia. Falta probarla en Neon.
+- **Base compartida**, en Neon real (Postgres 18, en una rama temporal ya borrada): 554 partidos ocupan 10,4 MB; subirlos otra vez no
+  transfiere ninguno. Un equipo vacío preparó 20 partidos en 24 s, solo pidió a la API los 2 jugados después de la copia, y la liga
+  completa llegó en 2,5 s con el mismo promedio de goles que el PC.
 - **La app completa**, sobre una copia de la base anterior y con la red real: la pasó sola al formato nuevo y analizó Aston Villa – Leeds
   (26/12) sin errores, con 62 peticiones. La segunda apertura no volvió a bajar ningún partido (8 peticiones: calendario, plantillas,
   cuotas y tabla) y un clic no pide nada. El paquete para la IA dice «Control de datos: 5 estadísticas excluidas en 3 partidos de la muestra».
