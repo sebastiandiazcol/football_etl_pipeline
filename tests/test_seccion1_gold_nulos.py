@@ -105,3 +105,35 @@ def test_schema_version_bumped_for_reprocess():
     from db.migrations import SCHEMA_VERSION
 
     assert SCHEMA_VERSION == 5
+
+
+def test_red_card_without_minute_is_not_minute_zero(fixture_json, fresh_dbs):
+    def red(game):
+        game["events"].append({"competitorId": AWAY, "statusId": 8, "stageId": 9, "gameTime": None, "playerId": 999,
+                               "eventType": {"id": 3, "name": "Tarjeta Roja"}})
+
+    eng = _gold(fixture_json, red)                          # minuto 0 la haría pasar por «roja temprana»
+    assert pd.isna(_team(eng, AWAY).first_red_for_minute) and pd.isna(_team(eng, HOME).first_red_against_minute)
+
+
+def test_first_goal_known_when_events_explain_the_score(fixture_json, fresh_dbs):
+    eng = _gold(fixture_json)
+    home, away = _team(eng, HOME), _team(eng, AWAY)
+    assert (away.scored_first, away.conceded_first, away.first_goal_minute) == (1, 0, 51)
+    assert (home.scored_first, home.conceded_first, home.first_goal_minute) == (0, 1, 51)
+
+
+def test_first_goal_unknown_when_events_do_not_explain_the_score(fixture_json, fresh_dbs):
+    eng = _gold(fixture_json, lambda g: g["homeCompetitor"].update(score=1))      # 1-4 con 4 goles en los eventos
+    for team in (HOME, AWAY):
+        row = _team(eng, team)
+        assert pd.isna(row.scored_first) and pd.isna(row.conceded_first) and pd.isna(row.first_goal_minute)
+
+
+def test_goalless_match_has_no_first_goal(fixture_json, fresh_dbs):
+    def goalless(game):
+        game["awayCompetitor"]["score"] = 0
+        game["events"] = [e for e in game["events"] if (e.get("eventType") or {}).get("name") != "Gol"]
+
+    row = _team(_gold(fixture_json, goalless), AWAY)
+    assert (row.scored_first, row.conceded_first) == (0, 0) and pd.isna(row.first_goal_minute)

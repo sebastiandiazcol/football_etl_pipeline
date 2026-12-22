@@ -232,9 +232,7 @@ class SilverToGoldETL:
 
         xg = self._xg_by_team(stats_dict, shots, home_id, away_id, ninety_only=extra)
         ht = self._get_ht_goals(events, match_id, home_id, away_id, home_score, away_score)
-        first_goal_info = self._get_first_goal_info(events)
-        if extra and home_score == 0 and away_score == 0:     # 0-0 a los 90: un gol de la prórroga no es "primer gol"
-            first_goal_info = {'team_id': None, 'minute': None}
+        first_goal_info = self._get_first_goal_info(events, home_score, away_score)
         reds = self._first_red_minutes(events, home_id, away_id)
 
         base = {
@@ -402,16 +400,23 @@ class SilverToGoldETL:
     # ===========================================================
     # Primer gol y rojas
     # ===========================================================
-    def _get_first_goal_info(self, events: List[MatchEventSilver]) -> dict:
-        goal_events = sorted(
-            [e for e in events if classify_event(e.event_type_id, e.event_type_name, e.event_sub_type)['is_goal']],
-            key=lambda e: (e.game_minute if e.game_minute is not None else 999, e.event_order or 999)
-        )
-        if goal_events:
-            return {'team_id': goal_events[0].team_id, 'minute': goal_events[0].game_minute}
-        return {'team_id': None, 'minute': None}
+    def _get_first_goal_info(self, events: List[MatchEventSilver], home_score, away_score) -> Optional[dict]:
+        """Primer gol de los 90 minutos (un gol de la prórroga no cuenta). None = no se sabe: falta el marcador o los
+        eventos no explican todos los goles."""
+        goals = [e for e in events if classify_event(e.event_type_id, e.event_type_name, e.event_sub_type)['is_goal']]
+        if home_score is None or away_score is None or any(e.game_minute is None for e in goals):
+            return None
+        goals = [e for e in goals if e.game_minute <= 90]
+        if len(goals) != home_score + away_score:
+            return None
+        if not goals:
+            return {'team_id': None, 'minute': None}
+        first = min(goals, key=lambda e: (e.game_minute, e.event_order or 999))
+        return {'team_id': first.team_id, 'minute': first.game_minute}
 
-    def _first_goal_flags(self, first_goal_info: dict, team_id: int) -> dict:
+    def _first_goal_flags(self, first_goal_info: Optional[dict], team_id: int) -> dict:
+        if first_goal_info is None:
+            return {'scored_first': None, 'conceded_first': None, 'first_goal_minute': None}
         fg_team = first_goal_info.get('team_id')
         if fg_team is None:
             return {'scored_first': 0, 'conceded_first': 0, 'first_goal_minute': None}
@@ -425,8 +430,8 @@ class SilverToGoldETL:
         reds = {}
         for e in events:
             if classify_event(e.event_type_id, e.event_type_name, e.event_sub_type)['is_red'] and e.team_id in (home_id, away_id):
-                minute = e.game_minute if e.game_minute is not None else 0.0
-                reds[e.team_id] = min(reds.get(e.team_id, 999.0), float(minute))
+                if e.game_minute is not None:           # sin minuto no se inventa el 0: contaría como roja temprana
+                    reds[e.team_id] = min(reds.get(e.team_id, 999.0), float(e.game_minute))
         return reds
 
     # ===========================================================
