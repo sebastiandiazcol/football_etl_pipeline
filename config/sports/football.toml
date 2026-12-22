@@ -52,7 +52,10 @@ sot = { dispersion = { ft = 0.0, ht = 0.0, 2h = 0.09 } }
 corners = { dispersion = { ft = 0.10, ht = 0.13, 2h = 0.14 } }
 
 [dossier]
-model_version = "futbol-v6"   # v6 (22/12/2026): datos con controles (lo que no cuadra se excluye), hasta 40 partidos y promedio de goles de la liga completa antes del partido; la matemática no cambia. v5 (21/12/2026): árbitro con menos de 10 partidos = 1.00; copa contra división inferior pesa 0,5. v4 (21/12/2026): lo que la API no trae es nulo, no 0; jugadores con 15+ partidos. v3 (19/12/2026): prórroga fuera (goles y estadísticas a 90 min), minutos esperados ≤ 90. v2 = B1 + B3
+# Familias con cálculo nuevo: lo registrado con versiones anteriores no cuenta para su peso w ni para decir que superan al mercado
+evidence_since = { corners = "futbol-v7", shots = "futbol-v7", sot = "futbol-v7", jugadores = "futbol-v7" }
+# v7 (22/12/2026): tiros, tiros a puerta y córners por equipo con regresión en partidos de liga; tiros a puerta por jugador con vida media 12, y remates por jugador
+model_version = "futbol-v7"   # v6 (22/12/2026): datos con controles (lo que no cuadra se excluye), hasta 40 partidos y promedio de goles de la liga completa antes del partido; la matemática no cambia. v5 (21/12/2026): árbitro con menos de 10 partidos = 1.00; copa contra división inferior pesa 0,5. v4 (21/12/2026): lo que la API no trae es nulo, no 0; jugadores con 15+ partidos. v3 (19/12/2026): prórroga fuera (goles y estadísticas a 90 min), minutos esperados ≤ 90. v2 = B1 + B3
 
 [registry]
 # Prueba del registro de selecciones: partidos por versión del modelo, solo los guardados antes del inicio

@@ -301,3 +301,19 @@ def test_player_outcome_with_unknown_stat_is_void_not_lost():
         stats = {"minutes_played": 90, "goals": 1, "shots_on_target": unknown, "yellow_cards": 0, "red_cards": 0}
         assert T.player_outcome("player.sot.juan perez.1", stats) is None
         assert T.player_outcome("player.goal.juan perez.1", stats) == 1
+
+
+def test_a_family_with_a_new_calculation_does_not_inherit_old_evidence():
+    """Lo registrado con el cálculo anterior no decide si el nuevo le gana al mercado; las demás familias conservan todo."""
+    from analysis.selection_football import football_cfg
+
+    row = dict(match_id=1, outcome=1, prob=0.6, fair_market=0.5, odd=1.9, fixture_date="2026-12-20")
+    keys = [("corners", "count.corners_total.9.5.over", "futbol-v6"), ("corners", "count.corners_total.8.5.over", "futbol-v7"),
+            ("corners", "count.corners_total.7.5.over", "futbol-v10"), ("tiros", "count.shots_home.9.5.over", None),
+            ("jugadores", "player.sot.Ana.1", "futbol-v6"), ("goles", "ft.ou.2.5.over", None), ("goles", "ft.ou.1.5.over", "futbol-v6")]
+    log = pd.DataFrame([{**row, "family": f, "market_key": k, "model_version": v} for f, k, v in keys])
+    assert list(T.evidence_rows(log)["family"]) == ["corners", "corners", "total", "total"]
+    assert list(T.evidence_rows(log.drop(columns="model_version"))["family"]) == ["total", "total"]
+    d = football_cfg().raw["dossier"]
+    assert set(d["evidence_since"]) == {"corners", "shots", "sot", "jugadores"}
+    assert all(T.version_number(v) <= T.version_number(d["model_version"]) for v in d["evidence_since"].values())

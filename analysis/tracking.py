@@ -312,8 +312,16 @@ def log_predictions(match_id: Optional[int], fixture_date, home_name: str, away_
     return len(rows)
 
 
+def version_number(version) -> int:
+    """futbol-v7 → 7; sin versión guardada → 0."""
+    tail = str(version or "").rpartition("-v")[2]
+    return int(tail) if tail.isdigit() else 0
+
+
 def evidence_rows(log: Optional[pd.DataFrame] = None) -> pd.DataFrame:
-    """Predicciones liquidadas con cuota, para calcular w (`core.mixing`). Cuentan en el día del partido."""
+    """Predicciones liquidadas con cuota, para calcular w (`core.mixing`). Cuentan en el día del partido. Una familia cuyo
+    cálculo cambió (`evidence_since` en `football.toml`) empieza de cero en esa versión."""
+    from analysis.selection_football import football_cfg
     from core import mixing
 
     log = load_log() if log is None else log
@@ -321,9 +329,12 @@ def evidence_rows(log: Optional[pd.DataFrame] = None) -> pd.DataFrame:
         return pd.DataFrame(columns=mixing.ROW_COLUMNS)
     d = log[log["outcome"].notna() & log["fair_market"].notna() & log["odd"].notna() & log["fixture_date"].notna()]
     day = pd.to_datetime(d["fixture_date"], errors="coerce").dt.tz_localize("America/Bogota").dt.tz_convert("UTC")
-    return pd.DataFrame({"family": [mixing.group("football", f, k) for f, k in zip(d["family"], d["market_key"])],
-                         "match_id": d["match_id"], "known_at": day, "model": d["prob"], "fair": d["fair_market"],
-                         "y": d["outcome"]}, columns=mixing.ROW_COLUMNS)
+    out = pd.DataFrame({"family": [mixing.group("football", f, k) for f, k in zip(d["family"], d["market_key"])],
+                        "match_id": d["match_id"], "known_at": day, "model": d["prob"], "fair": d["fair_market"],
+                        "y": d["outcome"]}, columns=mixing.ROW_COLUMNS)
+    since = football_cfg().raw["dossier"].get("evidence_since", {})
+    versions = d["model_version"] if "model_version" in d else [None] * len(d)
+    return out[[version_number(v) >= version_number(since.get(f)) for f, v in zip(out["family"], versions)]]
 
 
 BETTABLE_SQL = "house IN ('Rushbet', 'BetPlay')"      # en `odds_snapshot` también está bwin, que es solo referencia
