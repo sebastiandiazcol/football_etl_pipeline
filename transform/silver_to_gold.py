@@ -767,8 +767,7 @@ def _replace_table(table: str, df: pd.DataFrame) -> None:
 def compute_rolling_averages():
     """
     Calcula rolling averages para fact_team_match y fact_player_match.
-    Lee con pandas, calcula rolling, y escribe de vuelta. Solo rellena con 0
-    las columnas rolling; las columnas NULL intencionales (xG, goles de 1T) se conservan.
+    Lee con pandas, calcula rolling, y escribe de vuelta. Lo que no tiene dato sigue NULL, también la media sin partidos anteriores.
     """
     logger.info("Calculando Rolling Averages...")
 
@@ -786,20 +785,17 @@ def compute_rolling_averages():
             'corners_for': ['corners_for_roll3', None],
         }
 
-        generated = []
         for src_col, (roll3_col, roll5_col) in roll_cols_team.items():
             if src_col in df_team.columns:
                 df_team[roll3_col] = df_team.groupby('team_id')[src_col].transform(
                     lambda x: x.shift(1).rolling(3, min_periods=1).mean()
                 )
-                generated.append(roll3_col)
                 if roll5_col:
                     df_team[roll5_col] = df_team.groupby('team_id')[src_col].transform(
                         lambda x: x.shift(1).rolling(5, min_periods=1).mean()
                     )
-                    generated.append(roll5_col)
 
-        df_team = df_team.round(2)                       # sin partidos anteriores la media queda vacía, no 0
+        df_team = df_team.round(2)
 
         _replace_table('fact_team_match', df_team)
         logger.info(f"  fact_team_match: {len(df_team)} filas con rolling averages.")
@@ -818,18 +814,15 @@ def compute_rolling_averages():
             'passes_completed': ['passes_completed_roll3', None],
         }
 
-        generated = []
         for src_col, (roll3_col, roll5_col) in roll_cols_player.items():
             if src_col in df_player.columns:
                 df_player[roll3_col] = df_player.groupby('player_id')[src_col].transform(
                     lambda x: x.shift(1).rolling(3, min_periods=1).mean()
                 )
-                generated.append(roll3_col)
                 if roll5_col:
                     df_player[roll5_col] = df_player.groupby('player_id')[src_col].transform(
                         lambda x: x.shift(1).rolling(5, min_periods=1).mean()
                     )
-                    generated.append(roll5_col)
 
         df_player = df_player.round(2)
 

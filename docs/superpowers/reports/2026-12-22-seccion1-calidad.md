@@ -1,0 +1,74 @@
+# Sección 1 (fuentes y calidad de datos), fútbol: antes y después
+
+Medido el 22/12/2026 con los 555 partidos guardados (187 equipos). «Antes» es la base tal como estaba ese día. «Después» son los
+mismos JSON de Bronze procesados con el código nuevo, sin red. La base real no se tocó: hay copia en
+`data/backups/2026-12-22-antes-seccion1/`.
+
+Se repite con:
+
+```text
+python -m tools.data_quality_report --data <base nueva> --before data/backups/2026-12-22-antes-seccion1
+```
+
+## Resultado
+
+De las 1.110 filas de equipo y partido y las 26.196 de jugador, **ningún dato cambió por otro distinto**: o sigue igual, o pasó a «sin
+dato» porque no cuadraba, o ahora existe y antes no. Aparte quedan los promedios móviles, que la app recalcula sola.
+
+| Control | Antes | Después |
+|---|---|---|
+| Partido y equipo repetidos | 0 | 0 |
+| Partido y jugador repetidos | 0 | 0 |
+| Tiros | 14.499 | 14.374 |
+| Tiros repetidos | 15 | 0 |
+| Tiros en el minuto 0 | 1.335 | 0 |
+| Tiros con minutos de adición | no existía | 1.263 |
+| 1T + 2T distinto del total: córners | 13 | 0 |
+| 1T + 2T distinto del total: amarillas | 10 | 0 |
+| 1T + 2T distinto del total: tiros en el área | 6 | 0 |
+| 1T + 2T distinto del total: tiros a puerta | 5 | 0 |
+| 1T + 2T distinto del total: tiros fuera | 5 | 0 |
+| 1T + 2T distinto del total: ocasiones claras | 4 | 0 |
+| 1T + 2T distinto del total: tiros bloqueados | 3 | 0 |
+| 1T + 2T distinto del total: palos | 1 | 0 |
+| 1T + 2T distinto del total: goles, faltas, rojas, remates, pases | 0 | 0 |
+| Tiros de los jugadores distintos de los del equipo | 2 | 0 |
+| Minutos de un jugador fuera de 0 a 120 | 0 | 0 |
+| Partidos sin goles por mitad | 20 | 2 |
+| Partidos sin marcador a los 90 | 0 | 3 |
+| Filas sin córners | 16 | 29 |
+| Filas sin amarillas | 18 | 28 |
+| Filas sin tiros a puerta | 80 | 85 |
+| Filas sin remates | 76 | 78 |
+| Filas sin xG | 92 | 92 |
+| Marcas en `data_check` | no existía | 69, en 47 partidos |
+
+## Qué explica cada diferencia
+
+- **Minuto 0**: 365Scores escribe «90 + 2» y se leía como 0. Ahora el tiro es del minuto 90 con 2 de adición.
+- **Tiros de menos (125)**: 15 repetidos, 57 de prórrogas y 53 penaltis de tandas. Las tandas contaban como tiros del partido. Los 247
+  tiros de los 90 minutos de esos partidos siguen todos.
+- **Sin córners, sin amarillas…**: son las filas que no cuadraban. Se saca esa estadística de ese partido, no el partido.
+- **Sin marcador**: el 4865446 no trae marcador y estaba guardado como «−1 a −1», un empate. En 4870812 y 4899387 hubo prórroga y los
+  goles con minuto no explican el marcador de los 90.
+- **Goles por mitad**: 18 partidos los ganan con el marcador al descanso que da la API.
+- **Quién marcó primero**: 13 partidos pasan a «sin dato». Un 7 a 0 decía «nadie marcó primero» porque la API no trae sus goles.
+- **xG de un gol igual a 0**: 10 tiros. Un gol con xG 0 es un dato que falta.
+
+## Comprobaciones con datos reales (22/12/2026)
+
+- **Tabla antes del partido**: calculada con los resultados bajados y comparada con la oficial de 365Scores. LaLiga, 20 de 20 equipos con
+  jugados, ganados, empatados, perdidos, goles y puntos iguales, y la misma posición. Liga BetPlay, cuadrangulares: 8 de 8.
+  LaLiga son 382 resultados en 21 peticiones (51 s); Liga BetPlay, 420 en 18 (43 s).
+- **Muestra de 40**: con las páginas reales de un equipo guarda 51 partidos, de los que exactamente 40 son oficiales.
+- **Una sola descarga**: con la base real, 0 partidos se vuelven a pedir.
+- **Base compartida**, en un PostgreSQL 16 real de prueba: 554 partidos ocupan 10,4 MB; subirlos otra vez no transfiere nada. Un equipo
+  vacío preparó 20 partidos en 32 s y solo pidió a la API los 2 jugados después de la copia. Falta probarla en Neon.
+- **Efecto en las probabilidades** (promedio de goles de la liga completa, 158 partidos ya jugados): log loss −0,0009 ± 0,0006 en goles y
+  +0,0012 ± 0,0012 en 1X2. Sin diferencia medible.
+
+## Lo que sigue faltando
+
+- 365Scores muestra solo un año atrás. De la temporada anterior hay media: sirve para el promedio de goles, no para la tabla.
+- 46 partidos no traen xG del equipo. Queda sin dato.
+- La API no da el minuto de cada córner.

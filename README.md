@@ -98,8 +98,8 @@ portería vacía como dato y cuotas históricas.
 ## Cómo se usa
 
 1. **Cartelera**: elige fecha, filtra por estado o torneo y haz clic en un partido.
-2. **Validación**: define cuántos partidos históricos por equipo (3 a 25) y confirma.
-3. **Análisis**: la app descarga solo los partidos que faltan, calcula todo, consulta las cuotas si el partido está programado y muestra nueve pestañas.
+2. **Validación**: define cuántos partidos históricos por equipo (3 a 40) y confirma.
+3. **Análisis**: la app descarga solo los partidos que faltan (unos 10 segundos cada uno, por la pausa entre peticiones), calcula todo, consulta las cuotas si el partido está programado y muestra nueve pestañas. Con el análisis en pantalla sigue bajando, en segundo plano, hasta tener los últimos 40 partidos oficiales de cada equipo.
 4. **Cuotas**: si el partido no se empareja solo con el de la casa, la pestaña **Cuotas y valor** permite elegirlo a mano; el botón "Actualizar cuotas" las vuelve a pedir (caché de 5 minutos).
 
 ### Barra lateral (ajustes del análisis)
@@ -159,7 +159,7 @@ como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada
 - **Partido ya jugado**: se excluye de la muestra y solo se usan partidos anteriores a su fecha (análisis "como se veía antes").
 - **Fuerza del rival**: últimos 15 resultados de cada rival (solo marcadores), caché 7 días, ajuste acotado a [0.6, 1.6].
 - **Mercados ampliados**: goles 0.5 a 5.5 (por equipo y por mitad), conteos (tiros a puerta, remates, córners, faltas, amarillas) en escalera completa para tiempo completo, 1T y 2T (las líneas donde la probabilidad de superar queda entre 3% y 97%), "quién tiene más" y hándicap asiático (líneas .0 y .5) y de tres vías. El hándicap de 1T y 2T se limita a ±1.5. En el hándicap de línea entera, la probabilidad excluye la nula (apuesta devuelta) y la nula se muestra aparte.
-- **Promedio por liga**: cada lambda se encoge hacia el promedio de goles de la competición del partido: base propia si hay 40 o más partidos de esa competición, si no una tabla incluida con valores aproximados (`config/leagues.py`, editable), si no 1.40 / 1.15.
+- **Promedio por liga**: cada lambda se encoge hacia el promedio de goles de la competición del partido. En ligas y torneos internacionales sale de todos los resultados de la temporada y la anterior jugados antes del partido (365Scores muestra hasta un año atrás). Si no están, base propia con 40 o más partidos de esa competición; si no una tabla incluida con valores aproximados (`config/leagues.py`, editable), si no 1.40 / 1.15.
 - **Ligas distintas**: si los equipos vienen de ligas de distinta fuerza se escalan las lambdas con el cociente de fuerza (raíz, acotado a [0.80, 1.25]), se avisa y la confianza de goles se limita a Media. La fuerza de liga es una tabla aproximada, no medida; los conteos no se corrigen.
 - **Árbitro**: el perfil sale de todo Gold (tarjetas y faltas por partido de ambos equipos); el factor encoge hacia la referencia de la competición (k = 8) y se acota a [0.75, 1.35]. Escala tarjetas, faltas y probabilidad de roja.
 - **Valor**: la cuota se limpia de margen cuando la oferta tiene todos sus lados; EV = probabilidad × cuota − 1; EV pesimista usa el P05 del intervalo; cuarto de Kelly sobre la media entre modelo y mercado. *Valor firme* = EV pesimista > 0 y nivel ≠ Baja; *Valor posible* = EV de la media > 2%; *Sin intervalo* = ventaja aparente en una fila sin intervalo del modelo (hándicap entero, descanso/final, jugadores), sin forma de confirmarla; *Revisar* = modelo y mercado difieren en más de 15 puntos o en más de 0.75 en escala logit (casi siempre falta información al modelo; nunca se muestra como valor). El intervalo del 90% mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes: «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía. Las tarjetas (también las de jugador) son una comparación aproximada (la casa cuenta la roja como 2) y nunca son valor firme.
@@ -168,6 +168,15 @@ como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada
 - **Registro y calibración**: cada análisis de un partido programado guarda sus predicciones, un lado por mercado, y sus cuotas (`prediction_log`, `odds_snapshot`); al terminar el partido se liquidan contra el resultado real y la pestaña Historial mide Brier, calibración y ROI. El mercado suele ser más preciso que este modelo: úsalo como filtro, no como oráculo.
 
 Todo esto vive en `analysis/` sin Streamlit y tiene pruebas en `tests/`.
+
+### Fuente de los partidos y controles
+
+- **365Scores, con pausa**: 2 a 3 segundos entre peticiones de todo el proceso, nunca en paralelo. Ante un 403 o un 429 la app se detiene, lo dice y no le pide nada durante 15 minutos. Sin proxies ni reintentos. Se ajusta en `config/sports/football.toml`, `[http]`.
+- **Una sola descarga**: un partido terminado queda en Bronze y no se vuelve a pedir. Si llegó sin alguna estadística, se reintenta una vez pasadas 6 horas (`[data]`).
+- **40 partidos oficiales por equipo** (`official_matches`): los amistosos de ese tramo se guardan, pero no cuentan.
+- **Antes del partido**: la tabla y el promedio de goles se calculan solo con resultados anteriores a la hora de inicio. Si falta algún tramo de la liga no se usan; la tabla, además, necesita la primera jornada.
+- **Lo que no cuadra se marca y se excluye**: 1T + 2T = total, jugadores = equipo, minutos válidos, sin repetidos. Se saca esa estadística de ese partido, no el partido entero, y el paquete para la IA lo dice. Ver `data_check` en `DATA_DICTIONARY.md`.
+- **Sin dato es nulo, nunca 0.**
 
 ---
 
@@ -190,23 +199,34 @@ analysis/
   odds.py                   # cuotas de Rushbet / BetPlay (JSON público), emparejamiento, mapeo de mercados, margen
   value.py                  # modelo vs. mercado: EV, EV pesimista, Kelly, banderas, océanos azules
   league.py                 # promedio de goles por liga, liga dominante, corrección entre ligas
+  league_table.py           # resultados de la liga completa; tabla y promedios anteriores a un partido
   referee.py                # perfil del árbitro y factor sobre tarjetas y faltas
   extras.py                 # H2H, splits local/visitante y por mitad, impacto de bajas, goles vs xG
   tracking.py               # registro de predicciones, liquidación y calibración
   pipeline.py               # run_analysis(...) -> AnalysisResult
   summaries.py              # tablas puras: minuto de goles, tiros por jugador, marcadores, conteos, lambdas
   dossier.py                # paquete IA (Markdown completo/compacto), JSON, ZIP
+core/
+  history_job.py            # completa en segundo plano los 40 partidos oficiales de cada equipo
+  market_key.py             # clave de un mercado → periodo, familia, línea y lado
+  settle.py                 # liquida partidos terminados y guarda la última cuota previa
+extract/api_client.py       # cliente único de 365Scores: pausa, tope y parada ante 403/429
 db/
   database.py               # engines SQLite (FOOTBALL_DATA_DIR permite otro directorio)
+  bronze_store.py           # qué partidos hay en Bronze y cuáles hay que pedir
+  football_store.py         # base compartida entre el PC y la nube (opcional)
   migrations.py             # ensure_schema() aditivo + schema_version
   models/                   # Bronze (JSON crudo), Silver (relacional), Gold (estrella)
 transform/
   bronze_to_silver.py       # parseo defensivo del JSON (stats de jugador, posición, rating)
   silver_to_gold.py         # fact_team_match, fact_player_match, fact_shot, fact_event, post-proceso
+  data_checks.py            # controles por partido: mitades, jugadores, minutos y repetidos
   reprocess.py              # reprocesar todo desde Bronze cuando cambia el esquema
   sqlite_to_sqlserver.py    # volcado a SQL Server para Power BI (sin cambios)
 main.py                     # descarga de partidos (incremental) y pipeline por partido
 tools/prepare_match.py      # asistente CLI
+tools/data_quality_report.py  # calidad de los datos guardados, en una tabla (solo lee)
+tools/push_store.py         # sube a la base compartida lo que ya está en este PC
 tests/                      # pytest + fixtures reales de la API + humo de Streamlit
 ```
 
