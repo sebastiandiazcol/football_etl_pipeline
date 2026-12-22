@@ -64,6 +64,9 @@ dato» porque no cuadraba, o ahora existe y antes no. Aparte quedan los promedio
 - **Una sola descarga**: con la base real, 0 partidos se vuelven a pedir.
 - **Base compartida**, en un PostgreSQL 16 real de prueba: 554 partidos ocupan 10,4 MB; subirlos otra vez no transfiere nada. Un equipo
   vacío preparó 20 partidos en 32 s y solo pidió a la API los 2 jugados después de la copia. Falta probarla en Neon.
+- **La app completa**, sobre una copia de la base anterior y con la red real: la pasó sola al formato nuevo y analizó Aston Villa – Leeds
+  (26/12) sin errores, con 62 peticiones. La segunda apertura no volvió a bajar ningún partido (8 peticiones: calendario, plantillas,
+  cuotas y tabla) y un clic no pide nada. El paquete para la IA dice «Control de datos: 5 estadísticas excluidas en 3 partidos de la muestra».
 - **Efecto en las probabilidades** (promedio de goles de la liga completa, 158 partidos ya jugados): log loss −0,0009 ± 0,0006 en goles y
   +0,0012 ± 0,0012 en 1X2. Sin diferencia medible.
 
