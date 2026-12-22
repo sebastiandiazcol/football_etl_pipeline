@@ -164,6 +164,53 @@ def test_no_history_says_why_and_is_not_cached(fixture_json, fresh_dbs, monkeypa
     assert len(calls) > first          # la falla no quedó en caché
 
 
+def test_shared_base_down_is_said_and_nothing_is_downloaded(fixture_json, fresh_dbs, monkeypatch):
+    """Nube recién reiniciada y la base compartida caída: se dice, y no se piden otra vez a la API los partidos que ya están allá."""
+    import sqlite3
+
+    import streamlit as st
+    from sqlalchemy import create_engine
+
+    st.cache_data.clear()
+    import main
+    from analysis import match_info, strength
+    from db import football_store
+
+    def refuse():
+        raise sqlite3.OperationalError("connection failed: host=ep-secreto.neon.tech user=dueno")
+
+    downloads = []
+    monkeypatch.setattr(football_store, "RETRY_PAUSE_S", 0.0)
+    monkeypatch.setattr(strength, "fetch_team_results", lambda team_id, timeout=8.0: fixture_json("results_team_131.json")["games"])
+    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id, client=None: downloads.append(match_id))
+    monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: fixture_json("game_4732607_scheduled.json"))
+    football_store.set_store_engine(create_engine("sqlite://", creator=refuse))
+    try:
+        at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
+        at.session_state["authenticated"] = True
+        at.session_state["current_user"] = "tester"
+        at.session_state["reprocess_checked"] = True
+        at.session_state["selected_match"] = {
+            "game_id": 4732607, "home_id": 154, "away_id": 131, "home_name": "Real Sociedad", "away_name": "Real Madrid",
+            "competition": "LaLiga", "Hora": "13:00", "Estado": "Prog.", "Categoría": "Programado",
+            "start_time": "2026-12-06T13:00:00-05:00"}
+        at.session_state["analysis_confirmed"] = True
+        at.session_state["n_history"] = 10
+        at.session_state["force_redownload"] = False
+        at.session_state["sb_odds"] = False
+        at.run()
+        assert not at.exception, [e.value for e in at.exception]
+        said = " ".join(e.value for e in at.error)
+        assert "La base compartida no responde" in said and "Actualizar los N partidos" in said and "365Scores" not in said, said
+        assert any("no queda compartido entre el PC y la nube" in c.value for c in at.sidebar.caption) and downloads == []
+        assert "secreto" not in said + " ".join(c.value for c in at.sidebar.caption)
+        at.session_state["force_redownload"] = True                 # el botón: se descarga de todos modos
+        at.run()
+        assert len(downloads) > 0
+    finally:
+        football_store.set_store_engine(None)
+
+
 def test_blocked_download_does_not_recompute_on_every_click(fixture_json, fresh_dbs, monkeypatch):
     """Con la descarga limitada (429) se analiza con lo guardado, y otro clic no repite el análisis si no llegó nada."""
     _gold(fixture_json, fresh_dbs)
@@ -197,5 +244,6 @@ def test_blocked_download_does_not_recompute_on_every_click(fixture_json, fresh_
     assert not at.exception, [e.value for e in at.exception]
     first = at.session_state["analysis_cache"]["result"]
     assert "429" in at.session_state["data_problems"][131]
+    assert any("Real Madrid sin actualizar" in c.value and "429" in c.value for c in at.sidebar.caption)
     at.run()
     assert at.session_state["analysis_cache"]["result"] is first

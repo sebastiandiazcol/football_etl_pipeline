@@ -9,8 +9,9 @@ N_MATCHES = 20                     # los mismos partidos por equipo que la app p
 
 
 def football(match_id: int, detail: dict, now: Callable[[], datetime]) -> Tuple[Optional[dict], Optional[str]]:
-    from analysis import match_info, odds, reference_football
+    from analysis import league_table, match_info, odds, reference_football
     from analysis.export_md import build_export
+    from analysis.league import uses_full_league
     from analysis.pipeline import AnalysisSettings, kickoff_to_utc, run_analysis
     from analysis.strength import fetch_team_results
     from core.squads import fetch_squads
@@ -20,6 +21,8 @@ def football(match_id: int, detail: dict, now: Callable[[], datetime]) -> Tuple[
     teams = [(int(game[s]["id"]), game[s]["name"]) for s in ("homeCompetitor", "awayCompetitor")]
     for team_id, _ in teams:                                       # en Actions la base local empieza vacía
         process_team_matches(team_id, N_MATCHES)
+    if game.get("competitionId") and uses_full_league(game.get("competitionDisplayName")):
+        league_table.sync_if_due(int(game["competitionId"]))       # el mismo promedio de liga que usa la app
     kick = kickoff_to_utc(game["startTime"])
     result = run_analysis(*[t for t, _ in teams], *[n for _, n in teams], AnalysisSettings(n_matches=N_MATCHES), game_json=detail,
                           strength_fetcher=fetch_team_results, odds_fetcher=odds.get_odds, reference_fetcher=reference_football.fetch,

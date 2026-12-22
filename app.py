@@ -43,6 +43,7 @@ from analysis.strength import fetch_team_results  # noqa: E402
 from core import browser_fetch, history_job  # noqa: E402
 from core.absences import ENABLED  # noqa: E402
 from core.squads import fetch_squads  # noqa: E402
+from db import football_store  # noqa: E402
 from db.database import init_db  # noqa: E402
 from extract.api_client import data_config  # noqa: E402
 from main import finished_match_ids, process_team_matches, run_full_pipeline  # noqa: E402
@@ -456,14 +457,14 @@ def ensure_team_data(team_id: int, name: str, n: int, force: bool, bar, offset: 
     try:
         games = cached_team_results(team_id)
     except TeamResultsUnavailable as exc:
-        _data_problem(team_id, exc.problem)
+        _data_problem(team_id, f"365Scores: {exc.problem}")
         return False
     _data_problem(team_id, None)
     if len(finished_match_ids(games, n)) < n:           # la primera página no alcanza para la muestra pedida
         try:
             games = cached_team_history(team_id, n)
         except TeamResultsUnavailable as exc:
-            _data_problem(team_id, exc.problem)
+            _data_problem(team_id, f"365Scores: {exc.problem}")
     before = existing_match_ids(team_id)
 
     def cb(i, t, d):
@@ -471,13 +472,23 @@ def ensure_team_data(team_id: int, name: str, n: int, force: bool, bar, offset: 
 
     try:
         done = process_team_matches(team_id, n, progress_callback=cb, games=games, force=force)
-    except StopRun as exc:                              # 403/429: se analiza con lo ya guardado y se avisa
+    except StopRun as exc:      # 403/429 o la base compartida no responde: se analiza con lo ya guardado y se avisa
         _data_problem(team_id, str(exc))
         return force or existing_match_ids(team_id) != before
     wanted = finished_match_ids(games, n)
     if wanted and not existing_match_ids(team_id):
-        _data_problem(team_id, f"la API dio {len(wanted)} partidos, pero no se pudo guardar ninguno")
+        _data_problem(team_id, f"365Scores: la API dio {len(wanted)} partidos, pero no se pudo guardar ninguno")
     return done > 0
+
+
+def show_data_problems(teams: list) -> None:
+    """Qué partidos no se pudieron traer: el análisis sigue con los guardados, que pueden ser menos."""
+    problems = st.session_state.get("data_problems") or {}
+    for team_id, name in teams:
+        if problems.get(int(team_id)):
+            st.sidebar.caption(f"Partidos de {name} sin actualizar: {problems[int(team_id)]}.")
+    if football_store.problem():
+        st.sidebar.caption(f"Aviso: {football_store.problem()}. Lo que se descargue ahora no queda compartido entre el PC y la nube.")
 
 
 if st.session_state.selected_match and st.session_state.analysis_confirmed:
@@ -549,6 +560,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
     update_league(game, competition_name, force, bar)
     st.session_state.force_redownload = False
     bar.empty()
+    show_data_problems(teams)
 
     exclude = int(m["game_id"]) if (is_finished and m.get("game_id")) else None
     fixture_dt = None
@@ -605,7 +617,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
             tid = home_id if e.team_name == home_name else away_id
             problem = (st.session_state.get("data_problems") or {}).get(int(tid))
             if problem:
-                st.error(f"Sin partidos disponibles para {e.team_name}. 365Scores: {problem}. Espera unos minutos y "
+                st.error(f"Sin partidos disponibles para {e.team_name}. {problem[0].upper()}{problem[1:]}. Espera unos minutos y "
                          "pulsa «Actualizar los N partidos» en el panel lateral.")
             else:
                 st.error(f"Sin partidos disponibles para {e.team_name}. La API no devolvió historial reciente de ese equipo.")

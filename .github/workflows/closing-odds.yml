@@ -1,6 +1,6 @@
 # Cuota de cierre de los partidos ya analizados: espera hasta 8 minutos antes de cada inicio y consulta una vez.
 # También a mano: Actions > "Cuota de cierre" > Run workflow.
-# La conexión viene del secreto DATABASE_URL del repositorio y no se imprime.
+# Las conexiones vienen de los secretos DATABASE_URL y FOOTBALL_STORE_URL (opcional) del repositorio y no se imprimen.
 name: Cuota de cierre
 
 on:
@@ -32,5 +32,6 @@ jobs:
       - name: Guardar cuotas de cierre
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FOOTBALL_STORE_URL: ${{ secrets.FOOTBALL_STORE_URL }}
           PYTHONIOENCODING: utf-8
         run: python -m tools.capture_odds --horizon 90 --lead 8

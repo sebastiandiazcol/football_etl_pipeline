@@ -1,6 +1,6 @@
 # Liquida los partidos terminados (fútbol), reintenta los que fallan y guarda la cuota de cierre de los tres deportes.
 # También a mano: Actions > "Liquidar partidos" > Run workflow.
-# La conexión viene del secreto DATABASE_URL del repositorio y no se imprime.
+# Las conexiones vienen de los secretos DATABASE_URL y FOOTBALL_STORE_URL (opcional) del repositorio y no se imprimen.
 name: Liquidar partidos
 
 on:
@@ -32,5 +32,6 @@ jobs:
       - name: Liquidar y guardar cierres
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FOOTBALL_STORE_URL: ${{ secrets.FOOTBALL_STORE_URL }}
           PYTHONIOENCODING: utf-8
         run: python -m tools.settle

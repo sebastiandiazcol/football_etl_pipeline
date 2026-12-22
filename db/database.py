@@ -97,12 +97,12 @@ _external_engine = engine_tracking if TRACKING_IS_EXTERNAL else None
 _failed_at = 0.0
 
 
-def tracking_reason(exc) -> str:
+def tracking_reason(exc, name: str = "la base del historial") -> str:
     """Causa en palabras, sin nada de la conexión (el error original trae servidor y usuario)."""
     text = str(exc).lower()
     if "quota" in text or "53000" in text:
-        return "la base del historial agotó el límite mensual de su plan"
-    return "la base del historial no responde"
+        return f"{name} agotó el límite mensual de su plan"
+    return f"{name} no responde"
 
 
 def use_local_tracking(reason: str = "la base del historial no responde") -> None:

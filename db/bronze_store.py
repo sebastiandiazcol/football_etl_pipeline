@@ -14,6 +14,7 @@ from db.models.bronze_models import RawMatchData, _utcnow
 from extract.api_client import is_finished
 
 STATS_PERIODS = {"Partido_Completo": None, "Primer_Tiempo": 6, "Segundo_Tiempo": 8}      # periodo -> filterId de la API
+SOURCE = "general_and_stats_all_periods"
 MAX_ATTEMPTS = 2     # la descarga y un reintento
 LATE_H = 48          # bajado más de 48 h después del partido, lo que falta ya no va a llegar: no se reintenta
 
@@ -98,7 +99,7 @@ def save(session, match_id: int, general: dict, stats: Dict[str, dict]) -> dict:
         kept = old.get("stats") or {}
         stats = {p: stats.get(p) if _filled(stats.get(p)) else kept.get(p) or {} for p in STATS_PERIODS}
     if row is None:
-        row = RawMatchData(match_id=str(match_id), endpoint_source="general_and_stats_all_periods")
+        row = RawMatchData(match_id=str(match_id), endpoint_source=SOURCE)
         session.add(row)
     payload = {"general": general, "stats": stats}
     row.raw_json, row.scraped_at = json.dumps(payload), _utcnow()
@@ -106,6 +107,32 @@ def save(session, match_id: int, general: dict, stats: Dict[str, dict]) -> dict:
     row.complete, row.kickoff = _describe(payload)
     session.commit()
     return payload
+
+
+def raw_json(match_ids: Iterable[int]) -> Dict[int, str]:
+    """El JSON guardado de esos partidos, tal cual."""
+    session = database.SessionBronze()
+    try:
+        rows = session.query(RawMatchData.match_id, RawMatchData.raw_json).filter(
+            RawMatchData.match_id.in_([str(int(m)) for m in match_ids])).all()
+        return {int(match_id): raw for match_id, raw in rows}
+    finally:
+        session.close()
+
+
+def put(match_id: int, raw: str, scraped_at: datetime, attempts: int) -> None:
+    """Guarda un partido tal como lo bajó otra máquina, en lugar del que hubiera."""
+    session = database.SessionBronze()
+    try:
+        row = session.query(RawMatchData).filter_by(match_id=str(match_id)).first()
+        if row is None:
+            row = RawMatchData(match_id=str(match_id), endpoint_source=SOURCE)
+            session.add(row)
+        row.raw_json, row.scraped_at, row.attempts = raw, scraped_at, attempts
+        row.complete, row.kickoff = _describe(_load(raw))
+        session.commit()
+    finally:
+        session.close()
 
 
 def count_attempt(session, match_id: int) -> None:

@@ -8,15 +8,18 @@ incluiría su propio resultado y los posteriores.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 from sqlalchemy import delete, insert, select, text
 
-from db import database
+from db import database, football_store
 from db.migrations import get_meta, set_meta
 from db.models.gold_models import LeagueResult
+
+log = logging.getLogger(__name__)
 
 FRESH_S = 600.0                       # una liga recién consultada no se vuelve a pedir antes
 RESULT_KNOWN = timedelta(hours=2)     # un partido que empezó menos de dos horas antes aún no había terminado
@@ -70,23 +73,44 @@ def _stored(rows: List[dict]) -> int:
         return len(found.fetchall())
 
 
-def _save(rows: List[dict]) -> None:
-    """Un marcador corregido reemplaza al que estaba."""
+def _save(rows: List[dict], instead_of: Optional[int] = None) -> None:
+    """Un marcador corregido reemplaza al que estaba. `instead_of`: competición de la que se borra lo demás."""
     if rows:
         with database.engine_gold.begin() as conn:
-            conn.execute(delete(LeagueResult).where(LeagueResult.match_id.in_([r["match_id"] for r in rows])))
+            conn.execute(delete(LeagueResult).where(LeagueResult.match_id.in_([r["match_id"] for r in rows])
+                                                    | (LeagueResult.competition_id == instead_of)))
             conn.execute(insert(LeagueResult), rows)
 
 
+def _take_shared(competition_id: int, force: bool) -> None:
+    """Trae lo que otra máquina ya bajó de la liga, si es más nuevo que lo de aquí. Si aquí hay huecos, lo reemplaza: juntar los dos
+    dejaría sin marcar el tramo que falte entre ellos."""
+    state = _state(competition_id)
+    ready = bool(state.get("complete"))
+    try:
+        rows = football_store.pull_league_results(competition_id, after=state.get("at") if ready else None)
+    except football_store.StoreUnavailable:
+        if ready or force:
+            return
+        raise                                    # sería bajar otra vez la liga entera
+    if rows:
+        _save(rows, None if ready else int(competition_id))
+        _note(competition_id, complete=True, resume=None, at=max(r["fetched_at"] for r in rows))
+
+
 def sync_league_results(competition_id: int, client=None, seasons_back: int = 2, max_pages: int = 60,
-                        progress: Optional[Callable[[int], None]] = None) -> int:
+                        progress: Optional[Callable[[int], None]] = None, force: bool = False) -> int:
     """Guarda los resultados que falten de la liga en las últimas `seasons_back` temporadas, del más nuevo al más viejo, y
     devuelve cuántos eran nuevos. Se detiene en la primera página sin nada nuevo; si una descarga anterior se cortó, de ahí
-    salta a la página por la que iba."""
+    salta a la página por la que iba.
+
+    Parte de lo que haya en la base compartida y al terminar sube lo nuevo. Si ella no responde y aquí la liga no está completa,
+    lanza `StoreUnavailable`; con `force` la baja de todos modos."""
     from analysis.strength import RESULTS_URL, results_page
     from extract.api_client import BASE_PARAMS, SITE, football_client, is_finished
 
     client = client or football_client()
+    _take_shared(competition_id, force)
     before, now = _state(competition_id), _utc(datetime.now(timezone.utc))
     seasons: set = set()
     new, problem, done = 0, None, False
@@ -115,15 +139,24 @@ def sync_league_results(competition_id: int, client=None, seasons_back: int = 2,
             break
         url, params = following, None
     _note(competition_id, at=now, problem=problem, **({"complete": True, "resume": None} if done else {}))
+    if done:
+        try:
+            football_store.push_league_results(competition_id)
+        except football_store.StoreUnavailable as exc:      # la próxima consulta sube lo que falte
+            log.warning("Liga %s sin subir: %s", competition_id, exc)
     return new
 
 
 def sync_if_due(competition_id: int, force: bool = False, progress: Optional[Callable[[int], None]] = None,
                 client=None) -> Tuple[int, Optional[str]]:
-    """(partidos nuevos, problema de la última consulta o None). No repite la consulta antes de `FRESH_S` segundos."""
+    """(partidos nuevos, problema de la última consulta o None). No repite la consulta antes de `FRESH_S` segundos, salvo con
+    `force`."""
     at, new = _state(competition_id).get("at"), 0
     if force or at is None or (pd.Timestamp.now(tz="UTC") - pd.Timestamp(at)).total_seconds() > FRESH_S:
-        new = sync_league_results(competition_id, client=client, progress=progress)
+        try:
+            new = sync_league_results(competition_id, client=client, progress=progress, force=force)
+        except football_store.StoreUnavailable as exc:
+            return 0, str(exc)
     return new, _state(competition_id).get("problem")
 
 

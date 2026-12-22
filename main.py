@@ -2,7 +2,7 @@
 import argparse
 import json
 
-from db import bronze_store
+from db import bronze_store, football_store
 from db.bronze_store import STATS_PERIODS
 from db.database import init_db, SessionBronze
 from db.models.bronze_models import _utcnow
@@ -48,17 +48,30 @@ def _must_download(info) -> bool:
     return bronze_store.needs_download(info, _utcnow(), float(data_config()["retry_incomplete_after_h"]))
 
 
+def _from_store(match_id: int) -> bool:
+    """El partido llegó completo de la base compartida. Si ella no responde, un solo partido sí se pide a la API."""
+    try:
+        return bool(football_store.pull_matches([match_id])) and not _must_download(bronze_store.stored([match_id])[match_id])
+    except football_store.StoreUnavailable:
+        return False
+
+
 def run_full_pipeline(match_id: int, client=None) -> bool:
-    """Deja un partido en Gold; a la API solo se le pide si Bronze no lo tiene terminado y completo. Un 403/429
-    (`StopRun`) sube a quien llama. False si no se pudo."""
-    match_id = int(match_id)
-    if _must_download(bronze_store.stored([match_id]).get(match_id)):
+    """Deja un partido en Gold; a la API solo se le pide si no lo tienen terminado y completo ni Bronze ni la base
+    compartida, y entonces se sube a ella. Un 403/429 (`StopRun`) sube a quien llama. False si no se pudo."""
+    match_id, downloaded = int(match_id), False
+    if _must_download(bronze_store.stored([match_id]).get(match_id)) and not _from_store(match_id):
         db_bronze = SessionBronze()
         try:
-            fetch_and_save_bronze(match_id, db_bronze, client=client)
+            downloaded = fetch_and_save_bronze(match_id, db_bronze, client=client)[0] is not None
         finally:
             db_bronze.close()
     done = reprocess_match(match_id)
+    if downloaded:
+        try:
+            football_store.push_matches([match_id])
+        except football_store.StoreUnavailable as e:        # queda en Bronze; tools/push_store.py lo sube después
+            logger.warning(f"[{match_id}] Sin subir: {e}.")
     logger.info(f"[{match_id}] " + ("Listo en GOLD." if done else "No quedó en la base."))
     return done
 
@@ -88,12 +101,13 @@ def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=
                          force: bool = False, match_ids=None) -> int:
     """
     Deja en Gold los últimos N partidos finalizados de un equipo. Cada uno se descarga una sola vez: lo que ya está en
-    Bronze se procesa desde ahí, y antes de pedir nada.
+    Bronze o en la base compartida se procesa desde ahí, y antes de pedir nada.
     - `games`: lista ya obtenida de la API (evita una segunda llamada).
     - `client`: cliente con pausa (por defecto el de fútbol, compartido por el proceso).
-    - `force`: vuelve a procesar también los que ya están en Gold.
+    - `force`: vuelve a procesar también los que ya están en Gold, y descarga aunque la base compartida no responda.
     - `match_ids`: partidos ya elegidos (`history_match_ids`) en vez de los `max_matches` más recientes.
-    Un 403/429 detiene el ciclo y sube como `StopRun`. Devuelve cuántos partidos se procesaron.
+    Un 403/429 detiene el ciclo y sube como `StopRun`; también la base compartida si no responde y aquí falta más de la
+    mitad de los partidos (`StoreUnavailable`). Devuelve cuántos partidos se procesaron.
     """
     from analysis.loaders import existing_match_ids
     from analysis.strength import fetch_team_results
@@ -108,8 +122,15 @@ def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=
     wanted = finished_match_ids(games, max_matches) if match_ids is None else list(match_ids)
     saved, in_gold = bronze_store.stored(wanted), existing_match_ids(team_id)
     pending = [mid for mid in wanted if mid in saved or force or mid not in in_gold]
-    download = [mid for mid in pending if _must_download(saved.get(mid))]
-    rebuild = [mid for mid in pending if mid not in download and (force or mid not in in_gold)]
+    download, shared = [mid for mid in pending if _must_download(saved.get(mid))], []
+    try:
+        shared = football_store.pull_matches(download)
+    except football_store.StoreUnavailable:
+        if 2 * len(download) > len(wanted) and not force:
+            raise
+    saved.update(bronze_store.stored(shared))
+    download = [mid for mid in download if _must_download(saved.get(mid))]
+    rebuild = [mid for mid in pending if mid not in download and (force or mid in shared or mid not in in_gold)]
     to_process = rebuild + download
     if not to_process:
         return 0

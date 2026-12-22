@@ -267,6 +267,21 @@ alineaciones; un amistoso sin cobertura; un partido programado con bajas y árbi
 
 El disco de Streamlit Cloud es efímero: la primera vez que analices un partido se descargan sus datos.
 
+### Datos de fútbol compartidos entre el PC y la nube (opcional)
+
+Streamlit Cloud borra su disco en cada reinicio y volvería a pedir a 365Scores partidos que el PC ya tiene. Con una segunda
+base Postgres en `FOOTBALL_STORE_URL` (un proyecto de Neon aparte del registro, para no gastar su cuota), lo que baja una
+máquina lo usa la otra: el JSON de cada partido terminado, comprimido (unos 20 KB), y los resultados de las ligas completas.
+Silver y Gold los rehace cada máquina con los mismos controles.
+
+1. Crear el proyecto en Neon (plan gratis) y copiar su cadena de conexión.
+2. Ponerla como `FOOTBALL_STORE_URL` en `.env.local` del PC, en los secretos de Streamlit Cloud y en los del repositorio de
+   GitHub (los usan las tareas programadas).
+3. En el PC, una sola vez, subir lo que ya está guardado: `python -m tools.push_store`. Después cada descarga se sube sola.
+
+Si esa base no responde, la app lo avisa y sigue con lo guardado. No vuelve a bajar un equipo o una liga que le falten casi
+enteros, salvo que se pulse «Actualizar los N partidos».
+
 ---
 
 ## Power BI / SQL Server
