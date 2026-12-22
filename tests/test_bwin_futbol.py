@@ -62,11 +62,11 @@ def test_consensus_counts_kambi_once():
 @pytest.fixture
 def store(monkeypatch):
     from analysis import tracking
+    from db.models.gold_models import OddsSnapshot
+
     eng = create_engine("sqlite://", poolclass=__import__("sqlalchemy.pool", fromlist=["StaticPool"]).StaticPool,
                         connect_args={"check_same_thread": False})
-    with eng.begin() as c:
-        c.execute(text("CREATE TABLE odds_snapshot (id INTEGER PRIMARY KEY, match_id INTEGER, house TEXT, market_key TEXT, "
-                       "odd REAL, fetched_at TEXT)"))
+    OddsSnapshot.__table__.create(eng)
     monkeypatch.setattr(tracking, "_tracking_engine", lambda: eng)
     return eng
 

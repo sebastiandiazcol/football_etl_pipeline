@@ -23,6 +23,7 @@ def main() -> int:
     args = parser.parse_args()
     _setup_logging()
     logging.getLogger("MainPipeline").setLevel(logging.WARNING)
+    from analysis import tracking
     from core import settle
     from db import database
     from db.migrations import ensure_tracking_schema
@@ -46,6 +47,9 @@ def main() -> int:
             print(f"  {n}: {safe_text(reason)}")
         if rep.stopped:
             print(f"  Detenido: {safe_text(rep.stopped)} El resto queda para la próxima corrida.", flush=True)
+        filled = tracking.fill_snapshot_lines(database.engine_tracking)
+        if filled:
+            print(f"Cuotas viejas con su periodo y línea: {filled}", flush=True)
     except Exception as exc:  # noqa: BLE001 - sin traza: los registros son públicos
         print(f"Fútbol: falló ({type(exc).__name__})")
         code = 1

@@ -14,6 +14,7 @@ import pandas as pd
 from sqlalchemy import bindparam, text
 
 from analysis.parlays import parse_key
+from core.market_key import split_market_key
 
 LOG_COLUMNS = ["match_id", "market_key", "label", "family", "period", "prob", "p05", "p95", "tier", "odd", "house",
                "fair_market", "flag", "created_at", "home_name", "away_name", "fixture_date", "outcome", "settled_at",
@@ -344,12 +345,26 @@ def log_odds_snapshot(match_id: Optional[int], odds: Optional[pd.DataFrame], onl
     if od.empty:
         return 0
     now = _now()
-    rows = [{"m": int(match_id), "h": r.house, "k": r.market_key, "o": float(r.odd), "t": now}
+    rows = [{**split_market_key(r.market_key), "m": int(match_id), "h": r.house, "k": r.market_key, "o": float(r.odd), "t": now}
             for r in od.itertuples(index=False)]
     with _tracking_engine().begin() as conn:
-        conn.execute(text("INSERT INTO odds_snapshot (match_id, house, market_key, odd, fetched_at) "
-                          "VALUES (:m, :h, :k, :o, :t)"), rows)
+        conn.execute(text("INSERT INTO odds_snapshot (match_id, house, market_key, period, line, odd, fetched_at) "
+                          "VALUES (:m, :h, :k, :period, :line, :o, :t)"), rows)
     return len(rows)
+
+
+def fill_snapshot_lines(engine) -> int:
+    """Periodo y línea de las cuotas guardadas antes de tener esas columnas, o unidas desde otra base. Devuelve cuántas."""
+    groups: dict = {}
+    update = text("UPDATE odds_snapshot SET period = :p, line = :l WHERE period IS NULL AND market_key IN :keys"
+                  ).bindparams(bindparam("keys", expanding=True))
+    with engine.begin() as conn:
+        for key in conn.execute(text("SELECT DISTINCT market_key FROM odds_snapshot WHERE period IS NULL")).scalars().all():
+            d = split_market_key(key)
+            if d["period"]:
+                groups.setdefault((d["period"], d["line"]), []).append(key)
+        return sum(conn.execute(update, {"p": period, "l": line, "keys": keys}).rowcount
+                   for (period, line), keys in groups.items())
 
 
 def log_reference(match_id: Optional[int], reference: Optional[pd.DataFrame], only_changes: bool = True) -> int:

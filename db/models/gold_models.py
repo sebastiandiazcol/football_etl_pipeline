@@ -449,6 +449,8 @@ class OddsSnapshot(BaseGold):
     match_id = Column(Integer, nullable=False, index=True)
     house = Column(String, nullable=False)
     market_key = Column(String, nullable=False)
+    period = Column(String, nullable=True)     # FT, 1T, 2T o 1T/FT; con `line`, sale de market_key (core/market_key.py)
+    line = Column(Float, nullable=True)
     odd = Column(Float, nullable=False)
     fetched_at = Column(String, nullable=False)
 

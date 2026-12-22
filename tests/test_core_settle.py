@@ -62,6 +62,23 @@ def test_downloads_settles_and_saves_closing(base):
     assert close == {"Rushbet": (1.8, 10.0), "bwin": (1.85, None)}          # 11:20 frente a las 11:30 UTC; la de después no cuenta
 
 
+def test_closing_saved_for_every_stored_market(base):
+    """También los mercados sin predicción ni selección, de las tres casas; lo guardado después del inicio no cuenta."""
+    from core import settle
+
+    _pending(503)
+    with base.begin() as conn:
+        conn.execute(text("INSERT INTO odds_snapshot (match_id, house, market_key, odd, fetched_at) VALUES "
+                          "(503, 'BetPlay', 'count.corners_total.9.5.over', 1.7, '2026-12-06T11:00:00'), "
+                          "(503, 'BetPlay', 'ft.btts.yes', 1.6, '2026-12-06T12:00:00')"))
+    kick = pd.Timestamp("2026-12-06T11:30:00Z")
+    reference = lambda mid: pd.DataFrame([dict(house="bwin", market_key="ft.dnb.1", odd=1.5, opening=1.6, fair=float("nan"))])
+    rows = {(r["house"], r["market_key"]): r for r in settle.football_closing(base, 503, kick, reference)}
+    assert set(rows) == {("Rushbet", "ft.ou.2.5.over"), ("BetPlay", "count.corners_total.9.5.over"), ("bwin", "ft.dnb.1")}
+    assert rows[("BetPlay", "count.corners_total.9.5.over")]["minutes_before"] == 30.0
+    assert rows[("bwin", "ft.dnb.1")]["fair"] is None                      # sin probabilidad justa: nulo, no NaN
+
+
 def test_failure_is_retried_later_and_postponed_is_not_a_result(base):
     from core import settle
 

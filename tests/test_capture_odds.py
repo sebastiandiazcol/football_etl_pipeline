@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
 from analysis import odds, reference_football, tracking
+from db.models.gold_models import OddsSnapshot
 from tools import capture_odds as cap
 
 NOW = datetime(2026, 12, 21, 19, 30, tzinfo=timezone.utc)
@@ -16,8 +17,8 @@ KICK = datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)
 @pytest.fixture
 def base(monkeypatch):
     eng = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    OddsSnapshot.__table__.create(eng)
     with eng.begin() as c:
-        c.execute(text("CREATE TABLE odds_snapshot (id INTEGER PRIMARY KEY, match_id INTEGER, house TEXT, market_key TEXT, odd REAL, fetched_at TEXT)"))
         c.execute(text("CREATE TABLE prediction_log (match_id INTEGER, fixture_date TEXT, settled_at TEXT)"))
         c.execute(text("CREATE TABLE nba_odds_snapshot (game_id INTEGER, start_utc TEXT)"))
         c.execute(text("INSERT INTO prediction_log VALUES (1,'2026-12-21T15:00:00',NULL),(1,'2026-12-21T15:00:00',NULL),"

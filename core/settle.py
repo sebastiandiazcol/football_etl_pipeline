@@ -127,9 +127,8 @@ def _last_before(snap: pd.DataFrame, kick, keys: str = "market_key") -> List[dic
 
 
 def football_closing(engine, match_id: int, kick, reference: Callable[[int], pd.DataFrame]) -> List[dict]:
+    """La última cuota previa de cada casa en todos los mercados guardados del partido."""
     with engine.connect() as conn:
-        keys = set(conn.execute(text("SELECT market_key FROM prediction_log WHERE match_id = :m AND odd IS NOT NULL"), {"m": match_id}).scalars())
-        keys |= set(conn.execute(text("SELECT market_key FROM selection_log WHERE match_id = :m"), {"m": match_id}).scalars())
         snap = pd.read_sql(text("SELECT house, market_key, odd, fetched_at FROM odds_snapshot WHERE match_id = :m "
                                 "AND house IN ('Rushbet', 'BetPlay')"), conn, params={"m": match_id})
     rows = _last_before(snap, kick)
@@ -139,9 +138,9 @@ def football_closing(engine, match_id: int, kick, reference: Callable[[int], pd.
         log.warning("Sin cierre de bwin: %s", type(exc).__name__)
         ref = pd.DataFrame()
     if ref is not None and not ref.empty:
-        rows += [dict(market_key=r.market_key, house="bwin", odd=float(r.odd), fair=float(r.fair), observed_at=None, minutes_before=None)
-                 for r in ref.itertuples(index=False)]
-    return [dict(r, match_id=match_id) for r in rows if r["market_key"] in keys]
+        rows += [dict(market_key=r.market_key, house="bwin", odd=float(r.odd), fair=None if pd.isna(r.fair) else float(r.fair),
+                      observed_at=None, minutes_before=None) for r in ref.itertuples(index=False)]
+    return [dict(r, match_id=match_id) for r in rows]
 
 
 def settle_football(engine=None, limit: int = 60, now: Optional[datetime] = None, detail: Optional[Callable] = None,

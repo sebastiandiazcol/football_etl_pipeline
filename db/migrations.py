@@ -77,7 +77,7 @@ def ensure_tracking_schema() -> None:
         engine = database.tracking_schema_engine()
         database.BaseGold.metadata.create_all(bind=engine, tables=[PredictionLog.__table__, OddsSnapshot.__table__,
                                                              SelectionLog.__table__, OddsRaw.__table__])
-        _add_missing_columns(engine, database.BaseGold, {PredictionLog.__tablename__})
+        _add_missing_columns(engine, database.BaseGold, {PredictionLog.__tablename__, OddsSnapshot.__tablename__})
         if engine is not database.engine_tracking:
             engine.dispose()
         _tracking_ready = id(database.engine_tracking)
