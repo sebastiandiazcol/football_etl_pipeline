@@ -132,7 +132,7 @@ reemplazan. Lo escribe `analysis/tracking.py` al analizar; el registro se liquid
 | Columna | Tipo | Significado |
 |---|---|---|
 | `match_id` | INTEGER (PK) | Partido (mismo id que `fact_team_match.match_id`) |
-| `market_key` | TEXT (PK) | Clave del mercado: `<periodo>.<familia>[.<línea>].<lado>`, p. ej. `ft.ou.2.5.over`, `ht.btts.yes`, `count.corners_total.9.5.over`, `ft.ah.-1.5.home` |
+| `market_key` | TEXT (PK) | Clave del mercado: `<periodo>.<familia>[.<línea>].<lado>`, p. ej. `ft.ou.2.5.over`, `ht.btts.yes`, `count.corners_total.9.5.over`, `ft.ah.-1.5.home`, `player.shots.<jugador>.2` (2 o más remates) |
 | `label` | TEXT | Nombre legible del mercado |
 | `family` | TEXT | `resultado`, `goles`, `equipo`, `mitades`, `tiros`, `corners`, `faltas`, `tarjetas`, `handicap`, `jugadores` |
 | `period` | TEXT | `FT`, `1T` o `2T` |

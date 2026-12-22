@@ -107,8 +107,8 @@ portería vacía como dato y cuotas históricas.
 | Ajuste | Qué hace |
 |---|---|
 | Últimos N partidos | Tamaño de la muestra por equipo (las N filas más recientes por fecha) |
-| Vida media de recencia | Cada N partidos hacia atrás, el peso se reduce a la mitad (por defecto 6) |
-| Partidos atípicos | `Marcar` (peso 1.0), `Atenuar` (peso 0.3, recomendado) o `Excluir` (peso 0) |
+| Vida media de recencia | Cada N partidos hacia atrás, el peso se reduce a la mitad (por defecto 6). No mueve los remates y tiros a puerta de jugadores, ni los remates, tiros a puerta y córners de equipo en partidos de liga: usan 12 |
+| Partidos atípicos | `Marcar` (peso 1.0), `Atenuar` (peso 0.3, recomendado) o `Excluir` (peso 0). En remates, tiros a puerta y córners de liga cuentan completos |
 | Ajustar por fuerza del rival | Escala goles y xG según la fuerza reciente del rival en los partidos de liga (si hay datos para ≥ 70% de esos partidos); los de copa, internacionales y amistosos no se ajustan porque la fuerza de un rival de otra división no es comparable |
 | Actualizar los N partidos | Baja los que falten y vuelve a procesar los guardados; un partido terminado se descarga una sola vez |
 | Reprocesar desde Bronze | Reconstruye Silver y Gold desde el JSON crudo guardado (sin llamadas a la API) |
@@ -125,7 +125,7 @@ portería vacía como dato y cuotas históricas.
 | **Resumen** | Tiles honestos ("Sin datos suficientes" cuando falta), ranking de **señales** (mercados entre 55% y 85%, una línea por mercado y como mucho 3 por familia) con barra de intervalo 90% y nivel Alta/Media/Baja, top de **océanos azules** (una fila por opinión) y estado de las cuotas, advertencias de la muestra |
 | **Cuotas y valor** | Tabla única con probabilidad del modelo, intervalo, cuota, casa, probabilidad de mercado sin margen, ventaja, EV, EV pesimista, opinión, cuarto de Kelly (una por opinión) y bandera (Valor firme, Valor posible, Sin intervalo, Revisar, Sin valor); aviso de distancia al mercado; filtros y gráfico modelo vs. mercado; elección manual del partido de la casa |
 | **Mercados** | Selector de familia (resultado, goles, hándicap, mitades, córners, tiros a puerta, remates, faltas, tarjetas) y de período (completo, 1T, 2T): gráfico "escalera" de más/menos con banda del modelo y puntos de mercado, más la tabla; matriz de marcadores y Descanso/Final |
-| **Jugadores** | Tasas por 90 minutos ponderadas, props con minutos esperados, disponibilidad según bajas, mapa de tiros con xG, goles vs xG |
+| **Jugadores** | Tasas por 90 minutos ponderadas, props (1+, 2+ y 3+ remates; 1+ y 2+ a puerta; gol, falta, tarjeta) con minutos esperados, disponibilidad según bajas, mapa de tiros con xG, goles vs xG |
 | **Rendimiento** | Timeline de goles y xG por partido con atípicos marcados y media móvil ponderada, distribuciones, radar comparado, lista de atípicos con motivo, splits local/visitante y por mitad |
 | **Contexto** | Bajas, dudas y alineación probable (nombres) con su impacto, árbitro y su factor, liga y corrección entre ligas, H2H, rivales y su fuerza, descanso entre partidos |
 | **Combinadas** | Presets con **probabilidad conjunta exacta** (misma matriz de marcadores) y constructor manual |
@@ -154,8 +154,10 @@ como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada
 - **Atípicos**: roja antes del minuto 60, goleada (≥ 4 de diferencia), tiempo extra, competición menor; además z robusto (MAD) por métrica. Los partidos sin estadísticas de la API pesan 0 en tiros, córners, faltas y tarjetas.
 - **Goles**: total esperado = media de ataque propio y defensa rival ponderada; reparto entre equipos = ataque × defensa rival / promedio de liga; shrinkage hacia el promedio de liga (k = 1.5). Elegido con `tools/backtest.py` sobre partidos ya jugados. Variantes: solo goles, solo xG oficial, mezcla (titular). 1T + 2T reescaladas a FT.
 - **Marcadores**: Dixon-Coles (rho = −0.10). HT/FT desde la distribución conjunta 1T × 2T.
-- **Conteos**: Binomial Negativa cuando varianza > 1.1 × media, si no Poisson; total = convolución.
-- **Intervalos**: bootstrap de 400 remuestreos con las líneas de conteo fijadas por el estimador puntual; el valor mostrado es siempre el puntual y la banda P05–P95 lo rodea. Nivel **Alta** (n efectivo de Kish ≥ 8, ancho ≤ 12 puntos, acuerdo entre variantes ≤ 10), **Media** (n ≥ 5, ancho ≤ 20), **Baja**.
+- **Remates, tiros a puerta y córners por equipo, en partidos de liga**: regresión de conteos (`core/count_regression.py`, `analysis/count_engine.py`) con los últimos partidos de los dos equipos y nada más. Cada partido da dos filas (quién ataca, contra quién, sede); la regresión separa el ataque y la defensa de cada equipo que aparece, los acerca al promedio cuando hay pocos datos (freno 25) y pesa cada partido con `0.5^(partidos atrás / 12)`. Tres valores típicos salen de `config/sports/football.toml`, medidos con `tools/count_engine_check.py`: ventaja de local, parte del partido que ocurre en el 1T y dispersión (Binomial Negativa solo si predijo mejor que Poisson partidos no vistos). El total del partido es Poisson. En copas y torneos europeos, o con menos de 8 partidos con el dato, se usa el promedio de abajo y el paquete lo dice.
+- **Faltas, tarjetas y lo que no pasa por la regresión**: media ponderada de lo que hace un equipo y lo que recibe el otro; Binomial Negativa cuando varianza > 1.1 × media, si no Poisson; total = convolución.
+- **Remates y tiros a puerta por jugador**: tasa por 90 minutos con vida media de 12 partidos, acercada a la de su posición (270 minutos de freno), × minutos esperados × lo que el equipo espera hoy frente a su media. Con menos de 15 partidos no hay probabilidad.
+- **Intervalos**: bootstrap de 400 remuestreos con las líneas de conteo fijadas por el estimador puntual (en la regresión, el mismo remuestreo de partidos en su forma lineal); el valor mostrado es siempre el puntual y la banda P05–P95 lo rodea. Nivel **Alta** (n efectivo de Kish ≥ 8, ancho ≤ 12 puntos, acuerdo entre variantes ≤ 10), **Media** (n ≥ 5, ancho ≤ 20), **Baja**.
 - **Partido ya jugado**: se excluye de la muestra y solo se usan partidos anteriores a su fecha (análisis "como se veía antes").
 - **Fuerza del rival**: últimos 15 resultados de cada rival (solo marcadores), caché 7 días, ajuste acotado a [0.6, 1.6].
 - **Mercados ampliados**: goles 0.5 a 5.5 (por equipo y por mitad), conteos (tiros a puerta, remates, córners, faltas, amarillas) en escalera completa para tiempo completo, 1T y 2T (las líneas donde la probabilidad de superar queda entre 3% y 97%), "quién tiene más" y hándicap asiático (líneas .0 y .5) y de tres vías. El hándicap de 1T y 2T se limita a ±1.5. En el hándicap de línea entera, la probabilidad excluye la nula (apuesta devuelta) y la nula se muestra aparte.
@@ -165,7 +167,7 @@ como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada
 - **Valor**: la cuota se limpia de margen cuando la oferta tiene todos sus lados; EV = probabilidad × cuota − 1; EV pesimista usa el P05 del intervalo; cuarto de Kelly sobre la media entre modelo y mercado. *Valor firme* = EV pesimista > 0 y nivel ≠ Baja; *Valor posible* = EV de la media > 2%; *Sin intervalo* = ventaja aparente en una fila sin intervalo del modelo (hándicap entero, descanso/final, jugadores), sin forma de confirmarla; *Revisar* = modelo y mercado difieren en más de 15 puntos o en más de 0.75 en escala logit (casi siempre falta información al modelo; nunca se muestra como valor). El intervalo del 90% mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes: «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía. Las tarjetas (también las de jugador) son una comparación aproximada (la casa cuenta la roja como 2) y nunca son valor firme.
 - **Opiniones y monto**: muchas filas expresan la misma idea (Gana Elche, Elche empate anula, Elche hándicap −0.5, 2T Gana Elche…). Cada fila lleva su *opinión* ("A favor de Elche", "Más goles", "Más córners: Sevilla"…); solo la mejor fila de cada opinión lleva monto (cuarto de Kelly, una por opinión) y el total se acota al 10% de la banca con reparto proporcional. Si el modelo se separa más de 8 puntos del mercado sin margen en el 1X2 o en el más/menos 2.5, se avisa y todas las filas que dependen de esa opinión quedan como mucho en *Valor posible*.
 - **Combinadas sugeridas**: salen de su propio grupo de candidatos (un lado por mercado, probabilidad entre 55% y 85%, un mercado por grupo), con patas de familias distintas ordenadas por P05.
-- **Registro y calibración**: cada análisis de un partido programado guarda sus predicciones, un lado por mercado, y sus cuotas (`prediction_log`, `odds_snapshot`); al terminar el partido se liquidan contra el resultado real y la pestaña Historial mide Brier, calibración y ROI. El mercado suele ser más preciso que este modelo: úsalo como filtro, no como oráculo.
+- **Registro y calibración**: cada análisis de un partido programado guarda sus predicciones, un lado por mercado, y sus cuotas (`prediction_log`, `odds_snapshot`); al terminar el partido se liquidan contra el resultado real y la pestaña Historial mide Brier, calibración y ROI. El peso del modelo frente al mercado sale de ese registro por familia; una familia con cálculo nuevo (`evidence_since` en `football.toml`) empieza de cero en esa versión. El mercado suele ser más preciso que este modelo: úsalo como filtro, no como oráculo.
 
 Todo esto vive en `analysis/` sin Streamlit y tiene pruebas en `tests/`.
 
@@ -193,6 +195,7 @@ analysis/
   robust.py                 # flags de atípicos, z robusto, pesos por modo
   strength.py               # fuerza de rivales (API results, caché en Gold, ajuste)
   models.py                 # lambdas, Dixon-Coles, mercados, HT/FT conjunto, conteos NB
+  count_engine.py           # remates, a puerta y córners por equipo: regresión con los últimos partidos de los dos
   confidence.py             # tabla larga de mercados, bootstrap, niveles, ranking de señales
   parlays.py                # probabilidad conjunta de combinadas
   players.py                # tasas por 90, minutos esperados, props
@@ -208,6 +211,7 @@ analysis/
   summaries.py              # tablas puras: minuto de goles, tiros por jugador, marcadores, conteos, lambdas
   dossier.py                # paquete IA (Markdown completo/compacto), JSON, ZIP
 core/
+  count_regression.py       # regresión de conteos con freno (matriz dispersa y Cholesky), común a los tres deportes
   history_job.py            # completa en segundo plano los 40 partidos oficiales de cada equipo
   market_key.py             # clave de un mercado → periodo, familia, línea y lado
   settle.py                 # liquida partidos terminados y guarda la última cuota previa
@@ -228,6 +232,7 @@ main.py                     # descarga de partidos (incremental) y pipeline por 
 tools/prepare_match.py      # asistente CLI
 tools/data_quality_report.py  # calidad de los datos guardados, en una tabla (solo lee)
 tools/push_store.py         # sube a la base compartida lo que ya está en este PC
+tools/count_engine_check.py # regresión de conteos contra el promedio, en partidos ya jugados (solo lee)
 tests/                      # pytest + fixtures reales de la API + humo de Streamlit
 ```
 

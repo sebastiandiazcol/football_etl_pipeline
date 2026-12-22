@@ -522,7 +522,8 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         mode_label = st.selectbox("Partidos atípicos", [OUTLIER_LABELS[mo] for mo in OUTLIER_MODES], index=1, key="sb_mode")
         outlier_mode = next(k for k, v in OUTLIER_LABELS.items() if v == mode_label)
         adjust_strength = st.toggle("Ajustar por fuerza del rival", value=True, key="sb_strength")
-        st.caption("Siempre se marcan los atípicos en los gráficos; el modo decide cuánto pesan.")
+        st.caption("Siempre se marcan los atípicos en los gráficos; el modo decide cuánto pesan. En remates, tiros a puerta y "
+                   "córners de liga cuentan completos.")
         st.divider()
         st.markdown("**Liga y árbitro**")
         use_league_prior = st.toggle("Usar promedio de la liga", value=True, key="sb_league_prior",

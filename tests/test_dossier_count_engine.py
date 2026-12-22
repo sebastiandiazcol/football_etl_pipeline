@@ -29,8 +29,11 @@ def test_dossier_says_which_calculation_each_count_used(match):  # noqa: F811
 
 def test_dossier_gives_the_reason_when_the_engine_was_not_used(match):  # noqa: F811
     from analysis.dossier import build_markdown
+    from analysis.export_md import build_markdown as short_file
 
-    md = build_markdown(_run(match, _settings(), competition_name="Europa, UEFA Champions League"))
+    res = _run(match, _settings(), competition_name="Europa, UEFA Champions League")
+    md = build_markdown(res)
+    assert "Tiros y córners con el promedio de siempre" in short_file(res)
     assert md.count("Tiros y córners con el promedio de siempre: el cálculo nuevo solo está probado en partidos de liga") >= 2
     assert _row(md, "Tiempo completo", "Córners").rstrip(" |").endswith("promedio")
 
@@ -59,6 +62,7 @@ def test_screens_say_what_the_recency_control_does_not_move():
     app = (Path(__file__).parents[1] / "app.py").read_text(encoding="utf-8")
     control = app[app.index('"Vida media de recencia (partidos)"'):][:600]
     assert "remates" in control and "12 partidos" in control
+    assert "córners de liga cuentan completos" in app
 
 
 def test_count_summary_without_source_is_the_average():
