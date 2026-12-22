@@ -372,6 +372,23 @@ class FactEvent(BaseGold):
     is_red = Column(Integer, default=0)
     is_sub = Column(Integer, default=0)
 
+
+# ============================================================
+# CONTROLES DE DATOS (grano: 1 control que no cuadró en un partido)
+# ============================================================
+
+class DataCheck(BaseGold):
+    """Lo que no cuadró en un partido. La estadística marcada ya quedó nula en las tablas de hechos."""
+    __tablename__ = "data_check"
+
+    match_id = Column(Integer, primary_key=True)
+    team_id = Column(Integer, primary_key=True)   # 0 = del partido entero
+    check = Column(String, primary_key=True)      # mitades, jugadores, minutos, tiro_repetido, evento_repetido, sin_marcador, sin_fecha
+    stat = Column(String, primary_key=True)       # estadística excluida; "" si no aplica
+    detail = Column(String)
+    created_at = Column(String)
+
+
 # ============================================================
 # SEGUIMIENTO DE PREDICCIONES Y CUOTAS (calibración del modelo)
 # Fechas como texto ISO para no depender del parseo de SQLite.

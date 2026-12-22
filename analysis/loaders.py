@@ -119,6 +119,22 @@ WHERE fp.team_id IN :team_ids
 """
 
 
+_CHECKS_SQL = """
+SELECT match_id, team_id, "check", stat, detail
+FROM data_check
+WHERE match_id IN :match_ids
+ORDER BY match_id, team_id, "check", stat
+"""
+
+
+def load_data_checks(match_ids: List[int]) -> pd.DataFrame:
+    """Controles que no cuadraron en esos partidos; lo marcado ya está nulo en las tablas de hechos."""
+    if not match_ids:
+        return pd.DataFrame(columns=["match_id", "team_id", "check", "stat", "detail"])
+    stmt, params = _in_query(_CHECKS_SQL, "match_ids", match_ids)
+    return pd.read_sql(stmt, engine_gold, params=params)
+
+
 def load_players(team_ids: List[int]) -> pd.DataFrame:
     if not team_ids:
         return pd.DataFrame()

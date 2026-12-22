@@ -63,6 +63,7 @@ class MatchEventSilver(BaseSilver):
     team_id = Column(Integer, index=True)
     event_order = Column(Integer)
     game_minute = Column(Float)
+    game_added_time = Column(Float)   # minutos de adición (gol a los 90+5: minuto 90, adición 5)
     event_type_id = Column(Integer)
     event_type_name = Column(String)
     event_sub_type = Column(String)

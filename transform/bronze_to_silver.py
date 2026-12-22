@@ -146,7 +146,7 @@ class BronzeToSilverETL:
 
         def _score90(key):
             v = (s90 or {}).get(key)
-            return float(v) if v is not None else None
+            return float(v) if v is not None and float(v) >= 0 else None       # −1 = sin marcador
 
         return {
             "extra_time": extra,
@@ -265,6 +265,7 @@ class BronzeToSilverETL:
                 "team_id": event.get('competitorId'),
                 "event_order": event.get('order'),
                 "game_minute": game_minute,
+                "game_added_time": event.get('addedTime'),
                 
                 "event_type_id": event_type.get('id'),         # 1=Gol, 2=Amarilla, 1000=Cambio
                 "event_type_name": event_type.get('name'),     # "Gol", "Tarjeta amarilla", "VAR"

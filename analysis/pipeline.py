@@ -465,6 +465,9 @@ def run_analysis(
                           + (pd.to_numeric(away_sample.get("stats_missing", 0), errors="coerce").fillna(0) == 1).sum())
     if stats_missing_n:
         warnings.append(f"Estadísticas faltantes en {plural(stats_missing_n, 'partido', 'partidos')} (no se usan para tiros, córners, faltas ni tarjetas)")
+    excluded = _guard("controles de datos", lambda: data_check_note(loaders.load_data_checks(match_ids)), lambda: None)
+    if excluded:
+        warnings.append(excluded)
     if min(kish_home, kish_away) < SMALL_SAMPLE_N_EFF:
         warnings.append("Muestra pequeña: todos los niveles de confianza son Baja")
     if settings.before_date is not None:
@@ -640,6 +643,21 @@ def _referee_block(settings: AnalysisSettings, match_info: Optional[dict], compe
     factors = rf.referee_factors(profile, reference, settings.manual_referee_cards)
     return {"name": name, "profile": profile, "reference": reference, "factors": factors,
             "applied": bool(settings.adjust_referee)}
+
+
+CHECK_LABELS = {"mitades": "mitades", "jugadores": "jugadores", "minutos": "minutos",
+                "tiro_repetido": "tiros repetidos", "evento_repetido": "eventos repetidos"}
+
+
+def data_check_note(checks: pd.DataFrame) -> Optional[str]:
+    """Aviso con lo que los controles de datos sacaron de la muestra; None si no sacaron nada."""
+    out = checks[checks["check"].isin(list(CHECK_LABELS))]
+    if out.empty:
+        return None
+    n = out["check"].value_counts()
+    parts = ", ".join(f"{label} {n[name]}" for name, label in CHECK_LABELS.items() if name in n)
+    return (f"Control de datos: {plural(len(out), 'estadística excluida', 'estadísticas excluidas')} en "
+            f"{plural(out['match_id'].nunique(), 'partido', 'partidos')} de la muestra ({parts})")
 
 
 def _league_warnings(league: dict, settings: AnalysisSettings, home_name: str = "local",

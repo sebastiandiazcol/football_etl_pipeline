@@ -4,6 +4,7 @@
 #              fact_team_match, fact_player_match, fact_shot, fact_event, meta_info
 
 import hashlib
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -16,9 +17,10 @@ from db.models.silver_models import (
 )
 from db.models.gold_models import (
     DimTeam, DimPlayer, DimCompetition, DimReferee, DimDate,
-    FactTeamMatch, FactPlayerMatch, FactShot, FactEvent
+    FactTeamMatch, FactPlayerMatch, FactShot, FactEvent, DataCheck
 )
 from db.database import engine_gold, engine_silver
+from transform import data_checks
 from utils.logger import setup_logger
 
 logger = setup_logger("SilverToGold")
@@ -117,6 +119,18 @@ def classify_event(event_type_id: Optional[int], event_type_name: Optional[str],
     return {'is_goal': is_goal, 'is_yellow': is_yellow, 'is_red': is_red, 'is_sub': is_sub}
 
 
+def _is_goal(e: MatchEventSilver) -> bool:
+    return bool(classify_event(e.event_type_id, e.event_type_name, e.event_sub_type)['is_goal'])
+
+
+def _null_team_stat(team: FactTeamMatch, rival: Optional[FactTeamMatch], stat: str):
+    """Deja nula una estadística del equipo (total y mitades) en su fila y en la del rival, que la ve como «en contra»."""
+    for part in ('', '_ht', '_2h'):
+        setattr(team, f'{stat}{part}_for', None)
+        if rival is not None:
+            setattr(rival, f'{stat}{part}_against', None)
+
+
 class SilverToGoldETL:
     def __init__(self, db_silver: Session, db_gold: Session):
         self.db_silver = db_silver
@@ -182,7 +196,7 @@ class SilverToGoldETL:
     # PROCESO PRINCIPAL: Partido Completo Silver → Gold
     # ===========================================================
     def process_match_to_gold(self, match_id: int):
-        """Procesa un partido de Silver a Gold: facts de equipo, jugador, tiros y eventos."""
+        """Procesa un partido de Silver a Gold: facts de equipo, jugador, tiros y eventos, y controles de datos."""
         match_s = self.db_silver.query(MatchSilver).filter_by(match_id=match_id).first()
         if not match_s:
             logger.error(f"[{match_id}] No se encontró el partido en Silver.")
@@ -191,14 +205,20 @@ class SilverToGoldETL:
         try:
             self._upsert_dimensions(match_s)
 
-            for model in (FactTeamMatch, FactPlayerMatch, FactShot, FactEvent):
+            for model in (FactTeamMatch, FactPlayerMatch, FactShot, FactEvent, DataCheck):
                 self.db_gold.query(model).filter_by(match_id=match_id).delete()
             self.db_gold.commit()
 
-            self._build_fact_team_match(match_s)
-            self._build_fact_player_match(match_s)
-            self._build_fact_shots(match_s)
-            self._build_fact_events(match_s)
+            self._marks = {}
+            if match_s.match_date is None:
+                self._mark(0, 'sin_fecha')
+            shots, events = self._shots_and_events(match_id)
+            self._build_fact_team_match(match_s, shots, events)
+            self._build_fact_player_match(match_s, shots, events)
+            self._build_fact_shots(match_s, shots)
+            self._build_fact_events(match_s, events)
+            self._exclude_mismatches(match_s, events)
+            self._save_marks(match_id)
 
             self.db_gold.commit()
             logger.info(f"[{match_id}] Migración a GOLD exitosa.")
@@ -210,16 +230,106 @@ class SilverToGoldETL:
             logger.error(traceback.format_exc())
 
     # ===========================================================
+    # CONTROLES DE DATOS: lo que no cuadra se marca y queda nulo
+    # ===========================================================
+    def _mark(self, team_id: Optional[int], check: str, stat: str = '', detail: str = ''):
+        self._marks.setdefault((team_id or 0, check, stat), []).append(detail)
+
+    def _save_marks(self, match_id: int):
+        now = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        for (team_id, check, stat), details in self._marks.items():
+            self.db_gold.add(DataCheck(match_id=match_id, team_id=team_id, check=check, stat=stat,
+                                       detail='; '.join(d for d in details if d) or None, created_at=now))
+
+    def _shots_and_events(self, match_id: int) -> Tuple[List[MatchShotSilver], List[MatchEventSilver]]:
+        """Tiros y eventos del partido sin los que la API repite (se queda el primero)."""
+        shots = self.db_silver.query(MatchShotSilver).filter_by(match_id=match_id).order_by(MatchShotSilver.id).all()
+        events = self.db_silver.query(MatchEventSilver).filter_by(match_id=match_id).order_by(MatchEventSilver.id).all()
+        again = data_checks.duplicate_shots([{
+            'team_id': s.team_id, 'player_id': s.player_id, 'minute': s.shot_minute, 'added_time': s.shot_added_time,
+            'xg': s.xg, 'outcome': s.outcome_name, 'position_x': s.position_x, 'position_y': s.position_y} for s in shots])
+        for i in again:
+            self._mark(shots[i].team_id, 'tiro_repetido', detail=f'{shots[i].player_name}, minuto {shots[i].shot_minute:g}')
+        shots = [s for i, s in enumerate(shots) if i not in again]
+        again = data_checks.duplicate_events([{
+            'type_id': e.event_type_id, 'sub_type': e.event_sub_type, 'minute': e.game_minute,
+            'added_time': e.game_added_time, 'team_id': e.team_id, 'player_id': e.primary_player_id} for e in events])
+        for i in again:
+            self._mark(events[i].team_id, 'evento_repetido', detail=f'{events[i].event_type_name}, minuto {events[i].game_minute:g}')
+        return shots, [e for i, e in enumerate(events) if i not in again]
+
+    def _score_at_90(self, match_s: MatchSilver, events: List[MatchEventSilver]) -> Tuple[Optional[int], Optional[int]]:
+        """Marcador a los 90 minutos; nulo lo que no se conoce. Con prórroga sale de la etapa «Fin de los 90 minutos», que
+        a veces repite el marcador final: si los goles de los eventos dicen otra cosa, se marca y queda nulo."""
+        home_id, away_id = match_s.home_team_id, match_s.away_team_id
+        raw = (match_s.home_score_90, match_s.away_score_90) if match_s.extra_time else (match_s.home_score, match_s.away_score)
+        home, away = (None if v is None else int(v) for v in raw)
+        if home is None or away is None:
+            self._mark(0, 'sin_marcador')
+        elif match_s.extra_time:
+            goals = [{'team_id': e.team_id, 'minute': e.game_minute} for e in events if _is_goal(e)]
+            real = data_checks.goals_at_90(goals, {home_id: match_s.home_score, away_id: match_s.away_score})
+            if real is not None and real != {home_id: home, away_id: away}:
+                self._mark(0, 'mitades', 'goals', f'marcador a los 90: {home}-{away}; goles hasta el 90: {real[home_id]}-{real[away_id]}')
+                return None, None
+        return home, away
+
+    def _exclude_mismatches(self, match_s: MatchSilver, events: List[MatchEventSilver]):
+        """Compara el total con las mitades y con los jugadores. Lo que no cuadra queda nulo (solo esa estadística de ese
+        partido, en las dos filas) y se marca. Con prórroga no se compara: el total ya es 1T + 2T y los jugadores suman
+        120 minutos."""
+        self.db_gold.flush()
+        extra = bool(match_s.extra_time)
+        teams = {t.team_id: t for t in self.db_gold.query(FactTeamMatch).filter_by(match_id=match_s.match_id)}
+        squads: Dict[int, List[FactPlayerMatch]] = {}
+        for p in self.db_gold.query(FactPlayerMatch).filter_by(match_id=match_s.match_id):
+            squads.setdefault(p.team_id, []).append(p)
+
+        for team_id, team in teams.items():
+            rival, squad = teams.get(team.opponent_id), squads.get(team_id, [])
+            players = [{'player_id': p.player_id, 'minutes_played': p.minutes_played, 'stats_source': p.stats_source,
+                        **{stat: getattr(p, stat) for stat in data_checks.PLAYER_SUMS}} for p in squad]
+            if not extra:
+                self._check_halves(team, rival)
+                self._check_player_sums(team, rival, squad, players, events)
+            wrong = set(data_checks.minutes_problems(players, extra))
+            for p in squad:
+                if p.player_id in wrong:
+                    self._mark(team_id, 'minutos', detail=f'jugador {p.player_id}: {p.minutes_played}')
+                    p.minutes_played = None
+
+    def _check_halves(self, team: FactTeamMatch, rival: Optional[FactTeamMatch]):
+        if team.stats_missing_ht or team.stats_missing_2h:      # mitad vacía = la API no la trajo, no es un descuadre
+            return
+        stats = {c.key: getattr(team, c.key) for c in FactTeamMatch.__table__.columns}
+        for stat in data_checks.halves_mismatches(stats):
+            self._mark(team.team_id, 'mitades', stat,
+                       f"total {stats[f'{stat}_for']}, 1T {stats[f'{stat}_ht_for']}, 2T {stats[f'{stat}_2h_for']}")
+            _null_team_stat(team, rival, stat)
+
+    def _check_player_sums(self, team: FactTeamMatch, rival: Optional[FactTeamMatch], squad: List[FactPlayerMatch],
+                           players: List[dict], events: List[MatchEventSilver]):
+        own_goals = sum(1 for e in events if e.team_id == team.team_id and _is_goal(e) and 'en contra' in _norm(e.event_sub_type))
+        team_row = {col: getattr(team, col) for col in data_checks.PLAYER_SUMS.values()
+                    if col == 'goals_for' or not team.stats_missing}
+        for stat in data_checks.player_sum_mismatches(players, team_row, own_goals):
+            team_col = data_checks.PLAYER_SUMS[stat]
+            self._mark(team.team_id, 'jugadores', stat,
+                       f'jugadores {sum(p[stat] for p in players)}, equipo {team_row[team_col]}'
+                       + (f', autogoles a favor {own_goals}' if stat == 'goals' and own_goals else ''))
+            for p in squad:
+                setattr(p, stat, None)
+            if stat != 'goals':                                 # el marcador no se pone en duda por la planilla
+                _null_team_stat(team, rival, team_col[: -len('_for')])
+
+    # ===========================================================
     # FACT_TEAM_MATCH: Construir las 2 filas por partido
     # ===========================================================
-    def _build_fact_team_match(self, match_s: MatchSilver):
+    def _build_fact_team_match(self, match_s: MatchSilver, shots: List[MatchShotSilver], events: List[MatchEventSilver]):
         match_id = match_s.match_id
         home_id, away_id = match_s.home_team_id, match_s.away_team_id
-        extra = bool(getattr(match_s, 'extra_time', 0))
-        h_raw = match_s.home_score_90 if extra and match_s.home_score_90 is not None else match_s.home_score
-        a_raw = match_s.away_score_90 if extra and match_s.away_score_90 is not None else match_s.away_score
-        home_score = int(h_raw) if h_raw is not None else None   # con prórroga: marcador de los 90 minutos
-        away_score = int(a_raw) if a_raw is not None else None   # sin marcador: goles y apuestas quedan nulos
+        extra = bool(match_s.extra_time)
+        home_score, away_score = self._score_at_90(match_s, events)     # sin marcador: goles y apuestas quedan nulos
         date_key = int(match_s.match_date.strftime('%Y%m%d')) if match_s.match_date else None
 
         referee_id = None
@@ -227,8 +337,6 @@ class SilverToGoldETL:
             referee_id = int(hashlib.md5(match_s.referee_name.encode()).hexdigest()[:8], 16)
 
         stats_dict, present = self._get_pivoted_stats(match_id)
-        shots = self.db_silver.query(MatchShotSilver).filter_by(match_id=match_id).all()
-        events = self.db_silver.query(MatchEventSilver).filter_by(match_id=match_id).all()
 
         xg = self._xg_by_team(stats_dict, shots, home_id, away_id, ninety_only=extra)
         ht = self._get_ht_goals(events, match_id, home_id, away_id, home_score, away_score)
@@ -498,13 +606,11 @@ class SilverToGoldETL:
                 cards[e.primary_player_id] = (y + c['is_yellow'], r + c['is_red'])
         return cards
 
-    def _build_fact_player_match(self, match_s: MatchSilver):
+    def _build_fact_player_match(self, match_s: MatchSilver, shots: List[MatchShotSilver], events: List[MatchEventSilver]):
         match_id = match_s.match_id
         date_key = int(match_s.match_date.strftime('%Y%m%d')) if match_s.match_date else None
 
         lineups = self.db_silver.query(MatchLineupSilver).filter_by(match_id=match_id).all()
-        shots = self.db_silver.query(MatchShotSilver).filter_by(match_id=match_id).all()
-        events = self.db_silver.query(MatchEventSilver).filter_by(match_id=match_id).all()
         cards = self._player_cards(events)
 
         shots_agg: Dict[int, dict] = {}
@@ -581,9 +687,9 @@ class SilverToGoldETL:
     # ===========================================================
     # FACT_SHOT y FACT_EVENT
     # ===========================================================
-    def _build_fact_shots(self, match_s: MatchSilver):
+    def _build_fact_shots(self, match_s: MatchSilver, shots: List[MatchShotSilver]):
         date_key = int(match_s.match_date.strftime('%Y%m%d')) if match_s.match_date else None
-        for s in self.db_silver.query(MatchShotSilver).filter_by(match_id=match_s.match_id).all():
+        for s in shots:
             outcome = _norm(s.outcome_name)
             opponent = match_s.away_team_id if s.team_id == match_s.home_team_id else match_s.home_team_id
             self.db_gold.add(FactShot(
@@ -604,9 +710,9 @@ class SilverToGoldETL:
                 position_y=s.position_y,
             ))
 
-    def _build_fact_events(self, match_s: MatchSilver):
+    def _build_fact_events(self, match_s: MatchSilver, events: List[MatchEventSilver]):
         date_key = int(match_s.match_date.strftime('%Y%m%d')) if match_s.match_date else None
-        for e in self.db_silver.query(MatchEventSilver).filter_by(match_id=match_s.match_id).all():
+        for e in events:
             c = classify_event(e.event_type_id, e.event_type_name, e.event_sub_type)
             self.db_gold.add(FactEvent(
                 match_id=match_s.match_id,
