@@ -98,7 +98,7 @@ def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=
     client = client or football_client()
     logger.info(f"Buscando los ultimos {max_matches} partidos del equipo {team_id}...")
     if games is None:
-        games = fetch_team_results(team_id, timeout=15)
+        games = fetch_team_results(team_id, timeout=15, client=client)
     if not games:
         logger.warning(f"No se encontraron partidos para el equipo {team_id}")
         return 0

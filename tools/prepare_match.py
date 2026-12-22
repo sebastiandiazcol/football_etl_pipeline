@@ -1,7 +1,6 @@
 # tools/prepare_match.py
 import sys
 import os
-import requests
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from main import process_team_matches
@@ -17,33 +16,13 @@ def search_team(team_query: str) -> int:
         print(f"  Usando ID directo: {team_query}")
         return int(team_query)
         
-    url = "https://webws.365scores.com/web/search/"
-    params = {
-        'appTypeId': 5,
-        'langId': 14,
-        'timezoneName': 'America/Bogota',
-        'q': team_query
-    }
-    headers = {'User-Agent': 'Mozilla/5.0'}
-    
+    from extract.api_client import BASE, BASE_PARAMS, football_client
+
     try:
-        max_retries = 3
-        response = None
-        for attempt in range(max_retries):
-            try:
-                response = requests.get(url, params=params, headers=headers, timeout=20)
-                response.raise_for_status()
-                break
-            except requests.exceptions.RequestException as e:
-                if attempt < max_retries - 1:
-                    print(f"  Fallo de comunicacion con el servidor. Reintentando ({attempt + 1}/{max_retries})...")
-                    import time
-                    time.sleep(2)
-                else:
-                    raise e
-                    
-        data = response.json()
-        
+        status, data = football_client().get_json(f"{BASE}/search/", dict(BASE_PARAMS, q=team_query))
+        if status != 200 or data is None:
+            raise RuntimeError(f"365Scores no respondió la búsqueda (HTTP {status})")
+
         # Diccionarios en memoria para traducir los IDs de Pais y Liga a Texto
         countries = {c.get('id'): c.get('name') for c in data.get('countries', [])}
         competitions = {c.get('id'): c.get('name') for c in data.get('competitions', [])}

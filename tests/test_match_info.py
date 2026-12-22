@@ -41,3 +41,40 @@ def test_not_called_up_only_with_official_lineup():
     probable = mi.parse_match_info(_game(True, members, [1, 2]))
     assert mi.lineup_status(probable, 1) == "probable"
     assert mi.not_called_up_ids(probable, {1: {1, 2, 7}}) == set()          # alineación probable: no se deduce
+
+
+def test_game_detail_none_when_blocked():
+    from sports.http import ApiClient, Pacer
+    from tests._http_fakes import FakeSession
+
+    p = Pacer(0.0)
+    p.block("HTTP 429")
+    session = FakeSession([])
+    assert mi.fetch_game_detail(1, client=ApiClient(0, 5, session=session, pacer=p)) is None and session.calls == []
+
+
+def test_game_detail_through_client():
+    from sports.http import ApiClient, Pacer
+    from tests._http_fakes import FakeResp, FakeSession
+
+    session = FakeSession([FakeResp(200, {"game": {"id": 7}})])
+    assert mi.fetch_game_detail(7, client=ApiClient(0, 5, session=session, pacer=Pacer(0.0))) == {"game": {"id": 7}}
+    assert session.calls[0][1]["gameId"] == 7
+
+
+def test_day_games_blocked_says_why():
+    from extract.api_client import football_pacer
+
+    football_pacer().block("HTTP 429")
+    data, problem = mi.fetch_day_games("22/12/2026")
+    assert data is None and "429" in problem
+
+
+def test_day_games_through_client():
+    from sports.http import ApiClient, Pacer
+    from tests._http_fakes import FakeResp, FakeSession
+
+    session = FakeSession([FakeResp(200, {"games": []})])
+    data, problem = mi.fetch_day_games("22/12/2026", client=ApiClient(0, 5, session=session, pacer=Pacer(0.0)))
+    assert data == {"games": []} and problem is None
+    assert session.calls[0][1]["startDate"] == session.calls[0][1]["endDate"] == "22/12/2026"

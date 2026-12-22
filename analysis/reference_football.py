@@ -98,10 +98,10 @@ def parse(payload: Optional[dict]) -> pd.DataFrame:
 
 def fetch(game_id: int, client=None) -> pd.DataFrame:
     """Cuotas de bwin de un partido. Lanza `StopRun` ante 403/429 (no se insiste)."""
-    from sports.http import BASE, BASE_PARAMS, ApiClient
+    from extract.api_client import BASE, BASE_PARAMS, football_client
     from sports.reference_odds import COLOMBIA
 
-    client = client or ApiClient(1.0, 3)
+    client = client or football_client(max_requests=3)
     _, data = client.get_json(f"{BASE}/bets/lines/", dict(BASE_PARAMS, games=int(game_id), userCountryId=COLOMBIA))
     return parse(data)
 

@@ -90,3 +90,14 @@ def test_dossier_block():
     assert "ft.ah.-0.75" not in md                    # sin nombre legible ni cuota de Kambi: solo en el JSON
     assert "Solo hay un proveedor" in rf.block(rf.consensus(kambi, pd.DataFrame()), {})
     assert "sin cuotas de bwin ni de Kambi" in rf.block(rf.consensus(None, None), {})
+
+
+def test_bwin_fetch_uses_shared_football_pause():
+    import pytest
+    from analysis import reference_football
+    from extract.api_client import football_pacer
+    from sports.http import StopRun
+
+    football_pacer().block("HTTP 429")
+    with pytest.raises(StopRun):
+        reference_football.fetch(1)

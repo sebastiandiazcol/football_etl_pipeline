@@ -3,7 +3,7 @@
 
 Endpoints verificados con una llamada real el 19/12/2026: `web/standings/?competitions=<id>` (filas con position,
 points, gamePlayed, gamesWon, gamesEven, gamesLost, for, against) y `web/games/fixtures/?competitors=<id>` (próximos
-partidos). Tres llamadas por exportación (hasta dos más si el torneo no tiene tabla) con pausa entre ellas y caché de 30 minutos; si algo falla, «sin dato».
+partidos). Tres llamadas por exportación (hasta dos más si el torneo no tiene tabla) por el cliente de fútbol (pausa común, parada ante 403/429) y caché de 30 minutos; si algo falla, «sin dato».
 """
 from __future__ import annotations
 
@@ -11,33 +11,26 @@ import time
 from typing import Optional
 
 import pandas as pd
-import requests
 
 BASE = "https://webws.365scores.com/web"
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 BASE_PARAMS = {"appTypeId": 5, "langId": 14, "timezoneName": "America/Bogota"}
-PAUSE_S = 1.5
 TTL_S = 1800
 TIMEOUT_S = 12
 SIN = "sin dato"
 _CACHE: dict = {}
 
 
-def _pause() -> None:
-    time.sleep(PAUSE_S)
+def _get_json(url: str, params: dict, client=None) -> Optional[dict]:
+    """JSON por el cliente de fútbol (pausa común y parada ante 403/429); None si no llega: «sin dato»."""
+    from extract.api_client import football_client
+    from sports.http import StopRun
 
-
-def _get_json(url: str, params: dict) -> Optional[dict]:
+    client = client or football_client()
     try:
-        r = requests.get(url, params=params, headers=HEADERS, timeout=TIMEOUT_S)
-    except requests.RequestException:
+        status, data = client.get_json(url, params)
+    except StopRun:
         return None
-    if r.status_code != 200:
-        return None
-    try:
-        return r.json()
-    except ValueError:
-        return None
+    return data if status == 200 else None
 
 
 def _cached(url: str, params: dict) -> Optional[dict]:
@@ -45,10 +38,7 @@ def _cached(url: str, params: dict) -> Optional[dict]:
     hit = _CACHE.get(key)
     if hit and time.time() - hit[0] < TTL_S:
         return hit[1]
-    if _CACHE.get("_last"):
-        _pause()
     data = _get_json(url, dict(BASE_PARAMS, **params))
-    _CACHE["_last"] = True
     if data is not None:
         _CACHE[key] = (time.time(), data)
     return data

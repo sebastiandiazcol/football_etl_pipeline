@@ -21,7 +21,6 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import pandas as pd
-import requests
 import streamlit as st
 
 st.set_page_config(page_title="Football Analytics", page_icon="⚽", layout="wide", initial_sidebar_state="collapsed")
@@ -32,7 +31,7 @@ UI_MODE = theme.current_mode()
 components.inject_css(UI_MODE)
 
 from analysis.loaders import existing_match_ids  # noqa: E402
-from analysis.match_info import fetch_game_detail, parse_fixtures  # noqa: E402
+from analysis.match_info import fetch_day_games, fetch_game_detail, parse_fixtures  # noqa: E402
 from analysis import odds as odds_api  # noqa: E402
 from analysis.pipeline import AnalysisSettings, InsufficientDataError, kickoff_to_utc, run_analysis  # noqa: E402
 from analysis.robust import OUTLIER_MODES  # noqa: E402
@@ -63,7 +62,6 @@ from ui.page_sport import render_sport_app  # noqa: E402
 from sports.config import load_sport  # noqa: E402
 
 OUTLIER_LABELS = {"marcar": "Marcar", "atenuar": "Atenuar (recomendado)", "excluir": "Excluir"}
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 init_db()
 
@@ -153,14 +151,9 @@ def lineup_watch(kickoff) -> None:
 @st.cache_data(ttl=180)
 def fetch_day_fixtures(date_str: str) -> list:
     """Cartelera del día. La categoría (Programado / En Vivo / Finalizado) sale de `statusGroup`, no del texto."""
-    url = "https://webws.365scores.com/web/games/"
-    params = {"appTypeId": 5, "langId": 14, "timezoneName": "America/Bogota", "startDate": date_str, "endDate": date_str}
-    try:
-        r = requests.get(url, params=params, headers=HEADERS, timeout=12)
-        r.raise_for_status()
-        data = r.json()
-    except (requests.RequestException, ValueError) as e:
-        st.error(f"Error consultando partidos: {e}")
+    data, problem = fetch_day_games(date_str)
+    if data is None:
+        st.error(f"Error consultando partidos: {problem}")
         return []
     return parse_fixtures(data)
 

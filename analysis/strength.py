@@ -14,11 +14,9 @@ from typing import Callable, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-import requests
 from sqlalchemy import bindparam, text
 
 RESULTS_URL = "https://webws.365scores.com/web/games/results/"
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 BASE_PARAMS = {"appTypeId": 5, "langId": 14, "timezoneName": "America/Bogota"}
 
 STRENGTH_COLUMNS = ["team_id", "team_name", "matches_n", "ppg", "gf_pg", "ga_pg", "gd_pg", "fetched_at"]
@@ -36,31 +34,32 @@ def _utcnow() -> datetime:
 _PROBLEMS: Dict[int, Optional[str]] = {}
 
 
-def fetch_team_results(team_id: int, timeout: float = 8.0) -> List[Dict]:
-    """Lista `games` de los últimos resultados de un equipo. Vacía si la API falla; la causa queda en
-    `last_problem(team_id)` (None si respondió con partidos)."""
-    params = dict(BASE_PARAMS, competitors=int(team_id))
-    problem: Optional[str] = None
+NO_RESPONSE = "sin respuesta a tiempo o error de red"
+
+
+def fetch_team_results(team_id: int, timeout: float = 8.0, client=None) -> List[Dict]:
+    """Lista `games` de los últimos resultados de un equipo, por el cliente de fútbol con pausa (`timeout` queda por
+    compatibilidad: manda el del cliente). Vacía si la API falla; la causa queda en `last_problem(team_id)` (None si
+    respondió con partidos). Un 403/429 bloquea la fuente y no se reintenta."""
+    from extract.api_client import football_client
+    from sports.http import StopRun
+
+    client = client or football_client()
     try:
-        response = requests.get(RESULTS_URL, params=params, headers=HEADERS, timeout=timeout)
-    except requests.Timeout:
-        problem = "sin respuesta a tiempo"
-    except requests.RequestException:
-        problem = "error de red"
+        status, data = client.get_json(RESULTS_URL, dict(BASE_PARAMS, competitors=int(team_id)))
+    except StopRun as exc:
+        _PROBLEMS[int(team_id)] = str(exc)
+        return []
+    if status == 0:
+        problem = NO_RESPONSE
+    elif status != 200:
+        problem = f"HTTP {status}"
+    elif data is None:
+        problem = "respuesta no válida"
     else:
-        code = getattr(response, "status_code", 200)
-        if code in (403, 429):
-            problem = f"HTTP {code}: 365Scores limitó las consultas"
-        elif code != 200:
-            problem = f"HTTP {code}"
-        else:
-            try:
-                games = (response.json() or {}).get("games") or []
-            except ValueError:
-                problem = "respuesta no válida"
-            else:
-                _PROBLEMS[int(team_id)] = None if games else "la API respondió sin partidos"
-                return games
+        games = data.get("games") or []
+        _PROBLEMS[int(team_id)] = None if games else "la API respondió sin partidos"
+        return games
     _PROBLEMS[int(team_id)] = problem
     return []
 
@@ -74,7 +73,7 @@ def retryable(problem: Optional[str]) -> bool:
     """Vale la pena reintentar: tiempo agotado, error de red o error del servidor (5xx). Nunca ante 403/429."""
     if not problem:
         return False
-    return problem in ("sin respuesta a tiempo", "error de red") or (problem.startswith("HTTP 5"))
+    return problem in ("sin respuesta a tiempo", "error de red", NO_RESPONSE) or (problem.startswith("HTTP 5"))
 
 
 def summarize_strength(games: List[Dict], team_id: int, last_n: int = DEFAULT_LAST_N) -> Optional[Dict]:

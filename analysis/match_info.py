@@ -5,12 +5,9 @@ Fuente: JSON de `game/?gameId=` (1 llamada). En ligas grandes está disponible a
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Set
-
-import requests
+from typing import Dict, List, Optional, Set, Tuple
 
 GAME_URL = "https://webws.365scores.com/web/game/"
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 BASE_PARAMS = {"appTypeId": 5, "langId": 14, "timezoneName": "America/Bogota"}
 
 STATUS_STARTING = "starting"
@@ -19,13 +16,32 @@ STATUS_DOUBTFUL = "doubtful"
 STATUS_SUBSTITUTE = "substitute"
 
 
-def fetch_game_detail(game_id: int, timeout: float = 12.0) -> Optional[dict]:
+def fetch_game_detail(game_id: int, timeout: float = 12.0, client=None) -> Optional[dict]:
+    """Ficha completa del partido por el cliente de fútbol con pausa; None si no llega o si 365Scores pidió parar."""
+    from extract.api_client import football_client
+    from sports.http import StopRun
+
+    client = client or football_client()
     try:
-        response = requests.get(GAME_URL, params=dict(BASE_PARAMS, gameId=int(game_id)), headers=HEADERS, timeout=timeout)
-        response.raise_for_status()
-        return response.json()
-    except (requests.RequestException, ValueError):
+        status, data = client.get_json(GAME_URL, dict(BASE_PARAMS, gameId=int(game_id)))
+    except StopRun:
         return None
+    return data if status == 200 else None
+
+
+def fetch_day_games(date_str: str, client=None) -> Tuple[Optional[dict], Optional[str]]:
+    """(JSON de la cartelera del día, motivo si no llegó). `date_str` en el formato de 365Scores (dd/mm/aaaa)."""
+    from extract.api_client import BASE, BASE_PARAMS as PARAMS, football_client
+    from sports.http import StopRun
+
+    client = client or football_client()
+    try:
+        status, data = client.get_json(f"{BASE}/games/", dict(PARAMS, startDate=date_str, endDate=date_str))
+    except StopRun as exc:
+        return None, str(exc)
+    if status != 200 or data is None:
+        return None, "sin respuesta de 365Scores" if status == 0 else f"HTTP {status}"
+    return data, None
 
 
 def _names(game: dict) -> Dict[int, str]:

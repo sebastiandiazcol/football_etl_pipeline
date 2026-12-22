@@ -1,6 +1,8 @@
 """B2 paso 5 (informativo, no entra al modelo): posición en la tabla y próximo partido (365Scores, verificado 19/12)."""
 from analysis import match_context as MC
 
+_REAL_GET_JSON = MC._get_json      # conftest lo reemplaza en todas las pruebas; esta lo necesita de verdad
+
 STANDINGS = {"standings": [{"competitionId": 17, "rows": [
     {"competitor": {"id": 236, "name": "Lazio"}, "position": 1, "gamePlayed": 16, "gamesWon": 13, "gamesEven": 3,
      "gamesLost": 0, "for": 40, "against": 15, "points": 42.0},
@@ -28,7 +30,6 @@ def test_next_match_after_today():
 
 def test_context_lines_without_network_say_sin_dato(monkeypatch):
     monkeypatch.setattr(MC, "_get_json", lambda *a, **k: None)
-    monkeypatch.setattr(MC, "_pause", lambda: None)
     MC._CACHE.clear()
     info = {"competition_id": 17, "game_id": 1, "start_time": "2026-12-19T12:00:00-05:00",
             "home": {"team_id": 227, "name": "AC Milan"}, "away": {"team_id": 6117, "name": "Como"}}
@@ -45,7 +46,6 @@ def test_context_with_data(monkeypatch):
         calls.append(url)
         return STANDINGS if "standings" in url else FIXTURES
     monkeypatch.setattr(MC, "_get_json", fake)
-    monkeypatch.setattr(MC, "_pause", lambda: None)
     MC._CACHE.clear()
     info = {"competition_id": 17, "game_id": 4732585, "start_time": "2026-12-19T12:00:00-05:00",
             "home": {"team_id": 227, "name": "AC Milan"}, "away": {"team_id": 6117, "name": "Como"}}
@@ -60,7 +60,6 @@ def test_export_shows_table_and_next_match(fixture_json, fresh_dbs, monkeypatch)
     from tests.test_dossier import _result_odds
 
     monkeypatch.setattr(MC, "_get_json", lambda url, params: STANDINGS if "standings" in url else FIXTURES)
-    monkeypatch.setattr(MC, "_pause", lambda: None)
     MC._CACHE.clear()
     out = build_export(_result_odds(fixture_json, fresh_dbs))
     sec = out["md"][out["md"].index("## 2. Partido"):out["md"].index("## 3. Alertas")]
@@ -77,7 +76,6 @@ def test_cup_without_table_uses_each_teams_league(monkeypatch):
             return FIXTURES
         return {**STANDINGS, "competitions": [{"id": 17, "name": "Serie A"}]} if params["competitions"] == 17 else {"standings": []}
     monkeypatch.setattr(MC, "_get_json", fake)
-    monkeypatch.setattr(MC, "_pause", lambda: None)
     MC._CACHE.clear()
     info = {"competition_id": 900, "game_id": 1, "start_time": "2026-12-19T12:00:00-05:00",
             "home": {"team_id": 227, "name": "AC Milan", "league_id": 17}, "away": {"team_id": 555, "name": "Otro", "league_id": 17}}
@@ -95,3 +93,14 @@ def test_blowout_is_marked_and_says_it_counts_in_full():
     d = robust.flag_matches(pd.DataFrame({"match_id": [1, 2], "goals_for": [0, 1], "goals_against": [5, 1]}))
     assert "cuenta completa" in d["flag_reasons"][0] and list(robust.outlier_weights(d, "atenuar")) == [1.0, 1.0]
     assert "las goleadas se marcan pero cuentan completas" in template.PROMPT and "estado del césped" in template.PROMPT
+
+
+def test_context_get_json_none_when_blocked():
+    from sports.http import ApiClient, Pacer
+    from tests._http_fakes import FakeSession
+
+    p = Pacer(0.0)
+    p.block("HTTP 429")
+    session = FakeSession([])
+    assert _REAL_GET_JSON("https://x/standings/", {}, client=ApiClient(0, 5, session=session, pacer=p)) is None
+    assert session.calls == []

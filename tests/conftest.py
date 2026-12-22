@@ -42,6 +42,17 @@ def _no_http_pause(monkeypatch):
     monkeypatch.setattr(http, "_PACERS", {})
 
 
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """Ninguna prueba sale a la red: una sesión real de requests responde como si no hubiera conexión."""
+    import requests
+
+    def offline(self, method, url, *args, **kwargs):
+        raise requests.ConnectionError(f"red bloqueada en las pruebas: {url}")
+
+    monkeypatch.setattr(requests.sessions.Session, "request", offline)
+
+
 @pytest.fixture
 def fresh_dbs():
     """Bronze/Silver/Gold empty, with all tables created."""
@@ -126,5 +137,4 @@ def _no_match_context_network(monkeypatch):
     from analysis import match_context
 
     monkeypatch.setattr(match_context, "_get_json", lambda *a, **k: None)
-    monkeypatch.setattr(match_context, "_pause", lambda: None)
     match_context._CACHE.clear()

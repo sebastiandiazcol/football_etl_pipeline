@@ -46,12 +46,12 @@ def run_backfill(seed: int, n: int, max_teams: int, client) -> Tuple[int, Option
 
     done, start = 0, time.monotonic()
     try:
-        games = fetch_team_results(seed, timeout=15)
+        games = fetch_team_results(seed, timeout=15, client=client)
         league, teams = league_team_ids(games, seed)
         teams = teams[: max_teams]
         print(f"Competición: {league}; {len(teams)} equipos", flush=True)
         for i, tid in enumerate(teams, 1):
-            team_games = games if tid == seed else fetch_team_results(tid, timeout=15)
+            team_games = games if tid == seed else fetch_team_results(tid, timeout=15, client=client)
             if not team_games:
                 print(f"[{i}/{len(teams)}] equipo {tid}: sin partidos", flush=True)
                 continue
