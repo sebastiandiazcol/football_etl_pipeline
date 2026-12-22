@@ -427,8 +427,8 @@ _PLAYER_STAT = {"goal": ("goals",), "sot": ("shots_on_target",), "fouls": ("foul
 
 
 def player_outcome(market_key: str, stats: Optional[dict]) -> Optional[int]:
-    """Liquida `player.<tipo>.<nombre>.<n>` con las estadísticas del jugador en el partido. None (nula) si no jugó
-    o no aparece en la planilla."""
+    """Liquida `player.<tipo>.<nombre>.<n>` con las estadísticas del jugador en el partido. None (nula) si no jugó,
+    no aparece en la planilla o no se conoce esa estadística."""
     parts = str(market_key).split(".")
     if len(parts) < 4 or parts[0] != "player" or parts[1] not in _PLAYER_STAT or not stats:
         return None
@@ -439,8 +439,10 @@ def player_outcome(market_key: str, stats: Optional[dict]) -> Optional[int]:
         n = int(float(parts[-1]))
     except ValueError:
         return None
-    total = sum(float(pd.to_numeric(stats.get(c), errors="coerce") or 0.0) for c in _PLAYER_STAT[parts[1]])
-    return int(total >= n)
+    values = [pd.to_numeric(stats.get(c), errors="coerce") for c in _PLAYER_STAT[parts[1]]]
+    if any(pd.isna(v) for v in values):
+        return None
+    return int(sum(float(v) for v in values) >= n)
 
 
 def _player_stats(match_ids) -> dict:

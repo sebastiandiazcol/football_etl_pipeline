@@ -235,3 +235,19 @@ def test_unavailable_get_zero_minutes_and_no_props_official_lineup_marked():
     assert out.loc["Titular", "minutes_basis"] == "titular (alineación oficial)"
     assert bool(out.loc["Duda", "doubtful"]) and not bool(out.loc["Titular", "doubtful"])
     assert pl.player_market_rows(pl.player_rates(df, unavailable_ids={1})).market_key.str.contains("sancionado").sum() == 0
+
+
+def test_unknown_stat_is_left_out_of_the_rate_instead_of_counting_as_zero(few_apps):
+    df = _df()
+    df.loc[(df.player_id == 1) & (df.match_id == 2), ["shots_on_target", "goals"]] = np.nan      # excluido por control
+    v = pl.player_rates(df).set_index("player_name").loc["Vini"]
+    assert abs(v.shots_on_target_p90 - 2.0) < 1e-9 and abs(v.goals_p90 - 1.0) < 1e-9
+    assert abs(v.total_shots_p90 - 4.0) < 1e-9 and v.minutes == 270      # lo demás del partido sí cuenta
+
+
+def test_unknown_minutes_do_not_change_expected_minutes_or_rates(few_apps):
+    df = _df()
+    df.loc[(df.player_id == 1) & (df.match_id > 0), "minutes_played"] = np.nan                   # los dos recientes
+    v = pl.player_rates(df).set_index("player_name").loc["Vini"]
+    assert abs(v.expected_minutes - 90) < 1e-9 and abs(v.shots_on_target_p90 - 2.0) < 1e-9
+    assert not v.recent_absent                                           # fue titular: no está ausente

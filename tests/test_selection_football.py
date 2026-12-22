@@ -70,6 +70,18 @@ def test_player_rows_use_minutes_starter_and_history():
     assert r["column"] == "CON VALOR"
 
 
+def test_player_observed_skips_games_with_unknown_stat():
+    """Un partido con la estadística excluida no es un partido sin cumplir: sale de la cuenta."""
+    from analysis.selection_football import player_observed
+
+    raw = pd.DataFrame({"player_name": ["Nueve"] * 4, "team_id": [1] * 4, "minutes_played": [90] * 4,
+                        "is_home": [1, 0, 1, 0], "shots_on_target": [2, 1, None, None],
+                        "match_date": pd.date_range("2026-11-01", periods=4)})
+    o = player_observed(raw, ["player.sot.nueve.1"], home_id=1)["player.sot.nueve.1"]
+    assert (o["obs_total"], o["n_total"]) == (1.0, 2) and (o["obs_venue"], o["n_venue"]) == (1.0, 1)
+    assert player_observed(raw.assign(shots_on_target=None), ["player.sot.nueve.1"], home_id=1) == {}
+
+
 def test_player_observed_last_ten_total_and_venue():
     from analysis.selection_football import player_observed
 

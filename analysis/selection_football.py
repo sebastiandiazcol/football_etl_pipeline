@@ -51,8 +51,8 @@ PLAYER_OBS_GAMES = 10
 
 
 def player_observed(players_raw: Optional[pd.DataFrame], keys, home_id: int) -> Dict[str, dict]:
-    """Por prop `player.<tipo>.<nombre>.<n>`: en sus últimos 10 partidos con minutos, cuántas veces llegó a n
-    (total) y cuántas en la sede de hoy (su equipo local → partidos de local)."""
+    """Por prop `player.<tipo>.<nombre>.<n>`: en sus últimos 10 partidos con minutos y con ese dato, cuántas veces
+    llegó a n (total) y cuántas en la sede de hoy (su equipo local → partidos de local)."""
     out: Dict[str, dict] = {}
     if players_raw is None or players_raw.empty or "player_name" not in players_raw.columns:
         return out
@@ -65,11 +65,14 @@ def player_observed(players_raw: Optional[pd.DataFrame], keys, home_id: int) -> 
         if len(parts) < 4 or parts[0] != "player" or parts[1] not in PLAYER_STAT:
             continue
         kind, norm, n = parts[1], ".".join(parts[2:-1]), parts[-1]
-        g = raw[raw["_norm"] == norm].tail(PLAYER_OBS_GAMES)
+        g = raw[raw["_norm"] == norm]
         cols = [c for c in PLAYER_STAT[kind] if c in g.columns]
         if g.empty or not cols:
             continue
-        val = g[cols].apply(pd.to_numeric, errors="coerce").fillna(0).sum(axis=1)
+        val = g[cols].apply(pd.to_numeric, errors="coerce").sum(axis=1, min_count=len(cols))
+        g, val = g[val.notna()].tail(PLAYER_OBS_GAMES), val[val.notna()].tail(PLAYER_OBS_GAMES)
+        if g.empty:                                  # sin el dato no hay historial: no es «0 de 10»
+            continue
         hit = val >= float(n)
         today_home = int(pd.to_numeric(g["team_id"], errors="coerce").iloc[-1]) == int(home_id)
         venue = pd.to_numeric(g.get("is_home"), errors="coerce") == (1 if today_home else 0)

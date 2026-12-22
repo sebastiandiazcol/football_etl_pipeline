@@ -294,3 +294,10 @@ def test_analysis_without_odds_never_replaces_one_with_odds(fresh_dbs):
     assert save(nothing) == 0 and odds() == [1.9] and len(T.load_log()) == before
     assert save(value.assign(odd=2.05)) > 0 and odds() == [2.05]   # una cuota nueva reemplaza a la vieja
     assert save(nothing, 22) > 0                                   # otro partido no se ve afectado
+
+
+def test_player_outcome_with_unknown_stat_is_void_not_lost():
+    for unknown in (None, float("nan")):
+        stats = {"minutes_played": 90, "goals": 1, "shots_on_target": unknown, "yellow_cards": 0, "red_cards": 0}
+        assert T.player_outcome("player.sot.juan perez.1", stats) is None
+        assert T.player_outcome("player.goal.juan perez.1", stats) == 1
