@@ -45,6 +45,11 @@ def competition_tier(name: Optional[str]) -> int:
     return 1
 
 
+def is_official(name: Optional[str]) -> bool:
+    """Liga, copa o internacional; no amistosos, juveniles ni reservas."""
+    return competition_tier(name) <= 3
+
+
 def short_competition_name(name: Optional[str]) -> str:
     """'España, LaLiga' → 'LaLiga'. Sin coma devuelve el nombre tal cual."""
     if not isinstance(name, str) or not name.strip():

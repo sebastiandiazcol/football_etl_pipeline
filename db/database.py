@@ -1,5 +1,6 @@
 # db/database.py
 import os
+import threading
 import time
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, scoped_session, declarative_base
@@ -23,6 +24,10 @@ GOLD_DB_URL   = f"sqlite:///{gold_path}"
 engine_bronze = create_engine(BRONZE_DB_URL, echo=False)
 engine_silver = create_engine(SILVER_DB_URL, echo=False)
 engine_gold   = create_engine(GOLD_DB_URL, echo=False)
+
+# Un turno para escribir en Gold: quien reescribe tablas enteras (medias móviles, árbitros) borraría los partidos que otro
+# hilo agregue entre su lectura y su escritura.
+GOLD_WRITE = threading.RLock()
 
 # 3b. Registro de predicciones y cuotas guardadas (prediction_log, odds_snapshot).
 #     En Streamlit Community Cloud el disco se borra en cada reinicio: si hay una base Postgres externa (Neon) en

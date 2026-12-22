@@ -13,6 +13,11 @@ max_requests = 1500
 [data]
 # Un partido terminado se baja una sola vez. Si llegó sin alguna estadística, un único reintento pasadas estas horas
 retry_incomplete_after_h = 6
+# Partidos oficiales (liga, copa, internacional) que se guardan de cada equipo; los amistosos de ese tramo también se
+# guardan, pero no cuentan. Se completan en segundo plano, siguiendo hasta max_history_pages páginas de resultados
+official_matches = 40
+max_history_pages = 6
+max_sample = 40               # tope del ajuste «Últimos N partidos por equipo»
 
 [selection]
 value_enabled = true

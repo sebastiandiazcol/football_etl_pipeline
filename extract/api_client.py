@@ -16,7 +16,7 @@ __all__ = ["BASE", "BASE_PARAMS", "SITE", "StopRun", "data_config", "football_cl
 _CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "sports",
                             "football.toml")
 _DEFAULTS = {"http": {"pause_s": 2.0, "cooldown_min": 15, "max_requests": 1500},
-             "data": {"retry_incomplete_after_h": 6}}
+             "data": {"retry_incomplete_after_h": 6, "official_matches": 40, "max_history_pages": 6, "max_sample": 40}}
 
 
 @lru_cache(maxsize=None)

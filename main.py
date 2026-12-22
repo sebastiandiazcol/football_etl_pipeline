@@ -70,14 +70,29 @@ def finished_match_ids(games: list, max_matches: int) -> list:
     return [int(g['id']) for g in finished[:max_matches]]
 
 
+def history_match_ids(games: list, official_target: int) -> list:
+    """IDs de los partidos finalizados, del más nuevo al más viejo, hasta contar `official_target` oficiales. Los
+    amistosos de ese tramo entran, pero no cuentan."""
+    from analysis.context import is_official
+
+    by_id, ids, official = {int(g['id']): g for g in games if g.get('id')}, [], 0
+    for match_id in finished_match_ids(games, len(games)):
+        if official >= official_target:
+            break
+        ids.append(match_id)
+        official += is_official(by_id[match_id].get('competitionDisplayName'))
+    return ids
+
+
 def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=None, games=None, client=None,
-                         force: bool = False) -> int:
+                         force: bool = False, match_ids=None) -> int:
     """
     Deja en Gold los últimos N partidos finalizados de un equipo. Cada uno se descarga una sola vez: lo que ya está en
     Bronze se procesa desde ahí, y antes de pedir nada.
     - `games`: lista ya obtenida de la API (evita una segunda llamada).
     - `client`: cliente con pausa (por defecto el de fútbol, compartido por el proceso).
     - `force`: vuelve a procesar también los que ya están en Gold.
+    - `match_ids`: partidos ya elegidos (`history_match_ids`) en vez de los `max_matches` más recientes.
     Un 403/429 detiene el ciclo y sube como `StopRun`. Devuelve cuántos partidos se procesaron.
     """
     from analysis.loaders import existing_match_ids
@@ -90,7 +105,7 @@ def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=
         logger.warning(f"No se encontraron partidos para el equipo {team_id}")
         return 0
 
-    wanted = finished_match_ids(games, max_matches)
+    wanted = finished_match_ids(games, max_matches) if match_ids is None else list(match_ids)
     saved, in_gold = bronze_store.stored(wanted), existing_match_ids(team_id)
     pending = [mid for mid in wanted if mid in saved or force or mid not in in_gold]
     download = [mid for mid in pending if _must_download(saved.get(mid))]

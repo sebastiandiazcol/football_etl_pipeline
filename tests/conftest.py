@@ -43,6 +43,14 @@ def _no_http_pause(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_background_history(monkeypatch):
+    """La app no deja hilos descargando historial después de una prueba (`tests/test_history_job.py` usa el de verdad)."""
+    from core import history_job
+
+    monkeypatch.setattr(history_job, "start", lambda teams: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
     """Ninguna prueba sale a la red: una sesión real de requests responde como si no hubiera conexión."""
     import requests

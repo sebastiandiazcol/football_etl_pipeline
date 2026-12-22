@@ -3,6 +3,7 @@
 # Tablas Gold: dim_team, dim_player, dim_competition, dim_referee, dim_date, dim_team_strength,
 #              fact_team_match, fact_player_match, fact_shot, fact_event, meta_info
 
+import functools
 import hashlib
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
@@ -19,7 +20,7 @@ from db.models.gold_models import (
     DimTeam, DimPlayer, DimCompetition, DimReferee, DimDate,
     FactTeamMatch, FactPlayerMatch, FactShot, FactEvent, DataCheck
 )
-from db.database import engine_gold, engine_silver
+from db.database import GOLD_WRITE, engine_gold, engine_silver
 from transform import data_checks
 from utils.logger import setup_logger
 
@@ -142,13 +143,16 @@ class SilverToGoldETL:
     def _upsert_dimensions(self, match_silver: MatchSilver):
         """Upsert dim_team, dim_player, dim_competition para un partido."""
         if match_silver.competition_id:
+            from analysis.context import competition_tier
+
             comp = self.db_gold.query(DimCompetition).filter_by(
                 competition_id=match_silver.competition_id
             ).first()
             if not comp:
                 self.db_gold.add(DimCompetition(
                     competition_id=match_silver.competition_id,
-                    competition_name=match_silver.competition_name
+                    competition_name=match_silver.competition_name,
+                    tier=competition_tier(match_silver.competition_name),
                 ))
 
         for team_id, team_name in [
@@ -743,6 +747,23 @@ class SilverToGoldETL:
 # (Se ejecuta después de cargar TODOS los partidos)
 # ============================================================
 
+def _rewrites_gold(compute):
+    """El cálculo lee una tabla de Gold y la reescribe entera: mientras tanto nadie agrega partidos."""
+    @functools.wraps(compute)
+    def with_turn(*args, **kwargs):
+        with GOLD_WRITE:
+            return compute(*args, **kwargs)
+    return with_turn
+
+
+def _replace_table(table: str, df: pd.DataFrame) -> None:
+    """Todo o nada: si falla, queda lo que había, y quien lee nunca la encuentra vacía."""
+    with engine_gold.begin() as conn:
+        conn.execute(text(f"DELETE FROM {table}"))
+        df.to_sql(table, con=conn, if_exists='append', index=False)
+
+
+@_rewrites_gold
 def compute_rolling_averages():
     """
     Calcula rolling averages para fact_team_match y fact_player_match.
@@ -780,9 +801,7 @@ def compute_rolling_averages():
 
         df_team = df_team.round(2)                       # sin partidos anteriores la media queda vacía, no 0
 
-        with engine_gold.begin() as conn:
-            conn.execute(text("DELETE FROM fact_team_match"))
-        df_team.to_sql('fact_team_match', con=engine_gold, if_exists='append', index=False)
+        _replace_table('fact_team_match', df_team)
         logger.info(f"  fact_team_match: {len(df_team)} filas con rolling averages.")
 
     df_player = pd.read_sql("SELECT * FROM fact_player_match ORDER BY player_id, date_key", con=engine_gold)
@@ -814,20 +833,30 @@ def compute_rolling_averages():
 
         df_player = df_player.round(2)
 
-        with engine_gold.begin() as conn:
-            conn.execute(text("DELETE FROM fact_player_match"))
-        df_player.to_sql('fact_player_match', con=engine_gold, if_exists='append', index=False)
+        _replace_table('fact_player_match', df_player)
         logger.info(f"  fact_player_match: {len(df_player)} filas con rolling averages.")
 
 
 def compute_dim_referee():
-    """Calcula dim_referee a partir de fact_team_match (tarjetas de ambos equipos por partido)."""
+    """Calcula dim_referee a partir de fact_team_match (tarjetas de ambos equipos por partido) y lo sube a la base externa."""
+    if not _rebuild_dim_referee():
+        return
+    from analysis import referee_store
+
+    try:
+        referee_store.publish()      # sobrevive a los reinicios de la nube
+    except Exception as exc:  # noqa: BLE001 - lo local queda; la próxima vez se vuelve a subir
+        logger.warning(f"  Árbitros sin subir a la base externa ({type(exc).__name__}).")
+
+
+@_rewrites_gold
+def _rebuild_dim_referee() -> bool:
     logger.info("Calculando dim_referee...")
 
     df = pd.read_sql("SELECT * FROM fact_team_match WHERE referee_id IS NOT NULL AND referee_id != 0", con=engine_gold)
     if df.empty:
         logger.info("  No hay datos con referee_id.")
-        return
+        return False
 
     df_matches = pd.read_sql("SELECT match_id, referee_name FROM silver_matches WHERE referee_name IS NOT NULL", con=engine_silver)
     df = df.merge(df_matches, on='match_id', how='left')
@@ -850,16 +879,9 @@ def compute_dim_referee():
         agg[f'avg_{col}_cards'] = (agg[f'total_{col}_cards'] / agg[n].where(agg[n] > 0) * per_match).round(2)
     agg = agg.drop(columns=['n_yellow', 'n_red', 'n_rows'])
 
-    with engine_gold.begin() as conn:
-        conn.execute(text("DELETE FROM dim_referee"))
-    agg.to_sql('dim_referee', con=engine_gold, if_exists='append', index=False)
+    _replace_table('dim_referee', agg)
     logger.info(f"  dim_referee: {len(agg)} arbitros.")
-    from analysis import referee_store
-
-    try:
-        referee_store.publish()      # sobrevive a los reinicios de la nube
-    except Exception as exc:  # noqa: BLE001 - lo local queda; la próxima vez se vuelve a subir
-        logger.warning(f"  Árbitros sin subir a la base externa ({type(exc).__name__}).")
+    return True
 
 
 def compute_competition_tiers():
@@ -881,6 +903,7 @@ def compute_competition_tiers():
     logger.info(f"  dim_competition: tiers calculados para {len(df)} competiciones.")
 
 
+@_rewrites_gold
 def generate_dim_date(start_year=2020, end_year=2030):
     """Genera la dimensión calendario (dim_date)."""
     logger.info("Generando dim_date...")
@@ -902,6 +925,4 @@ def generate_dim_date(start_year=2020, end_year=2030):
     df["is_weekend"] = df["date"].dt.day_of_week.isin([5, 6]).astype(int)
 
     df = df[["date_key", "date_actual", "year", "quarter", "month", "month_name", "day", "day_name", "is_weekend"]]
-    with engine_gold.begin() as conn:
-        conn.execute(text("DELETE FROM dim_date"))
-    df.to_sql("dim_date", con=engine_gold, if_exists="append", index=False)
+    _replace_table("dim_date", df)

@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -36,37 +36,62 @@ _PROBLEMS: Dict[int, Optional[str]] = {}
 
 
 NO_RESPONSE = "sin respuesta a tiempo o error de red"
+NO_GAMES = "la API respondió sin partidos"
+
+
+def _results_page(client, url: str, params: Optional[dict] = None) -> Tuple[Dict, Optional[str]]:
+    """(JSON de una página de resultados, None) o ({}, motivo). Un 403/429 bloquea la fuente y no se reintenta."""
+    from sports.http import StopRun
+
+    try:
+        status, data = client.get_json(url, params)
+    except StopRun as exc:
+        return {}, str(exc)
+    if status == 0:
+        return {}, NO_RESPONSE
+    if status != 200:
+        return {}, f"HTTP {status}"
+    return (data, None) if data is not None else ({}, "respuesta no válida")
 
 
 def fetch_team_results(team_id: int, timeout: float = 8.0, client=None) -> List[Dict]:
     """Lista `games` de los últimos resultados de un equipo, por el cliente de fútbol con pausa (`timeout` queda por
     compatibilidad: manda el del cliente). Vacía si la API falla; la causa queda en `last_problem(team_id)` (None si
-    respondió con partidos). Un 403/429 bloquea la fuente y no se reintenta."""
+    respondió con partidos)."""
     from extract.api_client import football_client
-    from sports.http import StopRun
+
+    data, problem = _results_page(client or football_client(), RESULTS_URL, dict(BASE_PARAMS, competitors=int(team_id)))
+    games = data.get("games") or []
+    _PROBLEMS[int(team_id)] = problem or (None if games else NO_GAMES)
+    return games
+
+
+def fetch_team_history(team_id: int, official_target: int = 40, client=None, max_pages: int = 6) -> List[Dict]:
+    """Resultados de un equipo hacia atrás, siguiendo la página anterior hasta reunir `official_target` partidos oficiales
+    terminados (los amistosos vienen, pero no cuentan), sin repetidos. Si una página falla devuelve lo reunido y la causa
+    queda en `last_problem(team_id)`: esa historia está incompleta."""
+    from analysis.context import is_official
+    from extract.api_client import SITE, football_client, is_finished
 
     client = client or football_client()
-    try:
-        status, data = client.get_json(RESULTS_URL, dict(BASE_PARAMS, competitors=int(team_id)))
-    except StopRun as exc:
-        _PROBLEMS[int(team_id)] = str(exc)
-        return []
-    if status == 0:
-        problem = NO_RESPONSE
-    elif status != 200:
-        problem = f"HTTP {status}"
-    elif data is None:
-        problem = "respuesta no válida"
-    else:
-        games = data.get("games") or []
-        _PROBLEMS[int(team_id)] = None if games else "la API respondió sin partidos"
-        return games
-    _PROBLEMS[int(team_id)] = problem
-    return []
+    found: Dict[int, Dict] = {}
+    url, params = RESULTS_URL, dict(BASE_PARAMS, competitors=int(team_id))
+    for _ in range(int(max_pages)):
+        data, problem = _results_page(client, url, params)
+        for game in data.get("games") or []:
+            if game.get("id"):
+                found.setdefault(int(game["id"]), game)
+        previous = (data.get("paging") or {}).get("previousPage")
+        official = sum(is_finished(g) and is_official(g.get("competitionDisplayName")) for g in found.values())
+        if problem or not previous or official >= official_target:
+            break
+        url, params = SITE + previous, None
+    _PROBLEMS[int(team_id)] = problem or (None if found else NO_GAMES)
+    return list(found.values())
 
 
 def last_problem(team_id: int) -> Optional[str]:
-    """Por qué la última consulta de `fetch_team_results` de ese equipo no trajo partidos; None si los trajo."""
+    """Por qué la última consulta de resultados de ese equipo no trajo todo lo pedido; None si lo trajo."""
     return _PROBLEMS.get(int(team_id))
 
 
@@ -79,7 +104,9 @@ def retryable(problem: Optional[str]) -> bool:
 
 def summarize_strength(games: List[Dict], team_id: int, last_n: int = DEFAULT_LAST_N) -> Optional[Dict]:
     """ppg, gf_pg, ga_pg, gd_pg del equipo en sus últimos `last_n` partidos finalizados (desde su perspectiva)."""
-    finished = [g for g in games if g.get("statusGroup") == 4]
+    from extract.api_client import is_finished
+
+    finished = [g for g in games if is_finished(g)]                  # un aplazado llega con marcador −1
     finished.sort(key=lambda g: g.get("startTime") or "", reverse=True)
     rows = []
     for g in finished:

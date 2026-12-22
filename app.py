@@ -37,10 +37,11 @@ from analysis.pipeline import AnalysisSettings, InsufficientDataError, kickoff_t
 from analysis.robust import OUTLIER_MODES  # noqa: E402
 from analysis.text import plural  # noqa: E402
 from analysis.strength import fetch_team_results  # noqa: E402
-from core import browser_fetch  # noqa: E402
+from core import browser_fetch, history_job  # noqa: E402
 from core.absences import ENABLED  # noqa: E402
 from core.squads import fetch_squads  # noqa: E402
 from db.database import init_db  # noqa: E402
+from extract.api_client import data_config  # noqa: E402
 from main import finished_match_ids, process_team_matches, run_full_pipeline  # noqa: E402
 from sports.http import StopRun  # noqa: E402
 from transform.reprocess import needs_reprocess, reprocess_all_from_bronze  # noqa: E402
@@ -61,6 +62,7 @@ from ui.page_home import render_home  # noqa: E402
 from ui.page_sport import render_sport_app  # noqa: E402
 from sports.config import load_sport  # noqa: E402
 
+MAX_SAMPLE = int(data_config()["max_sample"])
 OUTLIER_LABELS = {"marcar": "Marcar", "atenuar": "Atenuar (recomendado)", "excluir": "Excluir"}
 
 init_db()
@@ -190,6 +192,18 @@ def cached_team_results(team_id: int) -> list:
     raise TeamResultsUnavailable(problem)
 
 
+@st.cache_data(ttl=600)
+def cached_team_history(team_id: int, official_target: int) -> list:
+    """Resultados más antiguos que los de `cached_team_results`, página por página (10 min). Una historia a medias lanza
+    `TeamResultsUnavailable`: no queda en caché."""
+    from analysis import strength as _strength
+
+    games = _strength.fetch_team_history(team_id, official_target, max_pages=int(data_config()["max_history_pages"]))
+    if _strength.last_problem(team_id):
+        raise TeamResultsUnavailable(_strength.last_problem(team_id))
+    return games
+
+
 @st.cache_data(ttl=300, show_spinner=False)
 def cached_odds(home: str, away: str, start_iso: str, event_id, competition=None, _player_names: tuple = ()):
     """Cuotas Rushbet / BetPlay (5 min). Clave: nombres, inicio UTC y partido elegido a mano; los jugadores no
@@ -281,7 +295,7 @@ def apply_deep_link() -> None:
         "Estado": game.get("statusText") or "", "Categoría": _category_from_group(game.get("statusGroup")),
         "start_time": start_raw,
     }
-    st.session_state.n_history = max(3, min(25, n))
+    st.session_state.n_history = max(3, min(MAX_SAMPLE, n))
     st.session_state.analysis_confirmed = True
 
 
@@ -386,7 +400,7 @@ if st.session_state.selected_match and not st.session_state.analysis_confirmed:
     )
     v1, v2, v3 = st.columns([2, 1.5, 1.5])
     with v1:
-        n_hist = st.slider("Partidos históricos por equipo", 3, 25, int(st.session_state.n_history))
+        n_hist = st.slider("Partidos históricos por equipo", 3, MAX_SAMPLE, int(st.session_state.n_history))
     with v2:
         force = st.checkbox("Volver a procesar los partidos guardados", value=False,
                             help="No los descarga otra vez: cada partido terminado se baja una sola vez.")
@@ -423,10 +437,15 @@ def ensure_team_data(team_id: int, name: str, n: int, force: bool, bar, offset: 
         _data_problem(team_id, exc.problem)
         return False
     _data_problem(team_id, None)
+    if len(finished_match_ids(games, n)) < n:           # la primera página no alcanza para la muestra pedida
+        try:
+            games = cached_team_history(team_id, n)
+        except TeamResultsUnavailable as exc:
+            _data_problem(team_id, exc.problem)
     before = existing_match_ids(team_id)
 
     def cb(i, t, d):
-        bar.progress(min(int((offset + (i / max(t, 1)) * 0.5) * 100), 100), text=f"[{name}] {d}")
+        bar.progress(min(int((offset + (i / max(t, 1)) * 0.5) * 100), 100), text=f"[{name}] {i} de {t}: {d}")
 
     try:
         done = process_team_matches(team_id, n, progress_callback=cb, games=games, force=force)
@@ -447,7 +466,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         st.toggle("Vista para celular", value=components.is_compact(), key="sb_compact",
                   help="Gráficos con etiquetas en dos líneas y tablas con lo decisivo primero. Se activa sola en el celular.")
         st.markdown("### Ajustes del análisis")
-        n_matches = st.slider("Últimos N partidos por equipo", 3, 25, int(st.session_state.n_history), key="sb_n")
+        n_matches = st.slider("Últimos N partidos por equipo", 3, MAX_SAMPLE, int(st.session_state.n_history), key="sb_n")
         half_life = st.slider("Vida media de recencia (partidos)", 3, 12, 6, key="sb_hl", help="Cada N partidos hacia atrás, el peso se reduce a la mitad.")
         mode_label = st.selectbox("Partidos atípicos", [OUTLIER_LABELS[mo] for mo in OUTLIER_MODES], index=1, key="sb_mode")
         outlier_mode = next(k for k, v in OUTLIER_LABELS.items() if v == mode_label)
@@ -488,6 +507,8 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
     is_finished = m.get("Categoría") == "Finalizado"
     n_download = n_matches + 1 if is_finished else n_matches
     force = bool(st.session_state.get("force_redownload", False))
+    teams = [(home_id, home_name), (away_id, away_name)]
+    history_job.stop_others(teams)
     bar = st.progress(0, text="Verificando datos de ambos equipos...")
     downloaded = ensure_team_data(home_id, home_name, n_download, force, bar, 0.0)
     downloaded = ensure_team_data(away_id, away_name, n_download, force, bar, 0.5) or downloaded
@@ -590,3 +611,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         render_history(downloader=run_full_pipeline)
     with tabs[8]:
         render_export(result)
+    history_job.start(teams)                             # hasta los 40 oficiales, con el análisis ya en pantalla
+    history_note = history_job.status_text(teams)
+    if history_note:
+        st.sidebar.caption(history_note)

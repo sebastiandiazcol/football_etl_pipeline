@@ -66,8 +66,9 @@ def _stored_match(row: RawMatchData) -> Optional[Tuple[dict, dict]]:
 
 
 def _to_gold(match_id: int, general: dict, stats: dict, db_silver, db_gold) -> None:
-    BronzeToSilverETL(db_silver).process_match(json.dumps(general), json.dumps(stats))
-    SilverToGoldETL(db_silver, db_gold).process_match_to_gold(match_id)
+    with database.GOLD_WRITE:
+        BronzeToSilverETL(db_silver).process_match(json.dumps(general), json.dumps(stats))
+        SilverToGoldETL(db_silver, db_gold).process_match_to_gold(match_id)
 
 
 def reprocess_match(match_id: int) -> bool:
