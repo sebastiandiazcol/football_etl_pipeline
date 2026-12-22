@@ -15,7 +15,8 @@ from db import database
 
 # Subir este número cada vez que Gold o Silver ganen columnas que requieran
 # reprocesar desde Bronze.
-SCHEMA_VERSION = 4   # 3: prórroga separada (goles y estadísticas a 90 minutos); 4: lo que la API no trae es NULL, no 0
+SCHEMA_VERSION = 5   # 3: prórroga separada (goles y estadísticas a 90 minutos); 4: lo que la API no trae es NULL, no 0;
+#                      5 (sección 1): minuto de descuento de los tiros, marcador/fecha/1T/jugadores sin ceros inventados
 
 
 _tracking_ready = None      # id del motor externo cuyo esquema ya se comprobó en este proceso

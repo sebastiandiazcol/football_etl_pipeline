@@ -95,9 +95,9 @@ class FactTeamMatch(BaseGold):
     is_home = Column(Integer)  # 1=Local, 0=Visitante
 
     # --- Goles: Partido Completo (FT) ---
-    goals_for = Column(Integer, default=0)
-    goals_against = Column(Integer, default=0)
-    total_goals = Column(Integer, default=0)
+    goals_for = Column(Integer)
+    goals_against = Column(Integer)
+    total_goals = Column(Integer)
 
     # --- Goles: Primer Tiempo (HT) --- NULL cuando no se pueden conocer
     goals_ht_for = Column(Integer, nullable=True)
@@ -224,19 +224,19 @@ class FactTeamMatch(BaseGold):
 
     # --- Mercados de Apuestas: Partido Completo (FT) ---
     match_result = Column(String)   # W / D / L
-    points = Column(Integer, default=0)  # 3 / 1 / 0
-    win = Column(Integer, default=0)
-    draw = Column(Integer, default=0)
-    loss = Column(Integer, default=0)
-    is_btts = Column(Integer, default=0)  # Both Teams To Score
-    is_over_0_5 = Column(Integer, default=0)
-    is_over_1_5 = Column(Integer, default=0)
-    is_over_2_5 = Column(Integer, default=0)
-    is_over_3_5 = Column(Integer, default=0)
-    is_over_4_5 = Column(Integer, default=0)
-    clean_sheet = Column(Integer, default=0)  # 1 si no recibió gol
-    scored_first = Column(Integer, default=0)
-    conceded_first = Column(Integer, default=0)
+    points = Column(Integer)  # 3 / 1 / 0
+    win = Column(Integer)
+    draw = Column(Integer)
+    loss = Column(Integer)
+    is_btts = Column(Integer)  # Both Teams To Score
+    is_over_0_5 = Column(Integer)
+    is_over_1_5 = Column(Integer)
+    is_over_2_5 = Column(Integer)
+    is_over_3_5 = Column(Integer)
+    is_over_4_5 = Column(Integer)
+    clean_sheet = Column(Integer)  # 1 si no recibió gol
+    scored_first = Column(Integer)
+    conceded_first = Column(Integer)
     first_goal_minute = Column(Float, nullable=True)
 
     # --- Mercados de Apuestas: Primer Tiempo (HT) ---
@@ -247,15 +247,15 @@ class FactTeamMatch(BaseGold):
     clean_sheet_ht = Column(Integer, nullable=True)
 
     # --- Rolling Averages (Tendencias) ---
-    goals_for_roll3 = Column(Float, default=0.0)
-    goals_for_roll5 = Column(Float, default=0.0)
-    goals_against_roll3 = Column(Float, default=0.0)
-    goals_against_roll5 = Column(Float, default=0.0)
-    xg_for_roll3 = Column(Float, default=0.0)
-    xg_for_roll5 = Column(Float, default=0.0)
-    shots_on_target_for_roll3 = Column(Float, default=0.0)
-    total_shots_for_roll3 = Column(Float, default=0.0)
-    corners_for_roll3 = Column(Float, default=0.0)
+    goals_for_roll3 = Column(Float)
+    goals_for_roll5 = Column(Float)
+    goals_against_roll3 = Column(Float)
+    goals_against_roll5 = Column(Float)
+    xg_for_roll3 = Column(Float)
+    xg_for_roll5 = Column(Float)
+    shots_on_target_for_roll3 = Column(Float)
+    total_shots_for_roll3 = Column(Float)
+    corners_for_roll3 = Column(Float)
 
     # Índices compuestos para optimizar consultas de Power BI
     __table_args__ = (
@@ -284,24 +284,24 @@ class FactPlayerMatch(BaseGold):
     is_starter = Column(Integer, default=0)  # 1=Titular
 
     # --- Stats Principales ---
-    minutes_played = Column(Integer, default=0)
-    goals = Column(Integer, default=0)
-    total_shots = Column(Integer, default=0)
-    shots_on_target = Column(Integer, default=0)
-    xg = Column(Float, default=0.0)
-    passes_completed = Column(Integer, default=0)
-    key_passes = Column(Integer, default=0)
-    xa = Column(Float, default=0.0)
-    fouls_committed = Column(Integer, default=0)
-    fouls_received = Column(Integer, default=0)
-    interceptions = Column(Integer, default=0)
-    clearances = Column(Integer, default=0)
+    minutes_played = Column(Integer)
+    goals = Column(Integer)
+    total_shots = Column(Integer)
+    shots_on_target = Column(Integer)
+    xg = Column(Float)
+    passes_completed = Column(Integer)
+    key_passes = Column(Integer)
+    xa = Column(Float)
+    fouls_committed = Column(Integer)
+    fouls_received = Column(Integer)
+    interceptions = Column(Integer)
+    clearances = Column(Integer)
 
     # --- Ampliación: disciplina, aporte, posición, fuente ---
-    yellow_cards = Column(Integer, default=0)
-    red_cards = Column(Integer, default=0)
-    assists = Column(Integer, default=0)
-    shots_blocked = Column(Integer, default=0)
+    yellow_cards = Column(Integer)
+    red_cards = Column(Integer)
+    assists = Column(Integer)
+    shots_blocked = Column(Integer)
     rating = Column(Float, nullable=True)
     xgot = Column(Float, nullable=True)
     position_name = Column(String, nullable=True)   # Portero / Defensor / Mediocampista / Delantero
@@ -309,15 +309,15 @@ class FactPlayerMatch(BaseGold):
     stats_source = Column(String, nullable=True)     # 'lineup' | 'shotmap' | NULL
 
     # --- Rolling Averages (Tendencias) ---
-    goals_roll3 = Column(Float, default=0.0)
-    goals_roll5 = Column(Float, default=0.0)
-    total_shots_roll3 = Column(Float, default=0.0)
-    total_shots_roll5 = Column(Float, default=0.0)
-    sot_roll3 = Column(Float, default=0.0)
-    sot_roll5 = Column(Float, default=0.0)
-    key_passes_roll3 = Column(Float, default=0.0)
-    fouls_committed_roll3 = Column(Float, default=0.0)
-    passes_completed_roll3 = Column(Float, default=0.0)
+    goals_roll3 = Column(Float)
+    goals_roll5 = Column(Float)
+    total_shots_roll3 = Column(Float)
+    total_shots_roll5 = Column(Float)
+    sot_roll3 = Column(Float)
+    sot_roll5 = Column(Float)
+    key_passes_roll3 = Column(Float)
+    fouls_committed_roll3 = Column(Float)
+    passes_completed_roll3 = Column(Float)
 
     # Índices compuestos para optimizar
     __table_args__ = (

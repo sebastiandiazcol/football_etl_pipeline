@@ -218,8 +218,8 @@ class SilverToGoldETL:
         extra = bool(getattr(match_s, 'extra_time', 0))
         h_raw = match_s.home_score_90 if extra and match_s.home_score_90 is not None else match_s.home_score
         a_raw = match_s.away_score_90 if extra and match_s.away_score_90 is not None else match_s.away_score
-        home_score = int(h_raw) if h_raw is not None else 0      # con prórroga: marcador de los 90 minutos
-        away_score = int(a_raw) if a_raw is not None else 0
+        home_score = int(h_raw) if h_raw is not None else None   # con prórroga: marcador de los 90 minutos
+        away_score = int(a_raw) if a_raw is not None else None   # sin marcador: goles y apuestas quedan nulos
         date_key = int(match_s.match_date.strftime('%Y%m%d')) if match_s.match_date else None
 
         referee_id = None
@@ -233,7 +233,7 @@ class SilverToGoldETL:
         xg = self._xg_by_team(stats_dict, shots, home_id, away_id, ninety_only=extra)
         ht = self._get_ht_goals(events, match_id, home_id, away_id, home_score, away_score)
         first_goal_info = self._get_first_goal_info(events)
-        if extra and home_score + away_score == 0:     # 0-0 a los 90: un gol de la prórroga no es "primer gol"
+        if extra and home_score == 0 and away_score == 0:     # 0-0 a los 90: un gol de la prórroga no es "primer gol"
             first_goal_info = {'team_id': None, 'minute': None}
         reds = self._first_red_minutes(events, home_id, away_id)
 
@@ -251,9 +251,14 @@ class SilverToGoldETL:
         ):
             ht_for = ht['home_ht'] if is_home else ht['away_ht']
             ht_against = ht['away_ht'] if is_home else ht['home_ht']
+            known = gf is not None and ga is not None
             if ht['available']:
-                goals_2h_for, goals_2h_against = gf - ht_for, ga - ht_against
-                total_ht, total_2h = ht_for + ht_against, goals_2h_for + goals_2h_against
+                total_ht = ht_for + ht_against
+                if known:
+                    goals_2h_for, goals_2h_against = gf - ht_for, ga - ht_against
+                    total_2h = goals_2h_for + goals_2h_against
+                else:
+                    goals_2h_for = goals_2h_against = total_2h = None
             else:
                 ht_for = ht_against = goals_2h_for = goals_2h_against = total_ht = total_2h = None
 
@@ -270,7 +275,7 @@ class SilverToGoldETL:
                 is_home=is_home,
                 goals_for=gf,
                 goals_against=ga,
-                total_goals=gf + ga,
+                total_goals=gf + ga if known else None,
                 goals_ht_for=ht_for,
                 goals_ht_against=ht_against,
                 total_goals_ht=total_ht,
@@ -284,7 +289,7 @@ class SilverToGoldETL:
                 xg_for=xg_for,
                 xg_against=xg_against,
                 xg_source=xg['source'],
-                overperformance=round(gf - xg_for, 2) if xg_for is not None else None,
+                overperformance=round(gf - xg_for, 2) if xg_for is not None and gf is not None else None,
                 first_red_for_minute=reds.get(team_id),
                 first_red_against_minute=reds.get(opp_id),
                 **self._betting_flags(gf, ga, ht_for, ht_against, ht['available']),
@@ -381,17 +386,16 @@ class SilverToGoldETL:
     def _get_ht_goals(self, events: List[MatchEventSilver], match_id: int, home_id: int, away_id: int,
                       home_ft: int, away_ft: int) -> dict:
         goal_events = [e for e in events if classify_event(e.event_type_id, e.event_type_name, e.event_sub_type)['is_goal']]
-        if len(goal_events) == home_ft + away_ft:
-            home_ht = sum(1 for e in goal_events if e.team_id == home_id and (e.game_minute or 0) <= 45)
-            away_ht = sum(1 for e in goal_events if e.team_id == away_id and (e.game_minute or 0) <= 45)
+        score_known = home_ft is not None and away_ft is not None
+        if score_known and len(goal_events) == home_ft + away_ft and all(e.game_minute is not None for e in goal_events):
+            home_ht = sum(1 for e in goal_events if e.team_id == home_id and e.game_minute <= 45)
+            away_ht = sum(1 for e in goal_events if e.team_id == away_id and e.game_minute <= 45)
             return {'home_ht': home_ht, 'away_ht': away_ht, 'available': True}
 
         stats = self.db_silver.query(MatchStatSilver).filter_by(match_id=match_id, period='Primer_Tiempo').all()
-        goles_stats = [s for s in stats if _norm(s.stat_name) == 'goles']
-        if goles_stats:
-            home_ht = int(next((s.value_numeric for s in goles_stats if s.team_id == home_id), 0) or 0)
-            away_ht = int(next((s.value_numeric for s in goles_stats if s.team_id == away_id), 0) or 0)
-            return {'home_ht': home_ht, 'away_ht': away_ht, 'available': True}
+        goles = {s.team_id: s.value_numeric for s in stats if _norm(s.stat_name) == 'goles' and s.value_numeric is not None}
+        if home_id in goles and away_id in goles:           # con un equipo sin dato no se supone 0
+            return {'home_ht': int(goles[home_id]), 'away_ht': int(goles[away_id]), 'available': True}
 
         return {'home_ht': None, 'away_ht': None, 'available': False}
 
@@ -429,6 +433,27 @@ class SilverToGoldETL:
     # FLAGS DE APUESTAS
     # ===========================================================
     def _betting_flags(self, goals_for, goals_against, ht_for, ht_against, ht_available: bool) -> dict:
+        if goals_for is None or goals_against is None:
+            flags = dict.fromkeys(('match_result', 'points', 'win', 'draw', 'loss', 'is_btts', 'is_over_0_5',
+                                   'is_over_1_5', 'is_over_2_5', 'is_over_3_5', 'is_over_4_5', 'clean_sheet'))
+        else:
+            flags = self._result_flags(goals_for, goals_against)
+        if ht_available:
+            total_ht = ht_for + ht_against
+            flags.update({
+                'result_ht': 'W' if ht_for > ht_against else ('D' if ht_for == ht_against else 'L'),
+                'is_btts_ht': 1 if ht_for > 0 and ht_against > 0 else 0,
+                'is_over_0_5_ht': 1 if total_ht > 0 else 0,
+                'is_over_1_5_ht': 1 if total_ht > 1 else 0,
+                'clean_sheet_ht': 1 if ht_against == 0 else 0,
+            })
+        else:
+            flags.update({'result_ht': None, 'is_btts_ht': None, 'is_over_0_5_ht': None,
+                          'is_over_1_5_ht': None, 'clean_sheet_ht': None})
+        return flags
+
+    @staticmethod
+    def _result_flags(goals_for: int, goals_against: int) -> dict:
         total = goals_for + goals_against
 
         if goals_for > goals_against:
@@ -452,19 +477,6 @@ class SilverToGoldETL:
             'is_over_4_5': 1 if total > 4 else 0,
             'clean_sheet': 1 if goals_against == 0 else 0,
         }
-
-        if ht_available:
-            total_ht = ht_for + ht_against
-            flags.update({
-                'result_ht': 'W' if ht_for > ht_against else ('D' if ht_for == ht_against else 'L'),
-                'is_btts_ht': 1 if ht_for > 0 and ht_against > 0 else 0,
-                'is_over_0_5_ht': 1 if total_ht > 0 else 0,
-                'is_over_1_5_ht': 1 if total_ht > 1 else 0,
-                'clean_sheet_ht': 1 if ht_against == 0 else 0,
-            })
-        else:
-            flags.update({'result_ht': None, 'is_btts_ht': None, 'is_over_0_5_ht': None,
-                          'is_over_1_5_ht': None, 'clean_sheet_ht': None})
         return flags
 
     # ===========================================================
@@ -505,6 +517,19 @@ class SilverToGoldETL:
             if not l.player_id:
                 continue
             yellow, red = cards.get(l.player_id, (0, 0))
+            is_starter = _norm(l.status_text) == 'starting'
+            # Quien juega trae lista de estadísticas (verificado 22/12/2026: minutos > 0 siempre con lista) y en
+            # ella lo ausente es 0. Sin lista: suplente sin tiros = no jugó (0); titular o con tiros = no se sabe.
+            has_list = l.minutes_played is not None or l.total_shots is not None
+            if l.minutes_played is not None:
+                minutes = l.minutes_played
+            else:
+                minutes = None if (is_starter or l.player_id in shots_agg) else 0
+            zero_ok = has_list or minutes == 0
+
+            def known(value, zero=0):
+                return value if value is not None else (zero if zero_ok else None)
+
             if l.total_shots is not None:
                 goals, total_shots, sot, xg = l.goals or 0, l.total_shots, l.shots_on_target or 0, l.xg or 0.0
                 source = 'lineup'
@@ -512,8 +537,10 @@ class SilverToGoldETL:
                 a = shots_agg[l.player_id]
                 goals, total_shots, sot, xg = a['goals'], a['total_shots'], a['sot'], round(a['xg'], 2)
                 source = 'shotmap'
-            else:
+            elif zero_ok:
                 goals, total_shots, sot, xg, source = 0, 0, 0, 0.0, None
+            else:
+                goals = total_shots = sot = xg = source = None
 
             self.db_gold.add(FactPlayerMatch(
                 match_id=match_id,
@@ -522,23 +549,23 @@ class SilverToGoldETL:
                 team_id=l.team_id,
                 jersey_number=l.jersey_number,
                 is_home=1 if l.team_id == match_s.home_team_id else 0,
-                is_starter=1 if _norm(l.status_text) == 'starting' else 0,
-                minutes_played=l.minutes_played or 0,
+                is_starter=1 if is_starter else 0,
+                minutes_played=minutes,
                 goals=goals,
                 total_shots=total_shots,
                 shots_on_target=sot,
-                xg=round(float(xg), 2),
-                passes_completed=l.passes_completed or 0,
-                key_passes=l.key_passes or 0,
-                xa=l.xa or 0.0,
-                fouls_committed=l.fouls_committed or 0,
-                fouls_received=l.fouls_received or 0,
-                interceptions=l.interceptions or 0,
-                clearances=l.clearances or 0,
+                xg=round(float(xg), 2) if xg is not None else None,
+                passes_completed=known(l.passes_completed),
+                key_passes=known(l.key_passes),
+                xa=known(l.xa, 0.0),
+                fouls_committed=known(l.fouls_committed),
+                fouls_received=known(l.fouls_received),
+                interceptions=known(l.interceptions),
+                clearances=known(l.clearances),
                 yellow_cards=yellow,
                 red_cards=red,
-                assists=l.assists or 0,
-                shots_blocked=l.shots_blocked or 0,
+                assists=known(l.assists),
+                shots_blocked=known(l.shots_blocked),
                 rating=l.rating,
                 xgot=l.xgot,
                 position_name=l.position_name,
@@ -629,8 +656,7 @@ def compute_rolling_averages():
                     )
                     generated.append(roll5_col)
 
-        df_team[generated] = df_team[generated].fillna(0)
-        df_team = df_team.round(2)
+        df_team = df_team.round(2)                       # sin partidos anteriores la media queda vacía, no 0
 
         with engine_gold.begin() as conn:
             conn.execute(text("DELETE FROM fact_team_match"))
@@ -664,7 +690,6 @@ def compute_rolling_averages():
                     )
                     generated.append(roll5_col)
 
-        df_player[generated] = df_player[generated].fillna(0)
         df_player = df_player.round(2)
 
         with engine_gold.begin() as conn:

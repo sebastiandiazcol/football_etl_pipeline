@@ -47,16 +47,18 @@ def load_team_sample(team_id: int, n: int, exclude_match_id: Optional[int] = Non
     """Las `n` filas más recientes (por fecha) del equipo, con nombres y `rank_recent` (0 = más reciente).
 
     `exclude_match_id` saca el partido que se analiza (si ya se jugó). `before_date` deja solo partidos anteriores
-    a esa fecha (análisis retrospectivo sin mirar al futuro). Filas sin fecha solo entran si faltan partidos
-    fechados para completar `n`, y van al final.
+    a esa fecha (análisis retrospectivo sin mirar al futuro; las filas sin fecha quedan fuera). En vivo, filas sin
+    fecha solo entran si faltan partidos fechados para completar `n`, y van al final. Filas sin marcador no entran.
     """
     df = pd.read_sql(text(_SAMPLE_SQL), engine_gold, params={"team_id": int(team_id)})
+    if not df.empty:                                        # sin marcador no hay partido que analizar
+        df = df[df["goals_for"].notna() & df["goals_against"].notna()]
     if exclude_match_id is not None and not df.empty:
         df = df[df["match_id"] != int(exclude_match_id)]
     if before_date is not None and not df.empty:
         dates = _date_from_key(df["date_key"])
         cutoff = pd.Timestamp(before_date).normalize()
-        df = df[dates.isna() | (dates < cutoff)]
+        df = df[dates.notna() & (dates < cutoff)]          # sin fecha no se sabe si es anterior: fuera
     if df.empty:
         df = df.copy()
         df["match_date"] = pd.Series(dtype="datetime64[ns]")
