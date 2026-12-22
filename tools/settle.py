@@ -44,6 +44,8 @@ def main() -> int:
               f"{len(rep.failed)} fallidos (se reintentan), {rep.waiting} en espera", flush=True)
         for reason, n in Counter(rep.failed.values()).most_common():
             print(f"  {n}: {safe_text(reason)}")
+        if rep.stopped:
+            print(f"  Detenido: {safe_text(rep.stopped)} El resto queda para la próxima corrida.", flush=True)
     except Exception as exc:  # noqa: BLE001 - sin traza: los registros son públicos
         print(f"Fútbol: falló ({type(exc).__name__})")
         code = 1

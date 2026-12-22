@@ -17,7 +17,7 @@ def _patch_network(monkeypatch, fixture_json, detail):
 
     games = fixture_json("results_team_131.json")["games"]
     monkeypatch.setattr(strength, "fetch_team_results", lambda team_id, timeout=8.0: games)
-    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
+    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id, client=None: None)
     monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: detail)
     from analysis import odds
 

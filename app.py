@@ -43,6 +43,7 @@ from core.absences import ENABLED  # noqa: E402
 from core.squads import fetch_squads  # noqa: E402
 from db.database import init_db  # noqa: E402
 from main import finished_match_ids, process_team_matches, run_full_pipeline  # noqa: E402
+from sports.http import StopRun  # noqa: E402
 from transform.reprocess import needs_reprocess, reprocess_all_from_bronze  # noqa: E402
 from transform.silver_to_gold import (  # noqa: E402
     compute_competition_tiers, compute_dim_referee, compute_rolling_averages, generate_dim_date,
@@ -437,7 +438,11 @@ def ensure_team_data(team_id: int, name: str, n: int, force: bool, bar, offset: 
     def cb(i, t, d):
         bar.progress(min(int((offset + (i / max(t, 1)) * 0.5) * 100), 100), text=f"[{name}] {d}")
 
-    process_team_matches(team_id, n, progress_callback=cb, skip_match_ids=None if force else existing, games=games)
+    try:
+        process_team_matches(team_id, n, progress_callback=cb, skip_match_ids=None if force else existing, games=games)
+    except StopRun as exc:                              # 403/429: se analiza con lo ya guardado y se avisa
+        _data_problem(team_id, str(exc))
+        return True
     if wanted and not existing_match_ids(team_id):
         _data_problem(team_id, f"la API dio {len(wanted)} partidos, pero no se pudo guardar ninguno")
     return True

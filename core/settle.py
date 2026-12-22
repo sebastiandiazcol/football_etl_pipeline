@@ -37,6 +37,7 @@ class Report:
     closing_rows: int = 0
     waiting: int = 0                                    # partidos con un intento fallido, a la espera del siguiente
     failed: Dict[int, str] = field(default_factory=dict)
+    stopped: Optional[str] = None                       # la fuente pidió parar (403/429): el resto queda para otra corrida
 
 
 def _iso(t) -> str:
@@ -158,7 +159,14 @@ def settle_football(engine=None, limit: int = 60, now: Optional[datetime] = None
     rep, tried, ready = Report(), _attempts(engine, "football"), {}
     due = due_football(engine, now)
     stored = set(selection_log._homes([m for m, _ in due]).index) if due else set()
+    from extract.api_client import football_pacer
+    from sports.http import StopRun
+
     for match_id, kick in due:
+        blocked = football_pacer().blocked()
+        if blocked:
+            rep.stopped = blocked
+            break
         old = tried.get(match_id)
         if old and pd.Timestamp(old["next_at"]) > now and match_id not in stored:
             rep.waiting += 1
@@ -172,6 +180,9 @@ def settle_football(engine=None, limit: int = 60, now: Optional[datetime] = None
                 if reason is None:
                     download(match_id)
                     reason = None if match_id in selection_log._homes([match_id]).index else "se descargó, pero no quedó en la base"
+            except StopRun as exc:                      # no es culpa del partido: no se anota intento
+                rep.stopped = str(exc)
+                break
             except Exception as exc:  # noqa: BLE001 - un partido no detiene a los demás
                 reason = f"falló: {type(exc).__name__}"
         _mark(engine, "football", match_id, int(old["attempts"]) if old else 0, now, reason)

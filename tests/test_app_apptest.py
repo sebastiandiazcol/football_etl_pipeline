@@ -19,7 +19,7 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
 
     games = fixture_json("results_team_131.json")["games"]
     monkeypatch.setattr(strength, "fetch_team_results", lambda team_id, timeout=8.0: games)
-    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
+    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id, client=None: None)
     monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: fixture_json("game_4732607_scheduled.json"))
     from analysis import odds
 
@@ -85,7 +85,7 @@ def test_app_finished_match_excludes_itself_and_fails_honestly(fixture_json, fre
 
     games = fixture_json("results_team_131.json")["games"]
     monkeypatch.setattr(strength, "fetch_team_results", lambda team_id, timeout=8.0: games)
-    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
+    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id, client=None: None)
     monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: fixture_json("game_4750685_general.json"))
     from analysis import odds
 
@@ -127,7 +127,7 @@ def test_no_history_says_why_and_is_not_cached(fixture_json, fresh_dbs, monkeypa
         strength._PROBLEMS[int(team_id)] = "HTTP 429: 365Scores limitó las consultas"
         return []
     monkeypatch.setattr(strength, "fetch_team_results", failing)
-    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id: None)
+    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id, client=None: None)
     monkeypatch.setattr(match_info, "fetch_game_detail", lambda game_id, timeout=12.0: fixture_json("game_4750685_general.json"))
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
     at.session_state["authenticated"] = True

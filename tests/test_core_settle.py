@@ -107,3 +107,21 @@ def test_version_change_keeps_previous_history_apart():
     t = by_version(log, "futbol-v8")
     assert list(t["version"]) == ["futbol-v8", "futbol-v7", NO_VERSION] and list(t["n"]) == [0, 2, 2]
     assert list(t["settled"]) == [0, 1, 2] and bool(t["current"][0])
+
+
+def test_settle_stops_on_429(base):
+    from core import settle
+    from sports.http import StopRun
+
+    _pending(601)
+    _pending(602)
+    calls = []
+
+    def download(mid):
+        calls.append(mid)
+        raise StopRun("365Scores pidió parar (HTTP 429)")
+
+    rep = settle.settle_football(base, now=NOW, detail=_detail(), download=download, reference=_reference)
+    assert rep.stopped and "429" in rep.stopped and len(calls) == 1 and rep.failed == {}
+    with base.connect() as conn:                       # la parada no cuenta como intento fallido del partido
+        assert conn.execute(text("SELECT COUNT(*) FROM settle_attempts")).scalar() == 0

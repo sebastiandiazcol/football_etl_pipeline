@@ -1,12 +1,10 @@
 # main.py
 import argparse
-import logging
 import json
-import requests
-from datetime import datetime
 
 from db.database import init_db, SessionBronze, SessionSilver, SessionGold
 from db.models.bronze_models import RawMatchData
+from extract.api_client import BASE, BASE_PARAMS, StopRun, football_client
 
 from transform.bronze_to_silver import BronzeToSilverETL
 from transform.silver_to_gold import SilverToGoldETL, compute_rolling_averages, compute_dim_referee, generate_dim_date
@@ -15,63 +13,42 @@ from utils.logger import setup_logger
 
 logger = setup_logger("MainPipeline")
 
-def fetch_and_save_bronze(match_id: int, db_bronze) -> tuple:
-    """Extrae datos de la API (incluyendo los 3 periodos) y los guarda en Bronze."""
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
-    url_general = f"https://webws.365scores.com/web/game/?appTypeId=5&langId=14&timezoneName=America/Bogota&gameId={match_id}"
-    
-    try:
-        logger.info(f"[{match_id}] Descargando datos crudos de la API...")
-        res_general = requests.get(url_general, headers=headers, timeout=15)
-        res_general.raise_for_status()
-        general_json_dict = res_general.json()
-        
-        # Lógica para extraer los 3 periodos
-        period_filters = {
-            "Partido_Completo": None,
-            "Primer_Tiempo": 6,
-            "Segundo_Tiempo": 8
-        }
-        stats_json_dict = {}
-        
-        for period_name, filter_id in period_filters.items():
-            url_stats = f"https://webws.365scores.com/web/game/stats/?appTypeId=5&langId=14&timezoneName=America/Bogota&games={match_id}"
-            if filter_id:
-                url_stats += f"&filterId={filter_id}"
-                
-            res_stats = requests.get(url_stats, headers=headers, timeout=15)
-            if res_stats.status_code == 200:
-                stats_json_dict[period_name] = res_stats.json()
-            else:
-                stats_json_dict[period_name] = {}
+STATS_PERIODS = {"Partido_Completo": None, "Primer_Tiempo": 6, "Segundo_Tiempo": 8}
 
-        # Guardar en Bronze
+
+def fetch_and_save_bronze(match_id: int, db_bronze, client=None) -> tuple:
+    """Pide el partido y sus estadísticas (total, 1T y 2T) por el cliente con pausa y lo guarda en Bronze.
+    Un 403/429 (`StopRun`) no se captura: detiene a quien llama. Devuelve (general, stats) en JSON o (None, None)."""
+    client = client or football_client()
+    logger.info(f"[{match_id}] Descargando datos crudos de la API...")
+    status, general = client.get_json(f"{BASE}/game/", dict(BASE_PARAMS, gameId=int(match_id)))
+    if status != 200 or not general:
+        logger.error(f"[{match_id}] La API no dio el partido (HTTP {status}).")
+        return None, None
+    stats = {}
+    for period, filter_id in STATS_PERIODS.items():
+        params = dict(BASE_PARAMS, games=int(match_id))
+        if filter_id:
+            params["filterId"] = filter_id
+        s_status, payload = client.get_json(f"{BASE}/game/stats/", params)
+        stats[period] = payload if s_status == 200 and payload is not None else {}
+    try:
         existing_raw = db_bronze.query(RawMatchData).filter_by(match_id=str(match_id)).first()
         if existing_raw:
             db_bronze.delete(existing_raw)
             db_bronze.flush()
-
-        raw_data_general = RawMatchData(
-            match_id=str(match_id),
-            endpoint_source="general_and_stats_all_periods",
-            raw_json=json.dumps({
-                "general": general_json_dict,
-                "stats": stats_json_dict
-            })
-        )
-        db_bronze.add(raw_data_general)
+        db_bronze.add(RawMatchData(match_id=str(match_id), endpoint_source="general_and_stats_all_periods",
+                                   raw_json=json.dumps({"general": general, "stats": stats})))
         db_bronze.commit()
-        logger.info(f"[{match_id}] Guardado en BRONZE exitoso.")
-        
-        return json.dumps(general_json_dict), json.dumps(stats_json_dict)
-
-    except Exception as e:
-        logger.error(f"[{match_id}] Error en la extraccion a Bronze: {e}")
+    except Exception as e:  # noqa: BLE001 - un fallo de la base local no detiene a los demás partidos
+        logger.error(f"[{match_id}] Error guardando en Bronze: {e}")
         db_bronze.rollback()
         return None, None
+    logger.info(f"[{match_id}] Guardado en BRONZE exitoso.")
+    return json.dumps(general), json.dumps(stats)
 
-def run_full_pipeline(match_id: int):
-    """Orquestador principal del ETL para un partido especifico."""
+def run_full_pipeline(match_id: int, client=None):
+    """Orquestador principal del ETL para un partido especifico. Un 403/429 (`StopRun`) sube a quien llama."""
     logger.info(f"{'='*50}")
     logger.info(f"INICIANDO PIPELINE MEDALLION PARA MATCH ID: {match_id}")
     logger.info(f"{'='*50}")
@@ -81,7 +58,7 @@ def run_full_pipeline(match_id: int):
     db_gold = SessionGold()
 
     try:
-        general_json, stats_json = fetch_and_save_bronze(match_id, db_bronze)
+        general_json, stats_json = fetch_and_save_bronze(match_id, db_bronze, client=client)
         
         if not general_json:
             logger.error("Abortando pipeline por fallo en extraccion.")
@@ -108,15 +85,17 @@ def finished_match_ids(games: list, max_matches: int) -> list:
 
 
 def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=None,
-                         skip_match_ids=None, games=None) -> int:
+                         skip_match_ids=None, games=None, client=None) -> int:
     """
     Descarga y procesa los últimos N partidos finalizados de un equipo.
     - `games`: lista ya obtenida de la API (evita una segunda llamada).
     - `skip_match_ids`: partidos que ya están en Gold y no deben re-descargarse.
-    Devuelve cuántos partidos se procesaron.
+    - `client`: cliente con pausa (por defecto el de fútbol, compartido por el proceso).
+    Un 403/429 detiene el ciclo y sube como `StopRun`. Devuelve cuántos partidos se procesaron.
     """
     from analysis.strength import fetch_team_results
 
+    client = client or football_client()
     logger.info(f"Buscando los ultimos {max_matches} partidos del equipo {team_id}...")
     if games is None:
         games = fetch_team_results(team_id, timeout=15)
@@ -138,7 +117,10 @@ def process_team_matches(team_id: int, max_matches: int = 10, progress_callback=
             progress_callback(i, len(to_process), f"{home} vs {away}")
         logger.info(f"[{i}/{len(to_process)}] Pipeline para: {home} vs {away} (ID: {match_id})")
         try:
-            run_full_pipeline(match_id)
+            run_full_pipeline(match_id, client=client)
+        except StopRun as e:
+            logger.warning(f"Descarga detenida en el partido {match_id}: {e}")
+            raise
         except Exception as e:
             logger.error(f"Error procesando partido {match_id}: {e}")
 
