@@ -44,11 +44,12 @@ tiers = [1]
 min_matches = 8               # partidos con el dato que necesita cada equipo
 half_life = 12
 ridge = 25.0                  # freno de ataque y defensa: cuántos remates pesa el promedio general
-# home_edge = log(media de local / media de visitante); first_half = parte que ocurre en el 1T; dispersion: varianza =
-# media + dispersion x media^2 (0 = Poisson, que se queda si la binomial negativa no gana por más de un error estándar)
-shots = { home_edge = 0.12, first_half = 0.45, dispersion = { ft = 0.060, ht = 0.048, 2h = 0.094 } }
-sot = { home_edge = 0.10, first_half = 0.45, dispersion = { ft = 0.0, ht = 0.0, 2h = 0.098 } }
-corners = { home_edge = 0.15, first_half = 0.46, dispersion = { ft = 0.105, ht = 0.132, 2h = 0.174 } }
+home_edge = 0.21              # log(media de local / media de visitante) en liga: casi igual en las tres familias
+first_half = 0.455            # parte del partido que ocurre en el 1T, igual para todos los equipos más allá del azar
+# varianza = media + dispersion x media^2 (0 = Poisson, que se queda si la binomial negativa no gana por más de un error estándar)
+shots = { dispersion = { ft = 0.05, ht = 0.04, 2h = 0.08 } }
+sot = { dispersion = { ft = 0.0, ht = 0.0, 2h = 0.09 } }
+corners = { dispersion = { ft = 0.10, ht = 0.13, 2h = 0.14 } }
 
 [dossier]
 model_version = "futbol-v6"   # v6 (22/12/2026): datos con controles (lo que no cuadra se excluye), hasta 40 partidos y promedio de goles de la liga completa antes del partido; la matemática no cambia. v5 (21/12/2026): árbitro con menos de 10 partidos = 1.00; copa contra división inferior pesa 0,5. v4 (21/12/2026): lo que la API no trae es nulo, no 0; jugadores con 15+ partidos. v3 (19/12/2026): prórroga fuera (goles y estadísticas a 90 min), minutos esperados ≤ 90. v2 = B1 + B3

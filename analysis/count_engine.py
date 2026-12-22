@@ -47,10 +47,10 @@ class CountEngine:
         equipo domina el otro hace menos, y sumar las dos dispersiones lo dejaría demasiado abierto."""
         if family not in self.log_means:
             return None
-        t = self.typical[family]
-        share = {"ft": 1.0, "ht": t["first_half"], "2h": 1.0 - t["first_half"]}[period]
+        half = float(self.typical["first_half"])
+        share = {"ft": 1.0, "ht": half, "2h": 1.0 - half}[period]
         home, away = (float(v) * share for v in np.exp(self.log_means[family]))
-        spread = float(t["dispersion"][period])
+        spread = float(self.typical[family]["dispersion"][period])
         return {"home": (home, home + spread * home ** 2), "away": (away, away + spread * away ** 2),
                 "total": (home + away, home + away)}
 
@@ -115,21 +115,22 @@ def build(home_sample: pd.DataFrame, away_sample: pd.DataFrame, tier: int) -> Co
     teams = pd.Index(pd.unique(np.r_[today, rows["team"], rows["rival"]]))
     ridge = np.r_[1e-6, np.full(2 * len(teams), float(c["ridge"]))]
     weight = recency_weights(rows["rank"], c["half_life"]) * rows["weight"].to_numpy(float)
-    venue, venue_today = np.where(rows["home"], 0.5, -0.5), np.array([0.5, -0.5])
+    edge = float(c["home_edge"])                                          # la ventaja típica de local entra como exposición
+    venue, venue_today = np.where(rows["home"], 0.5, -0.5) * edge, np.array([0.5, -0.5]) * edge
     X, X_today = _design(rows["team"], rows["rival"], teams), _design(today, today[::-1], teams)
     for family in FAMILIES:
         known = [_known(s, family) for s in samples]
         if min(map(len, known)) < c["min_matches"]:
             out.skipped[family] = f"menos de {c['min_matches']} partidos con el dato"
             continue
-        y, edge = rows[family].to_numpy(float), float(c[family]["home_edge"])
+        y = rows[family].to_numpy(float)
         ok = np.isfinite(y)
-        try:                                                              # la ventaja típica de local entra como exposición
-            fit = fit_counts(X[ok], y[ok], weight[ok], ridge, venue[ok] * edge, rows["match"][ok])
+        try:
+            fit = fit_counts(X[ok], y[ok], weight[ok], ridge, venue[ok], rows["match"][ok])
         except CountFitError as exc:
             out.skipped[family] = f"la regresión no es fiable: {exc}"
             continue
-        out.log_means[family] = fit.log_mean(X_today, venue_today * edge)
+        out.log_means[family] = fit.log_mean(X_today, venue_today)
         out.covariance[family] = fit.covariance(X_today)
         out.own_mean[family] = tuple(float(np.average(y_own, weights=recency_weights(s.loc[y_own.index, "rank_recent"], c["half_life"])))
                                      for s, y_own in zip(samples, known))

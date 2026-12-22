@@ -36,7 +36,7 @@ def mean(engine, side, family="shots", period="ft"):
 def test_expected_counts_follow_both_teams(pair):
     e = CE.build(*pair, LEAGUE)
     assert not e.skipped and e.note() is None
-    assert 15.0 < mean(e, "home") < 20.0 and 7.0 < mean(e, "away") < 10.5
+    assert 18.0 < mean(e, "home") < 22.0 and 6.5 < mean(e, "away") < 10.0       # de local, y contra quien deja rematar 14
     assert e.own_mean["shots"] == pytest.approx((18.0, 10.0))
     for family in ("sot", "corners"):
         assert mean(e, "home", family) > mean(e, "away", family)
@@ -45,7 +45,7 @@ def test_expected_counts_follow_both_teams(pair):
 def test_home_edge_shows_up_when_both_teams_are_equal():
     same = (sample(1, range(10, 22), 12, 12), sample(2, range(30, 42), 12, 12, first_match=100))
     e = CE.build(*same, LEAGUE)
-    assert mean(e, "home") / mean(e, "away") == pytest.approx(np.exp(CE.config()["shots"]["home_edge"]), rel=0.01)
+    assert mean(e, "home") / mean(e, "away") == pytest.approx(np.exp(CE.config()["home_edge"]), rel=0.01)
 
 
 def test_shared_weak_rivals_take_merit_away():
@@ -134,6 +134,6 @@ def test_draws_move_around_the_estimate_and_repeat_with_the_same_seed():
 def test_config_has_a_typical_value_for_every_market():
     c = CE.config()
     assert (c["half_life"], c["ridge"], c["min_matches"], c["tiers"]) == (12, 25.0, 8, [1])
+    assert 0.1 < c["home_edge"] < 0.3 and 0.44 < c["first_half"] < 0.47
     for family in CE.FAMILIES:
-        assert 0.0 < c[family]["home_edge"] < 0.4 and 0.40 < c[family]["first_half"] < 0.50
         assert set(c[family]["dispersion"]) == {"ft", "ht", "2h"} and all(0 <= v < 0.5 for v in c[family]["dispersion"].values())
