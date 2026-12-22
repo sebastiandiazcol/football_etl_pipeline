@@ -515,7 +515,10 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
                   help="Gráficos con etiquetas en dos líneas y tablas con lo decisivo primero. Se activa sola en el celular.")
         st.markdown("### Ajustes del análisis")
         n_matches = st.slider("Últimos N partidos por equipo", 3, MAX_SAMPLE, int(st.session_state.n_history), key="sb_n")
-        half_life = st.slider("Vida media de recencia (partidos)", 3, 12, 6, key="sb_hl", help="Cada N partidos hacia atrás, el peso se reduce a la mitad.")
+        half_life = st.slider("Vida media de recencia (partidos)", 3, 12, 6, key="sb_hl",
+                              help="Cada N partidos hacia atrás, el peso se reduce a la mitad. No mueve los remates ni los tiros a puerta "
+                                   "de jugadores, ni los remates, tiros a puerta y córners de equipo en partidos de liga: usan "
+                                   "12 partidos, la que mejor predijo partidos no vistos.")
         mode_label = st.selectbox("Partidos atípicos", [OUTLIER_LABELS[mo] for mo in OUTLIER_MODES], index=1, key="sb_mode")
         outlier_mode = next(k for k, v in OUTLIER_LABELS.items() if v == mode_label)
         adjust_strength = st.toggle("Ajustar por fuerza del rival", value=True, key="sb_strength")

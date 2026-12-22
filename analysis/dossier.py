@@ -20,7 +20,9 @@ from typing import Dict, Iterable, List, Optional
 import numpy as np
 import pandas as pd
 
+from analysis import count_engine as ce
 from analysis import models as m
+from analysis import players as plr
 from analysis import summaries as sm
 from analysis import tracking
 from analysis import value as value_mod
@@ -352,8 +354,7 @@ def _methodology_section(result) -> str:
         f"de LaLiga, Premier y copas (error 1X2 de 0.623 a 0.605; el favorito pasó de recibir 42% a 48%, y gana el 48%). "
         f"Variantes disponibles: {variants}. Titular: mezcla (50% goles, 50% xG cuando hay xG). 1T y 2T reescaladas para sumar FT.\n"
         f"- Marcadores: Dixon-Coles con rho = {s.rho:g} (FT y 1T); Poisson independiente para el 2T; Descanso/Final desde la conjunta 1T × 2T.\n"
-        f"- Conteos (tiros, córners, faltas, tarjetas): Binomial Negativa cuando la varianza supera 1.1 × media, si no Poisson; "
-        f"el total del partido es la convolución de ambos equipos.\n"
+        + _count_method(result) +
         f"- Intervalos: bootstrap de {s.bootstrap_b} remuestreos de partidos (los pesos viajan con la fila; las líneas de "
         f"conteo se fijan con el estimador puntual), percentiles 5 y 95. "
         f"Nivel Alta: n efectivo ≥ 8, ancho ≤ 12 puntos y acuerdo entre variantes ≤ 10 puntos; Media: n ≥ 5 y ancho ≤ 20; si no, Baja. "
@@ -362,6 +363,24 @@ def _methodology_section(result) -> str:
         f"de liga (copas, internacionales y amistosos quedan con factor 1.0), {'aplicado' if result.strength_used else 'no aplicado'}.\n"
         + _methodology_extra(result)
     )
+
+
+def _count_method(result) -> str:
+    """Cómo salió cada conteo: la regresión (`analysis/count_engine.py`) donde aplica y el promedio ponderado en lo demás."""
+    engine = result.aux.get("count_engine")
+    average = ("media ponderada de lo que hace un equipo y lo que recibe el otro; Binomial Negativa cuando la varianza supera "
+               "1.1 × media, si no Poisson; el total del partido es la convolución de ambos equipos.")
+    if engine is None or not engine.log_means:
+        note = f" {engine.note()}." if engine is not None and engine.skipped else ""
+        return f"- Conteos (tiros, córners, faltas, tarjetas): {average}{note}\n"
+    names = [ce.FAMILY_NAMES[f] for f in ce.FAMILIES if f in engine.log_means]
+    text = " y ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+    note = f" {engine.note()}." if engine.skipped else ""
+    return (f"- {text[0].upper()}{text[1:]}: regresión de conteos con los últimos partidos de los dos equipos (vida media "
+            f"{engine.typical['half_life']:g} partidos). Separa el ataque y la defensa de cada equipo y de cada rival que aparece, los "
+            f"acerca al promedio cuando hay pocos datos y suma la ventaja típica de local. Cada mitad = total × su parte típica. "
+            f"Binomial Negativa o Poisson según lo que mejor predijo partidos no vistos. Los controles de vida media, atípicos y "
+            f"fuerza del rival no la cambian.{note}\n- Faltas y tarjetas: {average}\n")
 
 
 def _prior_text(result) -> str:
@@ -462,8 +481,11 @@ def _scores_section(result) -> str:
 
 def _counts_section(result) -> str:
     t = sm.count_summary(result.aux, result.home.name, result.away.name)
-    return ("Media y cuantiles del total del partido por métrica, y distribución elegida para cada equipo "
-            "(Binomial Negativa cuando la varianza supera 1.1 × media). Las líneas más/menos están en Mercados.\n\n" + _df_table(t))
+    engine = result.aux.get("count_engine")
+    note = f" {engine.note()}." if engine is not None and engine.skipped else ""
+    return ("Media y cuantiles del total del partido por métrica, y distribución elegida para cada equipo. Cálculo: «regresión» usa los "
+            "últimos partidos de los dos equipos y descuenta la fuerza de cada rival; «promedio» es la media ponderada de lo que hace "
+            f"un equipo y lo que recibe el otro.{note} Las líneas más/menos están en Mercados.\n\n" + _df_table(t))
 
 
 def _split_unlisted(p: pd.DataFrame, info: Optional[dict]) -> tuple:
@@ -511,18 +533,20 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
             *(_num(x) if r.minutes >= MIN_RATE_MINUTES else "pocos min" for x in (
                 r.total_shots_p90, r.shots_on_target_p90, r.goals_p90, r.xg_p90, r.key_passes_p90, r.fouls_committed_p90,
                 r.yellow_cards_p90)), _num(r.rating_mean, 1),
-            _pct(r.p_sot_1), _pct(r.p_sot_2), _goal_text(r), _pct(r.p_foul_1), _pct(r.p_card), _factor_text(r), estado,
+            _pct(r.p_shot_1), _pct(r.p_shot_2), _pct(r.p_shot_3), _pct(r.p_sot_1), _pct(r.p_sot_2), _goal_text(r), _pct(r.p_foul_1),
+            _pct(r.p_card), _factor_text(r), estado,
         ])
     return (notes + f"Con menos de {MIN_RATE_MINUTES} minutos en la muestra no se da tasa. "
             "Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
-            "(mínimo 2 apariciones). Minutos esperados: con alineación oficial o probable, el titular usa sus minutos como titular y el "
+            f"(mínimo {plr.MIN_APPS_FOR_PROPS} partidos en la muestra). Minutos esperados: con alineación oficial o probable, el titular usa sus minutos como titular y el "
             "que no figura sus minutos como suplente; si no es la oficial, los minutos dicen «estimado». Bajas, sancionados y no "
             "convocados (deducidos solo con alineación oficial) quedan en 0 minutos y sin probabilidades. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "
-            "(nadie queda en 0%); entre paréntesis, el intervalo 90% según los minutos jugados. Ajuste rival = factor aplicado a goles / tiros a "
-            "puerta / faltas / tarjetas por el rival y la sede de hoy (1.00 = sin cambio). P(tarjeta) = amarilla o roja.\n\n" + _md_table(
+            "(nadie queda en 0%); entre paréntesis, el intervalo 90% según los minutos jugados. Ajuste rival = factor aplicado a goles / remates / "
+            "tiros a puerta / faltas / tarjetas por el rival y la sede de hoy (1.00 = sin cambio). P(tarjeta) = amarilla o roja.\n\n" + _md_table(
         ["Jugador", "Equipo", "Pos.", "PJ", "Titular", "Min", "Min esperados", "Remates/90", "Tiros a puerta/90", "Goles/90", "xG/90",
-         "Pases clave/90", "Faltas/90", "Amarillas/90", "Valoración", "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)", "P(gol)",
-         "P(≥1 falta)", "P(tarjeta)", "Ajuste rival (gol / tiro / falta / tarjeta)", "Estado"], rows))
+         "Pases clave/90", "Faltas/90", "Amarillas/90", "Valoración", "P(≥1 remate)", "P(≥2 remates)", "P(≥3 remates)",
+         "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)", "P(gol)", "P(≥1 falta)", "P(tarjeta)",
+         "Ajuste rival (gol / remate / tiro a puerta / falta / tarjeta)", "Estado"], rows))
 
 
 def _goal_text(r) -> str:
@@ -533,7 +557,7 @@ def _goal_text(r) -> str:
 
 
 def _factor_text(r) -> str:
-    vals = [getattr(r, f"rival_factor_{k}", np.nan) for k in ("goals", "sot", "fouls", "cards")]
+    vals = [getattr(r, f"rival_factor_{k}", np.nan) for k in ("goals", "shots", "sot", "fouls", "cards")]
     return "—" if not all(np.isfinite(v) for v in vals) else " / ".join(f"{v:.2f}" for v in vals)
 
 

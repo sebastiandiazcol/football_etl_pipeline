@@ -93,9 +93,10 @@ def count_summary(aux: dict, home: str, away: str) -> pd.DataFrame:
                 "P05 total": q.get(0.05), "P50 total": q.get(0.5), "P95 total": q.get(0.95),
                 f"Distribución {home}": KIND_LABEL.get(d["home"].get("kind"), d["home"].get("kind")),
                 f"Distribución {away}": KIND_LABEL.get(d["away"].get("kind"), d["away"].get("kind")),
+                "Cálculo": d.get("source", "promedio"),
             })
     cols = ["Período", "Métrica", "Media total", f"Media {home}", f"Media {away}", "P05 total", "P50 total", "P95 total",
-            f"Distribución {home}", f"Distribución {away}"]
+            f"Distribución {home}", f"Distribución {away}", "Cálculo"]
     return pd.DataFrame(rows, columns=cols)
 
 

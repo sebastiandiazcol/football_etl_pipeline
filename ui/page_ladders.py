@@ -25,8 +25,9 @@ VARIANT_LABEL = {"mezcla": "Mezcla (titular)", "goles": "Solo goles", "xg": "Sol
 KIND_LABEL = {"nb": "Binomial Negativa", "poisson": "Poisson", "none": "sin datos"}
 FLAG_SIDE_HIDE = {"Sin valor", ""}
 COUNT_HELP = (
-    "Media y varianza ponderadas por partido. Si la varianza supera 1.1 × media se usa Binomial Negativa (más cola), "
-    "si no Poisson. El total del partido es la suma de ambos equipos. Los partidos sin estadísticas de la API no cuentan."
+    "Remates, tiros a puerta y córners en partidos de liga: regresión con los últimos partidos de los dos equipos, que "
+    "descuenta la fuerza de cada rival. Lo demás: media ponderada por partido de lo que hace un equipo y lo que recibe el "
+    "otro. Binomial Negativa (más cola) cuando los datos varían más que Poisson. Los partidos sin estadísticas de la API no cuentan."
 )
 LADDER_HELP = (
     "Línea azul: probabilidad del modelo de superar cada línea; banda: su intervalo del 90% (bootstrap), solo donde "
@@ -328,7 +329,7 @@ def _count_help(result, code: str, p: str) -> str:
     return (f"Media total {theme.fmt_num(d['total']['mean'], 1)} ({home} {theme.fmt_num(d['home']['mean'], 1)}, "
             f"{away} {theme.fmt_num(d['away']['mean'], 1)}). Cuantiles del total: P05 {q.get(0.05, '—')}, mediana "
             f"{q.get(0.5, '—')}, P95 {q.get(0.95, '—')}. Distribución: {KIND_LABEL.get(d['home']['kind'], d['home']['kind'])} / "
-            f"{KIND_LABEL.get(d['away']['kind'], d['away']['kind'])}. " + COUNT_HELP)
+            f"{KIND_LABEL.get(d['away']['kind'], d['away']['kind'])}. Cálculo: {d.get('source', 'promedio')}. " + COUNT_HELP)
 
 
 def render_ladders(result) -> None:
