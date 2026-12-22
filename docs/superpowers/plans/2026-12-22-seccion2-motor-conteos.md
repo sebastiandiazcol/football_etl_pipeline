@@ -18,7 +18,8 @@ existen; todo lo demás (líneas, escaleras, más/menos, quién tiene más) sigu
 - Rama `seccion2-motor-conteos`; nada a `main`. Repositorio en LF. Textos visibles en español simple.
 - Las bases reales `data/*.db` no se tocan: pruebas con bases temporales, mediciones con copias.
 - Goles, resultado, faltas, tarjetas y sus intervalos no cambian ni un decimal.
-- Vida media 12, freno 15, freno de la ventaja de local 20, mínimo 8 partidos por equipo, solo ligas nacionales (tier 1).
+- Vida media 12, freno 25, ventaja de local fija, mínimo 8 partidos por equipo, solo ligas nacionales (tier 1). (Al construir
+  cambiaron el freno, 15 en el plan inicial, y la ventaja de local, que iba a estimarse en cada análisis.)
 - Jugadores: vida media 12, freno 270 minutos, factor del rival en [0.70, 1.40], mínimo 15 partidos.
 
 ## Review Focus
@@ -33,12 +34,12 @@ existen; todo lo demás (líneas, escaleras, más/menos, quién tiene más) sigu
 
 **Files:** Create `core/count_regression.py`; Test `tests/test_count_regression.py`
 
-**Interfaces:** Produces `fit_counts(X, y, weights, ridge, offset=None, dispersion=0.0) -> CountFit`; `CountFit.log_mean(X, offset)`,
+**Interfaces:** Produces `fit_counts(X, y, weights, ridge, offset=None, groups=None) -> CountFit`; `CountFit.log_mean(X, offset)`,
 `CountFit.covariance(X)`, `CountFit.condition`; `CountFitError`.
 
 - [ ] Pruebas que fallan: sin freno coincide con la media por grupo; con freno acerca al promedio al que tiene pocos datos; el
-  offset actúa como exposición; matriz dispersa y densa dan lo mismo; la covarianza coincide con la inversa calculada aparte;
-  la dispersión la agranda; todo ceros, pesos nulos o matriz casi singular dan `CountFitError`; en datos simulados el intervalo 90 % cubre
+  offset actúa como exposición; matriz dispersa y densa dan lo mismo; la covarianza coincide con el remuestreo de
+  partidos; todo ceros, pesos nulos o matriz casi singular dan `CountFitError`; en datos simulados el intervalo 90 % cubre
   el valor real entre 85 % y 95 % de las veces.
 - [ ] Implementar, pasar, commit `feat: penalized count regression shared by the three sports`.
 

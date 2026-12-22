@@ -277,7 +277,8 @@ def test_player_rows_in_markets(fixture_json, fresh_dbs, monkeypatch):
     assert (rows["family"] == "jugadores").all() and (rows["period"] == "FT").all()
     assert (rows["ranked"] == False).all() and (rows["variant"] == "mezcla").all()  # noqa: E712
     assert rows["tier"].isin(["Media", "Baja"]).all()
-    assert rows["market_key"].str.fullmatch(r"player\.(goal|sot|fouls|card)\.[a-z0-9 ]+\.[12]").all()
+    assert rows["market_key"].str.fullmatch(r"player\.(goal|sot|fouls|card)\.[a-z0-9 ]+\.[12]|player\.shots\.[a-z0-9 ]+\.[123]").all()
+    assert rows["market_key"].str.fullmatch(r"player\.shots\.[a-z0-9 ]+\.3").any()
     assert not res.signals["market_key"].str.startswith("player.").any()
     # una baja no genera filas
     victim = res.players.dropna(subset=["p_sot_1"]).iloc[0]
