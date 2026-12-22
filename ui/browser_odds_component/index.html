@@ -6,6 +6,8 @@
 // Pide al navegador las cuotas públicas de Kambi y devuelve las respuestas a la app. Sin cookies ni datos del usuario.
 const HOST = "https://us1.offering-api.kambicdn.com/";
 const TIMEOUT_MS = 15000;
+const GAP_MS = 700;                       // pausa entre consultas a la casa: nunca dos a la vez
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const send = (type, data) => window.parent.postMessage({isStreamlitMessage: true, type, ...data}, "*");
 let last = null;
 
@@ -30,7 +32,14 @@ window.addEventListener("message", async (event) => {
   if (!urls.length || id === last) return;
   last = id;
   const value = {};
-  await Promise.all(urls.map(async (url) => { value[url] = await ask(url); }));
+  let refused = false;
+  for (let i = 0; i < urls.length; i++) {
+    const url = urls[i];
+    if (refused) { value[url] = {status: 429, body: ""}; continue; }   // la casa pidió parar: no se pide el resto
+    if (i > 0) await pause(GAP_MS);
+    value[url] = await ask(url);
+    if (value[url].status === 429) refused = true;
+  }
   send("streamlit:setComponentValue", {value, dataType: "json"});
 });
 send("streamlit:componentReady", {apiVersion: 1});

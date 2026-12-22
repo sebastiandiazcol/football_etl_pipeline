@@ -503,6 +503,15 @@ def _reason(exc: Exception) -> str:
 
 BLOCK_TTL_S = 3600.0
 _BLOCK: dict = {"at": None}
+PAUSE_S = 1.0                  # pausa mínima entre consultas de este servidor a la casa (más azar hasta la mitad)
+COOLDOWN_429_S = 900.0         # ante un 429 no se le pide nada a la casa desde este servidor durante 15 minutos
+
+
+def _pacer():
+    """Pausa y parada comunes a todas las consultas de este proceso a Kambi (Rushbet, BetPlay)."""
+    from sports.http import shared_pacer
+
+    return shared_pacer("kambi", PAUSE_S, COOLDOWN_429_S, label="La casa")
 _ERRORS = {0: "tu navegador no pudo consultar la casa", 403: "acceso rechazado (403)", 404: "la casa no ofrece este partido (404)",
            410: "la casa no atiende a servidores en la nube (410)", 429: "límite de consultas (429)"}
 
@@ -538,14 +547,19 @@ def _from_browser(asker, url: str, params: dict) -> dict:
 
 
 def kambi_json(url: str, params: dict, timeout: float = 10.0) -> dict:
-    """JSON de Kambi. Reintenta solo fallos pasajeros (red, 5xx); ante cualquier otro rechazo para de inmediato. Dentro de
+    """JSON de Kambi. Pausa `PAUSE_S` entre consultas del proceso; reintenta solo fallos pasajeros (red, 5xx); ante
+    cualquier otro rechazo para de inmediato, y tras un 429 no consulta durante `COOLDOWN_429_S`. Dentro de
     `core.browser_fetch.using` no sale a la red: usa lo que trajo el navegador."""
     asker = browser_fetch.current()
     if asker is not None:
         return _from_browser(asker, url, params)
     if server_blocked():
         raise _http_error(410)
+    pacer = _pacer()
+    if pacer.blocked():                         # pidió parar: no se insiste ni se pasa al navegador
+        raise _http_error(429)
     for wait in (*RETRY_WAITS_S, None):
+        pacer.wait()
         try:
             response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
             response.raise_for_status()
@@ -553,6 +567,8 @@ def kambi_json(url: str, params: dict, timeout: float = 10.0) -> dict:
         except requests.HTTPError as exc:
             code = getattr(exc.response, "status_code", None) or 0
             error = _http_error(code) if code else KambiError("error de la casa")
+            if code == 429:
+                pacer.block("HTTP 429")
             if code == 410 and "/betoffer/" not in url:  # bloqueo de centros de datos; en un partido suelto puede ser que ya cerró
                 _BLOCK["at"] = time.monotonic()
             if code < 500:

@@ -248,3 +248,11 @@ def test_answers_expire(screen, house, monkeypatch):
     answer["value"] = lambda urls: None
     at.run()
     assert len(calls) > n and "desde tu navegador" in _texts(at)
+
+
+def test_browser_component_fetches_one_by_one_and_stops_on_429():
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parent.parent / "ui" / "browser_odds_component" / "index.html").read_text(encoding="utf-8")
+    assert "Promise.all" not in html                       # nada en paralelo
+    assert "GAP_MS = 700" in html and "status === 429" in html

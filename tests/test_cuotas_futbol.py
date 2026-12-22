@@ -218,3 +218,35 @@ def test_country_tag_is_not_esports():
     ("Wolves Sub21", "Derby Sub21", "Wolverhampton Wanderers Sub-21", "Derby County U21")])
 def test_spelling_variants_in_region(home, away, k_home, k_away):
     assert odds.match_in_region([_ev(3, k_home, k_away)], home, away, KICK)["id"] == 3
+
+
+# --- sección 1: pausa entre consultas a la casa y parada de 15 minutos ante 429 ---
+
+def test_kambi_429_blocks_following_requests(monkeypatch):
+    calls = []
+    monkeypatch.setattr(odds.requests, "get", lambda url, **k: calls.append(url) or _Resp(429))
+    with pytest.raises(odds.KambiError):
+        odds.kambi_json("https://x/listView/football.json", {})
+    with pytest.raises(odds.KambiError, match="429") as err:
+        odds.kambi_json("https://x/group.json", {})
+    assert len(calls) == 1 and err.value.code == 429
+
+
+def test_kambi_pauses_between_requests(monkeypatch):
+    import sports.http as http
+
+    sleeps = []
+    monkeypatch.setattr(http, "SLEEP", sleeps.append)
+    monkeypatch.setattr(http, "JITTER", lambda a, b: 0.0)
+    monkeypatch.setattr(http, "CLOCK", lambda: 10.0)
+    monkeypatch.setattr(odds.requests, "get", lambda url, **k: _Resp(payload={"events": []}))
+    odds.kambi_json("https://x/a.json", {})
+    odds.kambi_json("https://x/b.json", {})
+    assert sleeps == [odds.PAUSE_S] and odds.PAUSE_S >= 1.0
+
+
+def test_kambi_429_does_not_send_the_app_to_the_browser(monkeypatch):
+    monkeypatch.setattr(odds.requests, "get", lambda url, **k: _Resp(429))
+    with pytest.raises(odds.KambiError):
+        odds.kambi_json("https://x/listView/football.json", {})
+    assert not odds.server_blocked()          # el navegador es para el 410 de centros de datos, no para saltar un 429
