@@ -67,3 +67,64 @@ def test_cup_and_lower_division_rows_are_not_adjusted():
 def test_league_rows_from_name_when_tier_missing():
     df = pd.DataFrame({"competition_name": ["Inglaterra, FA Cup", "Italia, Serie A", None]})
     assert s.league_rows(df).tolist() == [False, True, True]
+
+
+# --- fallo B (sección 1): el análisis retrospectivo no usa ni ensucia el caché de hoy; una petición a la vez ---
+
+def _past_games(team_id):
+    """Diez derrotas 0-2 del equipo: su fuerza «del pasado» (ppg 0)."""
+    return [{"id": i, "statusGroup": 4, "startTime": f"2026-01-{i + 1:02d}T12:00:00",
+             "homeCompetitor": {"id": team_id, "score": 0}, "awayCompetitor": {"id": 7000 + i, "score": 2}}
+            for i in range(10)]
+
+
+def _cache_rows(team_id):
+    from sqlalchemy import text
+    from db.database import engine_gold
+
+    with engine_gold.connect() as conn:
+        return conn.execute(text("SELECT COUNT(*) FROM dim_team_strength WHERE team_id = :t"), {"t": team_id}).scalar()
+
+
+def _seed_cache(team_id, ppg):
+    from datetime import datetime, timezone
+
+    s._write_cache([{"team_id": team_id, "team_name": "R", "matches_n": 10, "ppg": ppg, "gf_pg": 2.0, "ga_pg": 0.5,
+                     "gd_pg": 1.5, "fetched_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ", timespec="seconds")}])
+
+
+def test_retrospective_strength_ignores_cache(fresh_dbs):
+    _seed_cache(100, 2.5)
+    out = s.get_opponent_strengths([100], {100: "R"}, fetcher=_past_games, use_cache=False)
+    assert float(out.loc[out.team_id == 100, "ppg"].iloc[0]) == 0.0
+
+
+def test_retrospective_strength_does_not_write_cache(fresh_dbs):
+    s.get_opponent_strengths([200], {200: "S"}, fetcher=_past_games, use_cache=False)
+    assert _cache_rows(200) == 0
+
+
+def test_strengths_fetched_one_at_a_time(fresh_dbs):
+    import threading
+    import time
+
+    lock, active, peak = threading.Lock(), [0], [0]
+
+    def fetcher(tid):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.02)
+        with lock:
+            active[0] -= 1
+        return _past_games(tid)
+
+    out = s.get_opponent_strengths([1, 2, 3, 4, 5], {}, fetcher=fetcher)
+    assert peak[0] == 1 and len(out) == 5
+
+
+def test_pipeline_retrospective_does_not_use_strength_cache():
+    from analysis import pipeline
+
+    assert pipeline._strength_cache_allowed(pipeline.AnalysisSettings(before_date=s.datetime(2026, 11, 1))) is False
+    assert pipeline._strength_cache_allowed(pipeline.AnalysisSettings()) is True

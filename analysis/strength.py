@@ -3,12 +3,13 @@
 
 - `fetch_team_results`: lista de resultados de un equipo (1 llamada, solo marcadores).
 - `summarize_strength`: ppg / gf_pg / ga_pg / gd_pg de los últimos N finalizados.
-- `get_opponent_strengths`: caché en Gold (`dim_team_strength`, TTL 7 días) + fetch en paralelo acotado.
+- `get_opponent_strengths`: caché en Gold (`dim_team_strength`, TTL 7 días) + consultas de a una, con tope de tiempo.
 - `adjust_for_opponent`: ajuste multiplicativo por fuerza del rival (strength of schedule).
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, List, Optional
 
@@ -145,13 +146,16 @@ def get_opponent_strengths(
     opponent_ids: List[int],
     names: Dict[int, str],
     ttl_days: int = DEFAULT_TTL_DAYS,
-    max_workers: int = 4,
     budget_s: float = 40.0,
     fetcher: Callable[[int], List[Dict]] = fetch_team_results,
+    use_cache: bool = True,
+    clock: Callable[[], float] = time.monotonic,
 ) -> pd.DataFrame:
-    """Fuerza de cada rival: usa caché vigente en Gold y pide a la API solo lo vencido o ausente."""
+    """Fuerza de cada rival: usa caché vigente en Gold y pide a la API solo lo vencido o ausente, de a una petición
+    y con `budget_s` como tope real (lo que no alcanza queda sin fuerza). `use_cache=False` (análisis retrospectivo):
+    ni lee ni escribe el caché, que guarda la fuerza de hoy."""
     ids = sorted({int(t) for t in opponent_ids if t is not None and not (isinstance(t, float) and np.isnan(t))})
-    cached = _read_cached(ids)
+    cached = _read_cached(ids) if use_cache else pd.DataFrame(columns=STRENGTH_COLUMNS)
     now = _utcnow()
     fresh_cutoff = now - timedelta(days=ttl_days)
     fresh = cached[cached["fetched_at"].notna() & (cached["fetched_at"] >= fresh_cutoff)] if not cached.empty else cached
@@ -159,31 +163,28 @@ def get_opponent_strengths(
 
     new_rows: List[Dict] = []
     if to_fetch:
-        pool = ThreadPoolExecutor(max_workers=max(1, max_workers))
-        futures = {pool.submit(fetcher, tid): tid for tid in to_fetch}
-
-        def _collect(fut, tid) -> None:
-            try:
-                games = fut.result()
-            except Exception:
-                return
-            summary = summarize_strength(games or [], tid)
-            if summary:
-                # fecha como texto ISO: evita el adaptador datetime de sqlite3 (deprecado en 3.12)
-                new_rows.append({"team_id": tid, "team_name": names.get(tid),
-                                 "fetched_at": now.isoformat(sep=" ", timespec="seconds"), **summary})
-
+        pool = ThreadPoolExecutor(max_workers=1)    # un solo hilo: nunca dos peticiones a la vez
+        deadline = clock() + float(budget_s)
         try:
-            for fut in as_completed(futures, timeout=budget_s):
-                _collect(fut, futures[fut])
-        except TimeoutError:
-            # presupuesto agotado: recoger lo que ya terminó y NO esperar al resto
-            for fut, tid in futures.items():
-                if fut.done() and not any(r["team_id"] == tid for r in new_rows):
-                    _collect(fut, tid)
+            for tid in to_fetch:
+                left = deadline - clock()
+                if left <= 0:
+                    break
+                try:
+                    games = pool.submit(fetcher, tid).result(timeout=left)
+                except TimeoutError:            # presupuesto agotado: no se espera la petición en curso
+                    break
+                except Exception:  # noqa: BLE001 - un rival que falla queda sin fuerza
+                    continue
+                summary = summarize_strength(games or [], tid)
+                if summary:
+                    # fecha como texto ISO: evita el adaptador datetime de sqlite3 (deprecado en 3.12)
+                    new_rows.append({"team_id": tid, "team_name": names.get(tid),
+                                     "fetched_at": now.isoformat(sep=" ", timespec="seconds"), **summary})
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
-        _write_cache(new_rows)
+        if use_cache:
+            _write_cache(new_rows)
 
     frames = [fresh[STRENGTH_COLUMNS]] if not fresh.empty else []
     if new_rows:

@@ -192,6 +192,11 @@ def _prepare_team(sample: pd.DataFrame, events: pd.DataFrame, analyzing_home: bo
 # ----------------------------------------------------------------------------
 # Orquestador
 # ----------------------------------------------------------------------------
+def _strength_cache_allowed(settings: "AnalysisSettings") -> bool:
+    """El caché de fuerza de rivales guarda la de hoy: un análisis retrospectivo no lo lee ni lo escribe."""
+    return settings.before_date is None
+
+
 def run_analysis(
     home_id: int,
     away_id: int,
@@ -247,7 +252,8 @@ def run_analysis(
         names = {}
         for s in (home_sample, away_sample):
             names.update({int(k): v for k, v in zip(s["opponent_id"].fillna(-1).astype(int), s["opponent_name"]) if k != -1})
-        strengths = st.get_opponent_strengths(opp_ids, names, fetcher=strength_fetcher or st.fetch_team_results)
+        strengths = st.get_opponent_strengths(opp_ids, names, fetcher=strength_fetcher or st.fetch_team_results,
+                                              use_cache=_strength_cache_allowed(settings))
     home_sample = st.adjust_for_opponent(home_sample, strengths)
     away_sample = st.adjust_for_opponent(away_sample, strengths)
     if settings.adjust_strength and not strengths.empty:
