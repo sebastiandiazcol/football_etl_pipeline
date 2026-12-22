@@ -99,7 +99,7 @@ portería vacía como dato y cuotas históricas.
 
 1. **Cartelera**: elige fecha, filtra por estado o torneo y haz clic en un partido.
 2. **Validación**: define cuántos partidos históricos por equipo (3 a 40) y confirma.
-3. **Análisis**: la app descarga solo los partidos que faltan (unos 10 segundos cada uno, por la pausa entre peticiones), calcula todo, consulta las cuotas si el partido está programado y muestra nueve pestañas. Con el análisis en pantalla sigue bajando, en segundo plano, hasta tener los últimos 40 partidos oficiales de cada equipo.
+3. **Análisis**: la app descarga solo los partidos que faltan (unos 10 segundos cada uno, por la pausa entre peticiones), calcula todo, consulta las cuotas si el partido está programado y muestra nueve pestañas. Con el análisis en pantalla sigue bajando, en segundo plano, hasta tener los últimos 40 partidos oficiales de cada equipo. La primera vez con rivales nuevos consulta también los resultados de cada uno (1 o 2 minutos; se recuerdan 7 días).
 4. **Cuotas**: si el partido no se empareja solo con el de la casa, la pestaña **Cuotas y valor** permite elegirlo a mano; el botón "Actualizar cuotas" las vuelve a pedir (caché de 5 minutos).
 
 ### Barra lateral (ajustes del análisis)
@@ -177,6 +177,7 @@ Todo esto vive en `analysis/` sin Streamlit y tiene pruebas en `tests/`.
 - **Antes del partido**: la tabla y el promedio de goles se calculan solo con resultados anteriores a la hora de inicio. Si falta algún tramo de la liga no se usan; la tabla, además, necesita la primera jornada.
 - **Lo que no cuadra se marca y se excluye**: 1T + 2T = total, jugadores = equipo, minutos válidos, sin repetidos. Se saca esa estadística de ese partido, no el partido entero, y el paquete para la IA lo dice. Ver `data_check` en `DATA_DICTIONARY.md`.
 - **Sin dato es nulo, nunca 0.**
+- **Con el partido empezado no se registra nada**: ni predicciones ni cuotas, aunque el cálculo hubiera arrancado antes.
 
 ---
 
@@ -285,7 +286,9 @@ alineaciones; un amistoso sin cobertura; un partido programado con bajas y árbi
 2. En [share.streamlit.io](https://share.streamlit.io) crea la app apuntando a `app.py`.
 3. En *Settings → Secrets* define `AUTH_USER` y `AUTH_PASSWORD`.
 
-El disco de Streamlit Cloud es efímero: la primera vez que analices un partido se descargan sus datos.
+El disco de Streamlit Cloud es efímero: la primera vez que analices un partido se descargan sus datos, unos 9 minutos con la
+muestra de 20 partidos por equipo. Lo mismo tardan las tareas programadas, que empiezan siempre de cero. Con la base compartida de
+abajo, unos 2 minutos (estimado).
 
 ### Datos de fútbol compartidos entre el PC y la nube (opcional)
 

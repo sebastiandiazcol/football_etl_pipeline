@@ -70,6 +70,36 @@ dato» porque no cuadraba, o ahora existe y antes no. Aparte quedan los promedio
 - **Efecto en las probabilidades** (promedio de goles de la liga completa, 158 partidos ya jugados): log loss −0,0009 ± 0,0006 en goles y
   +0,0012 ± 0,0012 en 1X2. Sin diferencia medible.
 
+## Revisión final
+
+Un revisor independiente leyó todos los cambios. No encontró nada crítico: 4 hallazgos importantes y 13 menores. Se corrigieron los
+importantes, los menores que tocaban una regla del encargo y tres cosas más vistas al corregir. Cada arreglo tiene una prueba que
+fallaba antes. Las medidas de abajo repiten los guiones del propio revisor.
+
+| Qué | Antes | Después |
+|---|---|---|
+| Rivales con fuerza en el primer análisis de un partido (26 de mediana) | 15 a 18 | todos, en 65 s |
+| Cuotas de cierre con 6 partidos a la misma hora, sin base compartida (simulación) | 0 de 6 | 6 de 6 |
+| Análisis programados que se registraban con el partido empezado (simulación, 16 horarios) | 8 | 0 |
+| Peticiones de quien esperaba turno, después de un 429 a otra sesión | se enviaban | 0 |
+| Plantillas de los equipos durante la pausa de 15 minutos | se pedían | no se piden |
+| Dos máquinas pasando a la vez la base del registro al formato nuevo (PostgreSQL 16 real, 50 intentos) | 25 fallos | 0 |
+| Un 429 al pedir la ficha de un partido por liquidar | gastaba un intento | no cuenta |
+| Un corte de red en el único reintento de un partido incompleto | quedaba incompleto | se vuelve a pedir |
+| Un partido que falla al construirse | se daba por hecho | queda fuera y se dice |
+| Amarillas que un control dejó sin dato (8 de 510 partidos) | seguían en el perfil del árbitro en la nube | se corrigen |
+| «Exportar» en la app | esperaba a liquidar partidos viejos, hasta 75 s | sale antes |
+| Análisis de un partido ya jugado | la fuerza de los rivales usaba resultados posteriores | solo anteriores |
+| Tarea de cuotas de cierre con Neon caído | «0 partidos» y terminaba bien | lo dice y falla |
+
+El primer punto importaba: con la fuerza de solo una parte de los rivales, 17 de 49 partidos cambiaban 3 puntos o más en algún mercado
+entre el primer análisis y el siguiente (el máximo, 9,4).
+
+Los arreglos no cambian el modelo: 73.267 probabilidades de 49 partidos ya jugados dan lo mismo antes y después (diferencia máxima
+4·10⁻¹⁶). Suite completa: 1.175 pruebas, 0 fallos.
+
+Las decisiones tomadas en el camino y lo que queda aplazado están en `2026-12-22-seccion1-decisiones.md`.
+
 ## Lo que sigue faltando
 
 - 365Scores muestra solo un año atrás. De la temporada anterior hay media: sirve para el promedio de goles, no para la tabla.
