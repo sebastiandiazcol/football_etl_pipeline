@@ -30,7 +30,7 @@ final de cada fase).
 - Minutos: válidos; sumas > 1.100 solo en 12 partidos con prórroga.
 - Ceros o datos inventados: 1.335 de 14.499 tiros en minuto 0 (descuento «90 + 2» sin leer,
   `transform/bronze_to_silver.py:303`); marcador ausente → 0 (`bronze_to_silver.py:146`, `silver_to_gold.py:221`);
-  fecha ilegible → hora actual (`bronze_to_silver.py:116`); goles 1T desde estadísticas `or 0`
+  fecha ilegible → hora actual (`bronze_to_silver.py:113`); goles 1T desde estadísticas `or 0`
   (`silver_to_gold.py:392`); estadísticas de jugador `or 0` (`silver_to_gold.py:509-541`); medias móviles `fillna(0)`.
 - Fallo A (reproducido sin red): un 429 no detiene la descarga de partidos; el `StopRun` de `tools/backfill.py` muere
   en el `except Exception` de `main.py:68`. La app pide 4 respuestas por partido sin pausa.
@@ -53,7 +53,7 @@ final de cada fase).
 
 | Paso | Qué | Decisión |
 |---|---|---|
-| 2 | Pausa y 429 | Toda petición de fútbol a 365Scores pasa por un cliente único (`sports/http.py`: pausa con azar, tope por corrida, parada total ante 403/429, sin hilos paralelos). Una parada no se traga: llega al llamador y al usuario. |
+| 2 | Pausa y 429 | Toda petición de fútbol a 365Scores pasa por un cliente único (`sports/http.py`: pausa con azar, tope por corrida, parada total ante 403/429, sin hilos paralelos). Una parada no se traga: llega al llamador y al usuario. Kambi (Rushbet, BetPlay) igual: pausa y parada ante 429, también desde el navegador (decisión de quien construye: el pedido dice «pausa entre peticiones» sin distinguir fuente). |
 | 3 | Una sola descarga | Bronze es la fuente: un partido terminado guardado no se vuelve a pedir. «Forzar re-descarga» reprocesa desde Bronze. Si Bronze quedó incompleto (falta un periodo de estadísticas), un único reintento, anotado. |
 | 4 | 40 oficiales | Paginar el historial (`paging.previousPage`, como `sports/extract.py`); contar oficiales (liga, copa, internacional); los amistosos del tramo se guardan marcados y no cuentan. Valor en `config/sports/football.toml`. |
 | 5 | Antes del partido | Listados de resultados por competición y temporada (solo marcador) guardados; tabla y promedio de goles calculados con fecha < inicio. Promedios de córners, tarjetas, faltas y tiros con los partidos completos guardados de la liga, con n; poca muestra = nulo. Fallo B corregido. |
@@ -74,10 +74,16 @@ final de cada fase).
 Modelo, filtros y umbrales (secciones 2 a 9), NBA y NHL. Las probabilidades cambiarán por los datos corregidos: al
 publicar, la versión pasa a `futbol-v6` y el conteo de 200 partidos empieza de nuevo.
 
-## 6. Pendiente del usuario
+## 6. Plataforma (decidido por el usuario el 2026-12-22: opción A)
 
-- Plataforma (2026-12-22): A) PC como fábrica + Neon para la nube (recomendado), B) solo PC, C) servidor propio. Afecta
-  solo la parte de nube del paso 3.
+- Mismo stack. El PC es la fábrica (descarga, base completa, cálculos pesados, cuotas de Kambi directas); la nube de
+  Streamlit es la vitrina y lee de un proyecto Neon aparte (gratis), separado del registro de predicciones.
+- Decisión de quien construye: se comparte Bronze comprimido y los resultados de liga, no Gold. Razones: Bronze es la
+  fuente de verdad del paso 3, no cambia con las versiones del esquema y cada máquina aplica los mismos controles.
+  Tamaño esperado: decenas de MB (Bronze local: 113 MB sin comprimir para 555 partidos).
+- Si la base compartida falla, se avisa y no se descarga todo de nuevo (una falla remota no es «no hay datos»).
+- Pendiente del usuario cuando llegue esa tarea: crear el proyecto Neon y poner `FOOTBALL_STORE_URL` en el PC y en los
+  secretos de Streamlit Cloud.
 
 ## 7. Lo que decide quien construye
 
