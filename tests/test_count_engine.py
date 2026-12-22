@@ -35,7 +35,7 @@ def mean(engine, side, family="shots", period="ft"):
 
 def test_expected_counts_follow_both_teams(pair):
     e = CE.build(*pair, LEAGUE)
-    assert not e.skipped
+    assert not e.skipped and e.note() is None
     assert 15.0 < mean(e, "home") < 20.0 and 7.0 < mean(e, "away") < 10.5
     assert e.own_mean["shots"] == pytest.approx((18.0, 10.0))
     for family in ("sot", "corners"):
@@ -91,9 +91,10 @@ def test_when_it_does_not_apply_it_says_why(pair, monkeypatch):
     assert all("liga" in why for why in CE.build(home, away, CUP).skipped.values())
     few = CE.build(home.tail(7), away, LEAGUE)
     assert set(few.skipped) == set(CE.FAMILIES) and "8 partidos" in few.skipped["shots"]
-    assert few.moments("shots") is None
+    assert few.moments("shots") is None and few.note() == "Tiros y córners con el promedio de siempre: menos de 8 partidos con el dato"
     home["corners_for"] = np.nan                                    # solo falta una familia: las otras siguen
-    assert set(CE.build(home, away, LEAGUE).skipped) == {"corners"}
+    partial = CE.build(home, away, LEAGUE)
+    assert set(partial.skipped) == {"corners"} and partial.note().startswith("Córners con el promedio de siempre")
     off = copy.deepcopy(CE.config())
     off["enabled"] = False
     monkeypatch.setattr(CE, "config", lambda: off)

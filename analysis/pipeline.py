@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from typing import Callable, List, Optional
@@ -19,6 +19,7 @@ import pandas as pd
 
 from analysis import confidence as conf
 from analysis import context as ctx
+from analysis import count_engine as ce
 from analysis import extras as ex
 from analysis import league as lg
 from analysis import loaders
@@ -70,6 +71,7 @@ class AnalysisSettings:
     odds_event_id: Optional[int] = None  # elección manual del partido en la casa
     adjust_absences: bool = False        # descuenta de los goles esperados la producción de los jugadores de baja
     log_prediction: bool = True          # registro de predicciones (programado + match_id)
+    count_engine: bool = True            # tiros, tiros a puerta y córners por regresión; False = promedio ponderado
     # Perfil del apostador (prompt del paquete, tope de monto y, más adelante, la sección de candidatas)
     target_min_prob: float = val.TARGET_MIN_PROB
     target_odd_min: float = val.TARGET_ODD_MIN
@@ -288,18 +290,21 @@ def run_analysis(
     mean_factors = {"cards": factors["cards"], "fouls": factors["fouls"]} if settings.adjust_referee else None
 
     step(5, "Calculando mercados e intervalos")
+    tier = ctx.competition_tier(competition_name) if competition_name else (3 if cross["differs"] else 1)
+    engine = _guard("motor de conteos", lambda: ce.build(home_sample, away_sample, tier),
+                    lambda: ce.CountEngine(skipped=dict.fromkeys(ce.FAMILIES, "falló el cálculo"))) if settings.count_engine else None
     msettings = conf.MarketSettings(rho=settings.rho, adjusted=strength_used, half_life=settings.half_life,
                                     outlier_mode=settings.outlier_mode, priors=priors, lam_factors=lam_factors,
-                                    mean_factors=mean_factors, tier_cap=tier_cap)
+                                    mean_factors=mean_factors, tier_cap=tier_cap, count_engine=engine)
     markets, aux = conf.compute_all_markets(home_sample, away_sample, w_home, w_away, msettings, home_name=home_name, away_name=away_name)
 
-    def _simple_prob():                             # «promedio simple»: mismo modelo, partidos oficiales al mismo peso
+    def _simple_prob():                 # «promedio simple»: partidos oficiales al mismo peso y sin regresión (otra opinión)
         ms, _ = conf.compute_all_markets(home_sample, away_sample, sfb.simple_weights(home_sample, w_home),
-                                         sfb.simple_weights(away_sample, w_away), msettings, home_name=home_name,
-                                         away_name=away_name)
+                                         sfb.simple_weights(away_sample, w_away), replace(msettings, count_engine=None),
+                                         home_name=home_name, away_name=away_name)
         mz = ms[ms["variant"] == "mezcla"]
         return dict(zip(mz["market_key"], pd.to_numeric(mz["prob"], errors="coerce")))
-    aux["simple_prob"] = _guard("promedio simple", _simple_prob, lambda: {})
+    aux["simple_prob"], aux["count_engine"] = _guard("promedio simple", _simple_prob, lambda: {}), engine
     if settings.adjust_referee and aux.get("red_card") is not None and factors["reds"] != 1.0:
         red = float(np.clip(aux["red_card"] * factors["reds"], *RED_CARD_CLIP))
         aux["red_card"] = red
@@ -452,6 +457,8 @@ def run_analysis(
             warnings.append(f"Muestra de {name}: {len(sample)} de {settings.n_matches} partidos")
     if "xg" not in aux["lambdas"]["ft"]:
         warnings.append("Sin xG suficiente en la muestra: el modelo usa solo goles")
+    if engine is not None and engine.skipped:
+        warnings.append(engine.note())
     if settings.adjust_strength:
         known = set(strengths["team_id"].astype(int)) if not strengths.empty else set()
         all_opps = set(pd.concat([home_sample["opponent_id"], away_sample["opponent_id"]]).dropna().astype(int))

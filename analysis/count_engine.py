@@ -22,6 +22,7 @@ from analysis.context import recency_weights, tier_weights
 from core.count_regression import CountFitError, fit_counts
 
 FAMILIES = {"shots": "total_shots", "sot": "shots_on_target", "corners": "corners"}
+FAMILY_NAMES = {"shots": "tiros", "sot": "tiros a puerta", "corners": "córners"}
 SIDES = ("home", "away")
 
 
@@ -52,6 +53,15 @@ class CountEngine:
         spread = float(t["dispersion"][period])
         return {"home": (home, home + spread * home ** 2), "away": (away, away + spread * away ** 2),
                 "total": (home + away, home + away)}
+
+    def note(self) -> Optional[str]:
+        """Aviso de las familias que siguen con el promedio ponderado y por qué; None si todas salieron de la regresión."""
+        texts = []
+        for why in dict.fromkeys(self.skipped.values()):
+            names = [FAMILY_NAMES[f] for f in FAMILIES if self.skipped.get(f) == why]
+            who = "tiros y córners" if len(names) == len(FAMILIES) else " y ".join(names)
+            texts.append(f"{who[0].upper()}{who[1:]} con el promedio de siempre: {why}")
+        return "; ".join(texts) or None
 
     def draw(self, rng: np.random.Generator) -> "CountEngine":
         """Lo esperado con otro sorteo de los mismos partidos (para los intervalos, como en las demás familias)."""
@@ -96,9 +106,9 @@ def build(home_sample: pd.DataFrame, away_sample: pd.DataFrame, tier: int) -> Co
     """Motor para el partido de hoy. `tier`: tipo de torneo de `context.competition_tier` (1 = liga nacional)."""
     c = config()
     if not c["enabled"]:
-        return CountEngine(skipped=dict.fromkeys(FAMILIES, "apagado en la configuración"))
+        return CountEngine(skipped=dict.fromkeys(FAMILIES, "el cálculo nuevo está apagado en la configuración"))
     if tier not in c["tiers"]:
-        return CountEngine(skipped=dict.fromkeys(FAMILIES, "solo está probado en partidos de liga"))
+        return CountEngine(skipped=dict.fromkeys(FAMILIES, "el cálculo nuevo solo está probado en partidos de liga"))
     out, samples = CountEngine(typical=c), (home_sample, away_sample)
     rows = _rows(home_sample, away_sample)
     today = np.array([pd.to_numeric(s["team_id"], errors="coerce").iloc[0] for s in samples], float)
