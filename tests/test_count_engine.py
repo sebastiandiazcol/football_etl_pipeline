@@ -45,7 +45,7 @@ def test_expected_counts_follow_both_teams(pair):
 def test_home_edge_shows_up_when_both_teams_are_equal():
     same = (sample(1, range(10, 22), 12, 12), sample(2, range(30, 42), 12, 12, first_match=100))
     e = CE.build(*same, LEAGUE)
-    assert 1.02 < mean(e, "home") / mean(e, "away") < np.exp(CE.config()["shots"]["home_edge"]) + 1e-6
+    assert mean(e, "home") / mean(e, "away") == pytest.approx(np.exp(CE.config()["shots"]["home_edge"]), rel=0.01)
 
 
 def test_shared_weak_rivals_take_merit_away():
@@ -118,8 +118,10 @@ def test_halves_add_up_and_the_total_has_its_own_spread(pair, family):
     assert ft["home"][1] == pytest.approx(ft["home"][0] + d * ft["home"][0] ** 2)
 
 
-def test_draws_move_around_the_estimate_and_repeat_with_the_same_seed(pair):
-    e = CE.build(*pair, LEAGUE)
+def test_draws_move_around_the_estimate_and_repeat_with_the_same_seed():
+    noise = np.random.default_rng(2)
+    e = CE.build(sample(1, range(10, 22), noise.poisson(15, 12), noise.poisson(10, 12)),
+                 sample(2, range(30, 42), noise.poisson(10, 12), noise.poisson(14, 12), first_match=100), LEAGUE)
     rng = np.random.default_rng(5)
     x = np.array([mean(e.draw(rng), "home") for _ in range(600)])
     assert x.std() / mean(e, "home") == pytest.approx(np.sqrt(e.covariance["shots"][0, 0]), rel=0.15)
@@ -130,7 +132,7 @@ def test_draws_move_around_the_estimate_and_repeat_with_the_same_seed(pair):
 
 def test_config_has_a_typical_value_for_every_market():
     c = CE.config()
-    assert (c["half_life"], c["ridge"], c["ridge_home"], c["min_matches"], c["tiers"]) == (12, 15.0, 20.0, 8, [1])
+    assert (c["half_life"], c["ridge"], c["min_matches"], c["tiers"]) == (12, 25.0, 8, [1])
     for family in CE.FAMILIES:
         assert 0.0 < c[family]["home_edge"] < 0.4 and 0.40 < c[family]["first_half"] < 0.50
         assert set(c[family]["dispersion"]) == {"ft", "ht", "2h"} and all(0 <= v < 0.5 for v in c[family]["dispersion"].values())

@@ -569,8 +569,11 @@ def most_probabilities(pmf_home: np.ndarray, pmf_away: np.ndarray) -> Dict[str, 
 
 def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w_away_counts,
                   period: str = "ft", lines_override: Optional[Dict[str, Dict[str, list]]] = None,
-                  mean_factors: Optional[Dict[str, float]] = None) -> dict:
+                  mean_factors: Optional[Dict[str, float]] = None, engine=None) -> dict:
     """Mercados de conteo por familia (total, local, visitante) para FT, 1T o 2T.
+
+    `engine` (`count_engine.CountEngine`): las familias que trae toman de ahí lo esperado y su varianza; las demás salen
+    del promedio ponderado de lo que hace un equipo y lo que recibe el otro. `source` dice cuál se usó.
 
     `lines_override[family] = {"total": [...], "home": [...], "away": [...]}` fija las líneas (el bootstrap
     lo usa para evaluar siempre las mismas líneas del estimador puntual). Sin override se usa la escalera
@@ -604,18 +607,25 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
         a_for, a_ag = count_pmf_from_sample(away_df[f_col], wa), count_pmf_from_sample(away_df[a_col], wa)
         if not all(np.isfinite(v) for v in (h_for["mean"], h_ag["mean"], a_for["mean"], a_ag["mean"])):
             continue
-        mean_home = (h_for["mean"] + a_ag["mean"]) / 2.0
-        var_home = (h_for["var"] + a_ag["var"]) / 2.0
-        mean_away = (a_for["mean"] + h_ag["mean"]) / 2.0
-        var_away = (a_for["var"] + h_ag["var"]) / 2.0
+        own_home, own_away, var_total = h_for["mean"], a_for["mean"], None
+        fitted = engine.moments(family, period) if engine is not None else None
+        if fitted:
+            (mean_home, var_home), (mean_away, var_away), (_, var_total) = (fitted[s] for s in ("home", "away", "total"))
+            if period == "ft":
+                own_home, own_away = engine.own_mean[family]
+        else:
+            mean_home = (h_for["mean"] + a_ag["mean"]) / 2.0
+            var_home = (h_for["var"] + a_ag["var"]) / 2.0
+            mean_away = (a_for["mean"] + h_ag["mean"]) / 2.0
+            var_away = (a_for["var"] + h_ag["var"]) / 2.0
         factor = float((mean_factors or {}).get(family, 1.0))
         if factor != 1.0:
             mean_home, mean_away = mean_home * factor, mean_away * factor
             var_home, var_away = var_home * factor ** 2, var_away * factor ** 2
         pmf_home, kind_home = count_pmf(mean_home, var_home)
         pmf_away, kind_away = count_pmf(mean_away, var_away)
-        pmf_total = convolve_pmf(pmf_home, pmf_away)
         mean_total = mean_home + mean_away
+        pmf_total = convolve_pmf(pmf_home, pmf_away) if var_total is None else count_pmf(mean_total, var_total * factor ** 2)[0]
         fixed = (lines_override or {}).get(family)
         if fixed:
             lines_total, lines_home, lines_away = list(fixed["total"]), list(fixed["home"]), list(fixed["away"])
@@ -626,10 +636,11 @@ def count_markets(home_df: pd.DataFrame, away_df: pd.DataFrame, w_home_counts, w
         out[family] = {
             "label": COUNT_FAMILY_LABELS[family],
             "period": period,
+            "source": "regresión" if fitted else "promedio",
             "home": {"pmf": pmf_home, "kind": kind_home, "mean": mean_home, "var": var_home,
-                     "for_mean": h_for["mean"]},          # media propia ponderada: base del factor de jugadores
+                     "for_mean": own_home},               # media propia ponderada: base del factor de jugadores
             "away": {"pmf": pmf_away, "kind": kind_away, "mean": mean_away, "var": var_away,
-                     "for_mean": a_for["mean"]},
+                     "for_mean": own_away},
             "total": {"pmf": pmf_total, "mean": mean_total},
             "lines_total": lines_total, "lines_home": lines_home, "lines_away": lines_away,
             "ou_total": ou_from_pmf(pmf_total, lines_total),

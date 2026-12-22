@@ -49,16 +49,38 @@ def test_sparse_and_dense_give_the_same_answer():
     assert sparse.theta == pytest.approx(dense.theta) and sparse.covariance(X[:3]) == pytest.approx(dense.covariance(X[:3]))
 
 
-def test_covariance_matches_the_explicit_inverse_and_grows_with_dispersion():
-    X, y, _ = _groups([4.0, 12.0], 20)
-    ridge, w = np.array([1e-6, 15.0, 15.0]), np.linspace(0.3, 1.0, len(y))
-    fit = CR.fit_counts(X, y, w, ridge)
-    mu = np.exp(X @ fit.theta)
-    explicit = X[:2] @ np.linalg.inv((X.T * (w * mu)) @ X + np.diag(ridge)) @ X[:2].T
-    assert fit.covariance(X[:2]) == pytest.approx(explicit, rel=1e-6)
-    wide = CR.fit_counts(X, y, w, ridge, dispersion=0.1)
-    assert wide.theta == pytest.approx(fit.theta)
-    assert wide.covariance(X[:2]) == pytest.approx(explicit * (1.0 + 0.1 * np.average(mu, weights=w)), rel=1e-6)
+def _two_teams(rng, n=20, rivals=12):
+    """`n` partidos: dos filas cada uno (lo que hace el equipo 0 o 1 y lo que hace su rival)."""
+    team, rival = np.arange(n) % 2, rng.integers(2, 2 + rivals, n)
+    X = np.zeros((2 * n, 1 + 2 * (2 + rivals)))
+    X[:, 0] = 1.0
+    r, d = np.arange(n), 1 + 2 + rivals
+    X[r, 1 + team], X[r, d + rival], X[n + r, 1 + rival], X[n + r, d + team] = 1.0, 1.0, 1.0, 1.0
+    return X, rng.negative_binomial(12, 12 / (12 + 13.0), 2 * n).astype(float), np.r_[r, r]
+
+
+def test_covariance_is_what_resampling_whole_matches_gives():
+    """La banda P05–P95 mide lo mismo que en las demás familias: qué pasaría con otros partidos de la misma muestra."""
+    rng = np.random.default_rng(4)
+    X, y, match = _two_teams(rng)
+    w, ridge = 0.5 ** (match / 12.0), np.r_[1e-6, np.full(X.shape[1] - 1, 25.0)]
+    fit = CR.fit_counts(X, y, w, ridge, groups=match)
+    x = np.zeros((2, X.shape[1]))
+    x[0, [0, 1, 1 + 14 + 1]], x[1, [0, 2, 1 + 14]] = 1.0, 1.0                    # equipo 0 contra equipo 1, y al revés
+    draws = np.array([CR.fit_counts(X, y, w * np.bincount(rng.integers(0, 20, 20), minlength=20)[match], ridge).log_mean(x)
+                      for _ in range(500)])
+    assert np.sqrt(np.diag(fit.covariance(x))) == pytest.approx(draws.std(axis=0), rel=0.15)
+    assert 0.03 < draws.std(axis=0).min()
+
+
+def test_rows_of_the_same_match_are_not_independent_evidence():
+    """Repetir cada fila dentro del mismo partido no estrecha la banda como si fueran partidos nuevos."""
+    X, y, match = _two_teams(np.random.default_rng(4))
+    ridge = np.r_[1e-6, np.full(X.shape[1] - 1, 25.0)]
+    XX, yy, half = np.vstack([X, X]), np.r_[y, y], np.full(2 * len(y), 0.5)
+    once = CR.fit_counts(X, y, np.ones(len(y)), ridge, groups=match).covariance(X[:1])[0, 0]
+    assert CR.fit_counts(XX, yy, half, ridge, groups=np.r_[match, match]).covariance(X[:1])[0, 0] == pytest.approx(once, rel=1e-6)
+    assert CR.fit_counts(XX, yy, half, ridge).covariance(X[:1])[0, 0] < 0.8 * once
 
 
 @pytest.mark.parametrize("y, w, ridge", [
@@ -75,25 +97,3 @@ def test_impossible_fits_say_so(y, w, ridge):
 def test_condition_number_is_reported():
     X, y, _ = _groups([4.0, 12.0], 20)
     assert 1.0 <= CR.fit_counts(X, y, np.ones(len(y)), [1e-6, 15.0, 15.0]).condition < CR.MAX_CONDITION
-
-
-def test_ninety_percent_interval_covers_the_truth():
-    """Datos simulados con efectos de equipo y dispersión conocidos: la banda 90 % acierta unas 9 de cada 10 veces."""
-    rng, hits, total, alpha, ridge = np.random.default_rng(3), 0, 0, 0.08, 15.0
-    for _ in range(120):
-        teams, n = 20, 40
-        att, dfn = rng.normal(0, ridge ** -0.5, teams), rng.normal(0, ridge ** -0.5, teams)
-        a = np.r_[np.zeros(n // 2, int), np.ones(n // 2, int)]
-        o = rng.integers(2, teams, n)
-        X = np.zeros((2 * n, 1 + 2 * teams))
-        X[:, 0] = 1.0
-        X[np.arange(n), 1 + a], X[np.arange(n), 1 + teams + o] = 1.0, 1.0
-        X[np.arange(n, 2 * n), 1 + o], X[np.arange(n, 2 * n), 1 + teams + a] = 1.0, 1.0
-        true = np.log(12.0) + X[:, 1:] @ np.r_[att, dfn]
-        y = rng.negative_binomial(1 / alpha, 1 / (1 + alpha * np.exp(true))).astype(float)
-        fit = CR.fit_counts(X, y, np.ones(2 * n), np.r_[1e-6, np.full(2 * teams, ridge)], dispersion=alpha)
-        x = np.zeros((1, 1 + 2 * teams))
-        x[0, [0, 1, 1 + teams + 1]] = 1.0                                              # equipo 0 contra equipo 1
-        eta, sd = fit.log_mean(x)[0], np.sqrt(fit.covariance(x)[0, 0])
-        hits, total = hits + (abs(np.log(12.0) + att[0] + dfn[1] - eta) <= 1.645 * sd), total + 1
-    assert 0.83 <= hits / total <= 0.97

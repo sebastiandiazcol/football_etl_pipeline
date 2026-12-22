@@ -7,7 +7,7 @@ Toda probabilidad en [0, 1]. El valor mostrado es siempre el estimador puntual (
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -39,6 +39,7 @@ class MarketSettings:
     lam_factors: tuple = (1.0, 1.0)  # corrección entre ligas sobre λ local/visitante
     mean_factors: Optional[dict] = None  # factor por familia de conteo (p. ej. árbitro: cards, fouls)
     tier_cap: Optional[str] = None  # "Media" limita Alta -> Media en las familias de goles
+    count_engine: Optional[object] = None  # count_engine.CountEngine: tiros, tiros a puerta y córners por regresión
 
 
 # ----------------------------------------------------------------------------
@@ -319,7 +320,8 @@ def compute_all_markets(
         fixed = count_lines or {}
         for period in ("ft", "ht", "2h"):
             counts[period] = m.count_markets(home_df, away_df, wh_counts, wa_counts, period,
-                                             lines_override=fixed.get(period), mean_factors=mean_factors)
+                                             lines_override=fixed.get(period), mean_factors=mean_factors,
+                                             engine=settings.count_engine)
             rows += _count_rows(counts[period], home_name, away_name, period)
 
     ht_ft, red = None, None
@@ -373,14 +375,16 @@ def bootstrap_markets(
     """Remuestreo uniforme con reemplazo (los pesos viajan con la fila). Devuelve market_key, p05, p95, n_samples.
 
     Las líneas de los mercados de conteo se fijan con el estimador puntual sobre la muestra completa, así cada
-    remuestreo evalúa exactamente las mismas líneas y cada clave recibe B muestras.
+    remuestreo evalúa exactamente las mismas líneas y cada clave recibe B muestras. El motor de conteos no se vuelve a
+    ajustar en cada vuelta: `CountEngine.draw` da lo que saldría con otro sorteo de partidos, con su propio generador
+    para que los intervalos de las demás familias no cambien.
     """
     home_name, away_name = names.get("home_name", "Local"), names.get("away_name", "Visitante")
     home_df, away_df = m.add_card_points(home_df), m.add_card_points(away_df)  # una vez, no en cada remuestreo
     n_h, n_a = len(home_df), len(away_df)
     if n_h == 0 or n_a == 0 or B <= 0:
         return pd.DataFrame(columns=["market_key", "p05", "p95", "n_samples"])
-    rng = np.random.default_rng(seed)
+    rng, engine, engine_rng = np.random.default_rng(seed), settings.count_engine, np.random.default_rng([seed, 1])
     home_df, away_df = home_df.reset_index(drop=True), away_df.reset_index(drop=True)
     weights_home, weights_away = weights_home.reset_index(drop=True), weights_away.reset_index(drop=True)
     _point, point_aux = compute_all_markets(home_df, away_df, weights_home, weights_away, settings,
@@ -390,8 +394,9 @@ def bootstrap_markets(
     for _ in range(int(B)):
         ih = rng.integers(0, n_h, n_h)
         ia = rng.integers(0, n_a, n_a)
+        drawn = replace(settings, count_engine=engine.draw(engine_rng)) if engine is not None else settings
         df, _aux = compute_all_markets(
-            home_df.iloc[ih], away_df.iloc[ia], weights_home.iloc[ih], weights_away.iloc[ia], settings,
+            home_df.iloc[ih], away_df.iloc[ia], weights_home.iloc[ih], weights_away.iloc[ia], drawn,
             home_name=home_name, away_name=away_name, only_ranked=True, count_lines=fixed_lines,
         )
         for key, prob in zip(df["market_key"], df["prob"]):  # only_ranked ya devuelve solo mezcla rankeada

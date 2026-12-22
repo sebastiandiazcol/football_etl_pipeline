@@ -54,7 +54,7 @@ class CountEngine:
                 "total": (home + away, home + away)}
 
     def draw(self, rng: np.random.Generator) -> "CountEngine":
-        """Otra versión posible de lo esperado, según la incertidumbre de la regresión (para los intervalos)."""
+        """Lo esperado con otro sorteo de los mismos partidos (para los intervalos, como en las demás familias)."""
         return replace(self, log_means={f: rng.multivariate_normal(m, self.covariance[f]) for f, m in self.log_means.items()})
 
 
@@ -76,11 +76,11 @@ def _rows(home_sample: pd.DataFrame, away_sample: pd.DataFrame) -> pd.DataFrame:
     return rows.groupby(["match", "team"], as_index=False).agg({"rank": "mean", **rest})
 
 
-def _design(team: np.ndarray, rival: np.ndarray, home: np.ndarray, teams: pd.Index) -> sp.csr_matrix:
-    """Nivel general, sede (±½), ataque de quien hace el conteo y defensa de quien lo recibe."""
+def _design(team: np.ndarray, rival: np.ndarray, teams: pd.Index) -> sp.csr_matrix:
+    """Nivel general, ataque de quien hace el conteo y defensa de quien lo recibe."""
     n, k = len(team), len(teams)
     one, r = np.ones(n), np.arange(n)
-    return sp.hstack([one[:, None], home[:, None],
+    return sp.hstack([one[:, None],
                       sp.csr_matrix((one, (r, teams.get_indexer(team))), shape=(n, k)),
                       sp.csr_matrix((one, (r, teams.get_indexer(rival))), shape=(n, k))]).tocsr()
 
@@ -103,23 +103,23 @@ def build(home_sample: pd.DataFrame, away_sample: pd.DataFrame, tier: int) -> Co
     rows = _rows(home_sample, away_sample)
     today = np.array([pd.to_numeric(s["team_id"], errors="coerce").iloc[0] for s in samples], float)
     teams = pd.Index(pd.unique(np.r_[today, rows["team"], rows["rival"]]))
-    ridge = np.r_[1e-6, float(c["ridge_home"]), np.full(2 * len(teams), float(c["ridge"]))]
+    ridge = np.r_[1e-6, np.full(2 * len(teams), float(c["ridge"]))]
     weight = recency_weights(rows["rank"], c["half_life"]) * rows["weight"].to_numpy(float)
-    venue = np.where(rows["home"], 0.5, -0.5)
-    X, X_today = _design(rows["team"], rows["rival"], venue, teams), _design(today, today[::-1], np.array([0.5, -0.5]), teams)
+    venue, venue_today = np.where(rows["home"], 0.5, -0.5), np.array([0.5, -0.5])
+    X, X_today = _design(rows["team"], rows["rival"], teams), _design(today, today[::-1], teams)
     for family in FAMILIES:
         known = [_known(s, family) for s in samples]
         if min(map(len, known)) < c["min_matches"]:
             out.skipped[family] = f"menos de {c['min_matches']} partidos con el dato"
             continue
-        y, t = rows[family].to_numpy(float), c[family]
+        y, edge = rows[family].to_numpy(float), float(c[family]["home_edge"])
         ok = np.isfinite(y)
         try:                                                              # la ventaja típica de local entra como exposición
-            fit = fit_counts(X[ok], y[ok], weight[ok], ridge, venue[ok] * t["home_edge"], t["dispersion"]["ft"])
+            fit = fit_counts(X[ok], y[ok], weight[ok], ridge, venue[ok] * edge, rows["match"][ok])
         except CountFitError as exc:
             out.skipped[family] = f"la regresión no es fiable: {exc}"
             continue
-        out.log_means[family] = fit.log_mean(X_today, np.array([0.5, -0.5]) * t["home_edge"])
+        out.log_means[family] = fit.log_mean(X_today, venue_today * edge)
         out.covariance[family] = fit.covariance(X_today)
         out.own_mean[family] = tuple(float(np.average(y_own, weights=recency_weights(s.loc[y_own.index, "rank_recent"], c["half_life"])))
                                      for s, y_own in zip(samples, known))

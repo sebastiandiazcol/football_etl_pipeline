@@ -38,13 +38,12 @@ observed_text = "observado = frecuencia en los partidos oficiales de la muestra 
 [count_engine]
 # Tiros, tiros a puerta y córners por equipo (analysis/count_engine.py): regresión con los últimos partidos de los dos equipos.
 # Medido con tools/count_engine_check.py en 158 partidos, cada uno solo con datos anteriores. Vida media de 6 a 24 y freno de
-# 8 a 40 dan casi lo mismo. Solo partidos de liga (tier 1): en copas y torneos europeos hay 17 de prueba, sin mejora clara
+# 15 a 40 dan casi lo mismo. Solo partidos de liga (tier 1): en copas y torneos europeos hay 17 de prueba, sin mejora clara
 enabled = true
 tiers = [1]
 min_matches = 8               # partidos con el dato que necesita cada equipo
 half_life = 12
-ridge = 15.0                  # freno de ataque y defensa: cuántos remates pesa el promedio general
-ridge_home = 20.0
+ridge = 25.0                  # freno de ataque y defensa: cuántos remates pesa el promedio general
 # home_edge = log(media de local / media de visitante); first_half = parte que ocurre en el 1T; dispersion: varianza =
 # media + dispersion x media^2 (0 = Poisson, que se queda si la binomial negativa no gana por más de un error estándar)
 shots = { home_edge = 0.12, first_half = 0.45, dispersion = { ft = 0.060, ht = 0.048, 2h = 0.094 } }

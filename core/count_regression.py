@@ -1,12 +1,16 @@
 # core/count_regression.py
 """Regresión de conteos con freno (ridge), común a fútbol, NBA y NHL.
 
-    log(mu) = log(exposición) + X · theta,   varianza = mu + dispersión · mu²
+    log(mu) = log(exposición) + X · theta
 
 Mínimos cuadrados ponderados iterados: en cada vuelta se resuelve (Xᵀ W X + L) · theta = Xᵀ W z, con W = peso × mu y
 z = X · theta + (y − mu) / mu. La matriz es dispersa y el sistema se resuelve por Cholesky; nada se invierte. El freno L (uno
 por columna) acerca a 0 los efectos con pocos datos: es la misma cuenta que suponerles una distribución normal alrededor
 del promedio. El número de condición se revisa: si la solución no es fiable, `CountFitError`, y quien llama usa otro modelo.
+
+La incertidumbre es la de remuestrear grupos enteros (partidos), calculada de forma directa: cada grupo empuja la solución
+(Xᵀ W X + L)⁻¹ · Σ peso · (y − mu) · x, y la covarianza es la suma de esos empujes al cuadrado. No supone ninguna
+distribución para los conteos.
 """
 from __future__ import annotations
 
@@ -30,24 +34,25 @@ class CountFitError(ValueError):
 class CountFit:
     theta: np.ndarray
     factor: np.ndarray      # triangular inferior de Xᵀ W X + L
-    scale: float            # varianza de los conteos frente a la de Poisson: 1 + dispersión · media
+    pulls: np.ndarray       # una fila por grupo: Σ peso · (y − mu) · x, sin su promedio
     condition: float
 
     def log_mean(self, X, offset=0.0) -> np.ndarray:
         return np.asarray(_matrix(X) @ self.theta).ravel() + offset
 
     def covariance(self, X) -> np.ndarray:
-        """Covarianza de `log_mean(X)`: cuánto puede moverse por lo limitado de los datos."""
-        A = _matrix(X).toarray()
-        return self.scale * A @ cho_solve((self.factor, True), A.T)
+        """Covarianza de `log_mean(X)` si se remuestrearan los grupos."""
+        moves = self.pulls @ cho_solve((self.factor, True), _matrix(X).toarray().T)
+        return moves.T @ moves
 
 
 def _matrix(X) -> sp.csr_matrix:
     return sp.csr_matrix(X, dtype=float)
 
 
-def fit_counts(X, y, weights, ridge, offset=None, dispersion: float = 0.0) -> CountFit:
-    """Ajusta los conteos `y`. `ridge`: freno de cada columna; `offset`: log(exposición) de cada fila."""
+def fit_counts(X, y, weights, ridge, offset=None, groups=None) -> CountFit:
+    """Ajusta los conteos `y`. `ridge`: freno de cada columna; `offset`: log(exposición) de cada fila; `groups`: a qué partido
+    pertenece cada fila (sin él, cada fila es un dato aparte)."""
     A, y, w, L = _matrix(X), np.asarray(y, float), np.asarray(weights, float), np.asarray(ridge, float)
     offset = np.zeros(len(y)) if offset is None else np.asarray(offset, float)
     if not np.isfinite(y).all() or not np.isfinite(w).all() or not np.isfinite(offset).all():
@@ -75,4 +80,7 @@ def fit_counts(X, y, weights, ridge, offset=None, dispersion: float = 0.0) -> Co
     condition = float(np.linalg.cond(H))
     if not condition < MAX_CONDITION:
         raise CountFitError(f"matriz mal condicionada ({condition:.0e})")
-    return CountFit(theta, factor, 1.0 + max(float(dispersion), 0.0) * float(np.average(np.exp(eta), weights=w)), condition)
+    group = np.arange(len(y)) if groups is None else np.unique(np.asarray(groups), return_inverse=True)[1]
+    pulls = np.zeros((group.max() + 1, A.shape[1]))
+    np.add.at(pulls, group, A.multiply((w * (y - np.exp(eta)))[:, None]).toarray())
+    return CountFit(theta, factor, pulls - pulls.mean(axis=0), condition)
