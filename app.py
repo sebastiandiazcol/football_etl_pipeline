@@ -388,7 +388,8 @@ if st.session_state.selected_match and not st.session_state.analysis_confirmed:
     with v1:
         n_hist = st.slider("Partidos históricos por equipo", 3, 25, int(st.session_state.n_history))
     with v2:
-        force = st.checkbox("Forzar re-descarga desde la API", value=False)
+        force = st.checkbox("Volver a procesar los partidos guardados", value=False,
+                            help="No los descarga otra vez: cada partido terminado se baja una sola vez.")
     with v3:
         st.write("")
         confirm = st.button("Confirmar y analizar", type="primary", width="stretch")
@@ -422,23 +423,20 @@ def ensure_team_data(team_id: int, name: str, n: int, force: bool, bar, offset: 
         _data_problem(team_id, exc.problem)
         return False
     _data_problem(team_id, None)
-    wanted = finished_match_ids(games, n)
-    existing = existing_match_ids(team_id)
-    missing = set(wanted) - existing
-    if not missing and not force:
-        return False
+    before = existing_match_ids(team_id)
 
     def cb(i, t, d):
         bar.progress(min(int((offset + (i / max(t, 1)) * 0.5) * 100), 100), text=f"[{name}] {d}")
 
     try:
-        process_team_matches(team_id, n, progress_callback=cb, skip_match_ids=None if force else existing, games=games)
+        done = process_team_matches(team_id, n, progress_callback=cb, games=games, force=force)
     except StopRun as exc:                              # 403/429: se analiza con lo ya guardado y se avisa
         _data_problem(team_id, str(exc))
-        return True
+        return force or existing_match_ids(team_id) != before
+    wanted = finished_match_ids(games, n)
     if wanted and not existing_match_ids(team_id):
         _data_problem(team_id, f"la API dio {len(wanted)} partidos, pero no se pudo guardar ninguno")
-    return True
+    return done > 0
 
 
 if st.session_state.selected_match and st.session_state.analysis_confirmed:
@@ -476,7 +474,8 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
             refresh_odds()
             st.rerun()
         st.divider()
-        if st.button("Forzar re-descarga de los N partidos", width="stretch"):
+        if st.button("Actualizar los N partidos", width="stretch",
+                     help="Baja los que falten y vuelve a procesar los guardados, sin descargarlos otra vez."):
             st.session_state.force_redownload = True
             st.session_state.pop("analysis_cache", None)
             st.rerun()
@@ -562,7 +561,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
             problem = (st.session_state.get("data_problems") or {}).get(int(tid))
             if problem:
                 st.error(f"Sin partidos disponibles para {e.team_name}. 365Scores: {problem}. Espera unos minutos y "
-                         "pulsa «Forzar re-descarga de los N partidos» en el panel lateral.")
+                         "pulsa «Actualizar los N partidos» en el panel lateral.")
             else:
                 st.error(f"Sin partidos disponibles para {e.team_name}. La API no devolvió historial reciente de ese equipo.")
             st.stop()

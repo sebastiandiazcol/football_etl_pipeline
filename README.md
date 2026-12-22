@@ -110,7 +110,7 @@ portería vacía como dato y cuotas históricas.
 | Vida media de recencia | Cada N partidos hacia atrás, el peso se reduce a la mitad (por defecto 6) |
 | Partidos atípicos | `Marcar` (peso 1.0), `Atenuar` (peso 0.3, recomendado) o `Excluir` (peso 0) |
 | Ajustar por fuerza del rival | Escala goles y xG según la fuerza reciente del rival en los partidos de liga (si hay datos para ≥ 70% de esos partidos); los de copa, internacionales y amistosos no se ajustan porque la fuerza de un rival de otra división no es comparable |
-| Forzar re-descarga | Vuelve a bajar los N partidos de la API |
+| Actualizar los N partidos | Baja los que falten y vuelve a procesar los guardados; un partido terminado se descarga una sola vez |
 | Reprocesar desde Bronze | Reconstruye Silver y Gold desde el JSON crudo guardado (sin llamadas a la API) |
 | Usar promedio de la liga | El prior de goles sale de la competición del partido (base propia, tabla incluida o valores por defecto) |
 | Corregir ligas distintas | Escala las lambdas cuando los equipos vienen de ligas de distinta fuerza (acotado a [0.80, 1.25]) |

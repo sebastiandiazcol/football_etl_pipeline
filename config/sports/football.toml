@@ -10,6 +10,10 @@ pause_s = 2.0
 cooldown_min = 15
 max_requests = 1500
 
+[data]
+# Un partido terminado se baja una sola vez. Si llegó sin alguna estadística, un único reintento pasadas estas horas
+retry_incomplete_after_h = 6
+
 [selection]
 value_enabled = true
 disabled_note = "modelo sin ventaja demostrada"

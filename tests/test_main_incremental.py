@@ -11,14 +11,26 @@ def test_finished_ids_most_recent_first(fixture_json):
     assert ids == [4750685, 4750774, 4828427]
 
 
+def test_postponed_match_is_not_finished(fixture_json):
+    """«Aplazado» llega con statusGroup 4 y marcador −1: no ocupa el lugar de un partido jugado."""
+    from main import finished_match_ids
+
+    games = fixture_json("results_team_131.json")["games"]
+    first = next(g for g in games if g["id"] == 4750685)
+    first["homeCompetitor"]["score"] = first["awayCompetitor"]["score"] = -1
+    assert finished_match_ids(games, 2) == [4750774, 4828427]
+
+
 def test_process_team_matches_skips_existing(fixture_json, fresh_dbs, monkeypatch):
     import main
+    from tests.test_silver_to_gold import _gold
 
+    _gold(fixture_json, fresh_dbs)                                  # 4750685 ya está en Gold
     calls = []
-    monkeypatch.setattr(main, "run_full_pipeline", lambda mid, client=None: calls.append(mid))
+    monkeypatch.setattr(main, "run_full_pipeline", lambda mid, client=None: calls.append(mid) or True)
     games = fixture_json("results_team_131.json")["games"]
-    n = main.process_team_matches(131, max_matches=3, skip_match_ids={4750774}, games=games)
-    assert calls == [4750685, 4828427] and n == 2
+    n = main.process_team_matches(131, max_matches=3, games=games)
+    assert calls == [4750774, 4828427] and n == 2
 
 
 def _client(responses):

@@ -39,9 +39,8 @@ def league_team_ids(games: list, seed: int) -> tuple:
 
 def run_backfill(seed: int, n: int, max_teams: int, client) -> Tuple[int, Optional[str]]:
     """(partidos procesados, motivo de parada o None). Un 403/429 corta la corrida; lo ya bajado queda guardado."""
-    from analysis.loaders import existing_match_ids
     from analysis.strength import fetch_team_results
-    from main import finished_match_ids, process_team_matches
+    from main import process_team_matches
     from sports.http import StopRun
 
     done, start = 0, time.monotonic()
@@ -55,11 +54,9 @@ def run_backfill(seed: int, n: int, max_teams: int, client) -> Tuple[int, Option
             if not team_games:
                 print(f"[{i}/{len(teams)}] equipo {tid}: sin partidos", flush=True)
                 continue
-            existing = existing_match_ids(tid)
-            missing = [m for m in finished_match_ids(team_games, n) if m not in existing]
-            if missing:
-                done += process_team_matches(tid, n, skip_match_ids=existing, games=team_games, client=client)
-            print(f"[{i}/{len(teams)}] equipo {tid}: {len(missing)} partidos nuevos; {client.count} peticiones, "
+            new = process_team_matches(tid, n, games=team_games, client=client)
+            done += new
+            print(f"[{i}/{len(teams)}] equipo {tid}: {new} partidos procesados; {client.count} peticiones, "
                   f"{(time.monotonic() - start) / 60:.1f} min", flush=True)
     except StopRun as e:
         return done, str(e)

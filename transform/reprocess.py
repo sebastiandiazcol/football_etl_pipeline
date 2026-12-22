@@ -8,7 +8,7 @@ completas sin volver a llamar a la API.
 from __future__ import annotations
 
 import json
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 from sqlalchemy import text
 
@@ -51,6 +51,41 @@ def needs_reprocess() -> bool:
         return True
 
 
+def _stored_match(row: RawMatchData) -> Optional[Tuple[dict, dict]]:
+    """(general, stats) del JSON guardado; None si no se puede leer o no trae el partido."""
+    try:
+        payload = json.loads(row.raw_json)
+    except (TypeError, ValueError):
+        logger.warning(f"[{row.match_id}] JSON ilegible en Bronze; se omite.")
+        return None
+    general = payload.get("general") or {}
+    if not general.get("game"):
+        logger.warning(f"[{row.match_id}] Bronze sin nodo 'game'; se omite.")
+        return None
+    return general, payload.get("stats") or {}
+
+
+def _to_gold(match_id: int, general: dict, stats: dict, db_silver, db_gold) -> None:
+    BronzeToSilverETL(db_silver).process_match(json.dumps(general), json.dumps(stats))
+    SilverToGoldETL(db_silver, db_gold).process_match_to_gold(match_id)
+
+
+def reprocess_match(match_id: int) -> bool:
+    """Silver y Gold de un partido desde Bronze, sin pedir nada a la API. False si no está guardado o no se puede leer."""
+    db_bronze, db_silver, db_gold = database.SessionBronze(), database.SessionSilver(), database.SessionGold()
+    try:
+        row = db_bronze.query(RawMatchData).filter_by(match_id=str(int(match_id))).first()
+        match = _stored_match(row) if row is not None else None
+        if match is None:
+            return False
+        _to_gold(int(match_id), *match, db_silver, db_gold)
+        return True
+    finally:
+        db_bronze.close()
+        db_silver.close()
+        db_gold.close()
+
+
 def reprocess_all_from_bronze(progress_cb: ProgressCb = None) -> int:
     """Reconstruye Silver y Gold para cada partido guardado en Bronze. Devuelve cuántos procesó."""
     ensure_schema()
@@ -61,25 +96,16 @@ def reprocess_all_from_bronze(progress_cb: ProgressCb = None) -> int:
     try:
         rows = db_bronze.query(RawMatchData).order_by(RawMatchData.match_id).all()
         total = len(rows)
-        silver_etl = SilverToGoldETL(db_silver, db_gold)
         for i, row in enumerate(rows, 1):
-            try:
-                payload = json.loads(row.raw_json)
-            except (TypeError, ValueError):
-                logger.warning(f"[{row.match_id}] JSON ilegible en Bronze; se omite.")
+            match = _stored_match(row)
+            if match is None:
                 continue
-            general = payload.get("general") or {}
-            stats = payload.get("stats") or {}
-            game = general.get("game") or {}
-            if not game:
-                logger.warning(f"[{row.match_id}] Bronze sin nodo 'game'; se omite.")
-                continue
+            game = match[0]["game"]
             home = (game.get("homeCompetitor") or {}).get("name", "Local")
             away = (game.get("awayCompetitor") or {}).get("name", "Visitante")
             if progress_cb:
                 progress_cb(i, total, f"{home} vs {away}")
-            BronzeToSilverETL(db_silver).process_match(json.dumps(general), json.dumps(stats))
-            silver_etl.process_match_to_gold(int(row.match_id))
+            _to_gold(int(row.match_id), *match, db_silver, db_gold)
             processed += 1
     finally:
         db_bronze.close()

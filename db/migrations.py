@@ -54,6 +54,7 @@ def ensure_schema() -> List[str]:
     database.BaseGold.metadata.create_all(bind=database.engine_gold)
 
     added: List[str] = []
+    added += _add_missing_columns(database.engine_bronze, database.BaseBronze)
     added += _add_missing_columns(database.engine_silver, database.BaseSilver)
     added += _add_missing_columns(database.engine_gold, database.BaseGold)
     database.retry_external_tracking()

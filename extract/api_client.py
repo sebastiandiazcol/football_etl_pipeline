@@ -1,6 +1,6 @@
 # extract/api_client.py
 """Cliente de 365Scores para fútbol. Toda petición de fútbol a 365Scores pasa por aquí: una pausa y un bloqueo
-comunes a todo el proceso (`[http]` en config/sports/football.toml)."""
+comunes a todo el proceso (`[http]` en config/sports/football.toml; `[data]` dice qué se descarga)."""
 from __future__ import annotations
 
 import os
@@ -10,18 +10,35 @@ from typing import Optional
 
 from sports.http import BASE, BASE_PARAMS, SITE, ApiClient, Pacer, StopRun, shared_pacer
 
-__all__ = ["BASE", "BASE_PARAMS", "SITE", "StopRun", "football_client", "football_pacer", "http_config"]
+__all__ = ["BASE", "BASE_PARAMS", "SITE", "StopRun", "data_config", "football_client", "football_pacer", "http_config",
+           "is_finished"]
 
 _CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "sports",
                             "football.toml")
-_DEFAULTS = {"pause_s": 2.0, "cooldown_min": 15, "max_requests": 1500}
+_DEFAULTS = {"http": {"pause_s": 2.0, "cooldown_min": 15, "max_requests": 1500},
+             "data": {"retry_incomplete_after_h": 6}}
 
 
-@lru_cache(maxsize=1)
-def http_config() -> dict:
+@lru_cache(maxsize=None)
+def _section(name: str) -> dict:
     with open(_CONFIG_PATH, "rb") as fh:
-        found = tomllib.load(fh).get("http") or {}
-    return {**_DEFAULTS, **found}
+        found = tomllib.load(fh).get(name) or {}
+    return {**_DEFAULTS[name], **found}
+
+
+def http_config() -> dict:
+    return _section("http")
+
+
+def data_config() -> dict:
+    return _section("data")
+
+
+def is_finished(game: Optional[dict]) -> bool:
+    """Terminado y con marcador. Un partido «Aplazado» también llega con statusGroup 4, pero con marcador −1."""
+    game = game or {}
+    scores = [(game.get(side) or {}).get("score") for side in ("homeCompetitor", "awayCompetitor")]
+    return game.get("statusGroup") == 4 and all(s is not None and float(s) >= 0 for s in scores)
 
 
 def football_pacer() -> Pacer:
