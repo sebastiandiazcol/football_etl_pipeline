@@ -438,7 +438,8 @@ def settle_pending() -> int:
 
 # ----------------------------------------------------------------------------- jugadores y cuota de cierre
 
-_PLAYER_STAT = {"goal": ("goals",), "sot": ("shots_on_target",), "fouls": ("fouls_committed",), "card": ("yellow_cards", "red_cards")}
+_PLAYER_STAT = {"goal": ("goals",), "shots": ("total_shots",), "sot": ("shots_on_target",), "fouls": ("fouls_committed",),
+                "card": ("yellow_cards", "red_cards")}
 
 
 def player_outcome(market_key: str, stats: Optional[dict]) -> Optional[int]:
@@ -467,8 +468,8 @@ def _player_stats(match_ids) -> dict:
 
     if not match_ids:
         return {}
-    stmt = text("SELECT fp.match_id, dp.player_name, fp.minutes_played, fp.goals, fp.shots_on_target, fp.fouls_committed, "
-                "fp.yellow_cards, fp.red_cards FROM fact_player_match fp JOIN dim_player dp ON dp.player_id = fp.player_id "
+    stmt = text("SELECT fp.match_id, dp.player_name, fp.minutes_played, fp.goals, fp.total_shots, fp.shots_on_target, "
+                "fp.fouls_committed, fp.yellow_cards, fp.red_cards FROM fact_player_match fp JOIN dim_player dp ON dp.player_id = fp.player_id "
                 "WHERE fp.match_id IN :ids").bindparams(bindparam("ids", expanding=True))
     df = pd.read_sql(stmt, engine_gold, params={"ids": [int(m) for m in match_ids]})
     out = {}

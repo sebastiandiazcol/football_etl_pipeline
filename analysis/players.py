@@ -6,6 +6,7 @@ from typing import Dict, Iterable, Optional, Set
 
 import numpy as np
 import pandas as pd
+from scipy.special import gammainc
 from scipy.stats import gamma
 
 from analysis.confidence import fair_odd
@@ -21,23 +22,26 @@ SHOT_CATEGORIES = (("gol", "Gol"), ("goal", "Gol"), ("atajad", "Atajado"), ("par
                    ("bloquead", "Bloqueado"), ("blocked", "Bloqueado"), ("poste", "Poste"), ("post", "Poste"),
                    ("fallad", "Fallado"), ("fuera", "Fallado"), ("missed", "Fallado"), ("off target", "Fallado"))
 
-PROB_COLUMNS = ("p_sot_1", "p_sot_2", "p_goal", "p_foul_1", "p_foul_2", "p_card")
+PROB_COLUMNS = ("p_shot_1", "p_shot_2", "p_shot_3", "p_sot_1", "p_sot_2", "p_goal", "p_foul_1", "p_foul_2", "p_card")
 OUTPUT_COLUMNS = [
     "player_id", "player_name", "team_id", "team_name", "position", "apps", "starts", "minutes",
     *[f"{m}_p90" for m in PER90], "expected_minutes", "recent_absent", "available", "probable_starter",
     "rating_mean", *PROB_COLUMNS,
-    "goal_rate_p90", "carded_p90", "minutes_basis", "rival_factor_goals", "rival_factor_sot", "rival_factor_fouls",
+    "goal_rate_p90", "carded_p90", "minutes_basis", "rival_factor_goals", "rival_factor_shots", "rival_factor_sot", "rival_factor_fouls",
     "rival_factor_cards", *[f"{c}_{b}" for c in PROB_COLUMNS for b in ("lo", "hi")],
-    "sot_rate_p90", "foul_rate_p90", "card_rate_p90", "doubtful",
+    "shots_rate_p90", "sot_rate_p90", "foul_rate_p90", "card_rate_p90", "doubtful",
 ]
 
 # Tasa de gol: mezcla de goles y xG, encogida hacia un gol/90 típico de la posición (suelo: nadie queda en 0%).
 GOAL_PRIOR_P90 = {"DEL": 0.30, "MED": 0.10, "DEF": 0.04, "POR": 0.002, "—": 0.10}
 GOAL_PRIOR_MINUTES = 270.0   # el prior pesa como tres partidos completos
-# Tiros a puerta, faltas y tarjetas: tasa encogida hacia la de su posición en la muestra (ambos equipos), con el
+# Remates, tiros a puerta, faltas y tarjetas: tasa encogida hacia la de su posición en la muestra (ambos equipos), con el
 # mismo peso; un jugador con 0 en pocos minutos ya no queda en 0 %. La tasa observada (`*_p90`) sigue a la vista.
 COUNT_PRIOR_MINUTES = 270.0
-COUNT_PRIOR_METRICS = {"sot": "shots_on_target", "foul": "fouls_committed", "card": "carded"}
+COUNT_PRIOR_METRICS = {"shots": "total_shots", "sot": "shots_on_target", "foul": "fouls_committed", "card": "carded"}
+# Remates y tiros a puerta: vida media medida en partidos no vistos, la misma del motor de equipos (el control de la app
+# mueve las demás tasas). Los partidos viejos pesan menos también en los minutos, así que pocos recientes = más posición.
+SHOT_HALF_LIFE = 12.0
 # Minutos esperados coherentes con la alineación probable
 STARTER_DEFAULT_MINUTES = 75.0
 STARTER_MIN_MINUTES = 60.0
@@ -68,13 +72,14 @@ def team_factors_from_model(team_id: int, sample: pd.DataFrame, lam_goals: float
     """Factor por rival y sede de un equipo = lo que el modelo espera hoy / la media propia del equipo.
 
     `lam_goals` es el lambda del equipo (ya ajustado por rival, sede y liga); `count_means` = media esperada del
-    equipo en tiros a puerta (`sot`), faltas (`fouls`) y tarjetas (`cards`, puntos: amarilla 1, roja 2).
+    equipo en remates (`shots`), tiros a puerta (`sot`), faltas (`fouls`) y tarjetas (`cards`, puntos: amarilla 1, roja 2).
     `own_means` = media propia PONDERADA con los mismos pesos del modelo de conteos (recencia, sede, competición,
     atípicos): así el factor del jugador es el mismo que el modelo aplica al equipo. Sin ella (goles, o datos viejos),
     se usa la media simple de la muestra. Se recorta a [0.70, 1.40].
     """
     out = {}
-    cols = {"goals": "goals_for", "sot": "shots_on_target_for", "fouls": "fouls_for", "cards": "yellow_cards_for"}
+    cols = {"goals": "goals_for", "shots": "total_shots_for", "sot": "shots_on_target_for", "fouls": "fouls_for",
+            "cards": "yellow_cards_for"}
     expected = {"goals": lam_goals, **(count_means or {})}
     for kind, col in cols.items():
         own = (own_means or {}).get(kind)
@@ -106,7 +111,9 @@ def _poisson_at_least(lam: float, k: int) -> float:
         return 0.0
     if k == 1:
         return 1.0 - np.exp(-lam)
-    return 1.0 - np.exp(-lam) * (1.0 + lam)
+    if k == 2:
+        return 1.0 - np.exp(-lam) * (1.0 + lam)
+    return float(gammainc(k, lam))
 
 
 def player_rates(
@@ -123,7 +130,7 @@ def player_rates(
     - Gol: mezcla de goles/90 y xG/90 (si hay xG), encogida hacia la tasa típica de la posición.
     - Minutos esperados: si el equipo tiene alineación probable, el titular usa sus minutos como titular y el que
       no figura usa sus minutos como suplente (`minutes_basis` dice cuál).
-    - `team_factors[team_id]` = {"goals", "sot", "fouls", "cards"}: ajuste por rival y sede sobre las tasas.
+    - `team_factors[team_id]` = {"goals", "shots", "sot", "fouls", "cards"}: ajuste por rival y sede sobre las tasas.
     - Cada probabilidad trae intervalo 90% (`_lo`, `_hi`) según los minutos jugados.
     - Un dato nulo no es 0: ese partido sale de la tasa de esa estadística, con sus minutos.
     """
@@ -160,6 +167,7 @@ def player_rates(
     team_matches["rank_recent"] = team_matches.groupby("team_id").cumcount()
     d = d.merge(team_matches[["team_id", "match_id", "rank_recent"]], on=["team_id", "match_id"], how="left")
     d["w"] = np.power(0.5, d["rank_recent"].fillna(0) / float(half_life))
+    d["w_shots"] = np.power(0.5, d["rank_recent"].fillna(0) / SHOT_HALF_LIFE)
     recent_ids = team_matches[team_matches["rank_recent"] < RECENT_MATCHES_FOR_ABSENCE].groupby("team_id")["match_id"].apply(set).to_dict()
 
     d["pos_label"] = d.get("position_name", pd.Series(index=d.index, dtype=object)).map(position_label)
@@ -189,8 +197,9 @@ def player_rates(
             vals = g[metric].fillna(0).to_numpy(dtype=float)
             metric_minutes = float(np.sum(w * known[metric]))
             row[f"{metric}_p90"] = float(np.sum(w * vals) / metric_minutes * 90.0) if metric_minutes > 0 else float("nan")
-        exposure = {"goal": float(known["goals"].sum()), "sot": float(known["shots_on_target"].sum()),
-                    "foul": float(known["fouls_committed"].sum()), "card": float(minutes.sum())}
+        exposure = {"goal": float(known["goals"].sum()), "shots": float(known["total_shots"].sum()),
+                    "sot": float(known["shots_on_target"].sum()), "foul": float(known["fouls_committed"].sum()),
+                    "card": float(minutes.sum())}
         carded = g["carded"].to_numpy(dtype=float)
         row["carded_p90"] = float(np.sum(w * carded) / weighted_minutes * 90.0) if weighted_minutes > 0 else float("nan")
         raw_goal = row["goals_p90"]
@@ -200,8 +209,13 @@ def player_rates(
         row["goal_rate_p90"] = ((raw_goal * exposure["goal"] + prior * GOAL_PRIOR_MINUTES) / (exposure["goal"] + GOAL_PRIOR_MINUTES)
                                 if np.isfinite(raw_goal) else prior)
 
-        for kind, raw in (("sot", row["shots_on_target_p90"]), ("foul", row["fouls_committed_p90"]),
-                          ("card", row["carded_p90"])):
+        w_shots = g["w_shots"].to_numpy(dtype=float)
+        for kind in ("shots", "sot"):
+            col = COUNT_PRIOR_METRICS[kind]
+            prior_c = pos_rates[kind].get(row["position"], pos_rates[kind]["_all"])
+            row[f"{kind}_rate_p90"] = float((np.sum(w_shots * g[col].fillna(0).to_numpy(dtype=float)) * 90.0 + prior_c * COUNT_PRIOR_MINUTES)
+                                            / (np.sum(w_shots * known[col]) + COUNT_PRIOR_MINUTES))
+        for kind, raw in (("foul", row["fouls_committed_p90"]), ("card", row["carded_p90"])):
             prior_c = pos_rates[kind].get(row["position"], pos_rates[kind]["_all"])
             if not np.isfinite(prior_c):
                 row[f"{kind}_rate_p90"] = raw
@@ -240,12 +254,13 @@ def player_rates(
         rating = g["rating"][g["rating"] >= 0]          # -1 en la fuente = sin valoración
         row["rating_mean"] = float(rating.mean()) if not rating.empty else float("nan")
 
-        for kind in ("goals", "sot", "fouls", "cards"):
+        for kind in ("goals", "shots", "sot", "fouls", "cards"):
             row[f"rival_factor_{kind}"] = _factor(team_factors, tid, kind)
         row.update({f"{c}_{b}": float("nan") for c in PROB_COLUMNS for b in ("lo", "hi")})
         if row["apps"] >= MIN_APPS_FOR_PROPS and row["expected_minutes"] > 0:
             scale = row["expected_minutes"] / 90.0
-            specs = (("sot", row["sot_rate_p90"], row["rival_factor_sot"], (("p_sot_1", 1), ("p_sot_2", 2))),
+            specs = (("shots", row["shots_rate_p90"], row["rival_factor_shots"], (("p_shot_1", 1), ("p_shot_2", 2), ("p_shot_3", 3))),
+                     ("sot", row["sot_rate_p90"], row["rival_factor_sot"], (("p_sot_1", 1), ("p_sot_2", 2))),
                      ("goal", row["goal_rate_p90"], row["rival_factor_goals"], (("p_goal", 1),)),
                      ("foul", row["foul_rate_p90"], row["rival_factor_fouls"], (("p_foul_1", 1), ("p_foul_2", 2))),
                      ("card", row["card_rate_p90"], row["rival_factor_cards"], (("p_card", 1),)))
@@ -271,6 +286,9 @@ def player_rates(
 # (columna de player_rates, tipo de la clave, umbral n, etiqueta) — umbrales = los que calcula player_rates
 PROP_MARKETS = (
     ("p_goal", "goal", 1, "{name} marca"),
+    ("p_shot_1", "shots", 1, "{name}: 1+ remates"),
+    ("p_shot_2", "shots", 2, "{name}: 2+ remates"),
+    ("p_shot_3", "shots", 3, "{name}: 3+ remates"),
     ("p_sot_1", "sot", 1, "{name}: 1+ tiros a puerta"),
     ("p_sot_2", "sot", 2, "{name}: 2+ tiros a puerta"),
     ("p_foul_1", "fouls", 1, "{name}: 1+ faltas"),

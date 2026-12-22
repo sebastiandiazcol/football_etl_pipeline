@@ -214,13 +214,13 @@ def test_zero_count_props_shrunk_toward_position(few_apps):
     out = pl.player_rates(df).set_index("player_name")
     r = out.loc["Cero"]
     assert r["shots_on_target_p90"] == 0                         # la tasa observada sigue a la vista
-    pos_sot = (0 + 2 * 10 + 1 * 10) / (23 * 90) * 90             # todos los delanteros de la muestra
-    rate = (0 * 270 + pos_sot * pl.COUNT_PRIOR_MINUTES) / (270 + pl.COUNT_PRIOR_MINUTES)
-    assert r["sot_rate_p90"] == pytest.approx(rate)
+    pos_foul = (0 + 1 * 10 + 2 * 10) / 23                        # todos los delanteros de la muestra
+    rate = (0 * 270 + pos_foul * pl.COUNT_PRIOR_MINUTES) / (270 + pl.COUNT_PRIOR_MINUTES)
+    assert r["foul_rate_p90"] == pytest.approx(rate)
     assert r["p_sot_1"] > 0.2 and r["p_foul_1"] > 0.2 and r["p_card"] > 0.02
     # con mucha muestra casi no cambia
-    assert out.loc["Nueve", "sot_rate_p90"] == pytest.approx((2 * 900 + pos_sot * pl.COUNT_PRIOR_MINUTES) /
-                                                             (900 + pl.COUNT_PRIOR_MINUTES))
+    assert out.loc["Nueve", "foul_rate_p90"] == pytest.approx((1 * 900 + pos_foul * pl.COUNT_PRIOR_MINUTES) /
+                                                              (900 + pl.COUNT_PRIOR_MINUTES))
 
 
 def test_unavailable_get_zero_minutes_and_no_props_official_lineup_marked():

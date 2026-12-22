@@ -291,8 +291,10 @@ def run_analysis(
 
     step(5, "Calculando mercados e intervalos")
     tier = ctx.competition_tier(competition_name) if competition_name else (3 if cross["differs"] else 1)
-    engine = _guard("motor de conteos", lambda: ce.build(home_sample, away_sample, tier),
-                    lambda: ce.CountEngine(skipped=dict.fromkeys(ce.FAMILIES, "falló el cálculo"))) if settings.count_engine else None
+    engine = None
+    if settings.count_engine:
+        engine = _guard("motor de conteos", lambda: ce.build(home_sample, away_sample, tier),
+                        lambda: ce.CountEngine(skipped=dict.fromkeys(ce.FAMILIES, "falló el cálculo nuevo")))
     msettings = conf.MarketSettings(rho=settings.rho, adjusted=strength_used, half_life=settings.half_life,
                                     outlier_mode=settings.outlier_mode, priors=priors, lam_factors=lam_factors,
                                     mean_factors=mean_factors, tier_cap=tier_cap, count_engine=engine)
@@ -591,8 +593,9 @@ def _player_team_factors(aux: dict, teams) -> dict:
     counts = (aux.get("counts") or {}).get("ft") or {}
     out = {}
     for team_id, sample, side in teams:
-        means = {kind: (counts.get(kind) or {}).get(side, {}).get("mean") for kind in ("sot", "fouls", "cards")}
-        own = {kind: (counts.get(kind) or {}).get(side, {}).get("for_mean") for kind in ("sot", "fouls", "cards")}
+        kinds = ("shots", "sot", "fouls", "cards")
+        means = {kind: (counts.get(kind) or {}).get(side, {}).get("mean") for kind in kinds}
+        own = {kind: (counts.get(kind) or {}).get(side, {}).get("for_mean") for kind in kinds}
         out[int(team_id)] = plr.team_factors_from_model(team_id, sample, float(lam[f"lam_{side}"]), means, own)
     return out
 
