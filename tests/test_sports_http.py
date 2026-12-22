@@ -66,3 +66,63 @@ def test_max_requests():
 def test_non_json_returns_none():
     c, _ = _client([_Resp(200, None)])
     assert c.get_json("u") == (200, None)
+
+
+# --- pausa y bloqueo comunes a todos los clientes de una fuente (sección 1) ---
+
+from tests._http_fakes import FakeResp, FakeSession  # noqa: E402
+
+
+def test_block_after_429_stops_other_clients():
+    from sports.http import ApiClient, Pacer, StopRun
+
+    p = Pacer(0.0, cooldown_s=900)
+    a = ApiClient(0, 10, session=FakeSession([FakeResp(429)]), pacer=p)
+    b_session = FakeSession([FakeResp(200, {"ok": 1})])
+    b = ApiClient(0, 10, session=b_session, pacer=p)
+    with pytest.raises(StopRun):
+        a.get_json("u")
+    with pytest.raises(StopRun):
+        b.get_json("u")
+    assert b_session.calls == []
+
+
+def test_403_also_blocks_the_source():
+    from sports.http import ApiClient, Pacer, StopRun
+
+    p = Pacer(0.0)
+    with pytest.raises(StopRun):
+        ApiClient(0, 10, session=FakeSession([FakeResp(403)]), pacer=p).get_json("u")
+    assert "403" in p.blocked()
+
+
+def test_block_expires_after_cooldown(monkeypatch):
+    import sports.http as h
+
+    now = [1000.0]
+    monkeypatch.setattr(h, "CLOCK", lambda: now[0])
+    p = h.Pacer(0.0, cooldown_s=900)
+    p.block("HTTP 429")
+    assert p.blocked()
+    now[0] += 901
+    assert p.blocked() is None
+
+
+def test_shared_pacer_waits_between_clients(monkeypatch):
+    import sports.http as h
+
+    sleeps = []
+    monkeypatch.setattr(h, "SLEEP", sleeps.append)
+    monkeypatch.setattr(h, "CLOCK", lambda: 50.0)
+    monkeypatch.setattr(h, "JITTER", lambda a, b: 0.0)
+    p = h.Pacer(2.0)
+    h.ApiClient(0, 10, session=FakeSession([FakeResp(200, {})]), pacer=p).get_json("u")
+    h.ApiClient(0, 10, session=FakeSession([FakeResp(200, {})]), pacer=p).get_json("u")
+    assert sleeps == [2.0]
+
+
+def test_shared_pacer_is_one_per_name():
+    from sports.http import shared_pacer
+
+    assert shared_pacer("x", 1.0, 60) is shared_pacer("x", 1.0, 60)
+    assert shared_pacer("x", 1.0, 60) is not shared_pacer("y", 1.0, 60)

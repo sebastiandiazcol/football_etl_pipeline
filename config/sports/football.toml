@@ -3,6 +3,13 @@
 key = "football"
 label = "Fútbol"
 
+[http]
+# 365Scores (fútbol): pausa mínima entre peticiones de todo el proceso (más azar hasta la mitad); ante 403 o 429 no se
+# le pide nada durante cooldown_min minutos; tope de peticiones por cliente
+pause_s = 2.0
+cooldown_min = 15
+max_requests = 1500
+
 [selection]
 value_enabled = true
 disabled_note = "modelo sin ventaja demostrada"

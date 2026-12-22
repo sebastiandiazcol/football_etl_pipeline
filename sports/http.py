@@ -1,11 +1,15 @@
 # sports/http.py
 """Cliente HTTP prudente: pausa entre peticiones, un reintento ante 5xx o fallo de red, tope por ejecución y parada
-inmediata si el servidor responde 403 o 429 (señal de bloqueo: no se insiste)."""
+inmediata si el servidor responde 403 o 429 (señal de bloqueo: no se insiste).
+
+Con un `Pacer` compartido (`shared_pacer`), la pausa y el bloqueo valen para todos los clientes de esa fuente en el
+proceso: dos sesiones de la app no piden a la vez y un 429 de una detiene a la otra durante `cooldown_s`."""
 from __future__ import annotations
 
 import random
+import threading
 import time
-from typing import Callable, Optional, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 import requests
 
@@ -17,20 +21,77 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 TIMEOUT_S = 20.0
 
 
+# Reloj, espera y azar de los `Pacer`; se leen en cada llamada para que las pruebas los reemplacen.
+SLEEP: Callable[[float], None] = time.sleep
+CLOCK: Callable[[], float] = time.monotonic
+JITTER: Callable[[float, float], float] = random.uniform
+
+
 class StopRun(RuntimeError):
     """La descarga debe detenerse (403/429 o tope de peticiones)."""
 
 
+class Pacer:
+    """Pausa entre peticiones y bloqueo tras 403/429, comunes a todos los clientes que lo comparten."""
+
+    def __init__(self, pause_s: float, cooldown_s: float = 900.0, label: str = "El servidor"):
+        self.pause_s, self.cooldown_s, self.label = float(pause_s), float(cooldown_s), label
+        self._lock = threading.Lock()          # una petición a la vez: quien espera retiene el turno
+        self._last: Optional[float] = None
+        self._block: Tuple[Optional[float], str] = (None, "")
+
+    def wait(self) -> None:
+        with self._lock:
+            if self._last is not None:
+                wait = self.pause_s + JITTER(0.0, self.pause_s / 2) - (CLOCK() - self._last)
+                if wait > 0:
+                    SLEEP(wait)
+            self._last = CLOCK()
+
+    def block(self, reason: str) -> None:
+        self._block = (CLOCK() + self.cooldown_s, reason)
+
+    def blocked(self) -> Optional[str]:
+        """Texto para el usuario si la fuente está en pausa obligada; None si se puede pedir."""
+        until, reason = self._block
+        if until is None:
+            return None
+        left = until - CLOCK()
+        if left <= 0:
+            return None
+        minutes = max(1, int(round(left / 60)))
+        return (f"{self.label} pidió parar ({reason}): no se le pide nada durante {int(self.cooldown_s // 60)} minutos "
+                f"(faltan {minutes}).")
+
+
+_PACERS: Dict[str, Pacer] = {}
+_PACERS_LOCK = threading.Lock()
+
+
+def shared_pacer(name: str, pause_s: float, cooldown_s: float, label: Optional[str] = None) -> Pacer:
+    """El `Pacer` del proceso para la fuente `name` (se crea la primera vez)."""
+    with _PACERS_LOCK:
+        pacer = _PACERS.get(name)
+        if pacer is None:
+            pacer = _PACERS[name] = Pacer(pause_s, cooldown_s, label or name)
+        return pacer
+
+
 class ApiClient:
     def __init__(self, pause_s: float, max_requests: int, session=None, sleep: Callable[[float], None] = time.sleep,
-                 clock: Callable[[], float] = time.monotonic, jitter: Callable[[float, float], float] = random.uniform):
+                 clock: Callable[[], float] = time.monotonic, jitter: Callable[[float, float], float] = random.uniform,
+                 pacer: Optional[Pacer] = None):
         self.pause_s, self.max_requests = float(pause_s), int(max_requests)
+        self.pacer = pacer
         self.session = session or requests.Session()
         self._sleep, self._clock, self._jitter = sleep, clock, jitter
         self.count = 0
         self._last: Optional[float] = None
 
     def _wait(self) -> None:
+        if self.pacer is not None:
+            self.pacer.wait()
+            return
         if self._last is None:
             return
         wait = self.pause_s + self._jitter(0.0, self.pause_s / 2) - (self._clock() - self._last)
@@ -38,6 +99,10 @@ class ApiClient:
             self._sleep(wait)
 
     def _request(self, url: str, params: Optional[dict]):
+        if self.pacer is not None:
+            reason = self.pacer.blocked()
+            if reason:
+                raise StopRun(reason)
         if self.count >= self.max_requests:
             raise StopRun(f"tope de {self.max_requests} peticiones alcanzado")
         self._wait()
@@ -55,6 +120,9 @@ class ApiClient:
             response = self._request(url, params)
             status = getattr(response, "status_code", 0)
             if status in (403, 429):
+                if self.pacer is not None:
+                    self.pacer.block(f"HTTP {status}")
+                    raise StopRun(self.pacer.blocked() or f"HTTP {status}")
                 raise StopRun(f"el servidor respondió {status}: se detiene la descarga")
             if response is not None and status < 500:
                 break

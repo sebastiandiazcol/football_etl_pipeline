@@ -33,6 +33,15 @@ def _house_not_blocked(monkeypatch):
     monkeypatch.setattr(odds, "_BLOCK", {"at": None})
 
 
+@pytest.fixture(autouse=True)
+def _no_http_pause(monkeypatch):
+    """Sin esperas reales entre peticiones simuladas y sin pausas ni bloqueos que pasen de una prueba a otra."""
+    import sports.http as http
+
+    monkeypatch.setattr(http, "SLEEP", lambda s: None)
+    monkeypatch.setattr(http, "_PACERS", {})
+
+
 @pytest.fixture
 def fresh_dbs():
     """Bronze/Silver/Gold empty, with all tables created."""
