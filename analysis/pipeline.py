@@ -8,8 +8,9 @@ variables extra (H2H, splits, bajas, xG) → advertencias. Sin Streamlit; la red
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from typing import Callable, List, Optional
 
@@ -218,8 +219,9 @@ def run_analysis(
 ) -> AnalysisResult:
     """`odds_fetcher(home, away, start_utc, event_id=..., player_names=...)` (por defecto `odds.get_odds`) solo se
     llama con `settings.fetch_odds` y partido programado. `kickoff_utc` es el inicio en UTC para emparejar con la
-    casa; si falta se toma del detalle del partido (`game_json`)."""
+    casa; si falta se toma del detalle del partido (`game_json`). `now`: la hora al empezar (por defecto, la del reloj)."""
     total_steps = 8
+    begun, clock = kickoff_to_utc(now) or datetime.now(timezone.utc), time.monotonic()
 
     def step(i: int, text: str) -> None:
         if progress_cb:
@@ -248,12 +250,13 @@ def run_analysis(
     strengths = pd.DataFrame(columns=st.STRENGTH_COLUMNS)
     coverage, strength_used = 0.0, False
     if settings.adjust_strength:
-        opp_ids = pd.concat([home_sample["opponent_id"], away_sample["opponent_id"]]).dropna().astype(int).unique().tolist()
-        names = {}
+        opp_ids, names = st.rivals_by_priority(home_sample, away_sample), {}
         for s in (home_sample, away_sample):
             names.update({int(k): v for k, v in zip(s["opponent_id"].fillna(-1).astype(int), s["opponent_name"]) if k != -1})
-        strengths = st.get_opponent_strengths(opp_ids, names, fetcher=strength_fetcher or st.fetch_team_results,
-                                              use_cache=_strength_cache_allowed(settings))
+        fetcher = strength_fetcher or st.fetch_team_results
+        strengths = st.get_opponent_strengths(
+            opp_ids, names, use_cache=_strength_cache_allowed(settings),
+            fetcher=fetcher if before is None else lambda team_id: st.results_before(fetcher(team_id), before))
     home_sample = st.adjust_for_opponent(home_sample, strengths)
     away_sample = st.adjust_for_opponent(away_sample, strengths)
     if settings.adjust_strength and not strengths.empty:
@@ -402,7 +405,11 @@ def run_analysis(
                         "La comparación se trata como aproximada y nunca se marca como valor firme")
 
     movement = pd.DataFrame(columns=MOVEMENT_COLUMNS)
-    if settings.log_prediction and is_scheduled and match_id is not None:
+    logging_on = settings.log_prediction and is_scheduled and match_id is not None
+    if logging_on and start is not None and begun + timedelta(seconds=time.monotonic() - clock) >= start:
+        logging_on = False                          # ni reemplaza lo registrado antes del inicio ni guarda cuotas en vivo
+        warnings.append("El partido ya había empezado al terminar el cálculo: este análisis no se guarda en el registro")
+    if logging_on:
         if has_odds and odds_result.names:
             from core import name_store
 
@@ -419,9 +426,8 @@ def run_analysis(
             from analysis import odds_raw
 
             _guard("respuesta completa de cuotas", lambda: odds_raw.save_raw("football", int(match_id), odds_result,
-                                                       kickoff_utc if kickoff_utc is not None
-                                                       else kickoff_to_utc((match_info or {}).get("start_time"))),
-                   lambda: 0)
+                                                       start), lambda: 0)
+    if settings.log_prediction and is_scheduled and match_id is not None:
         movement = _guard("movimiento de cuotas", lambda: tr.odds_movement(int(match_id)),
                           lambda: pd.DataFrame(columns=MOVEMENT_COLUMNS))
 

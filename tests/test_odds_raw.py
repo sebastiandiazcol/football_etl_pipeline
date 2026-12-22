@@ -54,12 +54,12 @@ def test_no_raw_saved_without_odds(fresh_dbs):
 
 def test_pipeline_saves_raw_response_when_logging(fixture_json, fresh_dbs, monkeypatch):
     from analysis import odds_raw as R
-    from tests.test_pipeline import _gold, _odds_result, _run
+    from tests.test_pipeline import TWO_HOURS_BEFORE, _gold, _odds_result, _run
 
     calls = []
     monkeypatch.setattr(R, "save_raw", lambda sport, mid, odds, *a, **k: calls.append((sport, mid)) or 2)
     _gold(fixture_json, fresh_dbs)
-    _run(fixture_json, odds_fetcher=lambda *a, **k: _odds_result(), is_scheduled=True, match_id=4732607)
+    _run(fixture_json, odds_fetcher=lambda *a, **k: _odds_result(), is_scheduled=True, match_id=4732607, now=TWO_HOURS_BEFORE)
     assert calls == [("football", 4732607)]
 
 

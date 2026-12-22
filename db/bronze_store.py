@@ -89,9 +89,9 @@ def needs_download(info: Optional[BronzeInfo], now: datetime, retry_after_h: flo
     return now - info.scraped_at >= timedelta(hours=retry_after_h)
 
 
-def save(session, match_id: int, general: dict, stats: Dict[str, dict]) -> dict:
-    """Guarda un partido terminado y devuelve lo que quedó guardado. Si ya estaba, es un reintento: suma el intento y
-    conserva las estadísticas que esta vez no llegaron."""
+def save(session, match_id: int, general: dict, stats: Dict[str, dict], counts: bool = True) -> dict:
+    """Guarda un partido terminado y devuelve lo que quedó guardado. Si ya estaba, es un reintento: suma el intento (salvo
+    `counts=False`: faltó una respuesta de la API) y conserva las estadísticas que esta vez no llegaron."""
     row = session.query(RawMatchData).filter_by(match_id=str(match_id)).first()
     old = _load(row.raw_json) if row is not None else {}
     retry = is_finished((old.get("general") or {}).get("game"))
@@ -103,7 +103,7 @@ def save(session, match_id: int, general: dict, stats: Dict[str, dict]) -> dict:
         session.add(row)
     payload = {"general": general, "stats": stats}
     row.raw_json, row.scraped_at = json.dumps(payload), _utcnow()
-    row.attempts = (row.attempts or 1) + 1 if retry else 1
+    row.attempts = (row.attempts or 1) + int(counts) if retry else 1
     row.complete, row.kickoff = _describe(payload)
     session.commit()
     return payload

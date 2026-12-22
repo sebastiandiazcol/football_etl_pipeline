@@ -164,9 +164,24 @@ def fetch_day_fixtures(date_str: str) -> list:
     return parse_fixtures(data)
 
 
+class DetailUnavailable(Exception):
+    """La ficha del partido no llegó: no se guarda en caché, así el siguiente análisis la vuelve a pedir."""
+
+
 @st.cache_data(ttl=1800)
-def cached_game_detail(game_id: int):
-    return fetch_game_detail(game_id)
+def _received_detail(game_id: int) -> dict:
+    detail = fetch_game_detail(game_id)
+    if detail is None:
+        raise DetailUnavailable
+    return detail
+
+
+def cached_game_detail(game_id: int) -> dict | None:
+    """Ficha del partido (30 min): árbitro, estadio, bajas y alineación. None si no llega."""
+    try:
+        return _received_detail(game_id)
+    except DetailUnavailable:
+        return None
 
 
 class TeamResultsUnavailable(Exception):
@@ -594,7 +609,7 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         waited = last_auto is None or (datetime.now() - last_auto).total_seconds() > 600
         if (state["stale"] or state["lineup_pending"]) and waited:
             st.session_state["auto_refresh_at"] = datetime.now()
-            cached_game_detail.clear()
+            _received_detail.clear()
             refresh_odds()
             st.toast("Cuotas y alineación reconsultadas: la consulta anterior ya era vieja para la hora del partido.")
             st.rerun()
@@ -606,7 +621,8 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
                 odds_key, lambda: ask_odds(home_name, away_name, kickoff, event_id=odds_event_id)):
             st.stop()
         try:
-            with browser_odds.context(odds_key), st.spinner("Calculando modelos, intervalos (bootstrap) y jugadores..."):
+            with browser_odds.context(odds_key), st.spinner(
+                    "Consultando rivales y calculando modelos, intervalos y jugadores. Con rivales nuevos tarda 1 o 2 minutos..."):
                 result = run_analysis(home_id, away_id, home_name, away_name, settings, game_json=game_json,
                                       fixture_date=fixture_dt,
                                       reference_fetcher=cached_reference, squad_fetcher=fetch_squads,
@@ -643,10 +659,10 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         render_context(result)
     with tabs[6]:
         render_parlays(result)
+    with tabs[8]:                                        # antes que el historial, que descarga y liquida partidos jugados
+        render_export(result)
     with tabs[7]:
         render_history(downloader=run_full_pipeline)
-    with tabs[8]:
-        render_export(result)
     history_job.start(teams)                             # hasta los 40 oficiales, con el análisis ya en pantalla
     history_note = history_job.status_text(teams)
     if history_note:

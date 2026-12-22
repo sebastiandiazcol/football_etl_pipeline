@@ -29,7 +29,7 @@ _USER = re.compile(r"(for user|user=|role)\s*\"?[^\s\"]+\"?", re.I)
 
 def _secret_parts() -> list:
     parts = []
-    for name in ("DATABASE_URL", "DATABASE_URL_UNPOOLED"):
+    for name in ("DATABASE_URL", "DATABASE_URL_UNPOOLED", "FOOTBALL_STORE_URL"):
         url = (os.environ.get(name) or "").strip()
         if not url:
             continue

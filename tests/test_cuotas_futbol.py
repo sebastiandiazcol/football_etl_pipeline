@@ -250,3 +250,31 @@ def test_kambi_429_does_not_send_the_app_to_the_browser(monkeypatch):
     with pytest.raises(odds.KambiError):
         odds.kambi_json("https://x/listView/football.json", {})
     assert not odds.server_blocked()          # el navegador es para el 410 de centros de datos, no para saltar un 429
+
+
+def test_waiting_query_is_not_sent_after_a_429(monkeypatch):
+    """Dos sesiones preguntan a la vez a la casa: el 429 de la primera detiene a la que esperaba turno."""
+    import threading
+    import time
+
+    asking, sent, codes = threading.Event(), [], []
+
+    def get(url, **k):
+        sent.append(url)
+        asking.set()
+        time.sleep(0.3)
+        return _Resp(429)
+
+    def ask():
+        try:
+            odds.fetch_event_list("rsico")
+        except odds.KambiError as exc:
+            codes.append(exc.code)
+
+    monkeypatch.setattr(odds.requests, "get", get)
+    first = threading.Thread(target=ask)
+    first.start()
+    asking.wait(5)
+    ask()
+    first.join(5)
+    assert len(sent) == 1 and codes == [429, 429]

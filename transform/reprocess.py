@@ -65,22 +65,26 @@ def _stored_match(row: RawMatchData) -> Optional[Tuple[dict, dict]]:
     return general, payload.get("stats") or {}
 
 
-def _to_gold(match_id: int, general: dict, stats: dict, db_silver, db_gold) -> None:
+def _to_gold(match_id: int, general: dict, stats: dict, db_silver, db_gold) -> bool:
+    """False si falla un paso: el partido queda fuera de Gold, aunque Silver conserve la versión anterior."""
+    gold = SilverToGoldETL(db_silver, db_gold)
     with database.GOLD_WRITE:
-        BronzeToSilverETL(db_silver).process_match(json.dumps(general), json.dumps(stats))
-        SilverToGoldETL(db_silver, db_gold).process_match_to_gold(match_id)
+        if BronzeToSilverETL(db_silver).process_match(json.dumps(general), json.dumps(stats)):
+            return gold.process_match_to_gold(match_id)
+        gold.remove_match(match_id)
+        return False
 
 
 def reprocess_match(match_id: int) -> bool:
-    """Silver y Gold de un partido desde Bronze, sin pedir nada a la API. False si no está guardado o no se puede leer."""
+    """Silver y Gold de un partido desde Bronze, sin pedir nada a la API. False si no está guardado, no se puede leer o falla
+    al construirse."""
     db_bronze, db_silver, db_gold = database.SessionBronze(), database.SessionSilver(), database.SessionGold()
     try:
         row = db_bronze.query(RawMatchData).filter_by(match_id=str(int(match_id))).first()
         match = _stored_match(row) if row is not None else None
         if match is None:
             return False
-        _to_gold(int(match_id), *match, db_silver, db_gold)
-        return True
+        return _to_gold(int(match_id), *match, db_silver, db_gold)
     finally:
         db_bronze.close()
         db_silver.close()
@@ -106,8 +110,7 @@ def reprocess_all_from_bronze(progress_cb: ProgressCb = None) -> int:
             away = (game.get("awayCompetitor") or {}).get("name", "Visitante")
             if progress_cb:
                 progress_cb(i, total, f"{home} vs {away}")
-            _to_gold(int(row.match_id), *match, db_silver, db_gold)
-            processed += 1
+            processed += _to_gold(int(row.match_id), *match, db_silver, db_gold)
     finally:
         db_bronze.close()
         db_silver.close()

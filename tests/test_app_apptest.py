@@ -247,3 +247,67 @@ def test_blocked_download_does_not_recompute_on_every_click(fixture_json, fresh_
     assert any("Real Madrid sin actualizar" in c.value and "429" in c.value for c in at.sidebar.caption)
     at.run()
     assert at.session_state["analysis_cache"]["result"] is first
+
+
+def _open_match(monkeypatch, fixture_json, detail):
+    """La app con Real Sociedad - Real Madrid elegido, sin cuotas y sin red; `detail(game_id)` es la ficha del partido."""
+    import streamlit as st
+
+    st.cache_data.clear()
+    import main
+    from analysis import match_info, reference_football, strength
+
+    monkeypatch.setattr(strength, "fetch_team_results",
+                        lambda team_id, timeout=8.0: fixture_json("results_team_131.json")["games"])
+    monkeypatch.setattr(main, "run_full_pipeline", lambda match_id, client=None: None)
+    monkeypatch.setattr(match_info, "fetch_game_detail", detail)
+    monkeypatch.setattr(reference_football, "fetch", lambda *a, **k: None)
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
+    at.session_state["authenticated"] = True
+    at.session_state["current_user"] = "tester"
+    at.session_state["reprocess_checked"] = True
+    at.session_state["selected_match"] = {
+        "game_id": 4732607, "home_id": 154, "away_id": 131, "home_name": "Real Sociedad", "away_name": "Real Madrid",
+        "competition": "LaLiga", "Hora": "13:00", "Estado": "Prog.", "Categoría": "Programado", "start_time": "2026-12-06T13:00:00-05:00"}
+    at.session_state["analysis_confirmed"] = True
+    at.session_state["n_history"] = 10
+    at.session_state["force_redownload"] = False
+    at.session_state["sb_odds"] = False
+    return at
+
+
+def test_missing_match_page_is_asked_again(fixture_json, fresh_dbs, monkeypatch):
+    """Si la ficha del partido no llega (corte o 429), la respuesta vacía no se recuerda media hora: el siguiente análisis la
+    vuelve a pedir y ya trae árbitro, bajas y alineación."""
+    _gold(fixture_json, fresh_dbs)
+    asked = []
+
+    def detail(game_id, timeout=12.0):
+        asked.append(game_id)
+        return None if len(asked) == 1 else fixture_json("game_4732607_scheduled.json")
+
+    at = _open_match(monkeypatch, fixture_json, detail)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["analysis_cache"]["result"].match_info is None
+    at.session_state["analysis_cache"] = None
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert len(asked) == 2 and at.session_state["analysis_cache"]["result"].match_info["referee"] == "Mario Di Loreto"
+    at.session_state["analysis_cache"] = None
+    at.run()
+    assert len(asked) == 2                                       # la que sí llegó se recuerda
+
+
+def test_export_is_ready_before_settling_old_matches(fixture_json, fresh_dbs, monkeypatch):
+    """El historial liquida partidos ya jugados (los descarga, más de un minuto): el archivo no espera a eso."""
+    _gold(fixture_json, fresh_dbs)
+    from ui import page_export, page_history
+
+    drawn = []
+    monkeypatch.setattr(page_history, "render_history", lambda downloader=None: drawn.append("historial"))
+    monkeypatch.setattr(page_export, "render_export", lambda result: drawn.append("exportar"))
+    at = _open_match(monkeypatch, fixture_json, lambda game_id, timeout=12.0: fixture_json("game_4732607_scheduled.json"))
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert drawn == ["exportar", "historial"]

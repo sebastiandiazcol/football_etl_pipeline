@@ -128,3 +128,44 @@ def test_pipeline_retrospective_does_not_use_strength_cache():
 
     assert pipeline._strength_cache_allowed(pipeline.AnalysisSettings(before_date=s.datetime(2026, 11, 1))) is False
     assert pipeline._strength_cache_allowed(pipeline.AnalysisSettings()) is True
+
+
+def test_every_rival_fits_in_the_time_limit(fresh_dbs):
+    """39 rivales distintos (el máximo medido) al ritmo más lento del cliente: el primer análisis los usa todos, como el
+    segundo. Con un tope fijo de 40 s entraban unos 16 y la probabilidad cambiaba hasta 9 puntos al repetir."""
+    clock = [0.0]
+
+    def fetcher(tid):
+        clock[0] += 3.0
+        return _past_games(tid)
+
+    out = s.get_opponent_strengths(list(range(1, 40)), {}, fetcher=fetcher, clock=lambda: clock[0])
+    assert len(out) == 39
+
+
+def test_a_source_that_hangs_does_not_hold_the_analysis_forever(fresh_dbs):
+    clock, asked = [0.0], []
+
+    def fetcher(tid):
+        asked.append(tid)
+        clock[0] += 40.0                                        # dos intentos de 20 s sin respuesta
+        return []
+
+    assert s.get_opponent_strengths(list(range(1, 40)), {}, fetcher=fetcher, clock=lambda: clock[0]).empty
+    assert clock[0] < 300 and len(asked) < 8
+
+
+def test_rivals_are_fetched_in_the_order_received(fresh_dbs):
+    asked = []
+    s.get_opponent_strengths([5, 3, 9, 3], {}, fetcher=lambda tid: asked.append(tid) or _past_games(tid))
+    assert asked == [5, 3, 9]
+
+
+def test_league_rivals_go_first_and_the_most_recent_before():
+    """Si el tiempo no alcanza, lo que falta es lo que menos pesa: solo los partidos de liga se ajustan por rival."""
+    day = pd.to_datetime
+    home = pd.DataFrame({"opponent_id": [1, 2, 3], "competition_tier": [1, 2, 1],
+                         "match_date": [day("2026-12-01"), day("2026-12-10"), day("2026-12-05")]})
+    away = pd.DataFrame({"opponent_id": [4, 1, None], "competition_tier": [1, 1, 1],
+                         "match_date": [day("2026-12-07"), day("2026-11-01"), day("2026-12-09")]})
+    assert s.rivals_by_priority(home, away) == [4, 3, 1, 2]

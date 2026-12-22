@@ -3,13 +3,15 @@
 inmediata si el servidor responde 403 o 429 (señal de bloqueo: no se insiste).
 
 Con un `Pacer` compartido (`shared_pacer`), la pausa y el bloqueo valen para todos los clientes de esa fuente en el
-proceso: dos sesiones de la app no piden a la vez y un 429 de una detiene a la otra durante `cooldown_s`."""
+proceso: dos sesiones de la app no piden a la vez y un 429 de una detiene a la otra durante `cooldown_s`, también si ya
+esperaba su turno."""
 from __future__ import annotations
 
 import random
 import threading
 import time
-from typing import Callable, Dict, Optional, Tuple
+from contextlib import contextmanager
+from typing import Callable, Dict, Iterator, Optional, Tuple
 
 import requests
 
@@ -36,17 +38,24 @@ class Pacer:
 
     def __init__(self, pause_s: float, cooldown_s: float = 900.0, label: str = "El servidor"):
         self.pause_s, self.cooldown_s, self.label = float(pause_s), float(cooldown_s), label
-        self._lock = threading.Lock()          # una petición a la vez: quien espera retiene el turno
+        self._lock = threading.Lock()          # una petición a la vez: el turno dura hasta que llega la respuesta
         self._last: Optional[float] = None
         self._block: Tuple[Optional[float], str] = (None, "")
 
-    def wait(self) -> None:
+    @contextmanager
+    def turn(self) -> Iterator[None]:
+        """Turno para una petición, con su pausa; se cede al salir. Si la respuesta pide parar, `block` va dentro: así quien
+        espera ya no pregunta. Lanza `StopRun` si la fuente está en pausa obligada."""
         with self._lock:
+            reason = self.blocked()
+            if reason:
+                raise StopRun(reason)
             if self._last is not None:
                 wait = self.pause_s + JITTER(0.0, self.pause_s / 2) - (CLOCK() - self._last)
                 if wait > 0:
                     SLEEP(wait)
             self._last = CLOCK()
+            yield
 
     def block(self, reason: str) -> None:
         self._block = (CLOCK() + self.cooldown_s, reason)
@@ -88,43 +97,39 @@ class ApiClient:
         self.count = 0
         self._last: Optional[float] = None
 
-    def _wait(self) -> None:
-        if self.pacer is not None:
-            self.pacer.wait()
-            return
-        if self._last is None:
-            return
-        wait = self.pause_s + self._jitter(0.0, self.pause_s / 2) - (self._clock() - self._last)
-        if wait > 0:
-            self._sleep(wait)
+    @contextmanager
+    def _own_turn(self) -> Iterator[None]:
+        """Sin `Pacer`: la pausa es solo la de este cliente."""
+        if self._last is not None:
+            wait = self.pause_s + self._jitter(0.0, self.pause_s / 2) - (self._clock() - self._last)
+            if wait > 0:
+                self._sleep(wait)
+        self._last = self._clock()
+        yield
 
     def _request(self, url: str, params: Optional[dict]):
-        if self.pacer is not None:
-            reason = self.pacer.blocked()
-            if reason:
-                raise StopRun(reason)
+        """La respuesta; None si no hubo. Un 403/429 lanza `StopRun` y, con `Pacer`, detiene a los demás clientes."""
         if self.count >= self.max_requests:
             raise StopRun(f"tope de {self.max_requests} peticiones alcanzado")
-        self._wait()
-        self.count += 1
-        self._last = self._clock()
-        try:
-            return self.session.get(url, params=params, headers=HEADERS, timeout=TIMEOUT_S)
-        except requests.RequestException:
-            return None
+        with self.pacer.turn() if self.pacer is not None else self._own_turn():
+            self.count += 1
+            try:
+                response = self.session.get(url, params=params, headers=HEADERS, timeout=TIMEOUT_S)
+            except requests.RequestException:
+                return None
+            if response.status_code in (403, 429):
+                if self.pacer is None:
+                    raise StopRun(f"el servidor respondió {response.status_code}: se detiene la descarga")
+                self.pacer.block(f"HTTP {response.status_code}")
+                raise StopRun(self.pacer.blocked() or f"HTTP {response.status_code}")
+            return response
 
     def get_json(self, url: str, params: Optional[dict] = None) -> Tuple[int, Optional[dict]]:
         """(código HTTP, JSON). JSON None si no es 200 o no se puede leer; código 0 si no hubo respuesta."""
         response = None
         for attempt in range(2):
             response = self._request(url, params)
-            status = getattr(response, "status_code", 0)
-            if status in (403, 429):
-                if self.pacer is not None:
-                    self.pacer.block(f"HTTP {status}")
-                    raise StopRun(self.pacer.blocked() or f"HTTP {status}")
-                raise StopRun(f"el servidor respondió {status}: se detiene la descarga")
-            if response is not None and status < 500:
+            if response is not None and response.status_code < 500:
                 break
         status = getattr(response, "status_code", 0)
         if status != 200:

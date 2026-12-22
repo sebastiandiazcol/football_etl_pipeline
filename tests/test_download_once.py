@@ -225,3 +225,45 @@ def test_reprocess_match_without_stored_data_says_no(fresh_dbs):
     from transform.reprocess import reprocess_match
 
     assert reprocess_match(MATCH) is False
+
+
+@pytest.mark.parametrize("lost", ["ficha", "estadísticas"])
+def test_network_failure_does_not_use_up_the_only_retry(fixture_json, fresh_dbs, lost):
+    """Sin respuesta no hubo intento: al volver la red, el partido incompleto se completa."""
+    import requests
+
+    full = _payload(fixture_json, hours_ago=10)
+    _store({**full, "stats": {**full["stats"], "Primer_Tiempo": {}}}, hours_since_download=7)
+
+    class Offline(FakeSession):
+        def get(self, url, params=None, **kwargs):
+            if lost == "ficha" or "stats" in url:
+                raise requests.ConnectionError("sin red")
+            return super().get(url, params=params)
+
+    client, _ = _client()
+    client.session = Offline([FakeResp(200, full["general"])])
+    _process(fixture_json, client)
+    assert (stored([MATCH])[MATCH].complete, stored([MATCH])[MATCH].attempts) == (False, 1)
+    with fresh_dbs.engine_bronze.begin() as conn:                # siete horas después
+        conn.execute(text("UPDATE raw_match_data SET scraped_at = :t"), {"t": (_now() - timedelta(hours=7)).isoformat(" ")})
+    client, session = _client(_responses(full))
+    _process(fixture_json, client)
+    assert len(session.calls) == 4 and stored([MATCH])[MATCH].complete is True
+
+
+@pytest.mark.parametrize("step", ["transform.silver_to_gold.SilverToGoldETL._build_fact_shots",
+                                  "transform.bronze_to_silver.BronzeToSilverETL._parse_shotmap"])
+def test_match_that_cannot_be_built_is_not_reported_as_done(fixture_json, fresh_dbs, monkeypatch, step):
+    """Si falla la construcción, el partido queda fuera de la muestra y se dice; no se da por hecho con datos viejos o a medias."""
+    from transform.reprocess import reprocess_all_from_bronze, reprocess_match
+
+    _store(_payload(fixture_json))
+    assert reprocess_match(MATCH) is True and len(_gold()) == 2
+
+    def boom(*args, **kwargs):
+        raise ValueError("fallo simulado")
+
+    monkeypatch.setattr(step, boom)
+    assert reprocess_match(MATCH) is False and _gold().empty
+    assert reprocess_all_from_bronze() == 0

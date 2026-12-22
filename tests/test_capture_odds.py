@@ -120,3 +120,63 @@ def test_stored_export_is_replaced_and_read_back(base):
     assert got["md"] == "versión 2 ñ" and got["lineup"] == "oficial" and '"n": 2' in got["json"]
     exports.save("nba", 5, KICK + timedelta(days=10), None, out(3), base, NOW + timedelta(days=10))
     assert exports.latest("football", 1, base) is None                      # los viejos se borran
+
+
+# ----------------------------------------------------------------- los archivos no hacen perder cuotas de cierre
+
+def _schedule(base, monkeypatch, kicks, start, first_min, again_min=0.8):
+    """`run` con reloj virtual: (minutos antes del inicio de cada cierre, [(partido, minutos antes al terminar cada archivo)])."""
+    clock, closings, files = [start], {}, []
+
+    def reexport(sport, match_id, kick, now):
+        minutes = again_min if match_id in [m for m, _ in files] else first_min
+        clock[0] += timedelta(minutes=minutes)
+        files.append((match_id, (kick - clock[0]).total_seconds() / 60))
+        return "archivo", False
+
+    def capture(sport, match_id, now):
+        clock[0] += timedelta(seconds=18)
+        closings[match_id] = (kicks[match_id] - clock[0]).total_seconds() / 60
+        return "ok"
+
+    monkeypatch.setattr(cap, "upcoming", lambda *a: [("football", n, k) for n, k in enumerate(kicks)])
+    monkeypatch.setattr(cap, "reexport", reexport)
+    monkeypatch.setattr(cap, "capture", capture)
+    monkeypatch.setattr(cap, "_sleep", lambda s: clock.__setitem__(0, clock[0] + timedelta(seconds=s)))
+    assert cap.run(base, 90, 8, lambda: clock[0]) == 0
+    return closings, files
+
+
+def test_long_files_do_not_cost_any_closing_odds(base, monkeypatch):
+    """Seis partidos a la misma hora y sin base compartida: cada primer archivo tarda 8,5 minutos. Se perdían los seis cierres."""
+    closings, files = _schedule(base, monkeypatch, [KICK] * 6, KICK - timedelta(minutes=54), 8.5)
+    assert len(closings) == 6 and min(closings.values()) > 5
+    assert len({m for m, _ in files}) >= 4 and min(left for _, left in files) >= 8
+
+
+def test_late_job_skips_the_file_and_keeps_the_closing(base, monkeypatch):
+    """La tarea arranca 12 minutos antes del inicio: el archivo (8,5 min) acabaría después del cierre y no se empieza."""
+    closings, files = _schedule(base, monkeypatch, [KICK], KICK - timedelta(minutes=12), 8.5)
+    assert files == [] and 7 < closings[0] <= 8
+
+
+def test_file_gives_way_to_another_match_and_resumes_after_its_closing(base, monkeypatch):
+    """El cierre de un partido no espera al archivo de otro, y ese archivo se hace después, no se pierde."""
+    kicks = [KICK, KICK + timedelta(minutes=45)]
+    closings, files = _schedule(base, monkeypatch, kicks, KICK - timedelta(minutes=12), 8.5)
+    assert 7 < closings[0] <= 8 and 7 < closings[1] <= 8
+    assert [m for m, _ in files if m == 0] == [] and [m for m, _ in files if m == 1]
+
+
+def test_remote_base_down_is_not_reported_as_no_matches(monkeypatch, capsys):
+    """Si Neon no responde, la tarea lo dice y falla: «0 partidos» sería tomar una lectura fallida por «no hay nada»."""
+    from db import database, migrations
+
+    monkeypatch.setattr(database, "TRACKING_IS_EXTERNAL", True)
+    monkeypatch.setattr(database, "TRACKING_ERROR", None)
+    monkeypatch.setattr(database, "init_db", lambda: None)
+    monkeypatch.setattr(migrations, "ensure_tracking_schema", lambda: setattr(database, "TRACKING_ERROR", "límite mensual"))
+    monkeypatch.setattr(cap, "_setup_logging", lambda: None)
+    monkeypatch.setattr(cap, "run", lambda *a, **k: pytest.fail("la base no se pudo leer"))
+    monkeypatch.setattr("sys.argv", ["capture_odds"])
+    assert cap.main() == 1 and "no responde" in capsys.readouterr().out

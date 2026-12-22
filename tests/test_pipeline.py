@@ -49,6 +49,8 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 
 SCHEDULED_GAME = "game_4732607_scheduled.json"
+KICKOFF = datetime(2026, 12, 6, 11, 30, tzinfo=timezone.utc)
+TWO_HOURS_BEFORE = datetime(2026, 12, 6, 9, 30, tzinfo=timezone.utc)     # con el partido empezado no se registra nada
 
 
 def _odds_result(status="ok"):
@@ -85,7 +87,8 @@ def test_run_analysis_with_injected_odds(fixture_json, fresh_dbs):
         calls.append({"home": home, "away": away, "start": start_utc, "event_id": event_id, "players": player_names})
         return _odds_result()
 
-    res = _run(fixture_json, odds_fetcher=fetcher, is_scheduled=True, match_id=4732607, competition_name="España, LaLiga")
+    res = _run(fixture_json, odds_fetcher=fetcher, is_scheduled=True, match_id=4732607, competition_name="España, LaLiga",
+               now=TWO_HOURS_BEFORE)
     assert res.odds is not None and res.odds.status == "ok"
     assert list(res.value.columns) == VALUE_COLUMNS and set(res.value["market_key"]) == {"ft.1x2.1", "ft.btts.yes"}
     assert list(res.blue_oceans.columns) == VALUE_COLUMNS
@@ -483,3 +486,52 @@ def test_market_gap_guard_warning_in_result(fixture_json, fresh_dbs):
     res = _run(fixture_json, odds_fetcher=lambda *a, **k: odds, is_scheduled=True)
     assert any(w.startswith("El modelo ve a Real Sociedad") and "por encima del mercado" in w for w in res.warnings)
     assert {"opinion", "opinion_lead", "stake_quarter_kelly"} <= set(res.value.columns)
+
+
+# ----------------------------------------------------------------------------- revisión final de la sección 1
+
+
+def test_analysis_that_ends_after_kickoff_is_not_logged(fixture_json, fresh_dbs, monkeypatch):
+    """Una exportación programada empieza antes del inicio y acaba después: lo registrado antes no se reemplaza ni se guarda
+    como previa una cuota del partido en juego."""
+    import time
+    from datetime import timedelta
+
+    from analysis import odds_raw
+    from db.database import engine_gold
+
+    raw = []
+    monkeypatch.setattr(odds_raw, "save_raw", lambda *a, **k: raw.append(1) or 2)
+    _gold(fixture_json, fresh_dbs)
+
+    def tables():
+        return [pd.read_sql(f"SELECT * FROM {t}", engine_gold) for t in ("prediction_log", "odds_snapshot")]
+
+    def slow(*a, **k):
+        time.sleep(0.1)
+        return _odds_result()
+
+    _run(fixture_json, odds_fetcher=lambda *a, **k: _odds_result(), is_scheduled=True, match_id=4732607,
+         now=TWO_HOURS_BEFORE)
+    before = tables()
+    assert len(before[0]) and len(before[1]) and raw == [1]
+    res = _run(fixture_json, odds_fetcher=slow, is_scheduled=True, match_id=4732607, now=KICKOFF - timedelta(milliseconds=50))
+    after = tables()
+    assert after[0].equals(before[0]) and after[1].equals(before[1]) and raw == [1]
+    assert any("no se guarda en el registro" in w for w in res.warnings)
+
+
+def test_retrospective_strength_only_counts_games_before_the_match(fixture_json, fresh_dbs):
+    """Partido ya jugado: los resultados posteriores de los rivales no entran en su fuerza (fallo B, también sin caché)."""
+    _gold(fixture_json, fresh_dbs)
+    from analysis.pipeline import AnalysisSettings, run_analysis
+
+    def games(team_id):
+        return [{"id": n, "statusGroup": 4, "startTime": day, "homeCompetitor": {"id": team_id, "score": goals},
+                 "awayCompetitor": {"id": 1, "score": 0}}
+                for n, (day, goals) in enumerate([("2026-12-01T15:00:00-05:00", 1), ("2026-12-05T15:00:00-05:00", 9)])]
+
+    res = run_analysis(154, 131, "Real Sociedad", "Real Madrid",
+                       AnalysisSettings(bootstrap_b=5, fetch_odds=False, before_date=datetime(2026, 12, 5, 15, 0)),
+                       game_json=fixture_json(SCHEDULED_GAME), strength_fetcher=games)
+    assert set(res.strengths["matches_n"]) == {1} and set(res.strengths["gf_pg"]) == {1.0}

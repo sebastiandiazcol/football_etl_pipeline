@@ -19,14 +19,15 @@ _CACHE: Dict[int, tuple] = {}
 
 
 def fetch_squads(team_ids: Iterable[int], client=None) -> Dict[int, List[dict]]:
-    """{equipo: jugadores} de 365Scores; {} si no responde (se usa solo lo guardado). Se recuerda 12 horas."""
-    from sports.http import BASE, BASE_PARAMS, ApiClient
+    """{equipo: jugadores} de 365Scores; {} si no responde (se usa solo lo guardado). Se recuerda 12 horas. Sin `client`
+    (fútbol) va por el de fútbol, con su pausa y su parada comunes."""
+    from extract.api_client import BASE, BASE_PARAMS, football_client
 
     ids = [int(t) for t in team_ids]
     need = [t for t in ids if t not in _CACHE or time.monotonic() - _CACHE[t][0] > TTL_S]
     if need:
         try:
-            _, data = (client or ApiClient(0.6, 3)).get_json(f"{BASE}/squads/", dict(BASE_PARAMS, competitors=",".join(map(str, need))))
+            _, data = (client or football_client(3)).get_json(f"{BASE}/squads/", dict(BASE_PARAMS, competitors=",".join(map(str, need))))
         except Exception as exc:  # noqa: BLE001 - sin plantilla se sigue con los jugadores guardados
             log.warning("Sin plantillas de 365Scores: %s", type(exc).__name__)
             data = None

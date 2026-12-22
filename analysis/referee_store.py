@@ -11,6 +11,7 @@ from sqlalchemy import bindparam, inspect, text
 
 TABLE = "football_referee_match"
 COLUMNS = ["match_id", "referee_id", "referee_name", "competition_name", "date_key", "yellows", "fouls", "reds"]
+KEPT = ("referee_id", "referee_name", "competition_name", "date_key")      # si aquí faltan, vale lo que ya estaba allá
 _DDL = (f"CREATE TABLE IF NOT EXISTS {TABLE} (match_id BIGINT PRIMARY KEY, referee_id BIGINT, referee_name VARCHAR(120), "
         "competition_name VARCHAR(200), date_key INTEGER, yellows INTEGER, fouls INTEGER, reds INTEGER)")
 _LOCAL = ("SELECT f.match_id, f.referee_id, r.referee_name, c.competition_name, f.date_key, "
@@ -34,7 +35,8 @@ def local_rows() -> pd.DataFrame:
 
 
 def publish(engine=None) -> int:
-    """Sube los partidos del Gold local (inserta o reemplaza por `match_id`; nunca borra otros). Devuelve cuántos."""
+    """Sube los partidos del Gold local (inserta o reemplaza por `match_id`; nunca borra otros). Una estadística que un control
+    de datos dejó nula reemplaza al número que hubiera. Devuelve cuántos."""
     eng = engine if engine is not None else _external()
     if eng is None:
         return 0
@@ -43,13 +45,15 @@ def publish(engine=None) -> int:
         return 0
     rows = [{c: (None if pd.isna(v) else v if isinstance(v, str) else int(v)) for c, v in zip(COLUMNS, r)}
             for r in df[COLUMNS].itertuples(index=False, name=None)]
-    sets = ", ".join(f"{c} = COALESCE(excluded.{c}, {TABLE}.{c})" for c in COLUMNS[1:])
+    sets = ", ".join(f"{c} = excluded.{c}" for c in COLUMNS[1:])
     with eng.begin() as conn:
         conn.execute(text(_DDL))
-        have = {tuple(r) for r in conn.execute(text(f"SELECT {', '.join(COLUMNS)} FROM {TABLE} WHERE match_id IN :i")
-                                               .bindparams(bindparam("i", expanding=True)),
-                                               {"i": [r["match_id"] for r in rows]}).all()}
-        rows = [r for r in rows if tuple(r[c] for c in COLUMNS) not in have]
+        have = {r["match_id"]: dict(r) for r in conn.execute(text(f"SELECT {', '.join(COLUMNS)} FROM {TABLE} WHERE match_id IN :i")
+                                                             .bindparams(bindparam("i", expanding=True)),
+                                                             {"i": [r["match_id"] for r in rows]}).mappings()}
+        for r in rows:
+            r.update({c: have.get(r["match_id"], {}).get(c) for c in KEPT if r[c] is None})
+        rows = [r for r in rows if r != have.get(r["match_id"])]
         if rows:
             conn.execute(text(f"INSERT INTO {TABLE} ({', '.join(COLUMNS)}) VALUES ({', '.join(':' + c for c in COLUMNS)}) "
                               f"ON CONFLICT (match_id) DO UPDATE SET {sets}"), rows)

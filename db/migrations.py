@@ -7,9 +7,11 @@ un par clave/valor (`meta_info`) para guardar la versión del esquema.
 """
 from __future__ import annotations
 
+import threading
 from typing import List, Optional
 
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import DBAPIError
 
 from db import database
 
@@ -21,6 +23,19 @@ SCHEMA_VERSION = 5   # 3: prórroga separada (goles y estadísticas a 90 minutos
 
 
 _tracking_ready = None      # id del motor externo cuyo esquema ya se comprobó en este proceso
+_migrating = threading.RLock()      # dos sesiones de la app abiertas a la vez migran por turnos
+CREATE_TRIES = 5
+
+
+def _create_tables(engine, base, tables=None) -> None:
+    """`create_all` mira qué falta y luego lo crea: si entretanto otra máquina creó una tabla, se vuelve a mirar."""
+    for left in reversed(range(CREATE_TRIES)):
+        try:
+            base.metadata.create_all(bind=engine, tables=tables)
+            return
+        except DBAPIError:
+            if not left:
+                raise
 
 
 def _add_missing_columns(engine, base, only: Optional[set] = None) -> List[str]:
@@ -37,8 +52,13 @@ def _add_missing_columns(engine, base, only: Optional[set] = None) -> List[str]:
                 continue
             col_type = col.type.compile(engine.dialect)
             ddl = f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col_type}'
-            with engine.begin() as conn:
-                conn.execute(text(ddl))
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(ddl))
+            except DBAPIError:
+                if col.name not in {c["name"] for c in inspect(engine).get_columns(table.name)}:
+                    raise
+                continue                    # la agregó otra máquina después de mirar
             added.append(f"{table.name}.{col.name}")
     return added
 
@@ -49,17 +69,15 @@ def ensure_schema() -> List[str]:
     import db.models.silver_models  # noqa: F401
     import db.models.gold_models  # noqa: F401
 
-    database.BaseBronze.metadata.create_all(bind=database.engine_bronze)
-    database.BaseSilver.metadata.create_all(bind=database.engine_silver)
-    database.BaseGold.metadata.create_all(bind=database.engine_gold)
-
     added: List[str] = []
-    added += _add_missing_columns(database.engine_bronze, database.BaseBronze)
-    added += _add_missing_columns(database.engine_silver, database.BaseSilver)
-    added += _add_missing_columns(database.engine_gold, database.BaseGold)
-    database.retry_external_tracking()
-    if database.TRACKING_IS_EXTERNAL:
-        ensure_tracking_schema()
+    with _migrating:
+        for engine, base in ((database.engine_bronze, database.BaseBronze), (database.engine_silver, database.BaseSilver),
+                             (database.engine_gold, database.BaseGold)):
+            _create_tables(engine, base)
+            added += _add_missing_columns(engine, base)
+        database.retry_external_tracking()
+        if database.TRACKING_IS_EXTERNAL:
+            ensure_tracking_schema()
     return added
 
 
@@ -75,8 +93,8 @@ def ensure_tracking_schema() -> None:
         return
     try:
         engine = database.tracking_schema_engine()
-        database.BaseGold.metadata.create_all(bind=engine, tables=[PredictionLog.__table__, OddsSnapshot.__table__,
-                                                             SelectionLog.__table__, OddsRaw.__table__])
+        _create_tables(engine, database.BaseGold, [PredictionLog.__table__, OddsSnapshot.__table__, SelectionLog.__table__,
+                                                   OddsRaw.__table__])
         _add_missing_columns(engine, database.BaseGold, {PredictionLog.__tablename__, OddsSnapshot.__tablename__})
         if engine is not database.engine_tracking:
             engine.dispose()

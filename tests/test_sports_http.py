@@ -126,3 +126,42 @@ def test_shared_pacer_is_one_per_name():
 
     assert shared_pacer("x", 1.0, 60) is shared_pacer("x", 1.0, 60)
     assert shared_pacer("x", 1.0, 60) is not shared_pacer("y", 1.0, 60)
+
+
+def test_waiting_turn_stops_when_the_source_says_stop():
+    """Quien espera su turno mientras otra sesión recibe un 429 ya no pregunta, y nunca hay dos peticiones a la vez."""
+    import threading
+    import time
+
+    from sports.http import ApiClient, Pacer, StopRun
+
+    asking, answer = threading.Event(), []
+
+    class Slow(FakeSession):
+        def get(self, *args, **kwargs):
+            asking.set()
+            time.sleep(0.3)                                     # la otra sesión llega mientras esta espera la respuesta
+            return super().get(*args, **kwargs)
+
+    pacer, second = Pacer(0.0), FakeSession([FakeResp(200, {})])
+
+    def other_session():
+        asking.wait(5)
+        try:
+            answer.append(ApiClient(0, 10, session=second, pacer=pacer).get_json("b"))
+        except StopRun as exc:
+            answer.append(str(exc))
+
+    worker = threading.Thread(target=other_session)
+    worker.start()
+    with pytest.raises(StopRun):
+        ApiClient(0, 10, session=Slow([FakeResp(429)]), pacer=pacer).get_json("a")
+    worker.join(5)
+    assert second.calls == [] and "429" in answer[0]
+
+
+def test_stop_reason_is_said_even_without_a_cooldown():
+    from sports.http import ApiClient, Pacer, StopRun
+
+    with pytest.raises(StopRun, match="429"):
+        ApiClient(0, 10, session=FakeSession([FakeResp(429)]), pacer=Pacer(0.0, cooldown_s=0)).get_json("u")

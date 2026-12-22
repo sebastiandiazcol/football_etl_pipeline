@@ -49,3 +49,13 @@ def test_workflow_runs_only_on_schedule_or_manual():
     assert "pull_request" not in raw and "push:" not in raw
     assert "${{ secrets.DATABASE_URL }}" in raw and "postgres" not in raw.lower()
     assert re.search(r"^permissions:\n  contents: read\n", raw, re.M)
+
+
+def test_safe_text_hides_the_shared_store_too(monkeypatch):
+    """`FOOTBALL_STORE_URL` es otra conexión: tampoco salen su clave ni su usuario sueltos en un registro público."""
+    from tools import daily_update
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("FOOTBALL_STORE_URL", "postgresql://duenofutbol:claveLarga9@ep-otro.neon.tech/futbolbase")
+    out = daily_update.safe_text("falló con claveLarga9 de duenofutbol en futbolbase")
+    assert "claveLarga9" not in out and "duenofutbol" not in out and "futbolbase" not in out

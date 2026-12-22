@@ -3,6 +3,7 @@
 
 - `fetch_team_results`: lista de resultados de un equipo (1 llamada, solo marcadores).
 - `summarize_strength`: ppg / gf_pg / ga_pg / gd_pg de los últimos N finalizados.
+- `rivals_by_priority`: en qué orden se piden los rivales de las dos muestras.
 - `get_opponent_strengths`: caché en Gold (`dim_team_strength`, TTL 7 días) + consultas de a una, con tope de tiempo.
 - `adjust_for_opponent`: ajuste multiplicativo por fuerza del rival (strength of schedule).
 """
@@ -26,6 +27,7 @@ DEFAULT_TTL_DAYS = 7
 DEFAULT_LAST_N = 15
 LEAGUE_AVG_GOALS = 1.35       # goles por equipo y partido, referencia cuando hay pocos rivales
 MIN_RIVALS_FOR_MEAN = 5
+WAIT_BASE_S, WAIT_PER_RIVAL_S = 40.0, 4.0     # tope por defecto: el cliente de fútbol va de 2 a 3 s por petición
 
 
 def _utcnow() -> datetime:
@@ -137,6 +139,12 @@ def summarize_strength(games: List[Dict], team_id: int, last_n: int = DEFAULT_LA
     }
 
 
+def results_before(games: Optional[List[Dict]], day) -> List[Dict]:
+    """Los partidos anteriores a ese día (sin fecha no se sabe: fuera). Un análisis retrospectivo no usa lo que pasó después."""
+    cut = pd.Timestamp(day).strftime("%Y%m%d")
+    return [g for g in games or [] if str(g.get("startTime") or "9")[:10].replace("-", "") < cut]
+
+
 def _read_cached(team_ids: List[int]) -> pd.DataFrame:
     from db.database import engine_gold
 
@@ -169,19 +177,28 @@ def _write_cache(rows: List[Dict]) -> None:
             conn.execute(sql, r)
 
 
+def rivals_by_priority(*samples: pd.DataFrame) -> List[int]:
+    """Rivales distintos de las muestras: antes los de partidos de liga, que son los únicos que se ajustan, y en cada grupo del
+    más reciente al más antiguo. Si el tiempo no alcanza, falta lo que menos pesa."""
+    rows = pd.concat([pd.DataFrame({"team": s["opponent_id"], "league": league_rows(s), "date": s["match_date"]}) for s in samples])
+    rows = rows.dropna(subset=["team"]).sort_values(["league", "date"], ascending=False, kind="stable")
+    return rows["team"].astype(int).drop_duplicates().tolist()
+
+
 def get_opponent_strengths(
     opponent_ids: List[int],
     names: Dict[int, str],
     ttl_days: int = DEFAULT_TTL_DAYS,
-    budget_s: float = 40.0,
+    budget_s: Optional[float] = None,
     fetcher: Callable[[int], List[Dict]] = fetch_team_results,
     use_cache: bool = True,
     clock: Callable[[], float] = time.monotonic,
 ) -> pd.DataFrame:
-    """Fuerza de cada rival: usa caché vigente en Gold y pide a la API solo lo vencido o ausente, de a una petición
-    y con `budget_s` como tope real (lo que no alcanza queda sin fuerza). `use_cache=False` (análisis retrospectivo):
-    ni lee ni escribe el caché, que guarda la fuerza de hoy."""
-    ids = sorted({int(t) for t in opponent_ids if t is not None and not (isinstance(t, float) and np.isnan(t))})
+    """Fuerza de cada rival: usa caché vigente en Gold y pide a la API solo lo vencido o ausente, de a una petición, en el
+    orden recibido y con `budget_s` como tope real (lo que no alcanza queda sin fuerza). El tope por defecto da tiempo a
+    todos: con menos, el primer análisis de un partido y el siguiente darían probabilidades distintas. `use_cache=False`
+    (análisis retrospectivo): ni lee ni escribe el caché, que guarda la fuerza de hoy."""
+    ids = list(dict.fromkeys(int(t) for t in opponent_ids if t is not None and not (isinstance(t, float) and np.isnan(t))))
     cached = _read_cached(ids) if use_cache else pd.DataFrame(columns=STRENGTH_COLUMNS)
     now = _utcnow()
     fresh_cutoff = now - timedelta(days=ttl_days)
@@ -191,7 +208,7 @@ def get_opponent_strengths(
     new_rows: List[Dict] = []
     if to_fetch:
         pool = ThreadPoolExecutor(max_workers=1)    # un solo hilo: nunca dos peticiones a la vez
-        deadline = clock() + float(budget_s)
+        deadline = clock() + (WAIT_BASE_S + WAIT_PER_RIVAL_S * len(to_fetch) if budget_s is None else float(budget_s))
         try:
             for tid in to_fetch:
                 left = deadline - clock()

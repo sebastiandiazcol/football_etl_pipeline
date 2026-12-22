@@ -4,7 +4,8 @@
 Sin esto solo se guardan cuotas al abrir o exportar un partido, y casi nunca queda la del cierre, que es la medida más
 exigente de un modelo. Mira en la base qué partidos analizados empiezan pronto, espera hasta `lead` minutos antes de
 cada uno y consulta Rushbet, BetPlay y bwin una sola vez. Antes, entre 50 y 15 minutos antes, recalcula el análisis y guarda
-una versión nueva del archivo; deja de intentarlo cuando ya salió con la alineación oficial (`tools/auto_export.py`).
+una versión nueva del archivo; deja de intentarlo cuando ya salió con la alineación oficial (`tools/auto_export.py`). La cuota
+de cierre va primero: un archivo que no acabaría antes del próximo cierre espera a que se guarde.
 
 Nunca guarda un precio de un partido empezado o aplazado. No imprime la conexión (los registros de Actions son públicos).
 Uso: python -m tools.capture_odds [--horizon 75] [--lead 8]
@@ -26,6 +27,7 @@ from tools.daily_update import _setup_logging, safe_text  # noqa: E402
 
 BOGOTA = timezone(timedelta(hours=-5))          # `prediction_log.fixture_date` guarda la hora local sin zona
 EXPORT_MIN = (50.0, 30.0, 15.0)                 # intentos de nueva versión: para cuando la alineación es la oficial
+FIRST_FILE = timedelta(minutes=10)              # sin base compartida, el primero de fútbol baja 20 partidos por equipo (medido: 8,5)
 MAX_SHIFT = timedelta(hours=1)                  # si el inicio se movió más que esto, el partido se aplazó
 _sleep = time.sleep
 
@@ -136,24 +138,59 @@ def plan(games: List[tuple], lead_min: float) -> List[tuple]:
     return sorted(jobs, key=lambda x: (x[0], x[1] != "cierre", x[2], x[3]))
 
 
+class _Pace:
+    """Cuánto tarda un archivo: lo más que se ha visto en esta ejecución, aparte los que ya tenían sus datos bajados."""
+
+    def __init__(self):
+        from db import football_store
+
+        try:
+            shared = football_store.store_engine() is not None
+        except football_store.StoreUnavailable:
+            shared = False
+        self._guess = timedelta(0) if shared else FIRST_FILE
+        self._took, self._ready = {}, set()
+
+    def expected(self, sport: str, match_id: int) -> timedelta:
+        ready = (sport, match_id) in self._ready
+        return self._took.get((sport, ready), self._guess if sport == "football" and not ready else timedelta(0))
+
+    def note(self, sport: str, match_id: int, took: timedelta) -> None:
+        key = (sport, (sport, match_id) in self._ready)
+        self._took[key] = max(took, self._took.get(key, took))
+        self._ready.add((sport, match_id))
+
+
+def _next(jobs: List[tuple], now: datetime, pace: _Pace) -> tuple:
+    """La primera por hora, salvo los archivos que no acabarían antes del próximo cierre. Todo partido tiene uno pendiente."""
+    closing = next(j for j in jobs if j[1] == "cierre")
+    return next(j for j in jobs if j is closing or max(j[0], now) + pace.expected(*j[2:4]) <= closing[0])
+
+
 def run(engine, horizon_min: float, lead_min: float, now: Callable[[], datetime], exports: bool = True) -> int:
-    games, code, official = upcoming(engine, now(), horizon_min), 0, set()
+    games, code, official, pace = upcoming(engine, now(), horizon_min), 0, set(), _Pace()
     engine.dispose()                                       # la espera no debe mantener despierta la base
     print(f"Partidos analizados que empiezan en {horizon_min:.0f} min: {len(games)}", flush=True)
-    jobs = plan(games, lead_min)
-    for n, (when, task, sport, match_id, kick) in enumerate(jobs):
-        if task == "archivo":
-            later = any(t == "archivo" and (s, m) == (sport, match_id) and w <= now() for w, t, s, m, _ in jobs[n + 1:])
-            if not exports or later or (sport, match_id) in official:
-                continue                                   # ya salió con la oficial, o toca el siguiente intento
+    jobs = [j for j in plan(games, lead_min) if exports or j[1] == "cierre"]
+    while jobs:
+        job = when, task, sport, match_id, kick = _next(jobs, now(), pace)
+        jobs.remove(job)
+        same = [j for j in jobs if j[1] == "archivo" and j[2:4] == (sport, match_id)]
+        if task == "cierre":
+            jobs = [j for j in jobs if j not in same]      # guardada la cuota de cierre, otro archivo ya no sirve
+        elif (sport, match_id) in official or any(j[0] <= now() for j in same):
+            continue                                       # ya salió con la oficial, o toca el siguiente intento
         wait = (when - now()).total_seconds()
         if wait > 0:
             _sleep(wait)
+        began = now()
         try:
             if task == "archivo":
                 outcome, done = reexport(sport, match_id, kick, now)
                 if done:
                     official.add((sport, match_id))
+                if not outcome.startswith("sin captura"):
+                    pace.note(sport, match_id, now() - began)
             else:
                 outcome = capture(sport, match_id, now)
         except Exception as exc:  # noqa: BLE001 - un partido no detiene a los demás
@@ -178,6 +215,9 @@ def main() -> int:
     try:
         database.init_db()
         ensure_tracking_schema()
+        if database.TRACKING_ERROR:
+            print("La base externa no responde. No se guardó ninguna cuota; se reintenta en la próxima corrida.")
+            return 1
         return run(tracking._tracking_engine(), args.horizon, args.lead, lambda: datetime.now(timezone.utc))
     except Exception as exc:  # noqa: BLE001 - sin traza: los registros son públicos
         print(f"No se pudo leer la base: {type(exc).__name__}")

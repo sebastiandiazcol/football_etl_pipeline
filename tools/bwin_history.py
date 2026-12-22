@@ -2,8 +2,8 @@
 """Baja las cuotas de bwin de los partidos ya jugados que hay en Gold (365Scores las conserva: apertura y última).
 
 Sirven para medir el modelo contra un mercado real y calcular w (`analysis/market_weight.py`). Una petición por partido,
-con pausa; se detiene ante 403/429 y continúa donde quedó. Se guarda la respuesta completa en `data/bwin_history.db`.
-Uso: python -m tools.bwin_history [football nba nhl] [--max 2000] [--pause 1.0]
+con la pausa del cliente de 365Scores; se detiene ante 403/429 y continúa donde quedó. Se guarda la respuesta completa en
+`data/bwin_history.db`. Uso: python -m tools.bwin_history [football nba nhl] [--max 2000]
 """
 from __future__ import annotations
 
@@ -41,15 +41,14 @@ def pending(sport: str, conn: sqlite3.Connection) -> list:
 
 
 def main() -> int:
-    from sports.http import BASE, BASE_PARAMS, ApiClient, StopRun
+    from extract.api_client import BASE, BASE_PARAMS, StopRun, football_client
     from sports.reference_odds import COLOMBIA
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("sports", nargs="*", default=list(SOURCES))
     parser.add_argument("--max", type=int, default=2000)
-    parser.add_argument("--pause", type=float, default=1.0)
     args = parser.parse_args()
-    client, conn = ApiClient(args.pause, args.max), connect()
+    client, conn = football_client(args.max), connect()
     for sport in args.sports:
         ids, saved = pending(sport, conn), 0
         for game_id in ids:

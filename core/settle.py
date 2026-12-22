@@ -184,6 +184,9 @@ def settle_football(engine=None, limit: int = 60, now: Optional[datetime] = None
                 break
             except Exception as exc:  # noqa: BLE001 - un partido no detiene a los demás
                 reason = f"falló: {type(exc).__name__}"
+            if reason and football_pacer().blocked():       # la ficha no llegó por el 429: tampoco es culpa del partido
+                rep.stopped = football_pacer().blocked()
+                break
         _mark(engine, "football", match_id, int(old["attempts"]) if old else 0, now, reason)
         if reason:
             rep.failed[match_id] = reason

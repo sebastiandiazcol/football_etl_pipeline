@@ -280,3 +280,22 @@ def test_football_time_and_next_match_are_colombian():
                      "awayCompetitor": {"id": 6, "name": "Z"}}]}
     n = next_match(fx, 5, 1, "2026-12-20T20:00:00-05:00")
     assert n["date"] == "2026-12-27" and n["days_after"] == 7
+
+
+def test_excluded_statistic_also_leaves_the_shared_referee_profile(fresh_dbs, remote_db, monkeypatch):
+    """Una estadística que un control de datos dejó nula no se queda con el número viejo en la base externa."""
+    from analysis import referee_store
+    from db import database
+    from tests.test_referee import _seed
+
+    monkeypatch.setattr(database, "engine_tracking", remote_db)
+    monkeypatch.setattr(database, "TRACKING_IS_EXTERNAL", True)
+    _seed([(2, 3, 10, 12), (1, 1, 11, 9)])
+    assert referee_store.publish() == 2
+    with database.engine_gold.begin() as c:
+        c.execute(text("UPDATE fact_team_match SET yellow_cards_for = NULL WHERE match_id = 100 AND is_home = 1"))
+        c.execute(text("DELETE FROM dim_referee"))
+    assert referee_store.publish() == 1 and referee_store.publish() == 0     # el nombre que ya estaba allá se conserva
+    with remote_db.connect() as c:
+        rows = c.execute(text("SELECT match_id, yellows, fouls, referee_name FROM football_referee_match ORDER BY match_id")).all()
+    assert [r[1] for r in rows].count(None) == 1 and all(r[2] is not None and r[3] == "Árbitro Uno" for r in rows)

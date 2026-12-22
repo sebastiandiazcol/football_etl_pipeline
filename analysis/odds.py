@@ -555,20 +555,22 @@ def kambi_json(url: str, params: dict, timeout: float = 10.0) -> dict:
         return _from_browser(asker, url, params)
     if server_blocked():
         raise _http_error(410)
+    from sports.http import StopRun
+
     pacer = _pacer()
-    if pacer.blocked():                         # pidió parar: no se insiste ni se pasa al navegador
-        raise _http_error(429)
     for wait in (*RETRY_WAITS_S, None):
-        pacer.wait()
         try:
-            response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+            with pacer.turn():
+                response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+                if response.status_code == 429:
+                    pacer.block("HTTP 429")     # antes de ceder el turno: quien esperaba ya no pregunta
             response.raise_for_status()
             return response.json() or {}
+        except StopRun as exc:                  # pidió parar: no se insiste ni se pasa al navegador
+            raise _http_error(429) from exc
         except requests.HTTPError as exc:
             code = getattr(exc.response, "status_code", None) or 0
             error = _http_error(code) if code else KambiError("error de la casa")
-            if code == 429:
-                pacer.block("HTTP 429")
             if code == 410 and "/betoffer/" not in url:  # bloqueo de centros de datos; en un partido suelto puede ser que ya cerró
                 _BLOCK["at"] = time.monotonic()
             if code < 500:

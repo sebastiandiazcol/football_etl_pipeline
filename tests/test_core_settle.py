@@ -142,3 +142,18 @@ def test_settle_stops_on_429(base):
     assert rep.stopped and "429" in rep.stopped and len(calls) == 1 and rep.failed == {}
     with base.connect() as conn:                       # la parada no cuenta como intento fallido del partido
         assert conn.execute(text("SELECT COUNT(*) FROM settle_attempts")).scalar() == 0
+
+
+def test_429_on_the_match_page_is_not_a_failed_attempt(base, monkeypatch):
+    """El 429 llega al pedir la ficha: se para ahí y el partido no gasta uno de sus intentos."""
+    from core import settle
+    from tests._http_fakes import FakeResp, FakeSession
+
+    _pending(603)
+    _pending(604)
+    session = FakeSession([FakeResp(429)])
+    monkeypatch.setattr("sports.http.requests.Session", lambda: session)
+    rep = settle.settle_football(base, now=NOW, download=lambda mid: None, reference=_reference)
+    assert rep.stopped and "429" in rep.stopped and rep.failed == {} and len(session.calls) == 1
+    with base.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM settle_attempts")).scalar() == 0

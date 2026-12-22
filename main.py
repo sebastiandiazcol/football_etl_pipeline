@@ -16,6 +16,11 @@ from utils.logger import setup_logger
 logger = setup_logger("MainPipeline")
 
 
+def _answered(status: int) -> bool:
+    """La API contestó por ese partido, aunque sea para decir que no está. Un corte de red o un 5xx no es un intento."""
+    return 0 < status < 500
+
+
 def fetch_and_save_bronze(match_id: int, db_bronze, client=None) -> tuple:
     """Pide un partido terminado y sus estadísticas (total, 1T y 2T) por el cliente con pausa y lo guarda en Bronze.
     Un 403/429 (`StopRun`) no se captura: detiene a quien llama. Devuelve (general, stats) en JSON, o (None, None) si no
@@ -25,17 +30,19 @@ def fetch_and_save_bronze(match_id: int, db_bronze, client=None) -> tuple:
     status, general = client.get_json(f"{BASE}/game/", dict(BASE_PARAMS, gameId=int(match_id)))
     if status != 200 or not is_finished((general or {}).get("game")):
         logger.error(f"[{match_id}] Sin partido terminado que guardar (HTTP {status}).")
-        bronze_store.count_attempt(db_bronze, match_id)
+        if _answered(status):
+            bronze_store.count_attempt(db_bronze, match_id)
         return None, None
-    stats = {}
+    stats, answered = {}, True
     for period, filter_id in STATS_PERIODS.items():
         params = dict(BASE_PARAMS, games=int(match_id))
         if filter_id:
             params["filterId"] = filter_id
         s_status, payload = client.get_json(f"{BASE}/game/stats/", params)
         stats[period] = payload if s_status == 200 and payload is not None else {}
+        answered = answered and _answered(s_status)
     try:
-        saved = bronze_store.save(db_bronze, match_id, general, stats)
+        saved = bronze_store.save(db_bronze, match_id, general, stats, counts=answered)
     except Exception as e:  # noqa: BLE001 - un fallo de la base local no detiene a los demás partidos
         logger.error(f"[{match_id}] Error guardando en Bronze: {e}")
         db_bronze.rollback()

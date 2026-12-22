@@ -401,9 +401,9 @@ class BronzeToSilverETL:
             
         return stats_list
 
-    def process_match(self, general_json: str, stats_json: str):
+    def process_match(self, general_json: str, stats_json: str) -> bool:
         """
-        MÉTODO ORQUESTADOR COMPLETO.
+        MÉTODO ORQUESTADOR COMPLETO. False si no se pudo guardar (Silver queda como estaba).
         """
         general_data = json.loads(general_json)
         # Ahora stats_data es un diccionario con los 3 periodos
@@ -412,7 +412,7 @@ class BronzeToSilverETL:
         game_data = general_data.get('game', {})
         if not game_data:
             logger.error("No se encontró el nodo 'game' en el JSON general.")
-            return
+            return False
 
         try:
             # --- CORRECCIÓN 1: Extraer members de game_data ---
@@ -470,9 +470,11 @@ class BronzeToSilverETL:
             
             self.db.commit()
             logger.info(f"[{match_id}] Guardado en SILVER exitosamente.")
+            return True
             
         except Exception as e:
             self.db.rollback()
-            logger.error(f"Error crítico procesando partido {match_id}: {e}")
+            logger.error(f"Error crítico procesando partido {game_data.get('id')}: {e}")
+            return False
 
     

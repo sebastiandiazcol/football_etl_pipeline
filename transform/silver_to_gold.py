@@ -199,19 +199,23 @@ class SilverToGoldETL:
     # ===========================================================
     # PROCESO PRINCIPAL: Partido Completo Silver → Gold
     # ===========================================================
-    def process_match_to_gold(self, match_id: int):
-        """Procesa un partido de Silver a Gold: facts de equipo, jugador, tiros y eventos, y controles de datos."""
+    def remove_match(self, match_id: int) -> None:
+        """Quita el partido de Gold."""
+        for model in (FactTeamMatch, FactPlayerMatch, FactShot, FactEvent, DataCheck):
+            self.db_gold.query(model).filter_by(match_id=match_id).delete()
+        self.db_gold.commit()
+
+    def process_match_to_gold(self, match_id: int) -> bool:
+        """Procesa un partido de Silver a Gold: facts de equipo, jugador, tiros y eventos, y controles de datos. False si no se
+        pudo: el partido queda fuera de Gold, no con filas viejas o a medias."""
         match_s = self.db_silver.query(MatchSilver).filter_by(match_id=match_id).first()
         if not match_s:
             logger.error(f"[{match_id}] No se encontró el partido en Silver.")
-            return
+            return False
 
         try:
             self._upsert_dimensions(match_s)
-
-            for model in (FactTeamMatch, FactPlayerMatch, FactShot, FactEvent, DataCheck):
-                self.db_gold.query(model).filter_by(match_id=match_id).delete()
-            self.db_gold.commit()
+            self.remove_match(match_id)
 
             self._marks = {}
             if match_s.match_date is None:
@@ -226,12 +230,14 @@ class SilverToGoldETL:
 
             self.db_gold.commit()
             logger.info(f"[{match_id}] Migración a GOLD exitosa.")
+            return True
 
         except Exception as e:
             self.db_gold.rollback()
             logger.error(f"Error migrando partido {match_id} a GOLD: {e}")
             import traceback
             logger.error(traceback.format_exc())
+            return False
 
     # ===========================================================
     # CONTROLES DE DATOS: lo que no cuadra se marca y queda nulo
