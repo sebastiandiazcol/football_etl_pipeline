@@ -261,7 +261,9 @@ def run_analysis(
         strength_used = coverage >= STRENGTH_MIN_COVERAGE
 
     step(4, "Liga y árbitro")
-    league = _guard("liga", lambda: _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings),
+    league = _guard("liga", lambda: _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings,
+                                                    (match_info or {}).get("competition_id"),
+                                                    kickoff_utc or kickoff_to_utc((match_info or {}).get("start_time"))),
                     lambda: _default_league(competition_name, settings))
     cross = league["cross"]
     priors = lg.period_priors(league["prior"]) if settings.use_league_prior else None
@@ -621,13 +623,15 @@ def _default_referee(settings: AnalysisSettings, match_info: Optional[dict]) -> 
             "applied": bool(settings.adjust_referee)}
 
 
-def _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings) -> dict:
+def _league_block(home_sample, away_sample, w_home, w_away, competition_name, settings, competition_id=None,
+                  before_utc=None) -> dict:
     """Prior de la competición del partido (o de la liga dominante del local) y comparación entre ligas."""
     home_league = lg.dominant_league(home_sample, w_home["w"])
     away_league = lg.dominant_league(away_sample, w_away["w"])
     prior_competition = competition_name or home_league
     return {
-        "prior": lg.league_prior(prior_competition, before_date=settings.before_date),
+        "prior": lg.league_prior(prior_competition, before_date=settings.before_date,
+                                 competition_id=competition_id if competition_name else None, before_utc=before_utc),
         "prior_competition": prior_competition,
         "home_league": home_league,
         "away_league": away_league,

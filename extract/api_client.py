@@ -35,10 +35,13 @@ def data_config() -> dict:
 
 
 def is_finished(game: Optional[dict]) -> bool:
-    """Terminado y con marcador. Un partido «Aplazado» también llega con statusGroup 4, pero con marcador −1."""
+    """Terminado y con marcador. Con statusGroup 4 llegan también uno «Aplazado» (marcador −1) y uno suspendido (menos de 90
+    minutos)."""
     game = game or {}
     scores = [(game.get(side) or {}).get("score") for side in ("homeCompetitor", "awayCompetitor")]
-    return game.get("statusGroup") == 4 and all(s is not None and float(s) >= 0 for s in scores)
+    minute = game.get("gameTime")
+    return (game.get("statusGroup") == 4 and all(s is not None and float(s) >= 0 for s in scores)
+            and (minute is None or float(minute) >= 90))
 
 
 def football_pacer() -> Pacer:

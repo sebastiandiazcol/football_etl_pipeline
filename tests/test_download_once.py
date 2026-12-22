@@ -187,9 +187,9 @@ def test_failed_retry_is_not_repeated(fixture_json, fresh_dbs):
     assert _process(fixture_json, client) == 0 and len(session.calls) == 1
 
 
-@pytest.mark.parametrize("change", [{"statusGroup": 3}, {"homeCompetitor": {"id": 154, "score": -1}}])
+@pytest.mark.parametrize("change", [{"statusGroup": 3}, {"homeCompetitor": {"id": 154, "score": -1}}, {"gameTime": 60.0}])
 def test_match_without_result_is_not_stored(fixture_json, fresh_dbs, change):
-    """En juego, o «Aplazado» (llega con statusGroup 4 y marcador −1): no es un partido terminado."""
+    """En juego, «Aplazado» (llega con statusGroup 4 y marcador −1) o suspendido a los 60 minutos: no terminó."""
     payload = _payload(fixture_json)
     payload["general"]["game"].update(change)
     client, session = _client(_responses(payload))

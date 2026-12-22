@@ -22,6 +22,7 @@ if str(APP_DIR) not in sys.path:
 
 import pandas as pd
 import streamlit as st
+from sqlalchemy.exc import SQLAlchemyError
 
 st.set_page_config(page_title="Football Analytics", page_icon="⚽", layout="wide", initial_sidebar_state="collapsed")
 
@@ -30,6 +31,8 @@ from ui import browser_odds, components, theme  # noqa: E402
 UI_MODE = theme.current_mode()
 components.inject_css(UI_MODE)
 
+from analysis import league_table  # noqa: E402
+from analysis.league import uses_full_league  # noqa: E402
 from analysis.loaders import existing_match_ids  # noqa: E402
 from analysis.match_info import fetch_day_games, fetch_game_detail, parse_fixtures  # noqa: E402
 from analysis import odds as odds_api  # noqa: E402
@@ -430,6 +433,25 @@ def _data_problem(team_id: int, text) -> None:
         problems.pop(int(team_id), None)
 
 
+def update_league(game: dict, competition: str, force: bool, bar) -> None:
+    """Resultados que falten de la liga del partido: dan su promedio de goles y la tabla anterior al partido. Un problema se
+    avisa y el análisis sigue con lo guardado."""
+    if not game.get("competitionId") or not uses_full_league(competition):
+        return
+
+    def show(page: int) -> None:
+        bar.progress(97, text=f"Resultados de la liga, página {page} (la primera vez de una liga tarda un par de minutos)...")
+
+    try:
+        new, problem = league_table.sync_if_due(int(game["competitionId"]), force=force, progress=show)
+    except SQLAlchemyError as exc:
+        new, problem = 0, f"no se pudo guardar ({type(exc).__name__})"
+    if new:
+        st.session_state.pop("analysis_cache", None)
+    if problem:
+        st.sidebar.caption(f"Liga sin actualizar: {problem}.")
+
+
 def ensure_team_data(team_id: int, name: str, n: int, force: bool, bar, offset: float) -> bool:
     try:
         games = cached_team_results(team_id)
@@ -519,10 +541,15 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
         compute_competition_tiers()
         generate_dim_date()
         st.session_state.pop("analysis_cache", None)
+    game_json = cached_game_detail(int(m["game_id"])) if m.get("game_id") else None
+    # Nombre de la competición en el formato de Gold ("España, LaLiga"): el del detalle del partido manda sobre el
+    # de la cartelera, que puede venir sin país.
+    game = (game_json or {}).get("game") or {}
+    competition_name = game.get("competitionDisplayName") or m.get("competition") or None
+    update_league(game, competition_name, force, bar)
     st.session_state.force_redownload = False
     bar.empty()
 
-    game_json = cached_game_detail(int(m["game_id"])) if m.get("game_id") else None
     exclude = int(m["game_id"]) if (is_finished and m.get("game_id")) else None
     fixture_dt = None
     try:
@@ -533,9 +560,6 @@ if st.session_state.selected_match and st.session_state.analysis_confirmed:
     before_date = fixture_dt if (is_finished and fixture_dt is not None) else None
 
     is_scheduled = m.get("Categoría") == "Programado"
-    # Nombre de la competición en el formato de Gold ("España, LaLiga"): el del detalle del partido manda sobre el
-    # de la cartelera, que puede venir sin país.
-    competition_name = ((game_json or {}).get("game") or {}).get("competitionDisplayName") or m.get("competition") or None
     kickoff = kickoff_to_utc(m.get("start_time"))
     odds_event_id = st.session_state.get("odds_event_id")
     settings = AnalysisSettings(n_matches=n_matches, half_life=float(half_life), outlier_mode=outlier_mode,

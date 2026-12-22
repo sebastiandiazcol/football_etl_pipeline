@@ -1,8 +1,9 @@
 # analysis/league.py
 """Priors por liga, corrección entre ligas y liga dominante de una muestra. Sin Streamlit.
 
-El prior de goles de una liga sale de la propia base (Gold) si hay al menos `min_matches` partidos; si no, de la
-tabla `config/leagues.py` (valores aproximados); si la liga no se reconoce, del prior por defecto.
+El prior de goles de una liga sale de sus resultados completos anteriores al partido (`analysis/league_table.py`); si no
+están, de los partidos de esa competición en la propia base (Gold), con al menos `min_matches`; si no, de la tabla
+`config/leagues.py` (valores aproximados); si la liga no se reconoce, del prior por defecto.
 """
 from __future__ import annotations
 
@@ -83,7 +84,20 @@ def gold_league_means(competition_name: str, min_matches: int = 40, before_date=
     return {"home": float(row[0]), "away": float(row[1]), "n": int(row[2])}
 
 
-def league_prior(competition_name: Optional[str], use_gold: bool = True, before_date=None) -> dict:
+def uses_full_league(competition_name: Optional[str]) -> bool:
+    """Ligas e internacionales. Las primeras rondas de una copa enfrentan a aficionados en casa contra profesionales: su
+    promedio no sirve para dos equipos de primera."""
+    return competition_tier(competition_name) in (1, 3)
+
+
+def league_prior(competition_name: Optional[str], use_gold: bool = True, before_date=None,
+                 competition_id: Optional[int] = None, before_utc=None) -> dict:
+    if competition_id is not None and before_utc is not None and uses_full_league(competition_name):
+        from analysis.league_table import league_goal_means_before
+
+        means = league_goal_means_before(competition_id, before_utc)
+        if means is not None:
+            return {**means, "source": "liga completa"}
     if use_gold and competition_name:
         means = gold_league_means(competition_name, before_date=before_date)
         if means is not None:

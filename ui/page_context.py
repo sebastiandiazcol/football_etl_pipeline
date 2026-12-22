@@ -94,7 +94,8 @@ def _league_block(result) -> None:
         st.caption("Sin información de liga.")
         return
     prior = lg.get("prior") or {}
-    source = {"base propia": f"base propia ({theme.plural(prior.get('n', 0), 'partido', 'partidos')})", "tabla": "tabla incluida",
+    n = theme.plural(prior.get("n", 0), "partido", "partidos")
+    source = {"liga completa": f"liga completa ({n})", "base propia": f"base propia ({n})", "tabla": "tabla incluida",
               "por defecto": "valor por defecto (liga no reconocida)"}.get(prior.get("source"), prior.get("source") or "—")
     used = "se usa" if lg.get("used", True) else "desactivado en la barra lateral"
     lines = [f"Competición: **{components.esc(lg.get('prior_competition') or 'sin dato')}**",

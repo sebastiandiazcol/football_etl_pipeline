@@ -32,8 +32,12 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
     from analysis import reference_football
 
     monkeypatch.setattr(reference_football, "fetch", lambda *a, **k: None)      # sin red
+    from analysis import league_table
     from core import history_job
 
+    leagues = []
+    monkeypatch.setattr(league_table, "sync_if_due",
+                        lambda cid, force=False, progress=None: leagues.append((cid, force)) or (0, "HTTP 429: espera 15 min"))
     jobs = []
     monkeypatch.setattr(history_job, "start", jobs.append)
     monkeypatch.setattr(history_job, "status_text", lambda teams: "Completando en segundo plano")
@@ -67,6 +71,7 @@ def test_app_runs_full_analysis_without_exception(fixture_json, fresh_dbs, monke
     assert jobs == [[(154, "Real Sociedad"), (131, "Real Madrid")]]
     assert next(s for s in at.sidebar.slider if s.label.startswith("Últimos N partidos")).max == 40
     assert any("en segundo plano" in c.value for c in at.sidebar.caption)
+    assert leagues == [(17, False)] and any("Liga sin actualizar: HTTP 429" in c.value for c in at.sidebar.caption)
     assert len(odds_calls) == 1 and odds_calls[0]["event_id"] == 5
     assert odds_calls[0]["start"].isoformat() == "2026-12-06T18:00:00+00:00"
     result = at.session_state["analysis_cache"]["result"]

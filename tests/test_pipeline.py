@@ -203,6 +203,17 @@ def test_league_prior_uses_fixture_competition(fixture_json, fresh_dbs):
     assert dom.league["prior_competition"] == "España, LaLiga"
 
 
+def test_league_prior_uses_only_results_before_kickoff(fixture_json, fresh_dbs):
+    """Con la liga completa guardada manda su promedio; lo jugado después del inicio no entra."""
+    from tests.test_league_table import _g, _sync
+
+    _gold(fixture_json, fresh_dbs)
+    comp = fixture_json(SCHEDULED_GAME)["game"]["competitionId"]        # empieza el 6 de diciembre: día 113 desde el 15 de agosto
+    _sync([_g(i, 1, 2, 9, 9, comp=comp) for i in range(114, 160)] + [_g(i, 1, 2, 2, 1, comp=comp) for i in range(50)], comp=comp)
+    res = _run(fixture_json, competition_name="Italia, Serie A")
+    assert res.league["prior"] == {"home": 2.0, "away": 1.0, "n": 50, "source": "liga completa"}
+
+
 def _seed_strict_referee(name="Árbitro Estricto", matches=10, cards=(5, 4)):
     from db.database import engine_gold
 

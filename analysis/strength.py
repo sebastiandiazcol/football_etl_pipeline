@@ -39,7 +39,7 @@ NO_RESPONSE = "sin respuesta a tiempo o error de red"
 NO_GAMES = "la API respondió sin partidos"
 
 
-def _results_page(client, url: str, params: Optional[dict] = None) -> Tuple[Dict, Optional[str]]:
+def results_page(client, url: str, params: Optional[dict] = None) -> Tuple[Dict, Optional[str]]:
     """(JSON de una página de resultados, None) o ({}, motivo). Un 403/429 bloquea la fuente y no se reintenta."""
     from sports.http import StopRun
 
@@ -60,7 +60,7 @@ def fetch_team_results(team_id: int, timeout: float = 8.0, client=None) -> List[
     respondió con partidos)."""
     from extract.api_client import football_client
 
-    data, problem = _results_page(client or football_client(), RESULTS_URL, dict(BASE_PARAMS, competitors=int(team_id)))
+    data, problem = results_page(client or football_client(), RESULTS_URL, dict(BASE_PARAMS, competitors=int(team_id)))
     games = data.get("games") or []
     _PROBLEMS[int(team_id)] = problem or (None if games else NO_GAMES)
     return games
@@ -77,7 +77,7 @@ def fetch_team_history(team_id: int, official_target: int = 40, client=None, max
     found: Dict[int, Dict] = {}
     url, params = RESULTS_URL, dict(BASE_PARAMS, competitors=int(team_id))
     for _ in range(int(max_pages)):
-        data, problem = _results_page(client, url, params)
+        data, problem = results_page(client, url, params)
         for game in data.get("games") or []:
             if game.get("id"):
                 found.setdefault(int(game["id"]), game)

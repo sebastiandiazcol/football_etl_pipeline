@@ -51,6 +51,14 @@ def _no_background_history(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_league_download(monkeypatch):
+    """La app no baja la liga entera en una prueba (`tests/test_league_table.py` usa la descarga de verdad)."""
+    from analysis import league_table
+
+    monkeypatch.setattr(league_table, "sync_if_due", lambda *a, **k: (0, None))
+
+
+@pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
     """Ninguna prueba sale a la red: una sesión real de requests responde como si no hubiera conexión."""
     import requests

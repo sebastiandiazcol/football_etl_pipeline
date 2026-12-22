@@ -1010,7 +1010,8 @@ def _league_section(result) -> str:
     prior, cross = lg.get("prior") or {}, lg.get("cross") or {}
     n = prior.get("n")
     src = prior.get("source", "sin fuente")
-    src_txt = {"base propia": f"base propia ({plural(n or 0, 'partido', 'partidos')} de esa competición)", "tabla": "tabla incluida con valores aproximados editables",
+    src_txt = {"liga completa": f"liga completa ({plural(n or 0, 'partido', 'partidos')} anteriores a este, de la temporada en curso y la anterior)",
+               "base propia": f"base propia ({plural(n or 0, 'partido', 'partidos')} de esa competición)", "tabla": "tabla incluida con valores aproximados editables",
                "por defecto": "valores por defecto (competición desconocida)"}.get(src, src)
     lines = [
         f"- **Competición del partido:** {lg.get('prior_competition') or 'desconocida'}.",
@@ -1036,7 +1037,7 @@ def _methodology_extra(result) -> str:
     cross = lg.get("cross") or {}
     return (
         f"- Prior de liga: el promedio de goles al que se encoge cada lambda sale de la competición del partido "
-        f"({_num(prior.get('home'))} local, {_num(prior.get('away'))} visitante; fuente: {prior.get('source', 'sin fuente')}); si no hay base propia ni tabla, valores por defecto.\n"
+        f"({_num(prior.get('home'))} local, {_num(prior.get('away'))} visitante; fuente: {prior.get('source', 'sin fuente')}); orden de preferencia: liga completa, base propia, tabla incluida y valores por defecto.\n"
         f"- Corrección entre ligas: {'aplicada' if cross.get('applied') else 'no aplicada'}. Usa una tabla aproximada de fuerza de liga, factor acotado a [0.80, 1.25], "
         f"no corrige los conteos y limita a Media la confianza de los mercados de goles cuando las ligas difieren.\n"
         f"- Árbitro: factor sobre tarjetas, faltas y probabilidad de roja (tarjetas ×{_num(f.get('cards', 1.0))}, faltas ×{_num(f.get('fouls', 1.0))}; fuente {f.get('source', 'sin datos')}), "

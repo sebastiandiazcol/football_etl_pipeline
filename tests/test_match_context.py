@@ -1,4 +1,6 @@
 """B2 paso 5 (informativo, no entra al modelo): posición en la tabla y próximo partido (365Scores, verificado 19/12)."""
+import pandas as pd
+
 from analysis import match_context as MC
 
 _REAL_GET_JSON = MC._get_json      # conftest lo reemplaza en todas las pruebas; esta lo necesita de verdad
@@ -46,6 +48,7 @@ def test_context_with_data(monkeypatch):
         calls.append(url)
         return STANDINGS if "standings" in url else FIXTURES
     monkeypatch.setattr(MC, "_get_json", fake)
+    monkeypatch.setattr(MC, "_now", lambda: pd.Timestamp("2026-12-19T10:00:00-05:00"))
     MC._CACHE.clear()
     info = {"competition_id": 17, "game_id": 4732585, "start_time": "2026-12-19T12:00:00-05:00",
             "home": {"team_id": 227, "name": "AC Milan"}, "away": {"team_id": 6117, "name": "Como"}}
@@ -60,6 +63,7 @@ def test_export_shows_table_and_next_match(fixture_json, fresh_dbs, monkeypatch)
     from tests.test_dossier import _result_odds
 
     monkeypatch.setattr(MC, "_get_json", lambda url, params: STANDINGS if "standings" in url else FIXTURES)
+    monkeypatch.setattr(MC, "_now", lambda: pd.Timestamp("2026-08-01T10:00:00-05:00"))
     MC._CACHE.clear()
     out = build_export(_result_odds(fixture_json, fresh_dbs))
     sec = out["md"][out["md"].index("## 2. Partido"):out["md"].index("## 3. Alertas")]
@@ -76,6 +80,7 @@ def test_cup_without_table_uses_each_teams_league(monkeypatch):
             return FIXTURES
         return {**STANDINGS, "competitions": [{"id": 17, "name": "Serie A"}]} if params["competitions"] == 17 else {"standings": []}
     monkeypatch.setattr(MC, "_get_json", fake)
+    monkeypatch.setattr(MC, "_now", lambda: pd.Timestamp("2026-12-19T10:00:00-05:00"))
     MC._CACHE.clear()
     info = {"competition_id": 900, "game_id": 1, "start_time": "2026-12-19T12:00:00-05:00",
             "home": {"team_id": 227, "name": "AC Milan", "league_id": 17}, "away": {"team_id": 555, "name": "Otro", "league_id": 17}}
@@ -84,9 +89,24 @@ def test_cup_without_table_uses_each_teams_league(monkeypatch):
     assert asked.count(17) == 1                                   # la misma liga se pide una sola vez
 
 
-def test_blowout_is_marked_and_says_it_counts_in_full():
-    import pandas as pd
+def test_past_match_shows_the_table_before_it(fresh_dbs, monkeypatch):
+    """La tabla de 365Scores es la de hoy: para un partido jugado ya trae su resultado y los posteriores."""
+    from tests.test_league_table import SIX, _sync
 
+    asked = []
+    monkeypatch.setattr(MC, "_get_json", lambda url, params: asked.append(url) or FIXTURES)
+    MC._CACHE.clear()
+    info = {"competition_id": 11, "season_num": 99, "stage_num": 1, "group_num": None, "start_time": SIX[4]["startTime"],
+            "home": {"team_id": 11, "name": "A", "league_id": 11}, "away": {"team_id": 14, "name": "B", "league_id": 11}}
+    assert MC.match_context(info)["table"] == {"home": None, "away": None}          # liga sin guardar: nunca la de hoy
+    _sync(SIX)
+    lines = MC.context_lines(MC.match_context(info))
+    assert lines[0].startswith("- **Tabla antes del partido (")
+    assert "A 2.º, 4 pts en 2 PJ (1 G, 1 E, 0 P; goles 3:1)" in lines[0] and "B 3.º, 0 pts en 1 PJ" in lines[0]
+    assert not [u for u in asked if "standings" in u]
+
+
+def test_blowout_is_marked_and_says_it_counts_in_full():
     from analysis import robust
     from core import template
 

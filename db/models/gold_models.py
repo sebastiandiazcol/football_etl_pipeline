@@ -389,6 +389,28 @@ class DataCheck(BaseGold):
     created_at = Column(String)
 
 
+class LeagueResult(BaseGold):
+    """Marcador de cada partido terminado de una liga (`analysis/league_table.py`). Es dato descargado, no calculado: ningún
+    reproceso lo borra."""
+    __tablename__ = "league_result"
+
+    match_id = Column(Integer, primary_key=True)
+    competition_id = Column(Integer, nullable=False)
+    season_num = Column(Integer, nullable=False)
+    stage_num = Column(Integer, nullable=True)       # Apertura, Clausura, fase de liga... de la misma temporada
+    group_num = Column(Integer, nullable=True)
+    round_num = Column(Integer, nullable=True)       # jornada; nulo en eliminatorias
+    start_utc = Column(String, nullable=False)       # ISO UTC
+    home_id = Column(Integer, nullable=False)
+    away_id = Column(Integer, nullable=False)
+    home_score = Column(Integer, nullable=False)
+    away_score = Column(Integer, nullable=False)
+    minutes = Column(Float, nullable=True)           # 90, o más con la adición; 120 o más con prórroga o penaltis
+    fetched_at = Column(String, nullable=False)
+
+    __table_args__ = (Index('idx_league_result_time', 'competition_id', 'start_utc'),)
+
+
 # ============================================================
 # SEGUIMIENTO DE PREDICCIONES Y CUOTAS (calibración del modelo)
 # Fechas como texto ISO para no depender del parseo de SQLite.
