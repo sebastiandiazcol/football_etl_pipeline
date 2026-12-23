@@ -160,7 +160,8 @@ def strip(rows):
 
 # ------------------------------------------------------------------------- A. las ocho líneas con el motor
 
-def test_the_repository_declares_the_engine_for_nba_only():
+def test_the_repository_declares_the_engine_for_nba():
+    """Solo NBA: lo que declare otro deporte (NHL tendrá su propio motor) no es asunto de esta prueba."""
     from sports.config import load_sport
 
     d = load_sport("nba").raw["dossier"]
@@ -168,7 +169,6 @@ def test_the_repository_declares_the_engine_for_nba_only():
     assert d["player_table"] == "sports.basketball.player_bridge:table_with_engine"
     assert d["player_notes"] == "sports.basketball.player_bridge:notes"
     assert d["model_version"] == SIMPLE                     # la versión del deporte no cambia: cuenta los partidos de la prueba B
-    assert "player_bridge" not in load_sport("nhl").raw["dossier"]
 
 
 def test_eight_markets_show_the_engines_probability_interval_sample_and_name(sport_json):
