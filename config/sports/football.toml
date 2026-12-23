@@ -45,11 +45,18 @@ min_matches = 8               # partidos con el dato que necesita cada equipo
 half_life = 12
 ridge = 25.0                  # freno de ataque y defensa: cuántos remates pesa el promedio general
 home_edge = 0.21              # log(media de local / media de visitante) en liga: casi igual en las tres familias
-first_half = 0.455            # parte del partido que ocurre en el 1T, igual para todos los equipos más allá del azar
+first_half = 0.455            # parte de los remates y córners que ocurre en el 1T, igual para todos los equipos (la de los goles: [goals])
 # varianza = media + dispersion x media^2 (0 = Poisson, que se queda si la binomial negativa no gana por más de un error estándar)
 shots = { dispersion = { ft = 0.05, ht = 0.04, 2h = 0.08 } }
 sot = { dispersion = { ft = 0.0, ht = 0.0, 2h = 0.09 } }
 corners = { dispersion = { ft = 0.10, ht = 0.13, 2h = 0.14 } }
+
+[goals]
+# Goles por mitad (analysis/models.py, HALF_SPLIT): cada mitad es lo esperado del partido por su parte típica, la misma para los dos equipos.
+# Parte del 1T medida en los 492 partidos de liga guardados con marcador al descanso (1.493 goles; Gold, fact_team_match):
+# 43,7 % [41,6 %, 45,9 %]. Con lo anterior a cada partido de la prueba fue de 42,2 % a 44,1 %. Entre ligas y entre equipos no se ve
+# diferencia más allá del azar. No es la del motor de conteos (first_half): en el 1T cae el 45,6 % de los remates y el 46,1 % de los córners
+first_half_share = 0.44
 
 [dossier]
 # Familias con cálculo nuevo: lo registrado con versiones anteriores no cuenta para su peso w ni para decir que superan al mercado

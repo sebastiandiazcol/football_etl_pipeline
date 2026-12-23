@@ -40,6 +40,7 @@ class MarketSettings:
     mean_factors: Optional[dict] = None  # factor por familia de conteo (p. ej. árbitro: cards, fouls)
     tier_cap: Optional[str] = None  # "Media" limita Alta -> Media en las familias de goles
     count_engine: Optional[object] = None  # count_engine.CountEngine: tiros, tiros a puerta y córners por regresión
+    first_half_share: Optional[tuple] = None  # (local, visitante) parte de sus goles en el 1T; None = la típica de la configuración
 
 
 # ----------------------------------------------------------------------------
@@ -262,7 +263,7 @@ def compute_all_markets(
 
     `only_ranked` (lo usa el bootstrap): solo variante mezcla y solo filas que `is_ranked` aceptaría; no calcula
     empíricas, HT/FT ni expulsión. `priors[período] = (local, visitante)` sustituye a `models.PRIORS`;
-    `lam_factors` multiplica los λ de todas las variantes antes de reescalar las mitades (1T + 2T = FT);
+    `lam_factors` multiplica los λ de todas las variantes antes de repartirlos entre las mitades (1T + 2T = FT);
     `mean_factors[familia]` escala las medias de los conteos. Si estos tres argumentos son None se toman de
     `settings` (`priors`, `lam_factors`, `mean_factors`).
     """
@@ -273,26 +274,35 @@ def compute_all_markets(
     wa = _weights_dict(weights_away, len(away_df))
     include_variants = include_variants and not only_ranked
 
+    from_match = m.HALF_SPLIT == "match"
     lambdas: Dict[str, Dict[str, dict]] = {}
-    for period in ("ft", "ht", "2h"):
+    for period in ("ft",) if from_match else ("ft", "ht", "2h"):
         lambdas[period] = _variants(home_df, away_df, wh, wa, period, settings.adjusted, (priors or {}).get(period))
         if tuple(lam_factors) != (1.0, 1.0):
             for lam in lambdas[period].values():
                 lam["lam_home"] *= float(lam_factors[0])
                 lam["lam_away"] *= float(lam_factors[1])
 
-    # reescalar 1T + 2T = FT por variante presente en los tres períodos
-    for variant in ("goles", "mezcla"):
-        ft, ht, h2 = lambdas["ft"][variant], lambdas["ht"][variant], lambdas["2h"][variant]
-        (ht_h, ht_a), (h2_h, h2_a) = m.rescale_halves(
-            (ft["lam_home"], ft["lam_away"]), (ht["lam_home"], ht["lam_away"]), (h2["lam_home"], h2["lam_away"])
-        )
-        if m.HALF_SPLIT == "team":
-            share_h = m.first_half_share(home_df, wh["w_goals"], away_df, wa["w_goals"])
-            share_a = m.first_half_share(away_df, wa["w_goals"], home_df, wh["w_goals"])
-            ht_h, h2_h = ft["lam_home"] * share_h, ft["lam_home"] * (1.0 - share_h)
-            ht_a, h2_a = ft["lam_away"] * share_a, ft["lam_away"] * (1.0 - share_a)
-        ht["lam_home"], ht["lam_away"], h2["lam_home"], h2["lam_away"] = ht_h, ht_a, h2_h, h2_a
+    if from_match:
+        # cada mitad = lo esperado del partido × su parte típica (la misma para los dos equipos, salvo que `settings` traiga otra)
+        share_h, share_a = settings.first_half_share or (m.first_half_goal_share(),) * 2
+        for period, part_h, part_a in (("ht", share_h, share_a), ("2h", 1.0 - share_h, 1.0 - share_a)):
+            lambdas[period] = {variant: {**lambdas["ft"][variant], "period": period,
+                                         "lam_home": lambdas["ft"][variant]["lam_home"] * part_h,
+                                         "lam_away": lambdas["ft"][variant]["lam_away"] * part_a} for variant in ("goles", "mezcla")}
+    else:
+        # reparto anterior: cada mitad estimada con sus propios goles y reescalada para que 1T + 2T = FT
+        for variant in ("goles", "mezcla"):
+            ft, ht, h2 = lambdas["ft"][variant], lambdas["ht"][variant], lambdas["2h"][variant]
+            (ht_h, ht_a), (h2_h, h2_a) = m.rescale_halves(
+                (ft["lam_home"], ft["lam_away"]), (ht["lam_home"], ht["lam_away"]), (h2["lam_home"], h2["lam_away"])
+            )
+            if m.HALF_SPLIT == "team":
+                share_h = m.first_half_share(home_df, wh["w_goals"], away_df, wa["w_goals"])
+                share_a = m.first_half_share(away_df, wa["w_goals"], home_df, wh["w_goals"])
+                ht_h, h2_h = ft["lam_home"] * share_h, ft["lam_home"] * (1.0 - share_h)
+                ht_a, h2_a = ft["lam_away"] * share_a, ft["lam_away"] * (1.0 - share_a)
+            ht["lam_home"], ht["lam_away"], h2["lam_home"], h2["lam_away"] = ht_h, ht_a, h2_h, h2_a
 
     rows: List[dict] = []
     mats_by_variant: Dict[str, Dict[str, np.ndarray]] = {}

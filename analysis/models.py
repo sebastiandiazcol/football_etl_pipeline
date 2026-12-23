@@ -214,14 +214,27 @@ def lambda_variants(
     return out
 
 
-HALF_SPLIT = "model"            # "model": proporción de los lambdas por mitad; "team": reparto propio de cada equipo
-HALF_SHARE_PRIOR = 0.45         # fracción típica de goles en el primer tiempo
-HALF_SHARE_K = 10.0             # goles equivalentes que pesa ese valor típico
+# Cómo se reparten entre 1T y 2T los goles esperados del partido:
+#   "match": cada mitad = lo esperado del partido × su parte típica, la misma para todos los equipos (`first_half_goal_share`).
+#            Es lo que predijo mejor partidos no vistos: los goles por mitad de 20 partidos saltan mucho y entre equipos la parte
+#            del 1T no se distingue del azar (docs/superpowers/reports/2026-12-23-futbol-mitades-medicion.md).
+#   "model": cada mitad estimada con sus propios goles y reescalada para sumar el partido (lo anterior; queda para poder comparar).
+#   "team":  reparto propio de cada equipo, acercado a la parte típica.
+HALF_SPLIT = "match"
+HALF_SHARE_K = 10.0             # reparto "team": goles equivalentes que pesa la parte típica
+
+
+def first_half_goal_share() -> float:
+    """Parte de los goles de un partido que cae en el primer tiempo: `[goals] first_half_share` de `config/sports/football.toml`."""
+    from analysis.selection_football import football_cfg
+
+    return float(football_cfg().raw["goals"]["first_half_share"])
 
 
 def first_half_share(scorer_df: pd.DataFrame, w_scorer, conceder_df: pd.DataFrame, w_conceder) -> float:
     """Fracción de los goles de un equipo que caen en el primer tiempo: sus goles a favor por mitad y los goles en
     contra por mitad del rival (ponderados), encogidos hacia el valor típico. Solo partidos con dato por mitad."""
+    typical = first_half_goal_share()
     first = total = 0.0
     for df, w, col in ((scorer_df, w_scorer, "for"), (conceder_df, w_conceder, "against")):
         if df is None or df.empty or f"goals_ht_{col}" not in df.columns or f"goals_2h_{col}" not in df.columns:
@@ -232,17 +245,18 @@ def first_half_share(scorer_df: pd.DataFrame, w_scorer, conceder_df: pd.DataFram
         ok = (h1.notna() & h2.notna()).to_numpy()
         first += float(np.sum(wv[ok] * h1.to_numpy()[ok]))
         total += float(np.sum(wv[ok] * (h1.to_numpy()[ok] + h2.to_numpy()[ok])))
-    return float((first + HALF_SHARE_PRIOR * HALF_SHARE_K) / (total + HALF_SHARE_K))
+    return float((first + typical * HALF_SHARE_K) / (total + HALF_SHARE_K))
 
 
 def rescale_halves(ft: Tuple[float, float], ht: Tuple[float, float], h2: Tuple[float, float]) -> Tuple[Tuple[float, float], Tuple[float, float]]:
-    """Reescala 1T y 2T para que sumen FT conservando su proporción."""
+    """Reescala 1T y 2T para que sumen FT conservando su proporción; sin goles por mitad, con la parte típica del 1T."""
     out_ht, out_2h = [], []
+    typical = first_half_goal_share()
     for f, h, s in zip(ft, ht, h2):
         total = h + s
         if total <= 0:
-            out_ht.append(f * 0.45)
-            out_2h.append(f * 0.55)
+            out_ht.append(f * typical)
+            out_2h.append(f * (1.0 - typical))
         else:
             out_ht.append(f * h / total)
             out_2h.append(f * s / total)

@@ -15,11 +15,10 @@ import pandas as pd
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from analysis import models as m
 from analysis.context import _normalize, competition_tier
 from config.leagues import COUNTRY_ALIASES, DEFAULT_PRIOR, LEAGUES
 
-HT_SHARE = 0.44
-SECOND_HALF_SHARE = 0.56
 FACTOR_CLIP = (0.80, 1.25)
 
 
@@ -109,11 +108,13 @@ def league_prior(competition_name: Optional[str], use_gold: bool = True, before_
 
 
 def period_priors(prior: dict) -> dict:
+    """Promedio de liga del partido y de cada mitad: las mitades, con la parte típica del 1T (`models.first_half_goal_share`)."""
     h, a = float(prior["home"]), float(prior["away"])
+    first = m.first_half_goal_share()
     return {
         "ft": (h, a),
-        "ht": (HT_SHARE * h, HT_SHARE * a),
-        "2h": (SECOND_HALF_SHARE * h, SECOND_HALF_SHARE * a),
+        "ht": (first * h, first * a),
+        "2h": ((1.0 - first) * h, (1.0 - first) * a),
     }
 
 
