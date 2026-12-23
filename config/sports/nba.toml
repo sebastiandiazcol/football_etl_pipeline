@@ -100,10 +100,10 @@ validation_share = 0.5
 "{n}+ Points & Assists By The Player" = "player_pa"
 "{n}+ Rebounds & Assists By The Player" = "player_ra"
 
-# Escrituras nuevas en la base real, apagadas hasta que el usuario las apruebe (`sports.config.stores`).
+# Escrituras en la base real que el usuario aprobó el 23/12/2026; con false se apagan (`sports.config.stores`).
 [store_new]
-player_log = false       # líneas de jugador de cada exportación, en su propia tabla (`sports/player_log.py`)
-ladders = false          # escalones «N+» de jugador dentro de cada captura de cuotas (unas 330 filas más por captura)
+player_log = true       # líneas de jugador de cada exportación, en su propia tabla (`sports/player_log.py`)
+ladders = true          # escalones «N+» de jugador dentro de cada captura de cuotas (unas 330 filas más por captura)
 
 [odds]
 closing_window_minutes = 15    # captura a 15 min o menos del inicio = «cierre»; si no, «última cuota guardada»

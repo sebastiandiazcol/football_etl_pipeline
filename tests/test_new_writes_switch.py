@@ -1,4 +1,5 @@
-"""Escrituras nuevas en la base real ([store_new] de cada deporte): apagadas hasta que el usuario las apruebe.
+"""Escrituras nuevas en la base real ([store_new] de cada deporte): aprobadas por el usuario el 23/12/2026. Con el
+interruptor en `false` ninguna de las tres escribe nada.
 
 Son tres: el registro de líneas de jugador (`sports/player_log.py`), la referencia de la liga de NHL
 (`sports/hockey/league_store.py`) y los escalones «N+» de NBA dentro de las capturas de cuotas (`sports/ladders.py`)."""
@@ -11,19 +12,24 @@ from sports.config import load_sport
 from tests.test_player_log import _export, league, store  # noqa: F401 - se usan como fixtures
 
 
-def test_the_published_configuration_keeps_the_three_new_writes_off():
+@pytest.fixture
+def off(monkeypatch):
+    monkeypatch.setattr(sport_config, "stores", lambda cfg, what: False)
+
+
+def test_the_published_configuration_turns_the_three_writes_on():
     for sport, what in (("nba", "player_log"), ("nhl", "player_log"), ("nba", "ladders"), ("nhl", "league_reference")):
-        assert load_sport(sport).raw["store_new"][what] is False and not sport_config.stores(load_sport(sport), what), (sport, what)
+        assert load_sport(sport).raw["store_new"][what] is True and sport_config.stores(load_sport(sport), what), (sport, what)
     assert not sport_config.stores(load_sport("nba"), "algo que nadie ha declarado")
 
 
-def test_an_export_leaves_no_player_log(league, store, remote_db, monkeypatch):  # noqa: F811
+def test_an_export_leaves_no_player_log(league, store, remote_db, monkeypatch, off):  # noqa: F811
     out = _export(league, store, monkeypatch)
     assert len(out["dossier"]["json"]["props"]) >= 30 and out["saved_player_predictions"] == 0
     assert "nhl_player_prediction_log" not in inspect(remote_db).get_table_names()
 
 
-def test_the_daily_job_does_not_store_the_league_reference(monkeypatch, capsys):
+def test_the_daily_job_does_not_store_the_league_reference(monkeypatch, capsys, off):
     from db import database
     from sports import freshness, update_log
     from sports.hockey import league_store
@@ -38,7 +44,7 @@ def test_the_daily_job_does_not_store_the_league_reference(monkeypatch, capsys):
     assert "referencia de la liga" not in capsys.readouterr().out
 
 
-def test_an_odds_query_brings_the_same_rows_without_the_rungs(sport_json, monkeypatch):
+def test_an_odds_query_brings_the_same_rows_without_the_rungs(sport_json, monkeypatch, off):
     from sports.ladders import is_ladder, saved_text
     from tests.test_sports_ladders import _odds
 
