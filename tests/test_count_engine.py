@@ -121,6 +121,16 @@ def test_recent_matches_count_more():
     assert mean(lately_high, "home") > mean(lately_low, "home") + 1.0
 
 
+def test_own_average_counts_recent_matches_more():
+    """El promedio propio de cada equipo (reparte los remates entre sus jugadores) también pesa más lo último."""
+    away = sample(2, range(40, 60), 10, 10, first_match=100)
+    counts = [8] * 12 + [20] * 8                                    # del más viejo al más nuevo; la media simple es 12,8
+    lately_high = CE.build(sample(1, range(10, 30), counts, 10), away, LEAGUE)
+    lately_low = CE.build(sample(1, range(10, 30), counts[::-1], 10), away, LEAGUE)
+    assert lately_high.own_mean["shots"][0] > 12.8 + 1.0 and lately_low.own_mean["shots"][0] < 12.8 - 1.0
+    assert lately_high.own_mean["shots"][1] == pytest.approx(10.0)  # el visitante remató siempre 10
+
+
 def test_minor_tournament_matches_count_less():
     """La mitad de los partidos del local, repartidos en el tiempo, son de torneo menor y ahí remató 20 en vez de 10."""
     away = sample(2, range(40, 60), 10, 10, first_match=100)

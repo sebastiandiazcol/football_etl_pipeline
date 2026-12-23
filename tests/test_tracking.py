@@ -317,3 +317,16 @@ def test_a_family_with_a_new_calculation_does_not_inherit_old_evidence():
     d = football_cfg().raw["dossier"]
     assert set(d["evidence_since"]) == {"corners", "shots", "sot", "jugadores"}
     assert all(T.version_number(v) <= T.version_number(d["model_version"]) for v in d["evidence_since"].values())
+
+
+def test_evidence_reads_the_version_of_the_row_that_counts():
+    """Con filas sin liquidar o sin cuota entre medias, decide la versión de la fila que cuenta, no la de su vecina."""
+    row = dict(match_id=1, outcome=1, fair_market=0.5, odd=1.9, fixture_date="2026-12-20", family="corners")
+    rows = [dict(row, prob=0.61, market_key="count.corners_total.9.5.over", model_version="futbol-v7", outcome=None),   # sin liquidar
+            dict(row, prob=0.62, market_key="count.corners_total.8.5.over", model_version="futbol-v6"),                 # cálculo anterior
+            dict(row, prob=0.63, market_key="count.corners_total.7.5.over", model_version="futbol-v7", odd=None),       # sin cuota
+            dict(row, prob=0.64, market_key="count.corners_total.6.5.over", model_version="futbol-v7"),                 # la única que cuenta
+            dict(row, prob=0.65, market_key="count.corners_total.5.5.over", model_version="futbol-v7", fair_market=None)]
+    for index in (range(5), [40, 10, 30, 20, 50], list("abcde")):   # el orden y los nombres de las filas no importan
+        log = pd.DataFrame(rows, index=list(index))
+        assert list(T.evidence_rows(log)["model"]) == [0.64]
