@@ -141,3 +141,20 @@ def test_a_past_match_only_sees_earlier_referee_matches(match, monkeypatch):
     assert seen["rows"]["match_id"].tolist() == [1, 2] and seen["tier"] == 1
     _run(match, _settings(), competition_name=LEAGUE_NAME)
     assert seen["rows"]["match_id"].tolist() == [1, 2, 3]
+
+
+def test_player_evidence_restarts_with_this_calculation():
+    """La tarjeta por jugador cambió de cálculo después de futbol-v7: lo registrado de jugadores con versiones anteriores a ese
+    cambio no cuenta para su peso ni para decir que supera al mercado. Las demás familias conservan lo suyo."""
+    from analysis import tracking as T
+    from analysis.selection_football import football_cfg
+
+    d = football_cfg().raw["dossier"]
+    start = T.version_number(d["evidence_since"]["jugadores"])
+    assert 7 < start <= T.version_number(d["model_version"])
+    row = dict(outcome=1, prob=0.6, fair_market=0.5, odd=1.9, fixture_date="2026-12-20")
+    keys = [("jugadores", "player.card.ana.1", f"futbol-v{start - 1}"), ("jugadores", "player.card.luis.1", f"futbol-v{start}"),
+            ("jugadores", "player.shots.ana.2", "futbol-v7"), ("corners", "count.corners_total.8.5.over", "futbol-v7")]
+    log = pd.DataFrame([{**row, "match_id": i, "family": f, "market_key": k, "model_version": v} for i, (f, k, v) in enumerate(keys)])
+    kept = T.evidence_rows(log)
+    assert list(kept["match_id"]) == [1, 3] and list(kept["family"]) == ["jugadores", "corners"]      # la de la versión nueva y los córners

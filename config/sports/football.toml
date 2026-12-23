@@ -68,10 +68,14 @@ first_half_share_sd = 0.037
 # Familias con cálculo nuevo: lo registrado con versiones anteriores no cuenta para su peso w ni para decir que superan al mercado.
 # v8 cambió los goles por mitad: empiezan de cero las tres familias hechas solo de mitades (descanso/final, gana ambas mitades, gol en ambas
 # mitades). Los demás mercados de 1T y 2T comparten familia con los del partido (core/mixing.py, group) y conservan su historial
-evidence_since = { corners = "futbol-v7", shots = "futbol-v7", sot = "futbol-v7", jugadores = "futbol-v7", ht_ft = "futbol-v8", both_halves = "futbol-v8", goal_both_halves = "futbol-v8" }
+# v9 cambió la tarjeta por jugador: la familia de jugadores empieza de cero entera, porque todos los mercados de jugador comparten familia
+# (core/mixing.py, group) y había empezado en v7, un día antes
+evidence_since = { corners = "futbol-v7", shots = "futbol-v7", sot = "futbol-v7", jugadores = "futbol-v9", ht_ft = "futbol-v8", both_halves = "futbol-v8", goal_both_halves = "futbol-v8" }
 # v8 (23/12/2026): goles de 1T y 2T = goles esperados del partido por la parte típica de cada mitad (44 % y 56 %), igual para todos los
 # equipos; antes cada mitad se estimaba con sus propios goles. La banda de 1T y 2T mueve esa parte por equipo
-model_version = "futbol-v8"   # v7 (22/12/2026): tiros, tiros a puerta y córners por equipo con regresión en partidos de liga; tiros a puerta por jugador con vida media 12, y remates por jugador. v6 (22/12/2026): datos con controles (lo que no cuadra se excluye), hasta 40 partidos y promedio de goles de la liga completa antes del partido; la matemática no cambia. v5 (21/12/2026): árbitro con menos de 10 partidos = 1.00; copa contra división inferior pesa 0,5. v4 (21/12/2026): lo que la API no trae es nulo, no 0; jugadores con 15+ partidos. v3 (19/12/2026): prórroga fuera (goles y estadísticas a 90 min), minutos esperados ≤ 90. v2 = B1 + B3
+# v9 (23/12/2026): tarjeta por jugador con su propio modelo (tasa del jugador acercada a la de su posición y a lo que se espera de su equipo
+# hoy, rival y árbitro incluidos; analysis/player_discipline.py) y faltas recibidas por jugador, que antes no se calculaban. Lo demás no cambia
+model_version = "futbol-v9"   # v7 (22/12/2026): tiros, tiros a puerta y córners por equipo con regresión en partidos de liga; tiros a puerta por jugador con vida media 12, y remates por jugador. v6 (22/12/2026): datos con controles (lo que no cuadra se excluye), hasta 40 partidos y promedio de goles de la liga completa antes del partido; la matemática no cambia. v5 (21/12/2026): árbitro con menos de 10 partidos = 1.00; copa contra división inferior pesa 0,5. v4 (21/12/2026): lo que la API no trae es nulo, no 0; jugadores con 15+ partidos. v3 (19/12/2026): prórroga fuera (goles y estadísticas a 90 min), minutos esperados ≤ 90. v2 = B1 + B3
 
 [registry]
 # Prueba del registro de selecciones: partidos por versión del modelo, solo los guardados antes del inicio
