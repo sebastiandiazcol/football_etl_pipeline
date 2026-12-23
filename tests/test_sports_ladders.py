@@ -188,6 +188,32 @@ def test_nba_table_covers_the_eight_modelled_statistics():
     assert all("{n}" in pattern for pattern in cfg.kambi_ladders)
 
 
+def test_every_configured_statistic_reads_its_own_real_text(sport_json):
+    """Dos escalones reales de cada escalera de un jugador (Kingston Flemings, Rushbet, 23/12/2026). Cada texto real cae
+    en su familia: un texto mal escrito en `[kambi_ladders]`, o dos estadísticas cruzadas, rompen esta prueba."""
+    from sports.config import load_sport
+    from sports.ladders import NO_MODEL, base_family, read
+
+    expected = {"Points Scored By The Player": ("player_points", [(7.5, 1.13), (9.5, 1.30)]),
+                "Rebounds By The Player": ("player_rebounds", [(1.5, 1.07), (2.5, 1.28)]),
+                "Assists By The Player": ("player_assists", [(3.5, 1.09), (4.5, 1.24)]),
+                "Three-Point Field Goals Made By The Player": ("player_threes", [(0.5, 1.52), (1.5, 3.30)]),
+                "Points, Rebounds & Assists By The Player": ("player_pra", [(19.5, 1.30), (24.5, 1.98)]),
+                "Points & Rebounds By The Player": ("player_pr", [(14.5, 1.44), (19.5, 2.50)]),
+                "Points & Assists By The Player": ("player_pa", [(14.5, 1.21), (19.5, 1.81)]),
+                "Rebounds & Assists By The Player": ("player_ra", [(9.5, 1.56), (14.5, 5.00)])}
+    rows, summary = read(load_sport("nba"), sport_json("kambi_nba_ladders_stats.json"), "rsico")
+    got = {}
+    for r in rows.itertuples():
+        text = r.label_en.rsplit(" - ", 1)[0].split("+ ", 1)[1]
+        got.setdefault(text, (base_family(r.family), []))[1].append((r.line, r.odds))
+        assert got[text][0] == base_family(r.family) and r.participant == "Kingston Flemings" and r.side == "over"
+    assert got == expected
+    assert summary["offers"] == 21 and summary["by_family"] == {family: 2 for family, _ in expected.values()}
+    assert summary["skipped"] == {NO_MODEL: {"N+ Blocks By The Player": 1, "N+ Steals & Blocks By The Player": 2,
+                                             "N+ Steals By The Player": 2}}
+
+
 def test_the_old_reader_does_not_change(sport_json):
     """`parse_event` devuelve lo mismo con y sin escaleras en la respuesta: quien arma las cuotas a mano no las ve."""
     from sports.config import load_sport

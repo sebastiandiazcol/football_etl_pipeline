@@ -1,0 +1,988 @@
+{
+ "events": [
+  {
+   "id": 1028754430,
+   "name": "Atlanta Hawks - Detroit Pistons",
+   "nameDelimiter": "-",
+   "englishName": "Atlanta Hawks - Detroit Pistons",
+   "homeName": "Atlanta Hawks",
+   "awayName": "Detroit Pistons",
+   "start": "2026-12-24T00:00:00Z",
+   "group": "NBA",
+   "groupId": 1000093652,
+   "path": [
+    {
+     "id": 1000093204,
+     "name": "Baloncesto",
+     "englishName": "Basketball",
+     "termKey": "basketball"
+    },
+    {
+     "id": 1000093652,
+     "name": "NBA",
+     "englishName": "NBA",
+     "termKey": "nba"
+    }
+   ],
+   "nonLiveBoCount": 631,
+   "sport": "BASKETBALL",
+   "tags": [
+    "STREAMED_WEB",
+    "OFFERED_LIVE",
+    "BET_BUILDER",
+    "STREAMED_MOBILE",
+    "MATCH"
+   ],
+   "state": "NOT_STARTED",
+   "groupSortOrder": 2001000000000000000,
+   "prematchEnd": "2026-12-24T00:00:00Z"
+  }
+ ],
+ "betOffers": [
+  {
+   "id": 2733463155,
+   "criterion": {
+    "id": 2100058937,
+    "label": "4+ asistencias del jugador - Prórroga incluida",
+    "englishLabel": "4+ Assists By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 4+ asistencias",
+    "shortEnglishLabel": "Player 4+ Assists ",
+    "order": [
+     4
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467618245,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1090,
+     "line": 4000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733463155,
+     "changedDate": "2026-12-23T15:50:55Z",
+     "participantId": 1030384984,
+     "oddsFractional": "1/12",
+     "oddsAmerican": "-1115",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733465944,
+   "criterion": {
+    "id": 2100058937,
+    "label": "5+ asistencias del jugador - Prórroga incluida",
+    "englishLabel": "5+ Assists By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 5+ asistencias",
+    "shortEnglishLabel": "Player 5+ Assists ",
+    "order": [
+     5
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467638081,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1240,
+     "line": 5000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733465944,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "6/25",
+     "oddsAmerican": "-420",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733572008,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100078721,
+    "label": "1+ tapones del jugador - Prórroga incluida",
+    "englishLabel": "1+ Blocks By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 1+ tapones + prórroga",
+    "shortEnglishLabel": "Milestone Player 1+ Blocks + OT",
+    "order": [
+     1
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467984069,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 2600,
+     "line": 1000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733572008,
+     "changedDate": "2026-12-23T15:50:55Z",
+     "participantId": 1030384984,
+     "oddsFractional": "8/5",
+     "oddsAmerican": "160",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733463145,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100097477,
+    "label": "15+ puntos y asistencias del jugador - Prórroga incluida",
+    "englishLabel": "15+ Points & Assists By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 15+ puntos y asistencias",
+    "shortEnglishLabel": "Player 15+ Points & Assists",
+    "order": [
+     15
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467618225,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1210,
+     "line": 15000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733463145,
+     "changedDate": "2026-12-23T11:59:25Z",
+     "participantId": 1030384984,
+     "oddsFractional": "1/5",
+     "oddsAmerican": "-480",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733463144,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100097477,
+    "label": "20+ puntos y asistencias del jugador - Prórroga incluida",
+    "englishLabel": "20+ Points & Assists By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 20+ puntos y asistencias",
+    "shortEnglishLabel": "Player 20+ Points & Assists",
+    "order": [
+     20
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467618223,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1810,
+     "line": 20000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733463144,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "4/5",
+     "oddsAmerican": "-124",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733442957,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100097478,
+    "label": "15+ puntos y rebotes del jugador - Prórroga incluida",
+    "englishLabel": "15+ Points & Rebounds By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 15+ puntos y rebotes",
+    "shortEnglishLabel": "Player 15+ Points & Rebounds ",
+    "order": [
+     15
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467609568,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1440,
+     "line": 15000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733442957,
+     "changedDate": "2026-12-23T15:25:45Z",
+     "participantId": 1030384984,
+     "oddsFractional": "11/25",
+     "oddsAmerican": "-230",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733442948,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100097478,
+    "label": "20+ puntos y rebotes del jugador - Prórroga incluida",
+    "englishLabel": "20+ Points & Rebounds By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 20+ puntos y rebotes",
+    "shortEnglishLabel": "Player 20+ Points & Rebounds ",
+    "order": [
+     20
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467609550,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 2500,
+     "line": 20000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733442948,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "6/4",
+     "oddsAmerican": "150",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733515324,
+   "criterion": {
+    "id": 2100058934,
+    "label": "8+ puntos anotados por el jugador - Prórroga incluida",
+    "englishLabel": "8+ Points Scored By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 8+ puntos + prórroga",
+    "shortEnglishLabel": "Player 8+ Points + OT",
+    "order": [
+     8
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467856572,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1130,
+     "line": 8000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733515324,
+     "changedDate": "2026-12-23T15:50:55Z",
+     "participantId": 1030384984,
+     "oddsFractional": "1/8",
+     "oddsAmerican": "-770",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733442930,
+   "criterion": {
+    "id": 2100058934,
+    "label": "10+ puntos anotados por el jugador - Prórroga incluida",
+    "englishLabel": "10+ Points Scored By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 10+ puntos + prórroga",
+    "shortEnglishLabel": "Player 10+ Points + OT",
+    "order": [
+     10
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467609514,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1300,
+     "line": 10000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733442930,
+     "changedDate": "2026-12-23T11:59:25Z",
+     "participantId": 1030384984,
+     "oddsFractional": "3/10",
+     "oddsAmerican": "-335",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733465854,
+   "criterion": {
+    "id": 2100058935,
+    "label": "20+ puntos, rebotes y asistencias del jugador - Prórroga incluida",
+    "englishLabel": "20+ Points, Rebounds & Assists By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 20+ puntos, rebotes y asistencias",
+    "shortEnglishLabel": "Player 20+ Points, Rebounds & Assists",
+    "order": [
+     20
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467586898,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1300,
+     "line": 20000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733465854,
+     "changedDate": "2026-12-23T15:25:45Z",
+     "participantId": 1030384984,
+     "oddsFractional": "3/10",
+     "oddsAmerican": "-335",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733465860,
+   "criterion": {
+    "id": 2100058935,
+    "label": "25+ puntos, rebotes y asistencias del jugador - Prórroga incluida",
+    "englishLabel": "25+ Points, Rebounds & Assists By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 25+ puntos, rebotes y asistencias",
+    "shortEnglishLabel": "Player 25+ Points, Rebounds & Assists",
+    "order": [
+     25
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467586910,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1980,
+     "line": 25000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733465860,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "49/50",
+     "oddsAmerican": "-103",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733442897,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100097479,
+    "label": "10+ rebotes y asistencias del jugador - Prórroga incluida",
+    "englishLabel": "10+ Rebounds & Assists By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 10+ rebotes y asistencias",
+    "shortEnglishLabel": "Player 10+ Rebounds & Assists ",
+    "order": [
+     10
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467609448,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1560,
+     "line": 10000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733442897,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "11/20",
+     "oddsAmerican": "-180",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733463057,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100097479,
+    "label": "15+ rebotes y asistencias del jugador - Prórroga incluida",
+    "englishLabel": "15+ Rebounds & Assists By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 15+ rebotes y asistencias",
+    "shortEnglishLabel": "Player 15+ Rebounds & Assists ",
+    "order": [
+     15
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467618049,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 5000,
+     "line": 15000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733463057,
+     "changedDate": "2026-12-23T11:59:25Z",
+     "participantId": 1030384984,
+     "oddsFractional": "4/1",
+     "oddsAmerican": "400",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733500965,
+   "criterion": {
+    "id": 2100058936,
+    "label": "2+ rebotes del jugador - Prórroga incluida",
+    "englishLabel": "2+ Rebounds By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 2+ rebotes",
+    "shortEnglishLabel": "Player 2+ Rebounds ",
+    "order": [
+     2
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467862342,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1070,
+     "line": 2000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733500965,
+     "changedDate": "2026-12-23T15:47:15Z",
+     "participantId": 1030384984,
+     "oddsFractional": "1/16",
+     "oddsAmerican": "-1430",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733515329,
+   "criterion": {
+    "id": 2100058936,
+    "label": "3+ rebotes del jugador - Prórroga incluida",
+    "englishLabel": "3+ Rebounds By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 3+ rebotes",
+    "shortEnglishLabel": "Player 3+ Rebounds ",
+    "order": [
+     3
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467856582,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1280,
+     "line": 3000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733515329,
+     "changedDate": "2026-12-23T11:59:25Z",
+     "participantId": 1030384984,
+     "oddsFractional": "7/25",
+     "oddsAmerican": "-360",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733572028,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100078722,
+    "label": "1+ robos y tapones del jugador - Prórroga incluida",
+    "englishLabel": "1+ Steals & Blocks By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 1+ robos y tapones + prórroga",
+    "shortEnglishLabel": "Milestone Player 1+ Steals & Blocks + OT",
+    "order": [
+     1
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467984109,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1270,
+     "line": 1000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733572028,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "27/100",
+     "oddsAmerican": "-375",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733569122,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100078722,
+    "label": "2+ robos y tapones del jugador - Prórroga incluida",
+    "englishLabel": "2+ Steals & Blocks By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 2+ robos y tapones + prórroga",
+    "shortEnglishLabel": "Milestone Player 2+ Steals & Blocks + OT",
+    "order": [
+     2
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4468000762,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 2250,
+     "line": 2000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733569122,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "5/4",
+     "oddsAmerican": "125",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733560875,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100078719,
+    "label": "1+ robos del jugador - Prórroga incluida",
+    "englishLabel": "1+ Steals By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 1+ robos + prórroga",
+    "shortEnglishLabel": "Milestone Player 1+ Steals + OT",
+    "order": [
+     1
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4468003739,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1530,
+     "line": 1000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733560875,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "13/25",
+     "oddsAmerican": "-190",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733569111,
+   "closed": "2026-12-24T00:00:00Z",
+   "criterion": {
+    "id": 2100078719,
+    "label": "2+ robos del jugador - Prórroga incluida",
+    "englishLabel": "2+ Steals By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 2+ robos + prórroga",
+    "shortEnglishLabel": "Milestone Player 2+ Steals + OT",
+    "order": [
+     2
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4468000740,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 3350,
+     "line": 2000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733569111,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "47/20",
+     "oddsAmerican": "235",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733463055,
+   "criterion": {
+    "id": 2100058938,
+    "label": "1+ triples anotados por el jugador - Prórroga incluida",
+    "englishLabel": "1+ Three-Point Field Goals Made By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 1+ triples + prórroga",
+    "shortEnglishLabel": "Player 1+ Threes + OT",
+    "order": [
+     1
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467618045,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 1520,
+     "line": 1000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733463055,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "13/25",
+     "oddsAmerican": "-195",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  },
+  {
+   "id": 2733463062,
+   "criterion": {
+    "id": 2100058938,
+    "label": "2+ triples anotados por el jugador - Prórroga incluida",
+    "englishLabel": "2+ Three-Point Field Goals Made By The Player - Including Overtime",
+    "shortLabel": "Hito del jugador 2+ triples + prórroga",
+    "shortEnglishLabel": "Player 2+ Threes + OT",
+    "order": [
+     2
+    ],
+    "lifetime": "FULL_TIME_OVERTIME"
+   },
+   "betOfferType": {
+    "id": 127,
+    "name": "Player Occurrence Line",
+    "englishName": "Player Occurrence Line"
+   },
+   "eventId": 1028754430,
+   "outcomes": [
+    {
+     "id": 4467618059,
+     "label": "Sí",
+     "englishLabel": "Yes",
+     "odds": 3300,
+     "line": 2000,
+     "participant": "Kingston Flemings",
+     "type": "OT_YES",
+     "betOfferId": 2733463062,
+     "changedDate": "2026-12-23T15:50:54Z",
+     "participantId": 1030384984,
+     "oddsFractional": "23/10",
+     "oddsAmerican": "230",
+     "status": "OPEN",
+     "cashOutStatus": "ENABLED",
+     "eventParticipantId": 1000037508
+    }
+   ],
+   "tags": [
+    "OFFERED_PREMATCH",
+    "OFFERED_LIVE",
+    "BET_BUILDER"
+   ],
+   "cashOutStatus": "ENABLED"
+  }
+ ]
+}
