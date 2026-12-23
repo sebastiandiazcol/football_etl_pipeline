@@ -9,7 +9,8 @@ remuestreando partidos enteros: si no cruza el cero, la diferencia no se explica
 
 ## En corto
 
-Partidos no vistos al elegir el modelo: 137 (del 4 al 21 de diciembre de 2026).
+Partidos no vistos al elegir el modelo: 137 (del 4 al 21 de diciembre de 2026 en hora UTC; en Colombia, las noches del
+3 al 20).
 
 | Mercado | Antes (promedio de la liga) | Motor | Diferencia | |
 |---|---|---|---|---|
@@ -26,6 +27,9 @@ Partidos no vistos al elegir el modelo: 137 (del 4 al 21 de diciembre de 2026).
 
 - **Tiros a puerta y atajadas (la prioridad): el motor predice mejor que el promedio de la liga**, que es lo único que
   había. Lo esperado se equivoca en 5.14 tiros por equipo en vez de 5.52, y en 5.75 atajadas en vez de 6.00.
+- **Atajadas, aviso:** en las tres líneas del centro, un método más simple (el promedio de producción aplicado a las
+  atajadas del equipo) empató al elegir y fue algo mejor en los no vistos (+0.0088 [+0.0035, +0.0141]). El motor gana
+  en la curva entera, que es lo que pesa en las líneas bajas. No se cambió después de mirar. Detalle abajo.
 - **Periodos:** mejora en los tiros del primer y segundo periodo y en quién gana cada periodo. En el total de goles
   del periodo y en los tiros del tercero, el promedio de la liga es igual de bueno.
 - **Goles del partido:** el motor devuelve los de producción, sin tocar. Nada de lo probado los mejoró.
@@ -37,7 +41,8 @@ Partidos no vistos al elegir el modelo: 137 (del 4 al 21 de diciembre de 2026).
 ## Cómo se midió
 
 - 584 partidos de temporada regular (29 de septiembre a 21 de diciembre de 2026). Cuentan los 333 en que los dos
-  equipos tenían 15 o más partidos previos.
+  equipos tenían 15 o más partidos previos. Las fechas de este informe van en hora UTC: un partido de la noche del 3
+  de diciembre en Colombia cuenta como del 4.
 - Los primeros 196 (hasta el 3 de diciembre) sirvieron para elegir: qué método, qué valores. Los últimos 137 no se
   miraron hasta tener el motor cerrado. El motor que se entrega es exactamente el que se cerró antes de mirarlos.
 - Cada partido se predice con lo jugado antes del primer partido de ese día.
@@ -103,10 +108,10 @@ Selecciones del lado más probable entre 62 % y 77 % (cuotas de 1.30 a 1.60).
 
 - **Tiros a puerta:** en los no vistos el motor se pasó de confiado: 5.4 puntos [2.5, 8.2]. En la primera parte había
   quedado 1.9 puntos corto (64.8 % dicho, 66.7 % pasó), y con todo junto la diferencia es de 1.1 puntos [−0.9, 3.1]. En
-  la primera mitad de diciembre los tiros salieron mucho más dispersos que antes (error de lo esperado: 4.08 a
-  principios de noviembre, 5.45 del 4 al 12 de diciembre, 4.88 del 13 al 21). Se probó ensanchar la curva con los 333
-  partidos: no lo arregla (pasaría a decir 64.4 % contra 60.9 %). No hay forma de saber con estos datos si diciembre
-  fue una racha o es lo normal.
+  la primera mitad de diciembre los tiros salieron mucho más dispersos que antes (error de lo esperado: 4.08 del 31
+  de octubre al 15 de noviembre, 4.64 del 16 de noviembre al 3 de diciembre, 5.37 del 4 al 12 de diciembre y 4.90 del
+  13 al 21). Se probó ensanchar la curva con los 333 partidos: no lo arregla (pasaría a decir 64.4 % contra 60.9 %).
+  No hay forma de saber con estos datos si diciembre fue una racha o es lo normal.
 - **Atajadas:** el motor dice unos 2.3 puntos de más [0.5, 4.0] con los 333, y lo mismo en cada parte. Las noches de
   muchas atajadas pasan algo más de lo que el motor cree.
 - **El promedio de la liga está mucho peor** en la misma banda: tiros a puerta dice 68.2 % y pasa 57.4 %; atajadas,
@@ -274,8 +279,10 @@ Diferencia contra lo elegido; positivo = peor que lo elegido.
 - **`attempts` de Gold cuenta dos veces los tiros bloqueados** (`sports/hockey/gold.py`): suma todos los «Miss» de la
   jugada a jugada, que ya incluyen los bloqueados, y además los bloqueos del rival. Media 70.3 por equipo; lo real es
   unos 56.5.
-- Gold no tiene las superioridades del rival, los tiros por periodo ni los goles a portería vacía. El motor los saca
-  de Silver con `sports/hockey/team_features.py`. Para usar el motor en la nube, Gold tendría que guardar esas columnas.
+- Gold no tiene las superioridades del rival (están en la fila del rival), los tiros por periodo ni los goles a
+  portería vacía. `sports/hockey/team_features.py` junta lo primero y saca lo demás de la jugada a jugada de Silver.
+  Sin ese paso el motor no da superioridades, intentos ni tiros por periodo. Para usarlo en la nube, Gold tendría
+  que guardar esas columnas.
 - La jugada a jugada coincide con la caja: goles en 1151 de 1168 casos; tiros a puerta dentro de ±1 en 1145 de 1168.
 - No hay ningún mercado de tiros de equipo ni de atajadas en `odds.db`: `config/sports/nhl.toml` no tiene sus nombres.
 

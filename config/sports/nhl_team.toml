@@ -1,6 +1,6 @@
 # Motor de equipos de NHL (sports/hockey/team_engine.py). Cada valor dice cómo se midió.
 # Medición: 333 partidos de la temporada 2026-27 en los que los dos equipos tenían 15 o más partidos previos; los
-# valores se eligieron con los primeros 196 (hasta el 2026-12-03) y se comprobaron con los últimos 137 (desde el 04).
+# valores se eligieron con los primeros 196 (hasta el 2026-12-03, hora UTC) y se comprobaron con los últimos 137.
 # Informe: docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md. Se reproduce con tools/nhl_team_check.py.
 
 [model]

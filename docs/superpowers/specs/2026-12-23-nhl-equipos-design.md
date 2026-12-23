@@ -48,7 +48,7 @@ remuestreando partidos enteros.
 | Atajadas: mezcla «juega entero / lo cambian» contra una sola curva (curva entera) | −0.062 [−0.107, −0.021]: mejora |
 | Goles por periodo: gol esperado del partido × parte del periodo en la liga, contra el promedio de la liga | tres vías −0.0048 [−0.0092, −0.0003]; por equipo −0.0048 [−0.0088, −0.0008]; total +0.0009 |
 | Goles por periodo con el historial del equipo en ese periodo | peor que el promedio de la liga en el 1.º y el 2.º |
-| Tiros por periodo: tiros esperados × parte del periodo, contra la liga | 1.º −0.0227 [−0.0311, −0.0144]; 2.º −0.0052; 3.º +0.0027 |
+| Tiros por periodo: tiros esperados × parte del periodo, contra la liga | 1.º −0.0237 [−0.0323, −0.0153]; 2.º −0.0042; 3.º +0.0035 |
 
 En total, unas 500 variantes.
 
@@ -95,7 +95,8 @@ from sports.config import load_sport
 from sports.hockey import team_engine as te
 from sports.hockey.team_features import add_team_features, pbp_team_features
 
-tg = add_team_features(team_game, pbp_team_features(pbp_event))   # sin esto: sin intentos ni tiros por periodo
+# sin este paso el motor no da superioridades, intentos ni tiros por periodo
+tg = add_team_features(team_game, pbp_team_features(pbp_event))
 res = te.predict(load_sport("nhl"), te.load_params(), tg, player_game, home_id, away_id, as_of,
                  start=hora_del_partido, starters=(portero_local, portero_visitante))
 res.shots["home"].over(29.5)            # P(más de 29.5 tiros a puerta del local)
