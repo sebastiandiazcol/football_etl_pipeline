@@ -79,9 +79,11 @@ threshold = 15.0
 # dos medias del modelo PUBLICADO (`sports.simple_model.project`), que sigue siendo el único que da ganador, hándicap y
 # total del partido. `model`, `k` y `half_life_games`: versión, freno y vida media del modelo publicado con cuyos errores se
 # midió; si cambia cualquiera de los tres hay que medir otra vez y hasta entonces el paso 1 no da probabilidades (una
-# prueba lo compara con `[dossier]` de nba.toml). `shown_scopes`: lo que se
-# publica, que es lo que la casa vende antes del partido (visto el 2026-12-23: partido, 1.ª mitad y 1.er cuarto); la 2.ª
-# mitad y los cuartos 2 a 4 se calculan y no se enseñan. `games`: partidos con 8 o más previos por equipo en los que se
+# prueba lo compara con `[dossier]` de nba.toml). `shown_scopes`: los alcances de los que se publica hándicap, total y
+# total de cada equipo: la 1.ª mitad y el 1.er cuarto, lo que la casa vende por periodo antes del partido (visto el
+# 2026-12-23); la 2.ª mitad y los cuartos 2 a 4 se calculan y no se enseñan. El partido entero no va en esta lista: es
+# del modelo publicado, también el total de cada equipo (decidido el 2026-12-23: el del paso 1 empata en log loss con el
+# publicado). `games`: partidos con 8 o más previos por equipo en los que se
 # midieron los errores. De aquí sale: desviación del total de 48 minutos 17,7; del margen 14,4; de los puntos de un
 # equipo 11,4 (el modelo publicado usa total/√2 = 13,4, más de lo que falla). `tie_ratio`: como en [overtime], con la
 # curva de estas medias (17 empates en 424 partidos; la curva daba 10,8).
@@ -89,7 +91,7 @@ threshold = 15.0
 model = "nba-simple-v3"
 k = 5
 half_life_games = 10
-shown_scopes = ["game", "h1", "q1"]
+shown_scopes = ["h1", "q1"]
 games = 300
 cov_total = [
     [63.32, -0.10, 1.01, 1.96],

@@ -2,13 +2,17 @@
 """Paso 1: mercados de equipo NBA alrededor de las medias del modelo publicado.
 
 El dossier tiene una sola fuente de medias del partido: el modelo publicado (`sports.simple_model.project`). Este módulo
-no toca su ganador, su hándicap ni su total. Con esas dos medias y la distribución del motor de equipos
-(`sports/basketball/team_engine.py`) saca lo que hoy no existe:
+no toca nada del partido entero (ganador, hándicap, total y total de cada equipo siguen con la cuenta publicada). Con
+esas dos medias y la distribución del motor de equipos (`sports/basketball/team_engine.py`) saca lo que hoy no existe: el
+hándicap, el total y el total de cada equipo de la 1.ª mitad y del 1.er cuarto. Media = la del modelo publicado × la
+parte de los puntos que cae ahí en la liga.
 
-- los mercados de la 1.ª mitad y del 1.er cuarto (hándicap, total, total de cada equipo, ganador con empate y «empate no
-  apuesta»): media = la del modelo publicado × la parte de los puntos que cae ahí en la liga;
-- el total de cada equipo en el partido entero con la dispersión que de verdad tiene (el modelo publicado reparte la del
-  total a partes iguales y le sale más ancha de lo que falla).
+Lo decidido el 23/12/2026 con lo medido (`docs/superpowers/reports/2026-12-23-nba-equipos-medicion.md`):
+- el total de cada equipo del partido se queda con la cuenta publicada: la del paso 1 empata en log loss y la otra ya está;
+- el ganador con empate y el «empate no apuesta» de un periodo esperan: el motor los calcula, pero cómo los rotula y los
+  liquida la casa no está en ninguna respuesta guardada y no se adivina;
+- las filas de mitad y cuarto son solo información (no pueden ser CON VALOR ni CANDIDATA): eso lo decide el dossier
+  (`sports/dossier.py: selections`), no este módulo.
 
 La dispersión es la misma medida del motor (`team_typical.measure_distribution`), pero hecha con los errores del modelo
 publicado: vive en el bloque `[published]` de `config/sports/nba_team.toml`, con la versión, el freno y la vida media del
@@ -17,7 +21,7 @@ modelo con el que se midió. Si el modelo publicado cambia en cualquiera de los 
 motor de jugadores) son las de la regresión de ritmo del motor: el modelo publicado no tiene ese dato.
 
 `shown_scopes` dice qué alcances se publican (los que vende la casa antes del partido); los demás se calculan igual y no
-se enseñan.
+se enseñan. `PeriodMarkets` es lo mismo en el idioma del dossier: filas, texto y resumen.
 """
 from __future__ import annotations
 
@@ -26,16 +30,23 @@ import math
 import tomllib
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 
 from sports.basketball import team_engine as TE
 
-GAME_FAMILIES = ("team_total_home", "team_total_away")           # en el partido entero, lo demás es del modelo publicado
-PERIOD_FAMILIES = ("spread", "total", "team_total_home", "team_total_away", "match_3way", "draw_no_bet")
+SHOWN_FAMILIES = ("spread", "total", "team_total_home", "team_total_away")       # lo que se publica de cada alcance de la lista
+GAME_SCOPES = ("game", "regulation")                                   # el partido entero es del modelo publicado
 SCOPE_TEXT = {"h1": "la 1.ª mitad", "h2": "la 2.ª mitad", "q1": "el 1.er cuarto", "q2": "el 2.º cuarto", "q3": "el 3.er cuarto",
               "q4": "el 4.º cuarto"}
+SCOPE_LABEL = {"h1": "1.ª mitad", "h2": "2.ª mitad", "q1": "1.er cuarto", "q2": "2.º cuarto", "q3": "3.er cuarto", "q4": "4.º cuarto"}
+
+# Lo medido en 191 partidos (informe del 23/12/2026), en una frase por mercado. Va en la fila y en el texto del dossier.
+LEAGUE_NOTE = "no predice mejor que el promedio de la liga (191 partidos medidos)"
+WORSE_NOTE = "en los 82 de prueba predijo peor (log loss +0.027, intervalo 90 % de +0.003 a +0.053)"
+TIES = {"h1": ("3.2 %", "4.7 %"), "q1": ("4.3 %", "5.8 %")}             # empates del periodo: lo que dice el cálculo y lo ocurrido
+TIES_NOTE = "empates del periodo sin corregir, salen unos 1.5 puntos porcentuales por debajo de lo ocurrido"
 
 
 @dataclass(frozen=True, eq=False)
@@ -45,8 +56,6 @@ class Published:
     means_model: str                     # versión del modelo publicado con la que se midió
     shown_scopes: Tuple[str, ...]        # alcances que se publican
     games: int                           # partidos con los que se midió
-    k: float                             # freno del modelo publicado con el que se midió
-    half_life: float                     # y su vida media, en partidos
     k: float                             # freno del modelo publicado con el que se midió
     half_life: float                     # y su vida media, en partidos
 
@@ -116,10 +125,26 @@ def around(published, team_game, home_id: int, away_id: int, as_of, settings: Op
 
 
 def covers(family: str, scope: str, settings: Optional[Published] = None) -> bool:
-    """¿Publica el paso 1 este mercado? En el partido entero solo el total de cada equipo; en los alcances de la lista,
-    todo lo de equipo. El ganador, el hándicap y el total del partido son del modelo publicado."""
+    """¿Publica el paso 1 este mercado? Hándicap, total y total de cada equipo de los alcances de la lista. Del partido
+    entero, nada: es del modelo publicado, esté o no en la lista."""
     shown = (settings or load_published()).shown_scopes
-    return scope in shown and family in (GAME_FAMILIES if scope == "game" else PERIOD_FAMILIES)
+    return scope in shown and scope not in GAME_SCOPES and family in SHOWN_FAMILIES
+
+
+def _read(projection: TE.TeamProjection, family: str, scope: str, side: str, line: Optional[float]) -> Optional[float]:
+    """La probabilidad del motor, leída como lee el modelo publicado una línea entera: los puntos son enteros, así que se
+    gana desde línea + 0,5 y se pierde hasta línea − 0,5; si cae justo, la casa devuelve. Se da la probabilidad de ganar
+    entre los casos en que no devuelve, y los dos lados suman 1. Con media línea es la del motor tal cual."""
+    if line is None or not float(line).is_integer() or not projection.ok:
+        return projection.market_prob(family, scope, side, line)
+    if side in ("away", "under"):
+        first = _read(projection, family, scope, "home" if side == "away" else "over", -line if side == "away" else line)
+        return None if first is None else 1.0 - first
+    harder = -0.5 if family == "spread" else 0.5                  # ganar pide medio punto más: de total, o de ventaja
+    win, not_lose = (projection.market_prob(family, scope, side, line + step) for step in (harder, -harder))
+    if win is None or not_lose is None:
+        return None
+    return win / (win + 1.0 - not_lose)
 
 
 def market_prob(projection: TE.TeamProjection, family: str, scope: str, side: str, line: Optional[float],
@@ -128,7 +153,7 @@ def market_prob(projection: TE.TeamProjection, family: str, scope: str, side: st
     None si no hay probabilidad o si ese mercado no lo publica el paso 1."""
     if not covers(family, scope, settings):
         return None
-    return projection.market_prob(family, scope, side, line)
+    return _read(projection, family, scope, side, line)
 
 
 def market_interval(projection: TE.TeamProjection, family: str, scope: str, side: str, line: Optional[float],
@@ -143,13 +168,16 @@ def market_interval(projection: TE.TeamProjection, family: str, scope: str, side
     both, shifts = math.hypot(se_home, se_away), []
     for z in (-Z90, Z90):
         shifts += [(z * both / 2, -z * both / 2), (z * both / 2, z * both / 2), (z * se_home, 0.0), (0.0, z * se_away)]
-    found = [dataclasses.replace(projection, mu_home=projection.mu_home + home, mu_away=projection.mu_away + away)
-             .market_prob(family, scope, side, line) for home, away in shifts]
+    found = [_read(dataclasses.replace(projection, mu_home=projection.mu_home + home, mu_away=projection.mu_away + away),
+                   family, scope, side, line) for home, away in shifts]
+    if any(p is None for p in found):
+        return TE.NAN, TE.NAN
     return min(found), max(found)
 
 
 def _number(x: float, digits: int = 1) -> str:
-    return f"{x:.{digits}f}".replace(".", ",")
+    """Con punto decimal, como el resto del dossier."""
+    return f"{x:.{digits}f}"
 
 
 def source(projection: TE.TeamProjection, family: str, scope: str, settings: Optional[Published] = None) -> Optional[str]:
@@ -157,11 +185,91 @@ def source(projection: TE.TeamProjection, family: str, scope: str, settings: Opt
     s = settings or load_published()
     if not projection.ok or not covers(family, scope, s):
         return None
-    if scope == "game":
-        return (f"Media: la del modelo publicado ({s.means_model}), la misma del total y del hándicap. Dispersión: lo que ese "
-                f"modelo falló por equipo en {s.games} partidos ya jugados (± {_number(projection.moments('regulation', 'home')[1])} "
-                f"puntos en 48 minutos), no la del total repartida a partes iguales. Modelo: {projection.model}.")
-    share = float(projection.params.shares[list(TE.SCOPES[scope])].sum())
     return (f"Media: la del modelo publicado ({s.means_model}) × la parte de los puntos que cae en {SCOPE_TEXT[scope]} en la liga "
-            f"({_number(100 * share)} %). Dispersión: lo que ese modelo falló en esa parte del partido en {s.games} partidos ya "
-            f"jugados. Modelo: {projection.model}.")
+            f"({_number(100 * _share(projection, scope))} %). Dispersión: lo que ese modelo falló en esa parte del partido en "
+            f"{s.games} partidos ya jugados. Modelo: {projection.model}.")
+
+
+def _share(projection: TE.TeamProjection, scope: str) -> float:
+    return float(projection.params.shares[list(TE.SCOPES[scope])].sum())
+
+
+def note(family: str, scope: str) -> Optional[str]:
+    """Lo que se midió de ese mercado y hay que saber al leerlo; None si no hay nada que avisar."""
+    if family == "total" and scope in ("h1", "q1"):
+        return LEAGUE_NOTE + (f"; {WORSE_NOTE}" if scope == "q1" else "")
+    if family == "spread" and scope in TIES:
+        return f"{TIES_NOTE} ({TIES[scope][0]} dicho, {TIES[scope][1]} ocurrido)"
+    return None
+
+
+# ----------------------------------------------------------------------------- en el idioma del dossier
+
+@dataclass(frozen=True, eq=False)
+class PeriodMarkets:
+    """El paso 1 de un partido tal como lo pide el dossier: lo que pone en una fila de mercado, las líneas del resumen y el
+    bloque de `datos_completos.json`."""
+    projection: TE.TeamProjection
+    settings: Published
+
+    def _scopes(self) -> List[str]:
+        return [s for s in self.settings.shown_scopes if s not in GAME_SCOPES and s in TE.SCOPES]
+
+    def row(self, family: str, scope: str, side: str, line: Optional[float]) -> Optional[dict]:
+        """Probabilidad, intervalo del 90 %, nombre del modelo, de dónde sale el número y la nota de lo medido. None si el
+        mercado no es del paso 1 o no hay probabilidad: esa fila se queda como estaba."""
+        model = market_prob(self.projection, family, scope, side, line, self.settings)
+        if model is None:
+            return None
+        return dict(model=model, ci90=market_interval(self.projection, family, scope, side, line, self.settings),
+                    model_name=self.projection.model, source=source(self.projection, family, scope, self.settings),
+                    note=note(family, scope))
+
+    def text(self, home: str, away: str) -> List[str]:
+        """Líneas para el resumen: una por alcance publicado con lo esperado y lo que se desvía un partido, de dónde sale
+        y lo medido. Sin probabilidad, una sola línea que dice por qué."""
+        p, s = self.projection, self.settings
+        if not p.ok:
+            return [f"- Mitad y cuarto: sin probabilidad: {p.reason}."]
+        scopes = self._scopes()
+        pair = lambda scope, variable: "{} ± {}".format(*map(_number, p.moments(scope, variable)))  # noqa: E731
+        gap = lambda scope: "{:+.1f} ± {}".format(p.moments(scope, "margin")[0], _number(p.moments(scope, "margin")[1]))  # noqa: E731
+        out = [f"- {SCOPE_LABEL[scope]}: total esperado {pair(scope, 'total')}; {home} {pair(scope, 'home')}, {away} "
+               f"{pair(scope, 'away')}; {home} menos {away} {gap(scope)}." for scope in scopes]
+        shares = ", ".join(f"{SCOPE_LABEL[scope]} {_number(100 * _share(p, scope))} %" for scope in scopes)
+        out += ["- «±» es lo que se desvía el resultado de un partido (una desviación típica), no el error de la media.",
+                f"- De dónde sale: media del modelo publicado ({s.means_model}) × la parte de los puntos que cae en cada periodo en "
+                f"la liga ({shares}); dispersión: lo que ese modelo falló en esa parte del partido en {s.games} partidos ya jugados. "
+                f"Modelo: {p.model}."]
+        if any(scope in ("h1", "q1") for scope in scopes):
+            out.append(f"- Totales por periodo: {LEAGUE_NOTE.replace('predice', 'predicen')}"
+                       + (f"; el del 1.er cuarto, {WORSE_NOTE}." if "q1" in scopes else "."))
+        tied = "; ".join(f"{SCOPE_LABEL[scope]} {TIES[scope][0]} dicho y {TIES[scope][1]} ocurrido" for scope in scopes if scope in TIES)
+        if tied:
+            out.append(f"- Hándicap por periodo: {TIES_NOTE} ({tied}); pesa sobre todo en la línea ±0.5.")
+        return out
+
+    def summary(self) -> dict:
+        """Lo mismo en datos: modelo, estado, motivo y, por alcance publicado, media y desviación de total, margen (local
+        menos visitante) y cada equipo."""
+        p, s = self.projection, self.settings
+        out = dict(model=p.model, status=p.status, reason=p.reason, families=list(SHOWN_FAMILIES), games=s.games, scopes={},
+                   notes=[])
+        if not p.ok:
+            return out
+        for scope in self._scopes():
+            block = {"label": SCOPE_LABEL[scope], "share": _share(p, scope)}
+            for variable in TE.VARIABLES:
+                mean, sd = p.moments(scope, variable)
+                block[variable] = {"mean": mean, "sd": sd}
+            out["scopes"][scope] = block
+            out["notes"] += [f"{SCOPE_LABEL[scope]}, {family}: {note(family, scope)}" for family in SHOWN_FAMILIES
+                             if note(family, scope)]
+        return out
+
+
+def period_markets(published, team_game, home_id: int, away_id: int, as_of, version: str,
+                   settings: Optional[Published] = None) -> PeriodMarkets:
+    """El paso 1 alrededor de la proyección que ya tiene el dossier (`published`, de la versión `version`)."""
+    s = settings or load_published()
+    return PeriodMarkets(around(published, team_game, home_id, away_id, as_of, s, version=version), s)
