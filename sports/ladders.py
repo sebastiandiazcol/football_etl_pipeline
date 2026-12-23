@@ -12,6 +12,9 @@ Reglas:
   coincide con la línea normal de dos lados (misma apuesta, dos ofertas) le pise el precio o se mezcle con ella.
 - Sin `fair` ni `overround`, igual que cualquier otra oferta de un solo lado.
 - Los mercados que ya lee `[kambi_markets]` siguen como están y no se cuentan aquí.
+- Rushbet y BetPlay comparten proveedor y casi siempre traen el mismo precio: el escalón que una casa anterior (en el
+  orden de la configuración) ya trae al mismo precio se guarda una sola vez y se cuenta como «iguales en las dos
+  casas»; si el precio difiere, se guardan las dos filas. Solo entre escalones: lo de dos lados no se toca.
 - Un escalón nunca deja al partido sin cuotas: traiga lo que traiga una oferta de un solo lado, los mercados de dos
   lados salen como si no hubiera escaleras (`read_safe`, `attach`), y el escalón que no se puede guardar se cuenta en
   el resumen con su motivo.
@@ -31,6 +34,8 @@ log = logging.getLogger(__name__)
 SUFFIX = "_ladder"
 NO_MODEL, CLOSED, UNKNOWN_SCOPE = "sin modelo", "cerrada o sin cuota", "alcance desconocido"
 BAD_PRICE, NOT_READ, FAILED = "cuota ilegible", "no leído", "fallo al leer"
+SAME_PRICE = "iguales en las dos casas"
+BET = ["family", "scope", "includes_ot", "includes_so", "participant", "line", "odds"]      # una apuesta y su precio
 
 
 def ladder_family(family: str) -> str:
@@ -171,8 +176,30 @@ def read_safe(cfg, payload: dict, house: str) -> Tuple[pd.DataFrame, dict]:
                                                "failed": f"{type(exc).__name__}: {exc}"[:120]}
 
 
+def _once(rungs: Dict[str, pd.DataFrame], summaries: Dict[str, dict]) -> list:
+    """Los escalones de cada casa, sin los que una casa anterior ya trae al mismo precio (mismo jugador, estadística,
+    N y alcance); esos pasan de guardados a `SAME_PRICE` en el resumen de su casa. Dentro de una casa no se quita nada."""
+    seen, out = set(), []
+    for house, frame in rungs.items():
+        bets = [tuple(None if pd.isna(v) else v for v in bet) for bet in zip(*(frame[c] for c in BET))]
+        repeated = np.array([bet in seen for bet in bets], dtype=bool)
+        seen.update(bets)
+        out.append(frame[~repeated])
+        summary, names = summaries[house], {}
+        for label, line, family in zip(*(frame.loc[repeated, c] for c in ("label_en", "line", "family"))):
+            name = _pattern(label, int(round(line + 0.5)))[0].replace("{n}", "N")
+            names[name] = names.get(name, 0) + 1
+            left = summary["by_family"][base_family(family)] - 1
+            summary["by_family"].pop(base_family(family)) if left == 0 else summary["by_family"].update({base_family(family): left})
+        if names:
+            summary["skipped"][SAME_PRICE] = dict(sorted(names.items()))
+            summary["stored"] -= int(repeated.sum())
+    return out
+
+
 def attach(two_sided: pd.DataFrame, rungs: Dict[str, pd.DataFrame], summaries: Dict[str, dict]) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """(filas por casa con los escalones al final, escalones combinados entre casas).
+    """(filas por casa con los escalones al final, escalones combinados entre casas). `rungs`: los de cada casa, en
+    el orden de las casas de la configuración; el que se repite con el mismo precio se guarda una vez (`_once`).
 
     `two_sided`: las filas de los mercados de siempre, ya con su probabilidad sin margen. Salen tal cual entraron,
     con los mismos valores y los mismos tipos: los escalones se añaden después y no entran en ese cálculo. Si
@@ -180,7 +207,7 @@ def attach(two_sided: pd.DataFrame, rungs: Dict[str, pd.DataFrame], summaries: D
     from sports.odds import combine
 
     try:
-        frames = [f for f in rungs.values() if len(f)]
+        frames = [f for f in _once(rungs, summaries) if len(f)]
         if not frames:
             return two_sided, combine(two_sided.iloc[:0])
         rows = pd.concat(frames, ignore_index=True)
@@ -194,8 +221,9 @@ def attach(two_sided: pd.DataFrame, rungs: Dict[str, pd.DataFrame], summaries: D
     except Exception:  # noqa: BLE001 - los escalones nunca dejan al partido sin cuotas
         log.exception("Escalones sin guardar")
         for summary in summaries.values():                  # lo leído no se guarda: pasa de guardado a fallo
-            if summary.get("stored"):
-                summary["skipped"][FAILED] = dict(summary["skipped"].get(FAILED, {}), **{"escalones leídos": summary["stored"]})
+            lost = summary.get("stored", 0) + sum(summary["skipped"].pop(SAME_PRICE, {}).values())
+            if lost:
+                summary["skipped"][FAILED] = dict(summary["skipped"].get(FAILED, {}), **{"escalones leídos": lost})
                 summary["stored"], summary["by_family"] = 0, {}
         return two_sided, combine(two_sided.iloc[:0])
 
@@ -204,7 +232,7 @@ def _describe(summary: dict) -> str:
     if summary.get("failed"):
         return f"sin leer por un fallo ({summary['failed']})"
     text = f"{summary['stored']} escalones guardados"
-    left = [f"{sum(names.values())} {reason} ({', '.join(f'{k} {v}' for k, v in names.items())})"
+    left = [f"{sum(names.values())} {reason}" + ("" if reason == SAME_PRICE else f" ({', '.join(f'{k} {v}' for k, v in names.items())})")
             for reason, names in summary["skipped"].items()]
     return text + (f"; no guardados: {'; '.join(left)}" if left else "")
 

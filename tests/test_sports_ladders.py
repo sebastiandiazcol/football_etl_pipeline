@@ -203,12 +203,64 @@ def test_the_old_reader_does_not_change(sport_json):
 
 # ----------------------------------------------------------------------------- las dos casas y lo que lee el dossier
 
-def test_both_houses_one_reference(sport_json):
+def test_rung_with_the_same_price_in_both_houses_is_stored_once(sport_json):
+    """Rushbet y BetPlay traen el mismo precio en los 16 escalones: se guarda una fila, la de la primera casa de la
+    configuración, y las de la otra se cuentan como iguales. Las filas de dos lados siguen siendo las de las dos."""
+    from sports.ladders import SAME_PRICE, is_ladder
+
     cfg, o = _odds(sport_json)
-    assert o.status == "ok" and len(o.ladders) == 16 and (o.ladders["n_houses"] == 2).all()
-    assert set(o.ladders["best_house"]) <= {"Rushbet", "BetPlay"} and o.ladders["fair"].isna().all()
-    assert set(o.by_house[o.by_house.family == "player_threes_ladder"]["house"]) == set(HOUSES)
-    assert {h: s["stored"] for h, s in o.ladder_summary.items()} == {"rsico": 16, "betplay": 16}
+    rungs = o.by_house[is_ladder(o.by_house.family)]
+    assert o.status == "ok" and len(rungs) == 16 and set(rungs.house) == {"rsico"} == {cfg.odds["houses"][0]}
+    assert len(o.ladders) == 16 and (o.ladders["n_houses"] == 1).all() and set(o.ladders["best_house"]) == {"Rushbet"}
+    assert o.ladders["fair"].isna().all() and SAME_PRICE == "iguales en las dos casas"
+    first, second = o.ladder_summary["rsico"], o.ladder_summary["betplay"]
+    assert first["stored"] == 16 and SAME_PRICE not in first["skipped"] and sum(first["by_family"].values()) == 16
+    assert second["stored"] == 0 and sum(second["skipped"][SAME_PRICE].values()) == 16 and second["by_family"] == {}
+    for s in (first, second):
+        assert s["offers"] == 23 == s["stored"] + sum(sum(names.values()) for names in s["skipped"].values())
+    two_sided = o.by_house[~is_ladder(o.by_house.family)]
+    assert two_sided.groupby("house").size().to_dict() == {"betplay": 8, "rsico": 7}        # las de siempre, de las dos
+
+
+def test_rungs_with_different_prices_keep_both_rows(sport_json):
+    from sports.ladders import SAME_PRICE, is_ladder
+
+    payloads = {h: copy.deepcopy(_payload(sport_json, h)) for h in HOUSES}
+    rung = next(o for o in payloads["betplay"]["betOffers"] if o["criterion"]["englishLabel"].startswith("3+ Three-Point"))
+    assert rung["outcomes"][0]["odds"] == 2280
+    rung["outcomes"][0]["odds"] = 2350
+    cfg, o = _odds(sport_json, payloads)
+    rungs = o.by_house[is_ladder(o.by_house.family)]
+    both = rungs[(rungs.family == "player_threes_ladder") & (rungs.line == 2.5) & (rungs.participant == "Corey Kispert")]
+    assert len(rungs) == 17 and sorted(zip(both.house, both.odds)) == [("betplay", 2.35), ("rsico", 2.28)]
+    assert o.ladder_summary["betplay"]["stored"] == 1 and sum(o.ladder_summary["betplay"]["skipped"][SAME_PRICE].values()) == 15
+    assert o.ladder_summary["betplay"]["by_family"] == {"player_threes": 1}
+    row = o.ladders[(o.ladders.family == "player_threes_ladder") & (o.ladders.line == 2.5)].iloc[0]
+    assert row.n_houses == 2 and row.best_odds == pytest.approx(2.35) and row.best_house == "BetPlay"
+
+
+def test_the_first_house_given_keeps_the_row_and_a_house_never_drops_its_own(sport_json):
+    """El orden es el de las casas de la configuración; dos ofertas del mismo escalón dentro de una casa no se quitan
+    entre sí; otro jugador, otra estadística, otro N u otro precio es otra fila."""
+    from sports.config import load_sport
+    from sports.ladders import SAME_PRICE, attach, read
+    from sports.odds import devig, parse_event
+
+    cfg = load_sport("nba")
+    ten = "10+ Points Scored By The Player" + SCOPE
+    a = _event([_rung(ten, 10000, 1500, "Uno", offer_id=1), _rung(ten, 10000, 1500, "Uno", offer_id=2),
+                _rung(ten, 10000, 1500, "Dos", offer_id=3), _rung("11+ Points Scored By The Player" + SCOPE, 11000, 1600, "Uno", offer_id=4)])
+    b = _event([_rung(ten, 10000, 1500, "Uno", offer_id=5), _rung(ten, 10000, 1550, "Dos", offer_id=6),
+                _rung("11+ Assists By The Player" + SCOPE, 11000, 1600, "Uno", offer_id=7),
+                _rung("12+ Points Scored By The Player" + SCOPE, 12000, 1600, "Uno", offer_id=8)])
+    for order in (("betplay", "rsico"), ("rsico", "betplay")):
+        read_ = {h: read(cfg, p, h) for h, p in zip(order, (a, b))}
+        summaries = {h: r[1] for h, r in read_.items()}
+        by_house, combined = attach(devig(parse_event(cfg, a, order[0])), {h: r[0] for h, r in read_.items()}, summaries)
+        assert list(by_house.house) == [order[0]] * 4 + [order[1]] * 3 and len(combined) == 5
+        assert summaries[order[0]]["stored"] == 4 and SAME_PRICE not in summaries[order[0]]["skipped"]
+        assert summaries[order[1]]["stored"] == 3 and summaries[order[1]]["skipped"] == {SAME_PRICE: {"N+ Points Scored By The Player": 1}}
+        assert summaries[order[1]]["by_family"] == {"player_assists": 1, "player_points": 2}
 
 
 def test_rung_on_the_main_line_keeps_its_own_price(sport_json):
@@ -237,7 +289,7 @@ def test_what_the_dossier_reads_does_not_change(sport_json):
     pd.testing.assert_frame_equal(with_ladders.markets, without.markets)
     assert not with_ladders.markets.family.str.endswith("_ladder").any()
     assert without.ladders.empty and all(s["offers"] == 0 for s in without.ladder_summary.values())
-    assert len(with_ladders.by_house) == len(without.by_house) + 32
+    assert len(with_ladders.by_house) == len(without.by_house) + 16         # iguales en las dos casas: una vez
 
 
 def test_dossier_files_are_the_same_with_and_without_ladders(sport_json):
@@ -269,8 +321,8 @@ def test_snapshot_stores_the_rungs(sport_json, sport_dbs):
     assert save_snapshot(cfg, 5150, START, o) == len(o.by_house)
     snap = read_snapshots(cfg, 5150)
     rungs = snap[is_ladder(snap.family)]
-    assert len(rungs) == 32 and rungs["fair"].isna().all() and rungs["overround"].isna().all() and set(rungs["side"]) == {"over"}
-    row = rungs[(rungs.house == "betplay") & (rungs.family == "player_pr_ladder") & (rungs.line == 14.5)].iloc[0]
+    assert len(rungs) == 16 and rungs["fair"].isna().all() and rungs["overround"].isna().all() and set(rungs["side"]) == {"over"}
+    row = rungs[(rungs.house == "rsico") & (rungs.family == "player_pr_ladder") & (rungs.line == 14.5)].iloc[0]
     assert row.odds == pytest.approx(1.66) and row.participant == "Corey Kispert" and row.label_en.startswith("15+ Points & Rebounds")
     keys = ["house", "family", "scope", "side", "line", "participant"]              # un precio = una combinación
     assert not snap.duplicated(keys).any()
@@ -282,13 +334,16 @@ def test_capture_summary_names_what_was_left_out(sport_json):
     from sports.ladders import summary_text
 
     cfg, o = _odds(sport_json)
+    left = "7 sin modelo (N+ Blocks By The Player 1, N+ Steals & Blocks By The Player 4, N+ Steals By The Player 2)"
     assert summary_text(o.ladder_summary) == (
-        "escaleras Rushbet y BetPlay: 16 escalones guardados; no guardados: 7 sin modelo (N+ Blocks By The Player 1, "
-        "N+ Steals & Blocks By The Player 4, N+ Steals By The Player 2)")
+        f"escaleras Rushbet: 16 escalones guardados; no guardados: {left}; "
+        f"escaleras BetPlay: 0 escalones guardados; no guardados: {left}; 16 iguales en las dos casas")
     assert summary_text({}) == "" and summary_text(None) == ""
     assert summary_text({"rsico": {"offers": 0, "stored": 0, "skipped": {}, "by_family": {}}}) == ""
     one = dict(o.ladder_summary, betplay={"offers": 3, "stored": 3, "skipped": {}, "by_family": {"player_points": 3}})
     assert summary_text(one).endswith("; escaleras BetPlay: 3 escalones guardados") and "escaleras Rushbet: 16" in summary_text(one)
+    same = {h: {"offers": 3, "stored": 3, "skipped": {}, "by_family": {"player_points": 3}} for h in HOUSES}
+    assert summary_text(same) == "escaleras Rushbet y BetPlay: 3 escalones guardados"          # misma lectura: juntas
 
 
 def test_capture_log_line_carries_the_ladder_summary(sport_json, sport_dbs, monkeypatch):
@@ -304,9 +359,10 @@ def test_capture_log_line_carries_the_ladder_summary(sport_json, sport_dbs, monk
     detail = {"game": {"id": 5151, "statusGroup": 2, "startTime": "2026-12-23T19:00:00-05:00",
                        "homeCompetitor": {"id": 1, "name": "Atlanta Hawks"}, "awayCompetitor": {"id": 2, "name": "Detroit Pistons"}}}
     line = cap.capture_sport("nba", 5151, lambda: START - timedelta(minutes=8), detail)
-    assert line.startswith(f"{len(o.by_house)} cuotas; escaleras Rushbet y BetPlay: 16 escalones guardados; no guardados: 7 sin modelo")
+    assert line.startswith(f"{len(o.by_house)} cuotas; escaleras Rushbet: 16 escalones guardados; no guardados: 7 sin modelo")
+    assert line.endswith("16 iguales en las dos casas")
     monkeypatch.setattr(sodds, "get_sport_odds", lambda *a, **k: bare)
-    assert cap.capture_sport("nba", 5152, lambda: START - timedelta(minutes=8), detail) == f"{len(o.by_house) - 32} cuotas"
+    assert cap.capture_sport("nba", 5152, lambda: START - timedelta(minutes=8), detail) == f"{len(o.by_house) - 16} cuotas"
 
 
 # ----------------------------------------------------------------------------- una casa sin nada reconocible
