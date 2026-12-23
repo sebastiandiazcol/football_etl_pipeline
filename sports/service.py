@@ -368,10 +368,11 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     skip = "datos desactualizados" if fresh and fresh.get("stale") else "muestra incompleta" if reasons else None
     fetched = o.fetched_at if o.status == "ok" else None
     n_pred = log_predictions(cfg, int(view["game_id"]), view["start_utc"], _loggable(d["json"]["markets"]), label, fetched, excluded=skip)
-    from sports import player_log
+    from sports import config as sport_config, player_log
 
     # las líneas de jugador van a su propio registro, cada una con el nombre del modelo que la hizo (el otro no cambia)
-    n_players = player_log.log_safe(cfg, view, d["json"]["props"], label, fetched, clock(), skip)
+    n_players = (player_log.log_safe(cfg, view, d["json"]["props"], label, fetched, clock(), skip)
+                 if sport_config.stores(cfg, "player_log") else 0)
     return {"status": "ok", "dossier": d, "odds": o, "saved_odds": saved, "saved_predictions": n_pred,
             "saved_player_predictions": n_players, "progress": progress(cfg), "freshness": fresh,
             "start_utc": view["start_utc"]}
