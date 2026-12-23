@@ -108,5 +108,5 @@ def test_reader_is_told_which_scenarios_the_file_brings():
     assert '"Escenarios por portero" (sección 5)' in nhl and "falta un compañero" in nhl
     nba = template.prompt("nba")
     assert "no trae escenarios" in nba and "Escenarios por" not in nba
-    # Fútbol: la tabla de jugadores se explica sola y al resumen (60 KB) no le cabe una línea más
+    # Fútbol: la tabla de jugadores se explica sola y al resumen (tope de tamaño) no le cabe una línea más
     assert "Escenarios por" not in template.prompt("football")

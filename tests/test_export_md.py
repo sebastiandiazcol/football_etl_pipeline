@@ -1,4 +1,5 @@
-"""B4: exportación de fútbol en el orden pedido, ≤ 60 KB; el resto en datos_completos.json."""
+"""B4: exportación de fútbol en el orden pedido, ≤ 66 KB; el resto en datos_completos.json."""
+from analysis import export_md as E
 from tests.test_dossier import _result, _result_odds
 
 ORDER = ["## PROMPT PARA LA IA", "## 2. Partido, horarios y alineaciones", "## 3. Alertas", "## 4. Bajas",
@@ -17,7 +18,7 @@ def test_sections_in_order_and_old_parts_removed(fixture_json, fresh_dbs):
     assert pos == sorted(pos)
     for gone in ("Glosario", "Otras cuotas de la casa", "Escaleras", "Prompt sugerido"):
         assert gone not in md
-    assert len(md.encode("utf-8")) <= 60000
+    assert len(md.encode("utf-8")) <= E.MAX_BYTES
     assert out["filenames"]["json"] == "datos_completos.json" and out["filenames"]["md"].endswith(".md")
     assert "selections" in out["json"] and "markets" in out["json"]
 
@@ -84,7 +85,7 @@ def test_player_scenarios_go_in_section_9_while_the_lineup_is_not_official(fixtu
     out = build_export(_with_priced_players(_result_odds(fixture_json, fresh_dbs)))
     md = out["md"]
     assert md.index("## 9. Jugadores") < md.index("### Escenarios por jugador") < md.index("### Últimos 10 partidos por jugador")
-    assert "| Fijo (T1) | sin alineación | 90/15/90 |" in md and len(md.encode("utf-8")) <= 60000
+    assert "| Fijo (T1) | sin alineación | 90/15/90 |" in md and len(md.encode("utf-8")) <= E.MAX_BYTES
     rows = out["json"]["scenarios"]["players"]
     assert [r["player"] for r in rows] == ["Fijo", "Mixto"]
     assert rows[1]["markets"][0]["market_key"] == "player.shots.mixto.2" and 0 < rows[1]["markets"][0]["sub"] < rows[1]["markets"][0]["starter"] < 1
@@ -162,18 +163,18 @@ def test_compare_has_half_and_discipline_table(fixture_json, fresh_dbs):
 
 
 def test_export_keeps_as_many_players_as_fit_under_the_limit(monkeypatch):
-    """El recorte a 60 KB quita jugadores de pocos en pocos: se queda con el tope más alto que cabe."""
+    """El recorte al tope de tamaño quita jugadores de pocos en pocos: se queda con el tope más alto que cabe."""
     from analysis import export_md as E
 
     asked = []
 
     def fake(result, cap=E.PLAYER_CAPS[0]):
         asked.append(cap)
-        return "x" * (55_200 + 200 * cap)                    # 25 jugadores: 60 200 (no cabe); 20: 59 200 (cabe)
+        return "x" * (E.MAX_BYTES - 4_800 + 200 * cap)       # 25 jugadores: 200 por encima del tope (no cabe); 20: 800 por debajo (cabe)
 
     monkeypatch.setattr(E, "build_markdown", fake)
     monkeypatch.setattr(E, "build_json", lambda result: {})
     monkeypatch.setattr(E.D, "dossier_filenames", lambda result: {"md": "a.md"})
     out = E.build_export(object())
-    assert asked[0] == 40 and asked[-1] == 20 and len(out["md"]) == 59_200
-    assert list(E.PLAYER_CAPS) == sorted(E.PLAYER_CAPS, reverse=True) and E.PLAYER_CAPS[-1] == 8 and E.MAX_BYTES == 60_000
+    assert asked[0] == 40 and asked[-1] == 20 and len(out["md"]) == E.MAX_BYTES - 800
+    assert list(E.PLAYER_CAPS) == sorted(E.PLAYER_CAPS, reverse=True) and E.PLAYER_CAPS[-1] == 8 and E.MAX_BYTES == 66_000

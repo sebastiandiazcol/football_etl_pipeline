@@ -19,7 +19,7 @@ from analysis.players import PROP_MARKETS, scenario_probs
 BASES = (("starter", "titular", "minutes_starter"), ("sub", "suplente", "minutes_sub"),
          ("history", "sin alineación", "minutes_history"))
 # Jugadores en la tabla del resumen (a datos_completos.json van todos los que tienen cuota). Cada fila ocupa unos 150
-# bytes y el resumen de fútbol ya llega a su tope de 60 KB: con 5 la tabla cuesta lo que cinco jugadores de la sección 9.
+# bytes y el resumen de fútbol ya llega a su tope de tamaño: con 5 la tabla cuesta lo que cinco jugadores de la sección 9.
 LIMIT = 5
 TITLE = "### Escenarios por jugador: titular / suplente / sin alineación publicada"
 

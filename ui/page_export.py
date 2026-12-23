@@ -16,11 +16,11 @@ from ui import components
 
 
 def _render_ai_export(result) -> None:
-    """B4: un .md (≤ 60 KB) en el orden acordado, con el prompt al inicio, y datos_completos.json con todo lo demás."""
+    """B4: un .md (≤ 66 KB) en el orden acordado, con el prompt al inicio, y datos_completos.json con todo lo demás."""
     components.section(
         "Archivo para la IA",
         help="Orden: prompt, partido y alineaciones, alertas, bajas, selecciones que pasan, las que fallan un solo filtro, "
-             "comparación de equipos, últimos 10 partidos, jugadores, árbitro y calibración. Máximo 60 KB. Todo lo demás "
+             "comparación de equipos, últimos 10 partidos, jugadores, árbitro y calibración. Máximo 66 KB. Todo lo demás "
              "va en datos_completos.json: súbelo junto al .md.",
     )
     try:
