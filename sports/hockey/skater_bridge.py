@@ -133,6 +133,36 @@ def with_engine(cfg, props: List[dict], pg: pd.DataFrame, tg: pd.DataFrame, view
     return out
 
 
+def players_table(cfg, plist: List[dict], pg: pd.DataFrame, tg: pd.DataFrame, view: dict, extras: Optional[dict] = None) -> List[dict]:
+    """La lista de jugadores del dossier (`sports.dossier.players`) con UNA fuente por columna y su nombre.
+
+    En las estadísticas que el motor tiene validadas (tiros a puerta, puntos y asistencias) la proyección pasa a ser la
+    del motor para todo jugador que el motor proyecta, con la misma regla que las filas de `with_engine`: así la tabla
+    de jugadores y la fila de la línea nunca enseñan dos números de lo mismo. Las demás columnas (goles) y los
+    jugadores que el motor no proyecta (porteros) se quedan con el cálculo de hoy. Cada estadística sale con
+    `model_name`; `why` solo cuando hay algo que explicar. Los promedios (últimos 5, 10 y temporada), los minutos
+    esperados y las marcas no cambian."""
+    params = SE.load_params()
+    game, _, missing = _game(cfg, pg, tg, view, extras)
+    min_games = int(cfg.raw["dossier"]["min_games_publish"])
+    out = []
+    for p in plist:
+        stats = {}
+        for stat, today in p["stats"].items():
+            if today is None or stat not in params.display:
+                stats[stat] = None if today is None else {**today, "model_name": TODAY}
+                continue
+            x = game.get(int(p["player_id"]), {}).get(stat)
+            reason = _why_not(x, params, today.get("n", 0) >= min_games and today.get("proj") is not None)
+            if reason:
+                stats[stat] = {**today, "model_name": TODAY, **({"why": reason} if x is not None else {})}
+                continue
+            lost = missing.get(int(p["player_id"]))
+            stats[stat] = {**today, "proj": x.mean, "model_name": x.model, **({"why": _moved_text(lost)} if lost else {})}
+        out.append({**p, "stats": stats})
+    return out
+
+
 def load_extras(cfg, now=None) -> dict:
     """Lo que el puente necesita además de las filas: la referencia de la liga guardada (`league_store`), quién jugó
     con más de un equipo y cuántos días tiene la referencia (del último partido que incluye a hoy).

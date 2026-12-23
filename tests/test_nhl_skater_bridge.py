@@ -255,3 +255,56 @@ def test_load_extras_never_raises_and_never_carries_the_connection(monkeypatch):
     monkeypatch.setattr(league_store, "load", broken)
     assert load_extras(CFG) == {"reference": None,
                                 "problem": "no se pudo leer la referencia de la liga guardada (RuntimeError)"}
+
+
+# ----------------------------------------------------------------------------- tabla de jugadores: una fuente por columna
+
+def table_of(league, **kw):
+    from sports.hockey.skater_bridge import players_table
+
+    args = dict(plist=league["plist"], pg=league["two"], tg=league["tg"], view=league["view"], extras=league["extras"])
+    args.update(kw)
+    return players_table(CFG, args["plist"], args["pg"], args["tg"], args["view"], args["extras"])
+
+
+def test_players_table_takes_shots_points_and_assists_from_the_engine_and_goals_stay_as_today(league):
+    from sports.hockey.skater_bridge import TODAY
+
+    game = engine_game(league)
+    table = table_of(league)
+    assert [p["player_id"] for p in table] == [p["player_id"] for p in league["plist"]]
+    skaters = 0
+    for before, p in zip(league["plist"], table):
+        assert {k: v for k, v in p.items() if k != "stats"} == {k: v for k, v in before.items() if k != "stats"}
+        assert p["stats"]["goals"] == {**before["stats"]["goals"], "model_name": TODAY}      # la columna de goles, la de hoy
+        for stat in ("sog", "points", "assists"):
+            new, old = p["stats"][stat], before["stats"][stat]
+            if p["player_id"] in game:
+                x = game[p["player_id"]][stat]
+                assert new == {**old, "proj": pytest.approx(x.mean, abs=1e-12), "model_name": JOINT}
+                assert abs(new["proj"] - old["proj"]) > 1e-6
+            else:                                                                             # los porteros
+                assert new == {**old, "model_name": TODAY}
+        skaters += p["player_id"] in game
+    assert skaters == 19 and len(table) == 21
+    assert all("model_name" not in s for p in league["plist"] for s in p["stats"].values())   # la entrada no se toca
+
+
+def test_the_players_table_and_the_rows_never_show_two_numbers_for_the_same_thing(league):
+    """Fila con probabilidad, fila retenida o fila que se queda con el cálculo de hoy: la proyección de la tabla de
+    jugadores es la de la fila, y el modelo que la hizo también."""
+    tg, pg = league["tg"], league["two"]
+    early = set(tg.loc[tg["team_id"] == L.AWAY, "game_id"].iloc[:10])                # un caso con el motor sin poder publicar
+    short_tg, short_pg = tg[~tg["game_id"].isin(early)], pg[~pg["game_id"].isin(early)]
+    short_plist, short_rows = L.today(CFG, short_tg, short_pg)
+    cases = [(bridged(league), table_of(league)),
+             (bridged(league, props=short_rows, pg=short_pg, tg=short_tg), table_of(league, plist=short_plist, pg=short_pg, tg=short_tg)),
+             (bridged(league, extras=None), table_of(league, extras=None))]
+    seen = set()
+    for rows, table in cases:
+        by = {p["player_id"]: p for p in table}
+        for row in rows:
+            stat = by[row["player_id"]]["stats"][STAT[row["family"]]]
+            assert stat["proj"] == row["proj"] and stat["model_name"] == row["model_name"]
+            seen.add((row["model_name"], row["model"] is None))
+    assert len(seen) >= 5                                                             # los tres modelos, con y sin probabilidad
