@@ -46,11 +46,15 @@ opponent_k = 20.0    # entre 5, 10, 20 y 40: con 10 o 20 empata; 20 por ser el m
 factors = { goals = ["opponent"], blocks = ["opponent", "home"], sog = [], hits = [], pp_chances = [] }
 
 [dispersion]
-# Varianza del conteo = media + alfa × media². 0 = Poisson. Un alfa por mercado y posición, estimado con toda la
-# muestra de validación por máxima verosimilitud (`fit_dispersion`), nunca por jugador.
-sog = { F = 0.05, D = 0.0 }
-blocks = { F = 0.10, D = 0.05 }
-hits = { F = 0.06, D = 0.07 }
+# Varianza del conteo = media + alfa × media². 0 = Poisson. Un alfa por mercado y posición (F delanteros, D defensas),
+# estimado por máxima verosimilitud con TODAS las unidades de validación de ese mercado y posición (`fit_dispersion`),
+# nunca por jugador. Solo se usa si la verosimilitud mejora más que su error típico entre partidos; si no, 0.
+# Para repetirlo: tools/nhl_skater_check.py --dispersion. Estimados (mejora por unidad / error): tiros a puerta F 0,058
+# (0,0025 / 0,0012) y D 0,019 (0,0002 / 0,0005, no pasa); bloqueos F 0,130 (0,0010 / 0,0008) y D 0,101 (0,0039 / 0,0021);
+# golpes F 0,070 (0,0024 / 0,0013) y D 0,109 (0,0032 / 0,0020); puntos, asistencias y goles no pasan en ninguna posición.
+sog = { F = 0.06, D = 0.0 }
+blocks = { F = 0.13, D = 0.10 }
+hits = { F = 0.07, D = 0.11 }
 points = { F = 0.0, D = 0.0 }
 goals = { F = 0.0, D = 0.0 }
 assists = { F = 0.0, D = 0.0 }
