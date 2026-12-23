@@ -121,6 +121,9 @@ partidos.
 
 Notas para conectar:
 
+- **Orden.** Regenerar `config/w_evidence.csv` hará que ganador de NBA pase de 200 selecciones de golpe (tiene 191 y
+  se juegan unos 6 partidos al día). Con la regla de hoy la familia pasaría el filtro si su Brier sigue por debajo del
+  de bwin, por poco que sea. La regla nueva debería conectarse antes de regenerar el archivo, o a la vez.
 - `core/validation.py` importa los umbrales de `core/mixing.py`; si `mixing` lo llama, la importación va dentro de la
   función (o los dos umbrales se mudan) para no hacer un círculo.
 - El veredicto necesita la evidencia de los tres deportes a la vez. El archivo ya trae los tres; el registro de los

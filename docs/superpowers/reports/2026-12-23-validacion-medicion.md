@@ -348,7 +348,9 @@ luzca algún día de la temporada pasa el 5.6 % de las veces; eso no se corrige 
   antes ni después. En NHL la etiqueta ya está apagada en la configuración.
 - **En unos 9 partidos de NBA.** Con la regla de hoy, ganador de NBA podría empezar a marcar CON VALOR si su Brier
   sigue por debajo del de bwin, aunque sea por poco. Con la propuesta seguiría apagado hasta que la diferencia no se
-  explique por azar: con la muestra de hoy tendría que ser de 0.024 de Brier, seis veces la medida.
+  explique por azar: con la muestra de hoy tendría que ser de 0.024 de Brier, seis veces la medida. Ojo con el
+  orden: esos 9 partidos llegan de golpe si se regenera el archivo de la prueba histórica (la NBA juega unos 6 al día),
+  así que la regla nueva debería conectarse antes de regenerarlo, o a la vez.
 - En el dossier, la tabla de familias tendría dos columnas más («p corregido» y «¿demostrada?») y el motivo del
   filtro diría «familia sin ventaja demostrada sobre el mercado (200+ selecciones, 30+ partidos)».
 - Junto a «Mercados revisados: N» aparecería cuánto se le resta al valor por haber elegido entre N. Con w = 0.15,
