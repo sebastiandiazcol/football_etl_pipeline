@@ -278,3 +278,81 @@ def test_read_player_games_merges_remote_and_local(sport_dbs, remote_db):
     df = read_player_games(cfg, [10])
     assert sorted(df.game_id) == [1, 2] and df.set_index("game_id").loc[1, "goals"] == 2.0   # gana la local
     assert read_player_games(cfg, []).empty
+
+
+def _wrong_points(g, st):
+    """Al jugador 67210274 se le quitan dos puntos de su línea: sus tiros dan 23 y la hoja dice 21."""
+    for m in g["game"]["homeCompetitor"]["lineups"]["members"]:
+        if m.get("id") == 67210274:
+            next(x for x in m["stats"] if x.get("name") == "Puntos")["value"] = "21"
+
+
+def test_excluded_values_are_published_with_their_game(sport_dbs, sport_json, remote_db):
+    """Lo que se excluye no se pierde: el valor original viaja a la base externa con el partido, en la misma
+    publicación, con su regla. Si el partido se vuelve a publicar ya sin nada excluido, no queda rastro viejo."""
+    from sports.config import load_sport
+    from sports.gold import build_gold
+    from sports.remote import publish
+
+    cfg = load_sport("nba")
+    _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json", mutate=_wrong_points)
+    build_gold(cfg)
+    assert publish(cfg)["excluded_value"] == 1
+    kept = pd.read_sql("select * from nba_excluded_value", remote_db)
+    assert kept[["game_id", "team_id", "player_id", "stat", "value", "rule"]].values.tolist() == [
+        [4812554, 1311, 67210274, "pts", 21.0, "player_points"]]
+    assert "sus tiros dan 23" in kept.detail[0]
+    row = pd.read_sql("select pts, quality_flags from nba_player_game where player_id = 67210274", remote_db).iloc[0]
+    assert pd.isna(row.pts) and row.quality_flags == "pts"
+    publish(cfg, [4812554])
+    assert _count(remote_db, "nba_excluded_value") == 1                         # publicar dos veces no duplica
+
+    _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json")     # la fuente lo corrigió
+    build_gold(cfg)
+    assert publish(cfg, [4812554]).get("excluded_value", 0) == 0
+    assert _count(remote_db, "nba_excluded_value") == 0
+    assert pd.read_sql("select pts from nba_player_game where player_id = 67210274", remote_db).pts[0] == 23
+
+
+def test_excluded_values_of_other_games_stay(sport_dbs, sport_json, remote_db):
+    """Publicar un partido no toca lo guardado de otros: un partido que solo está en la base externa conserva sus
+    valores originales."""
+    from sports.remote import publish
+
+    cfg = _nba_gold(sport_dbs, sport_json)
+    with remote_db.begin() as c:
+        c.execute(text("create table nba_excluded_value (game_id bigint, team_id bigint, player_id bigint, stat text, "
+                       "value float, rule text, detail text)"))
+        c.execute(text("insert into nba_excluded_value values (99, 1, 2, 'stl', 3.0, 'players_sum', 'equipo 9, jugadores 8')"))
+    publish(cfg)
+    assert pd.read_sql("select game_id, value from nba_excluded_value", remote_db).values.tolist() == [[99, 3.0]]
+
+
+def test_excluded_value_table_exists_after_a_clean_publish(sport_dbs, sport_json, remote_db):
+    """La tabla existe en la base externa aunque todavía no haya nada excluido: quien la busque la encuentra vacía."""
+    from sqlalchemy import inspect
+
+    from sports.remote import publish
+
+    cfg = _nba_gold(sport_dbs, sport_json)
+    out = publish(cfg)
+    assert inspect(remote_db).has_table("nba_excluded_value") and _count(remote_db, "nba_excluded_value") == 0
+    assert out.get("excluded_value", 0) == 0
+
+
+def test_remote_type_of_counts_does_not_depend_on_who_publishes_first(sport_dbs, sport_json, remote_db):
+    """Un lote pequeño sin nulos (la actualización automática) crea las columnas nuevas con el mismo tipo que la base
+    completa del PC: FLOAT."""
+    from sqlalchemy import inspect
+
+    from sports.config import load_sport
+    from sports.gold import build_gold
+    from sports.remote import publish
+
+    _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json", pbp="NHL_4774892_pbp.json")
+    cfg = load_sport("nhl")
+    build_gold(cfg)
+    publish(cfg)
+    kinds = {c["name"]: str(c["type"]) for c in inspect(remote_db).get_columns("nhl_team_game")}
+    assert {kinds[c] for c in ("shots_missed", "shots_blocked", "shot_attempts", "attempts", "goalie_goals")} == {"FLOAT"}
+    assert kinds["game_id"] == "BIGINT"

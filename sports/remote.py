@@ -1,7 +1,8 @@
 # sports/remote.py
 """Gold de NBA/NHL en la base externa (Neon), para que sobreviva a los reinicios de Streamlit Cloud.
 
-Solo sube lo que la app usa: `team_game` y `player_game` (Gold), los equipos y el historial de bajas. Bronze y Silver
+Solo sube lo que la app usa: `team_game` y `player_game` (Gold) con sus valores excluidos (`excluded_value`), los
+equipos y el historial de bajas. Bronze y Silver
 (el detalle completo, ~600 MB por dos temporadas) se quedan en SQLite local. Tablas remotas con prefijo del deporte
 (`nba_team_game`, ...). Publicar es idempotente: borra por `game_id` (o `team_id`) e inserta, en una transacción; las
 bajas solo se agregan si esa consulta no estaba. Sin base externa (pruebas, uso local sin Neon) no hace nada y la
@@ -26,11 +27,12 @@ log = logging.getLogger(__name__)
 _UNSET = object()
 _override = _UNSET
 GOLD_TABLES = ("team_game", "player_game")
+KEPT_TABLE = "excluded_value"     # valores originales de lo que los controles de calidad dejaron nulo (`sports/quality.py`)
 RETRY_PAUSE_S = 1.0
 CHUNK = 500
 # Claves únicas remotas: dos sesiones publicando a la vez fallan en vez de duplicar filas.
 UNIQUE_KEYS = {"team_game": ("game_id", "team_id"), "player_game": ("game_id", "player_id"), "team": ("team_id",),
-               "availability": ("game_id", "player_id", "fetched_at")}
+               "availability": ("game_id", "player_id", "fetched_at"), KEPT_TABLE: ("game_id", "team_id", "player_id", "stat")}
 LOCK_BASE = 365_000   # pg_advisory_xact_lock(LOCK_BASE + sport_id): una publicación por deporte a la vez
 
 
@@ -174,6 +176,7 @@ def publish(cfg: SportConfig, game_ids: Optional[Iterable[int]] = None) -> Dict[
     local = get_engines(cfg.key)
     ids = None if game_ids is None else sorted({int(g) for g in game_ids})
     out: Dict[str, int] = {}
+    sent: Set[int] = set()                # partidos cuyas filas de Gold se suben en esta llamada
     with eng.begin() as conn:
         if conn.dialect.name == "postgresql":
             conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_BASE + int(cfg.sport_id)})
@@ -185,6 +188,16 @@ def publish(cfg: SportConfig, game_ids: Optional[Iterable[int]] = None) -> Dict[
                                    UNIQUE_KEYS[name], df)
             _delete_keys(conn, remote_table(cfg, name), "game_id", sorted(df["game_id"].dropna().astype(int).unique()))
             out[name] = _insert(conn, remote_table(cfg, name), df, remote)
+            sent |= set(df["game_id"].dropna().astype(int))
+
+        if sent and inspect(local.gold).has_table(KEPT_TABLE):
+            # lo excluido de esos partidos viaja con ellos, en la misma transacción: la base externa nunca es el sitio
+            # donde se perdió un valor. Se reemplaza por partido, así no queda nada viejo de un partido ya corregido.
+            kept = _read_local(local.gold, KEPT_TABLE, sorted(sent))
+            remote = _ensure_table(conn, remote_table(cfg, KEPT_TABLE), _local_kinds(local.gold, KEPT_TABLE), "game_id",
+                                   UNIQUE_KEYS[KEPT_TABLE], kept)
+            _delete_keys(conn, remote_table(cfg, KEPT_TABLE), "game_id", sorted(sent))
+            out[KEPT_TABLE] = _insert(conn, remote_table(cfg, KEPT_TABLE), kept, remote)
 
         teams = _read_local(local.silver, "team", None)
         if not teams.empty:
