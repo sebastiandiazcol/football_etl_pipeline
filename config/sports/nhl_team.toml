@@ -51,6 +51,17 @@ sog_p3 = 0.0391
 # corregir también «por tres o más» (peor en ±2,5) y la capa de portería vacía por marcador (se pasa: dice 37,8 %).
 shift_prior_sd = 1.0         # cuánto se deja mover la corrección con pocos partidos (desviación del punto de partida 0)
 shift_min_games = 60         # partidos decididos en 60 min para corregir; con menos, tabla publicada y se dice
+# El dossier usa UN valor de liga guardado en config/sports/nhl.toml ([dossier] handicap_margins) y lo actualiza a mano
+# `python -m tools.nhl_margin_refresh --write`. Cuánto envejece, medido con los partidos guardados y sin mirar
+# resultados: con un valor de 30 días atrás (+0,53 en vez de +0,41) el hándicap ±1,5 de los 226 partidos jugados desde
+# entonces se mueve 0,89 puntos de media (máximo 1,12) y el ±2,5, 0,51 (máximo 0,75); con uno de 14 días atrás, 0,62 y
+# 0,36. La corrección entera son unos 3 o 4 puntos. A partir de estos días el dossier pide actualizarlo; el umbral no
+# se midió como óptimo: es «una vez al mes», que deja el error por debajo de un punto.
+stale_after_days = 30
+# Lo que el dossier dice del hándicap por lado. No se corrige por lado (los desvíos cambian de signo de una parte de la
+# temporada a otra); se enseña el número para que quien apueste lo sepa. Sale del informe (los 333 partidos del 31 de
+# octubre al 20 de diciembre de 2026, lado «+1,5» entre 62 % y 77 %); hay que rehacerlo cuando se vuelva a medir.
+side_note = "No se corrige por lado. En los 333 partidos medidos, cuando el cálculo corregido daba entre 62 % y 77 % al «+1.5», el del visitante se cumplió 6.0 puntos más de lo que decía (intervalo del 90 %: +1.1 a +10.7; 213 casos) y el del local 2.0 menos (−7.7 a +3.5; 184 casos). En esos partidos el local ganó el 48.3 % y las cuotas contaban con el 53.7 %: se toma como una racha de la temporada, no como una ventaja del visitante."
 
 [pp_chances]
 # La liga pita menos según avanza la temporada (3,29 superioridades por equipo en septiembre, 3,20 en octubre, 2,89 en

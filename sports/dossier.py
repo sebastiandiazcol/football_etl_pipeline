@@ -20,6 +20,7 @@ from scipy.stats import norm, poisson
 from core import absences, confirm, mixing, quality as Q, template
 from core.names import resolve
 from sports.compare import calibration_bins, season_games, walk_simple
+from sports.hockey import team_block
 from sports.line_check import REASON as LINE_REASON, incoherent
 from core import odds_history
 from core.selection import (CANDIDATE, CON_VALOR, RANK, bias_sides, classify, favours, limit_candidates, min_prices, observed_team,
@@ -1065,7 +1066,7 @@ def _source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref) -> Li
             ("Alineaciones, bajas y dudas", "365Scores", f"consultado a las {checked}" if checked else "sin bajas informadas")]
     if goalies:
         rows.append(("Portero titular", "; ".join(dict.fromkeys(_goalie_source(goalies[s]) for s in ("home", "away"))), "sección 4"))
-    return rows
+    return rows + team_block.source_rows(cfg, view, proj)      # NHL: de cuándo es el valor de liga del hándicap
 
 
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
@@ -1146,6 +1147,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
                  + (f", corrección de empates a 60 min × {proj.tie_ratio:.2f}" if "tie" in proj.features else "")
                  + ". Solo temporada actual. Detalle en datos_completos.json.")
         L.append("")
+    L += team_block.lines(cfg, view, proj)                     # NHL: nota del hándicap y conteos esperados (información)
     hr, ar = {r["metric"]: r for r in ctx["home"]}, {r["metric"]: r for r in ctx["away"]}
     cells = lambda r, k: SIN if r is None or r[k] is None else f"{f(r[k], _nd(r))} (n={r['n_' + k[4:]] if k.startswith('last') else r['n_season']})"  # noqa: E731
     rows = []
