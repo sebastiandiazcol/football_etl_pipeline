@@ -92,6 +92,7 @@ def capture_football(match_id: int, now: Callable[[], datetime], detail: Optiona
 def capture_sport(sport: str, game_id: int, now: Callable[[], datetime], detail: Optional[dict]) -> str:
     from sports.config import load_sport
     from sports.http import ApiClient
+    from sports.ladders import summary_text
     from sports.odds import get_sport_odds
     from sports.odds_store import save_snapshot
     from sports.service import _reference
@@ -106,7 +107,8 @@ def capture_sport(sport: str, game_id: int, now: Callable[[], datetime], detail:
     res.reference = _reference(cfg, game_id, ApiClient(cfg.ui_pause_s, 3))
     if now() >= game["_kick"]:
         return "sin captura: el partido empezó durante la consulta"
-    return f"{save_snapshot(cfg, game_id, game['_kick'], res)} cuotas"
+    rungs = summary_text(getattr(res, "ladder_summary", None))       # escaleras «N+»: guardadas y dejadas fuera
+    return f"{save_snapshot(cfg, game_id, game['_kick'], res)} cuotas" + (f"; {rungs}" if rungs else "")
 
 
 def capture(sport: str, match_id: int, now: Callable[[], datetime]) -> str:

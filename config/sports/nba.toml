@@ -74,6 +74,19 @@ validation_share = 0.5
 "Points & Assists by the player" = "player_pa"
 "Rebounds & Assists by the player" = "player_ra"
 
+# Escaleras de jugador («10+ puntos», solo el «Sí»): texto de Kambi con {n} donde va el número -> familia de la línea
+# normal. Cada escalón se guarda como «más de N − 0,5» con la familia + "_ladder" y sin probabilidad de mercado
+# (`sports/ladders.py`). Las escaleras que no están aquí (robos, tapones) se cuentan en el resumen y no se guardan.
+[kambi_ladders]
+"{n}+ Points Scored By The Player" = "player_points"
+"{n}+ Rebounds By The Player" = "player_rebounds"
+"{n}+ Assists By The Player" = "player_assists"
+"{n}+ Three-Point Field Goals Made By The Player" = "player_threes"
+"{n}+ Points, Rebounds & Assists By The Player" = "player_pra"
+"{n}+ Points & Rebounds By The Player" = "player_pr"
+"{n}+ Points & Assists By The Player" = "player_pa"
+"{n}+ Rebounds & Assists By The Player" = "player_ra"
+
 [odds]
 closing_window_minutes = 15    # captura a 15 min o menos del inicio = «cierre»; si no, «última cuota guardada»
 houses = ["rsico", "betplay"]

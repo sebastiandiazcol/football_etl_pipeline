@@ -21,6 +21,7 @@ from core import absences, confirm, mixing, quality as Q, template
 from core.names import resolve
 from sports.compare import calibration_bins, season_games, walk_simple
 from sports.hockey import team_block
+from sports.ladders import without_ladders
 from sports.line_check import REASON as LINE_REASON, incoherent
 from core import odds_history
 from core.selection import (CANDIDATE, CON_VALOR, RANK, bias_sides, classify, favours, limit_candidates, min_prices, observed_team,
@@ -713,8 +714,8 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
         "scenarios": {"goalies": scen} if cfg.key == "nhl" else {},
         "calibration": {k2: ([{k3: _clean(v3) for k3, v3 in b.items()} for b in v] if k2 == "bins" else _clean(v))
                         for k2, v in cal.items() if k2 != "walk"},
-        "odds_by_house": ([] if odds is None or odds.status != "ok" else
-                          [{k2: _clean(v) for k2, v in r.items()} for r in odds.by_house.to_dict("records")]),
+        "odds_by_house": ([] if odds is None or odds.status != "ok" else       # sin escalones: aún no se muestran
+                          [{k2: _clean(v) for k2, v in r.items()} for r in without_ladders(odds.by_house).to_dict("records")]),
         "injuries": view.get("injuries", []), "goalies": goalies, "quality": quality.as_dict(),
         "player_names": [m.as_dict() for m in matched.values()], "weights": {k2: w._asdict() for k2, w in (weights or {}).items()},
         "consensus": [{k2: _clean(v) for k2, v in r.items()} for r in ref],
