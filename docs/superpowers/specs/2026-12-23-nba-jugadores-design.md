@@ -30,9 +30,9 @@ probabilidades de «más de» en las líneas. Menos es mejor en los dos.
 
 | Pieza | Variantes | Resultado en selección | Decisión |
 |---|---|---|---|
-| Minutos esperados | media de 1, 2, 5, 10 y todos; medias con vida media 2, 4, 8 y 16; mezclas; 6 regresiones con descanso, local, titularidad y regreso de lesión | error medio 4.30 (hoy) → 4.14 (0.7 × reciente + 0.3 × ventana); las regresiones no pasan de 4.16 | la mezcla |
-| Minutos como distribución | un valor contra 20 escenarios por tramo de minutos | rebotes 0.6313 → 0.6306 y calibración arreglada (dice 0.65, pasa 0.65) | escenarios |
-| Tasa por minuto | dos niveles (reciente → temporada → posición) contra uno (ventana → posición); vida media 3, 5, 10, 15, 25, 40 y sin ella; forma de espacio de estados; posición contra titular/suplente | uno y dos niveles empatan (rebotes 1.1263 y 1.1253); lo reciente no aporta (1.1288 a 1.1263); la posición sí (1.1163 contra 1.1789 con titular/suplente) | un nivel, sin recencia, hacia la posición |
+| Minutos esperados | media de 1, 2, 5, 10 y todos; medias con vida media 2, 4, 8 y 16; mezclas; 6 regresiones con descanso, local, titularidad y regreso de lesión | error medio 4.30 (hoy) → 4.14 (0.7 × reciente + 0.3 × ventana) en jugadores con 15 partidos o más; las regresiones no pasan de 4.16. En todos los que jugaron: 4.58 → 4.42 | la mezcla |
+| Minutos como distribución | un valor contra 20 escenarios por tramo de minutos | rebotes 0.6313 → 0.6306; en selección dice 0.65 y pasa 0.65 (en los no vistos dice 0.65 y pasa 0.61; el modelo de hoy, 0.60) | escenarios |
+| Tasa por minuto | dos niveles (reciente → temporada → posición) contra uno (ventana → posición); vida media 3, 5, 10, 15, 25, 40 y sin ella; forma de espacio de estados; posición contra titular/suplente | uno y dos niveles empatan (rebotes 1.1263 y 1.1253); lo reciente no aporta (vida media 10, 25 y sin ella: 1.1288, 1.1263 y 1.1277); la posición sí (1.1163 contra 1.1789 con titular/suplente). Contra la tasa de hoy, en las mismas filas: rebotes 1.151 → 1.118 | un nivel, sin recencia, hacia la posición |
 | Triples | conteo directo contra intentos × acierto encogido | desviación 1.0881 → 1.0702 | intentos × acierto |
 | Puntos | normal (hoy), binomial negativa directa, 3 × triples + 2 × dobles + libres | log loss 0.6862 (hoy), 0.6731 (directa), 0.6712 (compuesta); la compuesta explica sola la dispersión (0.976; 1 es exacto) | compuesta |
 | Dispersión | Poisson contra binomial negativa, por posición y mercado | sabidos los minutos, rebotes 1.04, asistencias 0.98, triples 0.96: Poisson. Lo que sobra viene de los minutos | Poisson dentro de cada escenario |
@@ -47,6 +47,11 @@ probabilidades de «más de» en las líneas. Menos es mejor en los dos.
 
 No se hicieron, por tiempo y prioridad: mercados por cuarto y por mitad (no hay estadísticas de jugador por cuarto en
 Silver; habría que armarlas del jugada a jugada) y la factorización de zonas de tiro (NMF).
+
+Lo que pasó en los 78 partidos no vistos (detalle en el informe): mejora en asistencias, triples (por poco), puntos y
+combinadas; rebotes empata, y su tasa por minuto también (1.1554 hoy, 1.1556 el motor). La mejora se concentra en
+jugadores de menos de 20 minutos, es decir, en los escenarios de minutos. Dar peso a lo reciente siguió sin ayudar. En la
+zona de 62 % a 77 % el motor promete 2 puntos de más, igual que el modelo de hoy.
 
 ## 4. El motor elegido (`nba-jugadores-v1`)
 
@@ -93,3 +98,6 @@ loss de rebotes de 0.6306 a 0.6061; conocer el ritmo, nada.
 - `sports/dossier.py`: que `player_props()` pida las probabilidades al motor y muestre modelo, explicación e intervalos; el
   modelo de hoy queda como respaldo cuando el motor no da número.
 - `sports/service.py`: construir el `GameContext` con las bajas que ya se muestran en el dossier.
+- Mantener la regla de hoy de no dar probabilidad al jugador con menos de 15 partidos desde que volvió de una ausencia o
+  cambió de rol (`_since_change` en `sports/dossier.py`): el motor no la tiene, y en los partidos no vistos esas filas
+  prometieron 4.7 puntos de más [+1.7, +7.9] en la zona de 62 % a 77 %.
