@@ -9,7 +9,12 @@ un partido de liga (con los mismos equipos hay menos tarjetas), y el partido de 
 
 No usa datos de la liga; solo unos valores típicos (ventaja de local, parte del 1T, nivel de copa, forma de la distribución)
 medidos con todos los partidos guardados y puestos en `config/sports/football_discipline.toml`. Lo midió
-`tools/discipline_check.py`. Todavía no está conectado al análisis: `skipped` dice por qué una familia no sale.
+`tools/discipline_check.py`. No está conectado al análisis: `skipped` dice por qué una familia no sale.
+
+RESULTADO (2026-12-23, 104 partidos que el cálculo no había visto): NO predice mejor que el promedio de producción. En
+faltas empata y en tarjetas tiende a peor, porque el factor del árbitro, comparado con el promedio general, cuenta dos veces
+el nivel de su liga. Sus mercados no deben mostrarse. Se conserva porque `analysis.player_discipline` se midió usando
+`player_context()`. Informe: docs/superpowers/reports/2026-12-23-futbol-faltas-tarjetas-medicion.md
 """
 from __future__ import annotations
 

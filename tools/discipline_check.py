@@ -11,9 +11,13 @@ El 60 % más antiguo de los partidos comparables es el periodo de ELECCIÓN (con
 reciente es el VEREDICTO. Cada diferencia lleva un intervalo del 90 % remuestreando partidos enteros.
 
 Uso, con la carpeta de datos en FOOTBALL_DATA_DIR:
-    python -m tools.discipline_check --cache CARPETA [--jobs 2] [--out CARPETA] [--typical] [--set teams.fouls.ridge=50]
-`--cache` guarda el análisis de producción de cada partido (lo lento); `--typical` vuelve a medir los valores típicos de
-`config/sports/football_discipline.toml` con los partidos del periodo de elección.
+    python -m tools.discipline_check --cache CARPETA [--jobs 2] [--out CARPETA] [--selection-only] [--typical]
+                                     [--set teams.fouls.ridge=50] [--limit N]
+`--cache` guarda el análisis de producción de cada partido (lo lento: unos 6 minutos la primera vez, 2 después);
+`--out` deja el informe y las tablas de predicciones (`discipline_teams.csv`, `discipline_players.csv`);
+`--selection-only` no muestra el veredicto; `--typical` vuelve a medir los valores típicos de
+`config/sports/football_discipline.toml` con los partidos del periodo de elección; `--set` cambia un parámetro para probar.
+También compara con bwin el total de tarjetas y «habrá roja» en los partidos que tengan esa línea guardada.
 """
 from __future__ import annotations
 
@@ -28,12 +32,11 @@ import tempfile
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
-from scipy.special import gammaln
 
 FAMILIES = {"fouls": "fouls", "cards": "card_points", "yellow": "yellow_cards"}
 PRODUCTION_FAMILIES = ("fouls", "cards")               # producción no tiene mercado de solo amarillas
@@ -47,7 +50,7 @@ TEAM_FLOOR, PLAYER_FLOOR, SELECTION_FLOOR = 8, 15, 5
 POSITIONS = ("POR", "DEF", "MED", "DEL")
 PLAYER_MARKETS = {"foul_1": ("fouls_committed", 1), "foul_2": ("fouls_committed", 2), "card": ("carded", 1),
                   "fouled_1": ("fouls_received", 1), "fouled_2": ("fouls_received", 2)}
-BWIN_CARDS = 141                                       # «Total de tarjetas» en las líneas de bwin
+BWIN_CARDS, BWIN_RED = 141, 142                        # «Total de tarjetas» y «Tarjetas rojas en el partido» en las líneas de bwin
 
 
 # ------------------------------------------------------------------ piezas puras (con pruebas)
@@ -133,7 +136,8 @@ def level_within_teams(rows: pd.DataFrame, col: str, tier: int, min_league: int 
 def fit_card(pos, features, weights, exposure, carded, ridge: float = 1e-3) -> dict:
     """Coeficientes del riesgo de tarjeta por máxima verosimilitud. Fila i: posición `pos[i]`, `features[i]` = log de
     (faltas propias / posición, tarjetas propias / posición, amarillas del equipo hoy / típicas), y sus casos de minutos
-    (`weights[i]`, `exposure[i]` = minutos / 90 por lo que pesa un suplente). P(tarjeta) = Σ peso × (1 − exp(−riesgo × exposición))."""
+    (`weights[i]`, `exposure[i]` = minutos / 90 por lo que pesa un suplente).
+    P(tarjeta) = Σ peso × (1 − exp(−riesgo × exposición))."""
     keys = sorted(set(pos))
     which = np.array([keys.index(p) for p in pos])
     X, y = np.asarray(features, float), np.asarray(carded, float)
@@ -152,25 +156,39 @@ def fit_card(pos, features, weights, exposure, carded, ridge: float = 1e-3) -> d
             "loss": float(best.fun / len(y))}
 
 
+def _two_way(line: dict, yes: str, no: str) -> Optional[dict]:
+    """Una línea de dos opciones de bwin ya liquidada: si se dio `yes` y su probabilidad sin margen al cierre y en la apertura."""
+    options = {str(o.get("name") or "").strip(): o for o in line.get("options") or []}
+    if set(options) != {yes, no}:
+        return None
+    won = [bool(options[n].get("isWon")) for n in (yes, no)]
+    if sum(won) != 1:                                                 # sin liquidar o devuelta
+        return None
+    item = {"hit": won[0]}
+    for name, key in (("close", "rate"), ("open", "originalRate")):
+        odds = [(options[n].get(key) or {}).get("decimal") for n in (yes, no)]
+        item[name] = (1 / odds[0]) / (1 / odds[0] + 1 / odds[1]) if all(o and float(o) > 1 for o in odds) else float("nan")
+    return item
+
+
 def bwin_card_lines(payload: dict) -> List[dict]:
     """Líneas de «Total de tarjetas» de bwin: línea, probabilidad sin margen de «más de» (cierre y apertura) y si se dio."""
     out = []
     for line in (payload or {}).get("lines") or []:
-        if line.get("lineTypeId") != BWIN_CARDS:
-            continue
-        options = {str(o.get("name") or "").strip(): o for o in line.get("options") or []}
         value = pd.to_numeric(line.get("internalOptionValue"), errors="coerce")
-        if set(options) != {"Más de", "Menos de"} or pd.isna(value):
-            continue
-        won = [bool(options[n].get("isWon")) for n in ("Más de", "Menos de")]
-        if sum(won) != 1:                                             # sin liquidar o devuelta
-            continue
-        item = {"line": float(value), "hit": won[0]}
-        for name, key in (("close", "rate"), ("open", "originalRate")):
-            odds = [(options[n].get(key) or {}).get("decimal") for n in ("Más de", "Menos de")]
-            item[name] = (1 / odds[0]) / (1 / odds[0] + 1 / odds[1]) if all(o and float(o) > 1 for o in odds) else float("nan")
-        out.append(item)
+        item = _two_way(line, "Más de", "Menos de") if line.get("lineTypeId") == BWIN_CARDS and pd.notna(value) else None
+        if item is not None:
+            out.append({"line": float(value), **item})
     return out
+
+
+def bwin_red_line(payload: dict) -> Optional[dict]:
+    """«Tarjetas rojas en el partido» de bwin: si hubo roja y la probabilidad sin margen del «sí»; None si no hay línea liquidada."""
+    for line in (payload or {}).get("lines") or []:
+        item = _two_way(line, "Sí", "No") if line.get("lineTypeId") == BWIN_RED else None
+        if item is not None:
+            return item
+    return None
 
 
 # ------------------------------------------------------------------ datos
@@ -302,7 +320,8 @@ def new_engine(m: dict, overrides: dict, detail: bool = False) -> dict:
     plain = PD.build(history, today, None, settings={**reference_players(players_cfg), "min_matches": 1}).table
     table = result.table.merge(plain[["player_id", "team_id", "p_foul_1", "p_foul_2", "p_card", "p_fouled_1", "p_fouled_2"]],
                                on=["player_id", "team_id"], suffixes=("", "_ref"))
-    table = table.merge(now[["player_id", "team_id", "fouls_committed", "fouls_received", "carded", "prior_played"]], on=["player_id", "team_id"])
+    actual = now[["player_id", "team_id", "fouls_committed", "fouls_received", "carded", "prior_played"]]
+    table = table.merge(actual, on=["player_id", "team_id"])
     if detail:                                                       # casos de minutos de cada jugador, para ajustar la tarjeta
         mixes = [result.mixes.get((int(t), int(p))) for t, p in zip(table["team_id"], table["player_id"])]
         table["card_w"] = [None if x is None else x["card"][0] for x in mixes]
@@ -374,7 +393,8 @@ def run(cache: Path, jobs: int = 2, overrides: Optional[dict] = None, limit: int
     old = pickle.loads(store.read_bytes()) if store.exists() else {}
     wanted = production_set() & set(matches["match_id"].astype(int))
     missing = wanted - set(old)
-    records = matches[["match_id", "date_key", "team_id", "opponent_id", "competition_tier", "competition_name", "referee_name"]].to_dict("records")
+    columns = ["match_id", "date_key", "team_id", "opponent_id", "competition_tier", "competition_name", "referee_name"]
+    records = matches[columns].to_dict("records")
     for r in records:
         r["match_id"] = int(r["match_id"])
     records.sort(key=lambda r: r["match_id"] not in missing)             # primero los que cuestan (producción)
@@ -449,8 +469,9 @@ def team_frame(result: dict) -> pd.DataFrame:
                     continue
                 actual["total"] = actual["home"] + actual["away"]
                 n_, o_, r_ = new["teams"].get((family, period)), old["teams"].get((family, period)), ref.get((mid, family, period))
-                base = {"match_id": mid, "date_key": int(m["date_key"]), "tier": int(m["competition_tier"]), "family": family, "period": period,
-                        "prior": min(m["prior"], m["prior_away"]), "home_id": int(m["team_id"]), "away_id": int(m["opponent_id"])}
+                base = {"match_id": mid, "date_key": int(m["date_key"]), "tier": int(m["competition_tier"]), "family": family,
+                        "period": period, "prior": min(m["prior"], m["prior_away"]), "home_id": int(m["team_id"]),
+                        "away_id": int(m["opponent_id"])}
                 for scope in SCOPES:
                     r_mean = None if r_ is None or not np.isfinite(r_) else r_ * (2.0 if scope == "total" else 1.0)
                     rows.append({**base, "scope": scope, "y": float(actual[scope]),
@@ -465,12 +486,14 @@ def line_rows(frame: pd.DataFrame, models=("old", "new", "ref"), extra=()) -> pd
     """Una fila por partido, bando y línea: probabilidad de «más de» de cada modelo y si se dio. Solo filas con todos los
     `models`; los de `extra` se añaden donde existan (vacío donde no)."""
     out = []
-    for (family, period, kind), g in frame.assign(kind=np.where(frame["scope"] == "total", "total", "team")).groupby(["family", "period", "kind"]):
+    kinds = frame.assign(kind=np.where(frame["scope"] == "total", "total", "team"))
+    for (family, period, kind), g in kinds.groupby(["family", "period", "kind"]):
         g = g[np.logical_and.reduce([g[f"over_{k}"].notna() for k in models])]
         if g.empty:
             continue
         for line in lines_for(g["y"]):
-            part = g[["match_id", "date_key", "tier", "prior", "scope", "y", "home_id", "away_id"] + [f"mean_{k}" for k in (*models, *extra)]].assign(
+            keep = ["match_id", "date_key", "tier", "prior", "scope", "y", "home_id", "away_id"]
+            part = g[keep + [f"mean_{k}" for k in (*models, *extra)]].assign(
                 family=family, period=period, kind=kind, line=line + 0.5, hit=(g["y"] > line).astype(float))
             for k in (*models, *extra):
                 part[f"p_{k}"] = [v[line] if isinstance(v, np.ndarray) else np.nan for v in g[f"over_{k}"]]
@@ -491,21 +514,23 @@ def most_rows(frame: pd.DataFrame) -> pd.DataFrame:
             row[f"brier_{k}"] = sum((most[o] - (o == outcome)) ** 2 for o in ("home", "draw", "away"))
             row[f"log_{k}"] = -np.log(max(most[outcome], 1e-6))
         rows.append(row)
-    return pd.DataFrame(rows, columns=["match_id", "date_key", "tier", "prior", "family", "period", "brier_old", "log_old", "brier_new", "log_new"])
+    return pd.DataFrame(rows, columns=["match_id", "date_key", "tier", "prior", "family", "period",
+                                       "brier_old", "log_old", "brier_new", "log_new"])
 
 
 def player_frame(result: dict) -> pd.DataFrame:
     """Una fila por jugador que jugó: lo que hizo, el motor nuevo, la referencia por posición y producción."""
     parts = []
     days = result["matches"].set_index("match_id")[["date_key", "competition_tier"]]
-    for mid, new in result["new"].items():
+    for mid, new in sorted(result["new"].items()):                    # orden fijo: los procesos terminan en orden distinto cada vez
         if new.get("players") is None:
             continue
         t = new["players"]
         old = (result["old"].get(mid) or {}).get("players")
         if old is not None:
             old = old.drop_duplicates(["player_id", "team_id"])[["player_id", "team_id", "apps", "p_foul_1", "p_foul_2", "p_card"]]
-            t = t.merge(old.rename(columns={c: f"{c}_old" for c in ("p_foul_1", "p_foul_2", "p_card")}), on=["player_id", "team_id"], how="left")
+            old = old.rename(columns={c: f"{c}_old" for c in ("p_foul_1", "p_foul_2", "p_card")})
+            t = t.merge(old, on=["player_id", "team_id"], how="left")
         parts.append(t.assign(date_key=int(days.loc[mid, "date_key"]), tier=int(days.loc[mid, "competition_tier"])))
     d = pd.concat(parts, ignore_index=True)
     for c in ("p_foul_1_old", "p_foul_2_old", "p_card_old", "apps"):
@@ -520,7 +545,8 @@ def _interval(c: dict) -> str:
 
 def team_report(lines: pd.DataFrame, most: pd.DataFrame, label: str, before: str = "old") -> List[str]:
     """Tabla antes → después por familia, periodo y tipo. `before`: «old» (producción) o «ref» (promedio de la competición)."""
-    out = [f"### {label}", "", "| mercado | partidos | filas | Brier antes → después (dif. [90 %]) | pérdida log. antes → después | error medio antes → después |",
+    out = [f"### {label}", "",
+           "| mercado | partidos | filas | Brier antes → después (dif. [90 %]) | pérdida log. antes → después | error medio antes → después |",
            "|---|---|---|---|---|---|"]
     names = {"team": "por equipo", "total": "total del partido"}
     for (family, period, kind), g in lines.groupby(["family", "period", "kind"], sort=False):
@@ -529,7 +555,8 @@ def team_report(lines: pd.DataFrame, most: pd.DataFrame, label: str, before: str
         b, ll = (compare(g["match_id"], f(g[f"p_{before}"], g["hit"]), f(g["p_new"], g["hit"])) for f in (brier, log_loss))
         one = g.drop_duplicates(["match_id", "scope"])
         mae = (np.abs(one["y"] - one[f"mean_{before}"]).mean(), np.abs(one["y"] - one["mean_new"]).mean())
-        out.append(f"| {family} {period} {names[kind]} (líneas {', '.join(f'{v:g}' for v in sorted(g['line'].unique()))}) | {b['matches']} | {b['rows']} | "
+        shown = ", ".join(f"{v:g}" for v in sorted(g["line"].unique()))
+        out.append(f"| {family} {period} {names[kind]} (líneas {shown}) | {b['matches']} | {b['rows']} | "
                    f"{_interval(b)} | {_interval(ll)} | {mae[0]:.3f} → {mae[1]:.3f} |")
     if before == "old" and len(most):
         for (family, period), g in most.groupby(["family", "period"], sort=False):
@@ -540,7 +567,8 @@ def team_report(lines: pd.DataFrame, most: pd.DataFrame, label: str, before: str
 
 def player_report(d: pd.DataFrame, label: str, before: str) -> List[str]:
     """`before`: «old» (producción) o «ref» (promedio de la posición)."""
-    out = [f"### {label}", "", "| mercado | grupo | partidos | filas | se dio | Brier antes → después (dif. [90 %]) | pérdida log. antes → después |",
+    out = [f"### {label}", "",
+           "| mercado | grupo | partidos | filas | se dio | Brier antes → después (dif. [90 %]) | pérdida log. antes → después |",
            "|---|---|---|---|---|---|---|"]
     for market, (col, k) in PLAYER_MARKETS.items():
         p_before, p_new = f"p_{market}_{before}", f"p_{market}"
@@ -567,15 +595,37 @@ def calibration(p, hit, edges=(0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.85, 1.0
     return "  ".join(cells)
 
 
+def _market_table(d: pd.DataFrame, title: str) -> List[str]:
+    """Tabla de la casa, producción y el motor nuevo sobre las mismas líneas, y cada modelo menos el cierre de la casa."""
+    out = [f"### {title}: {len(d)} líneas de {d['match_id'].nunique()} partidos (liquidadas por bwin)", "",
+           f"Se dio el «más de» o el «sí» en {d['hit'].mean():.3f}; bwin decía {d['close'].mean():.3f}, "
+           f"producción {d['old'].mean():.3f}, el motor nuevo {d['new'].mean():.3f}.", "",
+           "| quién | Brier | pérdida log. |", "|---|---|---|"]
+    for name, col in (("bwin al cierre", "close"), ("bwin en la apertura", "open"), ("producción", "old"), ("motor nuevo", "new")):
+        out.append(f"| {name} | {brier(d[col], d['hit']).mean():.4f} | {log_loss(d[col], d['hit']).mean():.4f} |")
+    out.append("")
+    for name, col in (("producción", "old"), ("motor nuevo", "new")):
+        c = compare(d["match_id"], log_loss(d["close"], d["hit"]), log_loss(d[col], d["hit"]))
+        out.append(f"{name} menos bwin al cierre, pérdida log.: {c['diff']:+.4f} [{c['low']:+.4f}; {c['high']:+.4f}]")
+    return out + [""]
+
+
 def bwin_report(result: dict, frame: pd.DataFrame, bwin_path: Path) -> List[str]:
+    """Total de tarjetas y «habrá roja» contra los precios de bwin guardados, en los partidos donde hay los dos modelos."""
     if not bwin_path.exists():
         return [f"(sin {bwin_path.name}: no se compara con bwin)", ""]
     conn = sqlite3.connect(f"file:{bwin_path.as_posix()}?mode=ro", uri=True)
-    stored = {int(g): json.loads(gzip.decompress(p)) for g, p in conn.execute("SELECT game_id, payload FROM bwin_lines WHERE sport = 'football' AND n_lines > 0")}
+    query = "SELECT game_id, payload FROM bwin_lines WHERE sport = 'football' AND n_lines > 0"
+    stored = {int(g): json.loads(gzip.decompress(p)) for g, p in conn.execute(query)}
     conn.close()
     total = frame[(frame["family"] == "cards") & (frame["period"] == "ft") & (frame["scope"] == "total")].set_index("match_id")
-    rows = []
+    cards, reds = [], []
     for mid, payload in stored.items():
+        new, old = result["new"].get(mid) or {}, result["old"].get(mid) or {}
+        red = bwin_red_line(payload)
+        if red is not None and new.get("red") is not None and old.get("red") is not None:
+            reds.append({"match_id": mid, "hit": float(red["hit"]), "new": new["red"], "old": old["red"],
+                         "close": red["close"], "open": red["open"]})
         if mid not in total.index:
             continue
         r = total.loc[mid]
@@ -583,18 +633,13 @@ def bwin_report(result: dict, frame: pd.DataFrame, bwin_path: Path) -> List[str]
             continue
         for line in bwin_card_lines(payload):
             k = int(np.floor(line["line"]))
-            rows.append({"match_id": mid, "hit": float(line["hit"]), "new": r["over_new"][k], "old": r["over_old"][k], "close": line["close"], "open": line["open"]})
-    d = pd.DataFrame(rows).dropna() if rows else pd.DataFrame()
-    if d.empty:
-        return ["(ningún partido medido tiene línea de tarjetas de bwin)", ""]
-    out = [f"### Total de tarjetas contra bwin: {len(d)} líneas de {d['match_id'].nunique()} partidos (liquidadas por bwin)", "",
-           "| quién | Brier | pérdida log. |", "|---|---|---|"]
-    for name, col in (("bwin al cierre", "close"), ("bwin en la apertura", "open"), ("producción", "old"), ("motor nuevo", "new")):
-        out.append(f"| {name} | {brier(d[col], d['hit']).mean():.4f} | {log_loss(d[col], d['hit']).mean():.4f} |")
-    for name, col in (("producción", "old"), ("motor nuevo", "new")):
-        c = compare(d["match_id"], log_loss(d["close"], d["hit"]), log_loss(d[col], d["hit"]))
-        out.append(f"\n{name} menos bwin al cierre, pérdida log.: {c['diff']:+.4f} [{c['low']:+.4f}; {c['high']:+.4f}]")
-    return out + ["", "Son menos de las 200 selecciones que pide el spec: no dice nada sobre ganarle a la casa.", ""]
+            cards.append({"match_id": mid, "hit": float(line["hit"]), "new": r["over_new"][k], "old": r["over_old"][k],
+                          "close": line["close"], "open": line["open"]})
+    out = []
+    for rows, title in ((cards, "Total de tarjetas contra bwin"), (reds, "Roja en el partido contra bwin")):
+        d = pd.DataFrame(rows).dropna() if rows else pd.DataFrame()
+        out += _market_table(d, title) if len(d) else [f"({title}: ningún partido medido tiene esa línea)", ""]
+    return out + ["Son menos de las 200 selecciones que pide el spec: no dice nada sobre ganarle a la casa.", ""]
 
 
 def report(result: dict, bwin_path: Optional[Path] = None, selection_only: bool = False) -> str:
@@ -618,7 +663,8 @@ def report(result: dict, bwin_path: Optional[Path] = None, selection_only: bool 
             continue
         out += team_report(lines, most, f"{name}: contra producción, todas las competiciones")
         if name != "TODO (recorrido completo)":
-            for label, mask, mmask in (("solo liga", lines["tier"] == 1, most["tier"] == 1), ("copas y Europa", lines["tier"] > 1, most["tier"] > 1)):
+            for label, mask, mmask in (("solo liga", lines["tier"] == 1, most["tier"] == 1),
+                                       ("copas y Europa", lines["tier"] > 1, most["tier"] > 1)):
                 ft = lines[mask & (lines["period"] == "ft")]
                 if ft["match_id"].nunique() >= 10:
                     out += team_report(ft, most[mmask & (most["period"] == "ft")], f"{name}: contra producción, {label}, partido completo")
@@ -628,7 +674,8 @@ def report(result: dict, bwin_path: Optional[Path] = None, selection_only: bool 
                 out += team_report(e15, most[(most["prior"] >= PLAYER_FLOOR) & (most["period"] == "ft")],
                                    f"{name}: contra producción, los dos equipos con {PLAYER_FLOOR}+ partidos, partido completo")
         ref_lines = line_rows(parts[name], models=("new", "ref"))
-        out += team_report(ref_lines, pd.DataFrame(), f"{name}: contra el promedio de la competición (incluye solo amarillas, que producción no calcula)", before="ref")
+        out += team_report(ref_lines, pd.DataFrame(), f"{name}: contra el promedio de la competición (incluye solo amarillas, "
+                           "que producción no calcula)", before="ref")
         team = lines[(lines["kind"] == "team") & (lines["period"] == "ft")]
         for family in PRODUCTION_FAMILIES:
             g = team[team["family"] == family]
@@ -639,16 +686,17 @@ def report(result: dict, bwin_path: Optional[Path] = None, selection_only: bool 
     for m in result["matches"].to_dict("records"):
         mid = int(m["match_id"])
         new, old = result["new"].get(mid) or {}, result["old"].get(mid) or {}
-        if new.get("red") is not None and old.get("red") is not None and m["has_stats"] and pd.notna(m["red_cards_for"]) and pd.notna(m["red_cards_against"]) \
-                and min(m["prior"], m["prior_away"]) >= TEAM_FLOOR:
-            reds.append({"match_id": mid, "date_key": m["date_key"], "hit": float(m["red_cards_for"] + m["red_cards_against"] > 0), "new": new["red"], "old": old["red"]})
+        known = m["has_stats"] and pd.notna(m["red_cards_for"]) and pd.notna(m["red_cards_against"])
+        if new.get("red") is not None and old.get("red") is not None and known and min(m["prior"], m["prior_away"]) >= TEAM_FLOOR:
+            reds.append({"match_id": mid, "date_key": m["date_key"], "new": new["red"], "old": old["red"],
+                         "hit": float(m["red_cards_for"] + m["red_cards_against"] > 0)})
     reds = pd.DataFrame(reds, columns=["match_id", "date_key", "hit", "new", "old"])
     out += ["## Roja en el partido (sí/no)", ""]
     for name, part in (("VEREDICTO", reds[reds["date_key"] >= cut]), ("ELECCIÓN", reds[reds["date_key"] < cut])):
         if len(part) >= 10 and name in parts:
             c = compare(part["match_id"], log_loss(part["old"], part["hit"]), log_loss(part["new"], part["hit"]))
-            out.append(f"{name}: {len(part)} partidos, hubo roja en {part['hit'].mean():.3f}; producción dijo {part['old'].mean():.3f}, nuevo {part['new'].mean():.3f}; "
-                       f"pérdida log. {_interval(c)}")
+            out.append(f"{name}: {len(part)} partidos, hubo roja en {part['hit'].mean():.3f}; producción dijo "
+                       f"{part['old'].mean():.3f}, nuevo {part['new'].mean():.3f}; pérdida log. {_interval(c)}")
     out.append("")
     # jugadores
     players = player_frame(result)
@@ -659,9 +707,17 @@ def report(result: dict, bwin_path: Optional[Path] = None, selection_only: bool 
     if selection_only:
         verdict = verdict.iloc[0:0]
     out += ["## Jugadores — VEREDICTO", ""]
-    out += player_report(floor(verdict, PLAYER_FLOOR), f"VEREDICTO: contra producción, jugadores con {PLAYER_FLOOR}+ partidos jugados y probabilidad de producción", "old")
-    out += player_report(floor(verdict, PLAYER_FLOOR), f"VEREDICTO: contra el promedio de la posición, jugadores con {PLAYER_FLOOR}+ partidos", "ref")
-    out += player_report(floor(verdict, SELECTION_FLOOR), f"VEREDICTO: contra el promedio de la posición, jugadores con {SELECTION_FLOOR}+ partidos (más filas; el motor no daría probabilidad con menos de {PLAYER_FLOOR})", "ref")
+    high, low = f"{PLAYER_FLOOR}+ partidos", f"{SELECTION_FLOOR}+ partidos"
+    out += player_report(floor(verdict, PLAYER_FLOOR),
+                         f"VEREDICTO: contra producción, jugadores con {high} jugados y probabilidad de producción", "old")
+    out += player_report(floor(verdict, SELECTION_FLOOR),
+                         f"VEREDICTO: contra producción, todas las filas donde producción da probabilidad ({low} jugados; "
+                         f"producción cuenta apariciones en la lista, así que incluye jugadores con menos de {PLAYER_FLOOR} "
+                         "partidos jugados)", "old")
+    out += player_report(floor(verdict, PLAYER_FLOOR), f"VEREDICTO: contra el promedio de la posición, jugadores con {high}", "ref")
+    out += player_report(floor(verdict, SELECTION_FLOOR),
+                         f"VEREDICTO: contra el promedio de la posición, jugadores con {low} (más filas; el motor no daría "
+                         f"probabilidad con menos de {PLAYER_FLOOR})", "ref")
     v15 = floor(verdict, PLAYER_FLOOR)
     for market, (col, k) in PLAYER_MARKETS.items():
         g = v15[v15[f"p_{market}"].notna() & v15[col].notna()]
@@ -670,11 +726,13 @@ def report(result: dict, bwin_path: Optional[Path] = None, selection_only: bool 
             go = g[g[f"p_{market}_old"].notna()]
             out.append(f"Calibración {market} — producción: {calibration(go[f'p_{market}_old'], go[col] >= k)}")
     out += ["", "## Jugadores — ELECCIÓN", ""]
-    out += player_report(floor(choice, SELECTION_FLOOR), f"ELECCIÓN: contra producción, jugadores con probabilidad de producción ({SELECTION_FLOOR}+ partidos)", "old")
-    out += player_report(floor(choice, SELECTION_FLOOR), f"ELECCIÓN: contra el promedio de la posición, jugadores con {SELECTION_FLOOR}+ partidos", "ref")
+    out += player_report(floor(choice, SELECTION_FLOOR),
+                         f"ELECCIÓN: contra producción, jugadores con probabilidad de producción ({low})", "old")
+    out += player_report(floor(choice, SELECTION_FLOOR), f"ELECCIÓN: contra el promedio de la posición, jugadores con {low}", "ref")
     if not selection_only:
-        out += player_report(floor(players, PLAYER_FLOOR), f"TODO (recorrido completo): contra producción, jugadores con {PLAYER_FLOOR}+ partidos", "old")
-        out += player_report(floor(players, PLAYER_FLOOR), f"TODO (recorrido completo): contra el promedio de la posición, jugadores con {PLAYER_FLOOR}+ partidos", "ref")
+        whole = floor(players, PLAYER_FLOOR)
+        out += player_report(whole, f"TODO (recorrido completo): contra producción, jugadores con {high}", "old")
+        out += player_report(whole, f"TODO (recorrido completo): contra el promedio de la posición, jugadores con {high}", "ref")
     if bwin_path is not None and not selection_only:
         out += ["## Mercado", ""] + bwin_report(result, frame, bwin_path)
     return "\n".join(out)
@@ -698,7 +756,8 @@ def typical(result: dict) -> str:
         h = official[[f"{col}_ht_for", f"{col}_2h_for"]].dropna()
         home, away = official.loc[official["is_home"] == 1, f"{col}_for"].sum(), official.loc[official["is_home"] == 0, f"{col}_for"].sum()
         levels = {name: level_within_teams(t, col, tier) for name, tier in (("cup", 2), ("international", 3), ("friendly", 4))}
-        out.append(f"{family}: first_half = {h.iloc[:, 0].sum() / h.to_numpy().sum():.3f} ({len(h)} filas); home_edge = {np.log(home / away):+.3f}; nivel con los mismos equipos: "
+        out.append(f"{family}: first_half = {h.iloc[:, 0].sum() / h.to_numpy().sum():.3f} ({len(h)} filas); "
+                   f"home_edge = {np.log(home / away):+.3f}; nivel con los mismos equipos: "
                    + "; ".join(f"{k} = {v[0]:.2f} ({v[1]} equipos, {v[2]} partidos)" for k, v in levels.items()))
     league = official[official["competition_tier"] == 1]
     out.append(f"red.rate = {official['red_cards_for'].mean():.3f}; typical_team_fouls = {official['fouls_for'].mean():.2f}; "
@@ -708,7 +767,8 @@ def typical(result: dict) -> str:
     for (family, period), g in choice.groupby(["family", "period"], sort=False):
         g = g[g["mean_new"].notna()]
         for kind, part in (("team", g[g["scope"] != "total"]), ("total", g[g["scope"] == "total"])):
-            scores = {nu: float(np.mean([-np.log(max(count_pmf(m, nu)[int(y)], 1e-12)) for m, y in zip(part["mean_new"], part["y"])])) for nu in (1.0, 1.15, 1.3, 1.5)}
+            pairs = list(zip(part["mean_new"], part["y"]))
+            scores = {nu: float(np.mean([-np.log(max(count_pmf(m, nu)[int(y)], 1e-12)) for m, y in pairs])) for nu in (1.0, 1.15, 1.3, 1.5)}
             out.append(f"  {family} {period} {kind} ({len(part)} filas): " + "  ".join(f"{nu:g}: {s:.4f}" for nu, s in scores.items()))
     p = player_rows()
     p = p[(p["date_key"] < cut) & (p["competition_tier"] <= 3) & (p["minutes_played"] > 0) & (p["extra_time"].fillna(0) != 1)].copy()
@@ -723,17 +783,20 @@ def typical(result: dict) -> str:
                    + ", ".join(f"{k} = {rates[k]:.3f}" for k in (*POSITIONS, "other") if k in rates) + " }")
     for role, name in ((True, "starter"), (False, "substitute")):
         d = p[p["starter"] == role]
-        deciles = {k: np.round(np.quantile(g["minutes"], np.arange(0.05, 1.0, 0.1))).astype(int).tolist() for k, g in d.groupby("pos") if len(g) >= 100}
+        deciles = {k: np.round(np.quantile(g["minutes"], np.arange(0.05, 1.0, 0.1))).astype(int).tolist()
+                   for k, g in d.groupby("pos") if len(g) >= 100}
         out.append(f"minutes.{name} = {{ " + ", ".join(f"{k} = {v}" for k, v in deciles.items()) + " }")
     players = player_frame(result)
-    fit = players[(players["date_key"] < cut) & (players["prior_played"] >= SELECTION_FLOOR) & (players["played"] >= SELECTION_FLOOR) & players["card_w"].notna()]
+    fit = players[(players["date_key"] < cut) & (players["prior_played"] >= SELECTION_FLOOR) & (players["played"] >= SELECTION_FLOOR)
+                  & players["card_w"].notna()]
     c = PD.config()
     pos = fit["position"].where(fit["position"].isin(POSITIONS), "other").to_numpy()
     X = np.log(np.column_stack([fit["foul_ratio"], fit["card_ratio"], fit["team_cards_ratio"]]).astype(float))
     exposure = [e for e in fit["card_e"]]
     best = fit_card(pos, X, list(fit["card_w"]), exposure, fit["carded"].to_numpy(float))
     out += ["", f"[players.card] ajustado con {len(fit)} filas de {fit['match_id'].nunique()} partidos (pérdida log. {best['loss']:.5f}; "
-            f"con lo que hay hoy en el archivo: {log_loss(fit['p_card'], fit['carded']).mean():.5f}; promedio de la posición: {log_loss(fit['p_card_ref'], fit['carded']).mean():.5f})",
+            f"con lo que hay hoy en el archivo: {log_loss(fit['p_card'], fit['carded']).mean():.5f}; "
+            f"promedio de la posición: {log_loss(fit['p_card_ref'], fit['carded']).mean():.5f})",
             "base = { " + ", ".join(f"{k} = {best['base'][k]:.3f}" for k in (*POSITIONS, "other") if k in best["base"]) + " }",
             f"foul_power = {best['powers'][0]:.2f}", f"card_power = {best['powers'][1]:.2f}", f"team_power = {best['powers'][2]:.2f}",
             f"(tasa de tarjeta por posición que usa hoy el archivo: {c['card']['rate']})"]
@@ -750,15 +813,17 @@ def prediction_tables(frame: pd.DataFrame, players: pd.DataFrame, cut: int) -> t
             parts.append(lines.assign(part=name))
     teams = pd.concat(parts, ignore_index=True)
     teams["team_id"] = np.where(teams["scope"] == "home", teams["home_id"], np.where(teams["scope"] == "away", teams["away_id"], np.nan))
-    teams = teams[["part", "match_id", "date_key", "tier", "team_id", "family", "period", "scope", "line", "p_old", "mean_old", "p_new", "mean_new",
-                   "p_ref", "mean_ref", "y", "hit", "prior"]]
+    teams = teams[["part", "match_id", "date_key", "tier", "team_id", "family", "period", "scope", "line", "p_old", "mean_old",
+                   "p_new", "mean_new", "p_ref", "mean_ref", "y", "hit", "prior"]]
     rows = []
     for market, (col, k) in PLAYER_MARKETS.items():
         old = players[f"p_{market}_old"] if f"p_{market}_old" in players.columns else np.nan
         mean = players["fouls_mean"] if col == "fouls_committed" else players["fouled_mean"] if col == "fouls_received" else np.nan
-        rows.append(players[["match_id", "date_key", "tier", "team_id", "player_id", "role", "position", "played", "prior_played", "expected_minutes"]].assign(
-            part=np.where(players["date_key"] < cut, "eleccion", "veredicto"), stat=market, line=k - 0.5, p_old=old, p_new=players[f"p_{market}"],
-            p_ref=players[f"p_{market}_ref"], mean_new=mean, y=players[col], hit=(players[col] >= k).astype(float).where(players[col].notna())))
+        keep = ["match_id", "date_key", "tier", "team_id", "player_id", "role", "position", "played", "prior_played", "expected_minutes"]
+        rows.append(players[keep].assign(
+            part=np.where(players["date_key"] < cut, "eleccion", "veredicto"), stat=market, line=k - 0.5, p_old=old,
+            p_new=players[f"p_{market}"], p_ref=players[f"p_{market}_ref"], mean_new=mean, y=players[col],
+            hit=(players[col] >= k).astype(float).where(players[col].notna())))
     return teams, pd.concat(rows, ignore_index=True)
 
 
@@ -774,11 +839,13 @@ def save_predictions(result: dict, folder: Path) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "discipline_check", help="carpeta donde se guarda producción por partido")
+    parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "discipline_check",
+                        help="carpeta donde se guarda producción por partido")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--out", type=Path, default=None, help="carpeta para las tablas de predicciones (CSV) y el informe")
     parser.add_argument("--typical", action="store_true", help="medir los valores típicos en vez de comparar")
-    parser.add_argument("--set", action="append", default=[], metavar="clave=valor", help="cambiar un parámetro, p. ej. teams.fouls.ridge=50")
+    parser.add_argument("--set", action="append", default=[], metavar="clave=valor",
+                        help="cambiar un parámetro, p. ej. teams.fouls.ridge=50")
     parser.add_argument("--limit", type=int, default=0, help="solo los últimos N partidos (prueba rápida)")
     parser.add_argument("--selection-only", action="store_true", help="mostrar solo el periodo de elección (no mira el veredicto)")
     args = parser.parse_args(argv)
@@ -792,7 +859,8 @@ def main(argv=None) -> int:
     print(text)
     if args.out is not None:
         args.out.mkdir(parents=True, exist_ok=True)
-        (args.out / ("discipline_typical.md" if args.typical else "discipline_report.md")).write_text(text + "\n", encoding="utf-8", newline="\n")
+        name = "discipline_typical.md" if args.typical else "discipline_report.md"
+        (args.out / name).write_text(text + "\n", encoding="utf-8", newline="\n")
         if not args.typical and not args.selection_only:
             save_predictions(result, args.out)
     return 0

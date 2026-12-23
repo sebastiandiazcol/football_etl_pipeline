@@ -191,3 +191,14 @@ def test_prediction_tables_have_what_is_needed_to_recompute():
     assert one["line"] == 1.5 and one["p_new"] == 0.30 and one["p_old"] == 0.35 and one["y"] == 2.0 and one["hit"] == 1.0 and one["mean_new"] == 1.1
     missing = people[(people["player_id"] == 8) & (people["stat"] == "fouled_1")].iloc[0]
     assert np.isnan(missing["y"]) and np.isnan(missing["hit"])                  # dato que falta: vacío, no «no se dio»
+
+
+def test_bwin_red_line():
+    red = {"lineTypeId": 142, "options": [{"name": "Sí", "rate": {"decimal": 5.0}, "originalRate": {"decimal": 4.0}},
+                                          {"name": "No", "rate": {"decimal": 1.15}, "originalRate": {"decimal": 1.2}, "isWon": True}]}
+    line = DC.bwin_red_line({"lines": [bwin_line(4.5, 1.8, 1.8, "over"), red]})
+    assert line["hit"] is False
+    assert line["close"] == pytest.approx((1 / 5.0) / (1 / 5.0 + 1 / 1.15)) and line["open"] == pytest.approx((1 / 4.0) / (1 / 4.0 + 1 / 1.2))
+    assert DC.bwin_red_line({"lines": [bwin_line(4.5, 1.8, 1.8, "over")]}) is None                      # sin línea de rojas
+    red["options"][1].pop("isWon")
+    assert DC.bwin_red_line({"lines": [red]}) is None                                                   # sin liquidar

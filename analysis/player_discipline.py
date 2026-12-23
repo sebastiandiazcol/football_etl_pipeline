@@ -14,7 +14,12 @@ que se esperan de su equipo hoy.
 
 Con menos de `min_matches` partidos jugados en la muestra no hay probabilidad. Un dato nulo no es 0: ese partido no entra en
 la tasa de esa estadística. Los parámetros están en `[players]` de `config/sports/football_discipline.toml`.
-Todavía no está conectado al análisis.
+Todas las probabilidades son «si juega» en el papel indicado (titular, suplente, o mezcla si no hay alineación).
+
+RESULTADO (2026-12-23, 108 partidos no vistos, jugadores con 15 o más partidos): la tarjeta mejora a producción (Brier
+0,1052 a 0,1010); las faltas cometidas empatan; las faltas recibidas no existían y mejoran al promedio de la posición. En
+habituales que entran de suplentes las faltas salen altas (dice 33 %, pasó 21 %). No está conectado al análisis.
+Informe: docs/superpowers/reports/2026-12-23-futbol-faltas-tarjetas-medicion.md
 """
 from __future__ import annotations
 
