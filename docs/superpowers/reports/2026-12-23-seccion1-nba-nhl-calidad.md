@@ -20,8 +20,8 @@ jugador, lo que cambia es:
   jugador que pasan a «sin dato» en 5 equipos y partido oficiales porque sus jugadores no sumaban el total del equipo.
 - **NHL**: `attempts` (intentos de tiro) en todas las filas, que estaba un 24 % inflado, y 8 casillas de bloqueos
   que pasan a «sin dato» en 1 equipo y partido oficial.
-- En pretemporada, que no entra en los modelos: 308 casillas de jugador de NBA y 64 de NHL pasan a «sin dato», y una
-  hoja de equipo vacía de NHL deja de estar guardada como ceros.
+- En pretemporada, que no entra en los modelos: 308 casillas de jugador de NBA y 64 de NHL pasan a «sin dato», y las
+  hojas vacías de los dos equipos de un partido de NHL dejan de estar guardadas como ceros.
 - Los días de descanso de los últimos partidos, que en la base real estaban atrasados. No es por el código nuevo: está
   explicado más abajo.
 - Lo demás son columnas y una tabla nuevas.
@@ -225,7 +225,9 @@ Lo que falta son cuotas guardadas: con 2 partidos por deporte no se puede compar
 | Partidos jugados en los que los dos equipos traían 15 o más previos | 191 de 424 (45,0 %) | 333 de 584 (57,0 %) |
 | Ídem con 20 o más previos | 116 (27,4 %) | 254 (43,5 %) |
 | Ídem con 30 o más previos | 0 | 91 (15,6 %) |
-| Fecha en que cada equipo llega a 40 con esta temporada | del 12 al 20 de enero | del 23 de diciembre al 6 de enero |
+| Fecha en que los equipos llegaron a 15 partidos | del 17 al 23 de noviembre | del 28 de octubre al 8 de noviembre |
+| Fecha en que llegaron a 20 | del 28 de noviembre al 3 de diciembre | del 10 al 22 de noviembre |
+| Fecha estimada en que llegan a 40 con esta temporada, al ritmo actual | del 12 al 20 de enero | del 23 de diciembre al 6 de enero |
 | Partidos que le faltan a cada equipo para 40 | de 10 a 14 | de 1 a 7 |
 | Partidos de la temporada pasada que habría que bajar para tener 40 ya | entre 176 y 352 | entre 56 y 112 |
 | Peticiones aproximadas (7 por partido en NBA, 3 en NHL) | de 1.250 a 2.500 | de 170 a 340 |
