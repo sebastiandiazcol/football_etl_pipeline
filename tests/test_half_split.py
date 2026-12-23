@@ -127,3 +127,23 @@ def test_each_replicate_draws_a_share_for_each_team(monkeypatch):
     assert draws.shape == (200, 2) and abs(draws.mean() - share) < 0.005
     assert 0.8 * spread < draws.std(axis=0).min() and draws.std(axis=0).max() < 1.2 * spread
     assert abs(np.corrcoef(draws.T)[0, 1]) < 0.2                            # una por equipo, no la misma para los dos
+
+
+def test_the_dossier_says_how_halves_are_computed(fixture_json, fresh_dbs):
+    from analysis.dossier import _methodology_section
+    from tests.test_dossier import _result
+
+    text = _methodology_section(_result(fixture_json, fresh_dbs))
+    goals = football_cfg().raw["goals"]
+    assert "reescaladas" not in text
+    assert f"1T = {goals['first_half_share']:.0%} de los goles esperados del partido" in text
+    assert f"mueve además la parte del 1T de cada equipo (desviación {goals['first_half_share_sd']:g})" in text
+
+
+def test_the_new_halves_have_their_own_model_version():
+    """Lo registrado con la versión anterior se puede separar de lo calculado con las mitades nuevas."""
+    from analysis.pipeline import model_version
+    from analysis.tracking import version_number
+
+    assert version_number(model_version()) >= 8
+

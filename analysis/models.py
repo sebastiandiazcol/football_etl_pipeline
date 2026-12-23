@@ -2,7 +2,7 @@
 """Modelos probabilísticos del partido.
 
 Goles: lambdas ponderadas con shrinkage hacia un prior de liga, matriz Dixon-Coles,
-mercados derivados de la matriz, reescalado de mitades y frecuencias empíricas.
+mercados derivados de la matriz, reparto de los goles entre mitades y frecuencias empíricas.
 Las probabilidades viven en [0, 1]; la UI formatea. Sin Streamlit.
 """
 from __future__ import annotations
@@ -231,13 +231,16 @@ def first_half_goal_share() -> float:
     return float(football_cfg().raw["goals"]["first_half_share"])
 
 
-def draw_first_half_shares(rng: np.random.Generator) -> Tuple[float, float]:
-    """Parte del 1T del local y del visitante en una vuelta del remuestreo: la típica más lo que no se sabe de ella
-    (`[goals] first_half_share_sd`), una por equipo."""
+def first_half_share_sd() -> float:
+    """Lo que no se sabe de esa parte en un equipo concreto, como desviación: `[goals] first_half_share_sd`."""
     from analysis.selection_football import football_cfg
 
-    spread = float(football_cfg().raw["goals"]["first_half_share_sd"])
-    home, away = np.clip(first_half_goal_share() + spread * rng.standard_normal(2), 0.05, 0.95)
+    return float(football_cfg().raw["goals"]["first_half_share_sd"])
+
+
+def draw_first_half_shares(rng: np.random.Generator) -> Tuple[float, float]:
+    """Parte del 1T del local y del visitante en una vuelta del remuestreo: la típica más lo que no se sabe de ella, una por equipo."""
+    home, away = np.clip(first_half_goal_share() + first_half_share_sd() * rng.standard_normal(2), 0.05, 0.95)
     return float(home), float(away)
 
 
