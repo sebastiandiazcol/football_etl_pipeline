@@ -83,6 +83,9 @@ houses = ["rsico", "betplay"]
 [compare]
 score_final = ["pts", "opp_pts"]          # ganador y mercados NBA incluyen prórroga
 score_reg = ["pts_reg", "opp_pts_reg"]
+# Puntos propios de cada alcance por periodo en Gold (los del rival: la misma columna con `opp_` delante). Con ellos se
+# cuenta lo observado de un mercado de mitad o de cuarto; un alcance que no esté aquí sale «sin dato».
+period_scores = { h1 = ["q1", "q2"], h2 = ["q3", "q4"], q1 = ["q1"], q2 = ["q2"], q3 = ["q3"], q4 = ["q4"] }
 evaluate_totals_on = "final"              # mercados NBA de total/hándicap incluyen prórroga
 distribution = "normal"
 half_life_games = [5.0, 10.0, 20.0]

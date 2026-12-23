@@ -112,6 +112,67 @@ def test_observed_team_rates_total_and_venue():
     assert o["n_total"] == 4 and o["obs_total"] == 0.5
 
 
+def _quarter_games() -> pd.DataFrame:
+    """Cuatro partidos con los puntos de cada cuarto (propios, del rival): el 1 y el 2 juegan dos cada uno."""
+    games = [(1, 3, (30, 25, 28, 27), (20, 24, 30, 26)),      # el 1 en casa gana 110-100; 1.ª mitad 55-44; 1.er cuarto 30-20
+             (3, 1, (31, 29, 30, 30), (22, 20, 25, 23)),      # el 1 fuera pierde 90-120; 1.ª mitad 42-60; 1.er cuarto 22-31
+             (2, 4, (24, 26, 25, 25), (28, 27, 25, 25)),      # el 2 en casa pierde 100-105; 1.ª mitad 50-55; 1.er cuarto 24-28
+             (4, 2, (25, 28, 23, 25), (26, 23, 26, 24))]      # el 2 fuera pierde 99-101; 1.ª mitad 49-53; 1.er cuarto 26-25
+    rows = []
+    for gid, (h, a, hq, aq) in enumerate(games):
+        for team, opp, own, other, home in ((h, a, hq, aq, 1), (a, h, aq, hq, 0)):
+            row = dict(game_id=gid, team_id=team, opp_id=opp, is_home=home, pts=sum(own), opp_pts=sum(other), pts_reg=sum(own),
+                       opp_pts_reg=sum(other), start_utc=pd.Timestamp("2026-11-01") + pd.Timedelta(days=gid), in_model=1, season_num=87)
+            for k in range(4):
+                row[f"q{k + 1}"], row[f"opp_q{k + 1}"] = own[k], other[k]
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def test_observed_of_a_half_or_a_quarter_counts_the_points_of_that_period():
+    """Antes contaba los 48 minutos para cualquier alcance: «más de 100,5 en la 1.ª mitad» salía con 100 % observado."""
+    from sports.config import load_sport
+    from core.selection import observed_team
+
+    cfg, tg = load_sport("nba"), _quarter_games()
+    # totales de la 1.ª mitad: 99, 102, 105 y 102 → 3 de 4 por encima de 100,5. Sede: el 1 en casa 99 (no), el 2 fuera 102 (sí)
+    o = observed_team(cfg, tg, 1, 2, dict(family="total", scope="h1", side="over", line=100.5))
+    assert (o["obs_total"], o["n_total"], o["obs_venue"], o["n_venue"]) == (0.75, 4, 0.5, 2)
+    assert observed_team(cfg, tg, 1, 2, dict(family="total", scope="h1", side="under", line=100.5))["obs_total"] == 0.25
+    # 1.er cuarto, local −2,5: el 1 lo cubrió una de dos (+10, −9); para el 2 cuenta su rival como «local» (+4, −1): una de dos
+    o = observed_team(cfg, tg, 1, 2, dict(family="spread", scope="q1", side="home", line=-2.5))
+    assert (o["obs_total"], o["n_total"], o["obs_venue"], o["n_venue"]) == (0.5, 4, 0.5, 2)
+    # puntos del local en la 1.ª mitad, más de 54,5: el 1 hizo 55 y 42; al 2 le hicieron 55 y 49
+    o = observed_team(cfg, tg, 1, 2, dict(family="team_total_home", scope="h1", side="over", line=54.5))
+    assert (o["obs_total"], o["n_total"]) == (0.5, 4)
+    # 2.ª mitad (cuartos 3 y 4): totales 111, 108, 100 y 98
+    assert observed_team(cfg, tg, 1, 2, dict(family="total", scope="h2", side="over", line=105.5))["obs_total"] == 0.5
+    # el partido entero y el tiempo reglamentario siguen como estaban
+    assert observed_team(cfg, tg, 1, 2, dict(family="total", scope="game", side="over", line=205.5))["obs_total"] == 0.5
+    assert observed_team(cfg, tg, 1, 2, dict(family="total", scope="regulation", side="over", line=205.5))["obs_total"] == 0.5
+
+
+def test_observed_of_a_scope_it_does_not_know_is_sin_dato_never_another_score():
+    from sports.config import load_sport
+    from core.selection import observed_team
+
+    nothing = dict(obs_total=None, n_total=0, obs_venue=None, n_venue=0)
+    cfg, tg = load_sport("nba"), _quarter_games()
+    for scope in ("p1", "q5", "ot", None):
+        assert observed_team(cfg, tg, 1, 2, dict(family="total", scope=scope, side="over", line=50.5)) == nothing
+    hockey = tg.rename(columns={"pts": "goals_final", "opp_pts": "opp_goals_final", "pts_reg": "goals_reg", "opp_pts_reg": "opp_goals_reg"})
+    assert observed_team(load_sport("nhl"), hockey, 1, 2, dict(family="total", scope="p1", side="over", line=1.5)) == nothing
+    assert observed_team(load_sport("nhl"), hockey, 1, 2, dict(family="total", scope="regulation", side="over", line=205.5))["n_total"] == 4
+    old = tg.drop(columns=["q2", "opp_q2"])                      # una base sin esa columna: la mitad no se puede contar
+    assert observed_team(cfg, old, 1, 2, dict(family="total", scope="h1", side="over", line=100.5)) == nothing
+    assert observed_team(cfg, old, 1, 2, dict(family="total", scope="q1", side="over", line=50.5))["n_total"] == 4
+    # un partido sin el dato de un cuarto se queda fuera de la cuenta: no vale 0
+    holes = tg.astype({"q2": float})
+    holes.loc[(holes["game_id"] == 0) & (holes["team_id"] == 1), "q2"] = float("nan")
+    o = observed_team(cfg, holes, 1, 2, dict(family="total", scope="h1", side="over", line=100.5))
+    assert (o["obs_total"], o["n_total"]) == (1.0, 3)
+
+
 def test_nba_player_props_blocked_from_con_valor():
     from sports.config import load_sport
     from core.selection import classify
