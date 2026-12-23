@@ -13,6 +13,12 @@ Cambiado a propósito el 23/12/2026 (rama nba-equipos-conexion), solo en la part
 las 16 filas de 1.ª mitad y 1.er cuarto de `markets` (hándicap, total y total de cada equipo) dejan de ser «sin modelo»
 (`sports/basketball/team_markets.py`), entran en `selections` como 16 filas que solo informan (`info_only`, sin columna) y
 aparece el bloque `period_markets`. Fútbol, NHL y, en NBA, todas las filas del partido entero siguen siendo las de ce890dd.
+
+Reescrito entero el 23/12/2026 al unir las ramas del día (DOSSIER_SCOPE_WRITE=1), comparado antes hoja por hoja con el
+anterior: fútbol, 0 valores cambian; NBA, solo el texto del filtro de familia en las 16 filas de mitad y cuarto; NHL,
+solo las cuatro filas de hándicap de cada dossier (corrección de márgenes de `sports/hockey/team_margins.py`: p. ej.
+local -1.5 con porteros 45,1 % → 49,8 %) y su puesto en la lista ordenada por valor; ninguna fila cambia de columna.
+Desde ahora fija también los campos que añadió la plantilla 7 (cálculo, hora de la cuota, familia, cuota mínima).
 """
 import json
 import os
