@@ -48,8 +48,9 @@ def fake_bridge(cfg, props, pg, tg, view, extras):
 def _cfg(**dossier):
     from sports.config import load_sport
 
-    cfg = load_sport("nba")
-    return dataclasses.replace(cfg, raw={**cfg.raw, "dossier": {**cfg.raw["dossier"], **dossier}})
+    cfg = load_sport("nba")                                 # sin el motor que el deporte declare: aquí se prueba el puente
+    base = {k: v for k, v in cfg.raw["dossier"].items() if k not in ("player_bridge", "player_extras", "player_table", "player_notes")}
+    return dataclasses.replace(cfg, raw={**cfg.raw, "dossier": {**base, **dossier}})
 
 
 def _setup(**dossier):
@@ -186,7 +187,7 @@ def test_extras_absent_declared_and_failing():
 
 # ------------------------------------------------------------------------- dentro del dossier
 
-def _dossier(sport_json, mode="ok", extras=None, **dossier):
+def _dossier(sport_json, mode="ok", extras=None, table="ok", **dossier):
     from sports.dossier import build_dossier
     from tests.test_sports_dossier import _odds as kambi_odds, _players, _view
     from tests.test_sports_model_nba import synthetic
@@ -198,13 +199,13 @@ def _dossier(sport_json, mode="ok", extras=None, **dossier):
     m = odds.markets
     one = m[(m["family"] == "player_points") & (m["side"] == "over") & (m["scope"] == "game")].iloc[[0]]
     odds.markets = pd.concat([m, one.assign(participant="Jugador 1000", line=6.5)], ignore_index=True)
-    view = {**_view(10, 1), "fake": mode}
+    view = {**_view(10, 1), "fake": mode, "fake_table": table}
     d = build_dossier(_cfg(**dossier), view, tg, pg, odds, now=NOW, player_extras=extras)
-    return {**d, "calls": view.get("calls", [])}
+    return {**d, "calls": view.get("calls", []), "table_calls": view.get("table_calls", [])}
 
 
-def _table_row(md: str, name: str) -> dict:
-    lines = md.split("### Líneas de jugador de hoy")[1].split("## 10.")[0].splitlines()
+def _table_row(md: str, name: str, title: str = "### Líneas de jugador de hoy", end: str = "## 10.") -> dict:
+    lines = md.split(title)[1].split(end)[0].splitlines()
     table = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in lines if ln.startswith("|")]
     return next(dict(zip(table[0], row)) for row in table[2:] if name in row)
 
@@ -251,3 +252,190 @@ def test_export_asks_for_the_sports_extras(sport_dbs, monkeypatch):
     monkeypatch.setattr(player_bridge, "load_extras", lambda cfg: {"asked_for": cfg.key})
     assert _export(monkeypatch, _view())["status"] == "ok"
     assert seen["player_extras"] == {"asked_for": "nhl"}
+
+
+# ------------------------------------------------------------------------- tabla de jugadores (sección 9) y notas
+
+TABLE = "tests.test_player_bridge:fake_table"
+NOTES = "tests.test_player_bridge:fake_notes"
+
+
+def fake_table(cfg, plist, props, pg, tg, view, extras):
+    """Motor de mentira para la tabla de jugadores: `view["fake_table"]` dice qué hace."""
+    view.setdefault("table_calls", []).append(dict(n=len(plist), props=[dict(r) for r in props], extras=extras))
+    mode = view.get("fake_table", "ok")
+    out = [{**p, "exp_minutes": 33.3, "minutes_n": 21, "model_name": "falso-v1", "why": "motor de mentira",
+            "stats": {c: (None if st is None else {**st, "proj": 7.7}) for c, st in p["stats"].items()}} for p in plist]
+    if mode == "raise":
+        raise RuntimeError("se rompió la tabla")
+    if mode == "spoil_lines":
+        for r in props:
+            r["line"] = r["model"] = -1.0
+    if mode == "spoil":
+        for p in plist:
+            p["exp_minutes"] = -1.0
+            for st in p["stats"].values():
+                if st is not None:
+                    st["season"] = -1.0
+        raise RuntimeError("se rompió a medias")
+    if mode == "drop":
+        return out[:-1]
+    if mode == "swap":
+        return out[::-1]
+    if mode == "unnamed":
+        return [{k: v for k, v in p.items() if k != "why"} for p in out]
+    if mode == "no_stat":
+        out[0]["stats"] = {c: st for c, st in out[0]["stats"].items() if c != "reb"}
+    if mode.startswith("touch:"):
+        out[0][mode.split(":", 1)[1]] = 123456
+    if mode.startswith("stat:"):
+        out[0]["stats"]["pts"][mode.split(":", 1)[1]] = 123456
+    if mode == "stat_to_none":
+        out[0]["stats"]["pts"] = None
+    if mode == "stat_not_a_dict":
+        out[0]["stats"]["pts"] = 7.7
+    if mode == "stat_from_none":                            # inventa una estadística que los datos no traen
+        out[0]["stats"]["blk"] = {"label": "Tapones", "proj": 1.0}
+    return out
+
+
+def fake_notes(cfg, plist, props, extras, now):
+    if (extras or {}).get("notes") == "raise":
+        raise RuntimeError("sin notas")
+    if (extras or {}).get("notes") == "spoil":
+        for r in [*plist, *props]:
+            r["model_name"] = r["name"] = "estropeado"
+    return dict(sources=[("Valores del motor de mentira", "cálculo propio", f"{len(plist)} jugadores, {now:%d/%m/%Y}")],
+                alerts=["- Aviso del motor de mentira."], method=["Nota del motor de mentira.", ""])
+
+
+def _players_setup(**dossier):
+    from sports.dossier import players
+
+    cfg, props, pg, tg = _setup(**dossier)
+    return cfg, [{**p, "is_home": True} for p in players(cfg, pg, tg, 10, "Phoenix Suns")], props, pg, tg
+
+
+def _apply_players(mode="ok", extras=None, **dossier):
+    import copy
+
+    from sports import player_bridge
+
+    cfg, plist, props, pg, tg = _players_setup(**dossier)
+    before = copy.deepcopy(plist)
+    view = {"game_id": 7, "fake_table": mode}
+    out = player_bridge.apply_players(cfg, plist, props, pg, tg, view, extras)
+    assert plist == before                                  # las filas que entran no se tocan nunca
+    return before, out, view.get("table_calls", [])
+
+
+def test_players_without_a_bridge_keep_todays_numbers_and_say_so():
+    before, out, calls = _apply_players()
+    _assert_today(before, out, "no tiene motor de jugadores")
+    assert calls == [] and len(out) == 7
+
+
+def test_the_table_bridge_gets_players_and_lines_and_its_numbers_come_out():
+    before, out, calls = _apply_players(extras={"ref": 3}, player_table=TABLE)
+    assert len(calls) == 1 and calls[0]["n"] == 7 and calls[0]["extras"] == {"ref": 3}
+    assert [r["family"] for r in calls[0]["props"]] == ["player_points", "player_rebounds"]   # las líneas, para cuadrar con ellas
+    for b, p in zip(before, out):
+        assert (p["exp_minutes"], p["minutes_n"], p["model_name"], p["why"]) == (33.3, 21, "falso-v1", "motor de mentira")
+        assert p["stats"]["pts"]["proj"] == 7.7 and p["stats"]["pts"]["season"] == b["stats"]["pts"]["season"]
+        assert (p["player_id"], p["name"], p["n_15"]) == (b["player_id"], b["name"], b["n_15"])
+
+
+@pytest.mark.parametrize("mode, word", [("raise", "falló"), ("spoil", "falló"), ("drop", "no cuadran"), ("swap", "no cuadran"),
+                                        ("unnamed", "no cuadran"), ("no_stat", "no cuadran")])
+def test_a_table_bridge_that_fails_or_cheats_leaves_todays_players(mode, word):
+    before, out, _ = _apply_players(mode, player_table=TABLE)
+    _assert_today(before, out, word)
+
+
+@pytest.mark.parametrize("mode", ["touch:player_id", "touch:team", "touch:name", "touch:is_home", "touch:mark", "touch:starter",
+                                  "touch:n_5", "touch:n_15", "touch:n_season", "stat:label", "stat:last5", "stat:last10",
+                                  "stat:season"])
+def test_a_table_bridge_may_not_touch_who_the_player_is_nor_what_he_did(mode):
+    before, out, _ = _apply_players(mode, player_table=TABLE)
+    _assert_today(before, out, "no cuadran", mode.split(":")[1])
+
+
+@pytest.mark.parametrize("mode", ["stat_to_none", "stat_not_a_dict", "stat_from_none"])
+def test_a_table_bridge_may_not_drop_nor_invent_a_statistic(mode):
+    stats = [["pts", "Puntos"], ["reb", "Rebotes"], ["ast", "Asistencias"], ["fg3m", "Triples"], ["blk", "Tapones"]]
+    before, out, _ = _apply_players(mode, player_table=TABLE, player_stats=stats)
+    assert before[0]["stats"]["blk"] is None and before[0]["stats"]["pts"] is not None      # «blk» no está en los datos
+    _assert_today(before, out, "no cuadran", "blk" if mode == "stat_from_none" else "pts")
+
+
+def test_table_bridge_and_notes_cannot_spoil_the_rows_they_are_shown():
+    import copy
+
+    from sports import player_bridge as pb
+
+    cfg, plist, props, pg, tg = _players_setup(player_table=TABLE, player_notes=NOTES)
+    plist, props = pb.fallback(cfg, plist, "x"), pb.fallback(cfg, props, "x")
+    before = copy.deepcopy((plist, props))
+    out = pb.apply_players(cfg, plist, props, pg, tg, {"fake_table": "spoil_lines"}, None)
+    assert out[0]["model_name"] == "falso-v1" and (plist, props) == before
+    assert pb.notes(cfg, plist, props, {"notes": "spoil"}, NOW)["models"] == {SIMPLE: 9} and (plist, props) == before
+
+
+def test_notes_name_the_models_and_carry_the_sports_own_notes():
+    from sports import player_bridge as pb
+
+    cfg, plist, props, pg, tg = _players_setup(player_notes=NOTES)
+    simple = pb.notes(cfg, pb.fallback(cfg, plist, "x"), pb.fallback(cfg, props, "x"), None, NOW)
+    assert simple["version"] == SIMPLE and simple["models"] == {SIMPLE: 9}
+    assert simple["sources"] == [("Valores del motor de mentira", "cálculo propio", "7 jugadores, 20/01/2027")]
+    assert simple["alerts"] == ["- Aviso del motor de mentira."] and simple["method"] == ["Nota del motor de mentira.", ""]
+    engine = [{**r, "model_name": "falso-v1"} for r in props] + [{**r, "model_name": "otro-v2"} for r in props[:1]]
+    both = pb.notes(cfg, pb.fallback(cfg, plist, "x"), engine, None, NOW)
+    assert both["version"] == f"{SIMPLE}; jugadores: falso-v1, otro-v2"
+    assert both["models"] == {SIMPLE: 7, "falso-v1": 2, "otro-v2": 1}
+    none = pb.notes(_cfg(), plist, props, None, NOW)                # sin notas declaradas y filas sin nombre
+    assert none == dict(version=SIMPLE, models={}, sources=[], alerts=[], method=[])
+    bad = pb.notes(cfg, plist, props, {"notes": "raise"}, NOW)      # las notas nunca rompen el dossier, y se dice
+    assert bad["sources"] == [] and bad["method"] == [] and len(bad["alerts"]) == 1
+    assert "Faltan las notas del motor de jugadores" in bad["alerts"][0] and "sin notas" in bad["alerts"][0]
+    assert "no se pudo" in pb.notes(_cfg(player_notes="no.existe:f"), plist, props, None, NOW)["alerts"][0]
+
+
+def test_dossier_players_table_header_and_notes(sport_json):
+    d = _dossier(sport_json, extras={"ref": 2}, player_bridge=FAKE, player_table=TABLE, player_notes=NOTES)
+    md = d["md"]
+    assert len(d["table_calls"]) == 1 and d["table_calls"][0]["extras"] == {"ref": 2}
+    got = d["table_calls"][0]["props"]                      # recibe las líneas ya pasadas por el motor
+    assert len(got) == len(d["json"]["props"]) > 0 and all(r["model_name"] == "falso-v1" for r in got)
+    row = _table_row(md, "Jugador 1000", "## 9. Jugadores", "### Líneas de jugador de hoy")
+    assert row["Min. esperados"] == "33.3 (n=21)" and row["Modelo usado"] == "falso-v1"
+    assert row["Puntos: proy · Últimos 5/Últimos 10/Temporada"].startswith("7.7 · ")
+    player = next(p for p in d["json"]["players"] if p["name"] == "Jugador 1000")
+    assert (player["model_name"], player["why"], player["exp_minutes"], player["stats"]["pts"]["proj"]) == \
+        ("falso-v1", "motor de mentira", 33.3, 7.7)
+    assert f"Versión del modelo: {SIMPLE}; jugadores: falso-v1. Versión de la plantilla" in md
+    assert d["json"]["meta"]["model_version"] == SIMPLE     # la versión del deporte no cambia: cuenta los partidos de la prueba B
+    assert d["json"]["meta"]["player_models"] == {"falso-v1": 7}
+    sources = md.split("### De dónde sale cada dato")[1].split("## 3.")[0]
+    assert "| Valores del motor de mentira | cálculo propio | 6 jugadores, 20/01/2027 |" in sources
+    assert "- Aviso del motor de mentira." in md.split("## 3. Alertas")[1].split("## 4.")[0]
+    section9 = md.split("## 9. Jugadores")[1]
+    assert section9.index("Nota del motor de mentira.") < section9.index("| Equipo | Jugador |")
+
+
+def test_dossier_players_without_a_bridge(sport_json):
+    d = _dossier(sport_json)
+    row = _table_row(d["md"], "Jugador 1000", "## 9. Jugadores", "### Líneas de jugador de hoy")
+    player = next(p for p in d["json"]["players"] if p["name"] == "Jugador 1000")
+    assert row["Modelo usado"] == SIMPLE and row["Min. esperados"].endswith(f"(n={player['n_5']})")
+    assert player["model_name"] == SIMPLE and "modelo simple" in player["why"].lower()
+    assert f"Versión del modelo: {SIMPLE}. Versión de la plantilla" in d["md"]
+    assert d["json"]["meta"]["player_models"] == {SIMPLE: 7}
+
+
+def test_dossier_survives_a_table_bridge_that_fails(sport_json):
+    today = _dossier(sport_json)
+    d = _dossier(sport_json, table="raise", player_table=TABLE)
+    strip = lambda rows: [{k: v for k, v in r.items() if k != "why"} for r in rows]  # noqa: E731
+    assert strip(d["json"]["players"]) == strip(today["json"]["players"]) and d["md"] == today["md"]
+    assert "se rompió la tabla" in d["json"]["players"][0]["why"]
