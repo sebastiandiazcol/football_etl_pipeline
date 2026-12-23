@@ -70,7 +70,8 @@ def test_the_bridge_adds_no_row_and_leaves_line_prices_and_hits_alone(league):
     assert len(out) == len(league["rows"])
     for before, row in zip(league["rows"], out):
         assert {k: row[k] for k in UNTOUCHED} == {k: before[k] for k in UNTOUCHED}
-        assert set(before) | {"model_name", "why"} == set(row)
+        legend = {"calc_name", "calc_why"} if row["model_name"] != SIMPLE else set()      # solo las filas del motor
+        assert set(before) | {"model_name", "why"} | legend == set(row)
     assert all(r.get("model_name") is None for r in league["rows"])              # las filas que entran no se tocan
 
 
@@ -159,6 +160,35 @@ def test_a_market_the_engine_has_not_validated_keeps_todays_numbers(league):
     for before, row in zip(goal, out):
         assert same_as_today(before, row) and row["model_name"] == SIMPLE
         assert row["why"] == USED + "el motor de patinadores todavía no tiene validado este mercado."
+
+
+RATES = "tasas por minuto de sus últimos 40 partidos como mucho"
+GAME = "× minutos esperados × entorno del partido"
+
+
+def test_engine_rows_carry_one_short_text_for_the_legend_and_rows_left_as_today_carry_none(league):
+    """Sección 10: cada selección dice con qué se calculó (columna «Cálculo» y su leyenda). El puente común
+    (`sports.player_bridge.calculation`) lee de la fila del motor `calc_name` (qué cálculo es, con el nombre del modelo)
+    y `calc_why` (por qué ese). La leyenda imprime una entrada por texto distinto: no llevan nada de un jugador en
+    particular, eso sigue en `why`. La fila que se queda como hoy no los lleva: su texto lo pone el puente común."""
+    assert P.max_games == 40
+    out = bridged(league, props=league["rows"] + [{**league["rows"][0], "player_id": L.GOALIE_HOME}])
+    engine, today = out[:-1], out[-1]
+    assert len(engine) >= 30 and {r["model_name"] for r in engine} == {JOINT}
+    assert len({r["why"] for r in engine}) > 1                         # el porqué de cada jugador sí cambia de fila a fila
+    assert {(r["calc_name"], r["calc_why"]) for r in engine} == {
+        (f"motor de patinadores {JOINT}: {RATES}, acercadas a su posición en conjunto (estadísticas de la caja), {GAME}",
+         "el motor tiene validado este mercado y partidos de este jugador")}
+    assert today["model_name"] == SIMPLE and "calc_name" not in today and "calc_why" not in today
+
+
+def test_without_the_league_reference_the_legend_text_is_the_one_of_the_engines_simple_model(league):
+    out = bridged(league, extras=None)
+    assert {r["model_name"] for r in out} == {f"{P.name}/simple"}
+    assert {(r["calc_name"], r["calc_why"]) for r in out} == {
+        (f"motor de patinadores {P.name}/simple: {RATES}, cada una acercada sola a la media de su posición, {GAME}",
+         "modelo simple porque falta la referencia de la liga y la tabla solo trae 2 equipos (la media de cada posición "
+         "sale solo de ellos)")}
 
 
 def close(a: dict, b: dict) -> bool:

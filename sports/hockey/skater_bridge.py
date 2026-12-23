@@ -26,6 +26,13 @@ MAX_AGE_DAYS = 7                  # referencia de la liga más vieja que esto: s
 MISSING = "falta la referencia de la liga"
 NOT_VALIDATED = "el motor de patinadores todavía no tiene validado este mercado"
 SOURCE_ROW = "Referencia de la liga (motor de patinadores)"
+# Sección 10 del dossier («Cálculo» de cada selección): qué cálculo es cada modelo del motor, en una frase. El puente
+# común (`sports.player_bridge.calculation`) lo lee de la fila y lo imprime en la leyenda de las secciones 5 y 6, una
+# entrada por texto distinto: aquí no va nada de un jugador en particular (eso sigue en `why`).
+CALC_HOW = {"conjunto-caja": "acercadas a su posición en conjunto (estadísticas de la caja)",
+            "conjunto-jugadas": "acercadas a su posición en conjunto (estadísticas de la caja y del jugada a jugada)",
+            "simple": "cada una acercada sola a la media de su posición"}
+CALC_WHY = "el motor tiene validado este mercado y partidos de este jugador"
 
 
 def _naive_utc(value) -> pd.Timestamp:
@@ -138,10 +145,20 @@ def _engine_why(x: SE.Projection, note: str, lost: Optional[int]) -> str:
     return x.why + (f"; {note}" if note else "") + (f"; {_moved_text(lost)}" if lost else "")
 
 
+def _calc(x: SE.Projection, params: SE.SkaterParams) -> dict:
+    """`calc_name` (qué cálculo es) y `calc_why` (por qué ese) de una fila del motor, iguales para todas las filas de un
+    mismo modelo. El modelo simple del motor dice por qué no se usó el conjunto al principio de su porqué."""
+    variant = x.model.rsplit("/", 1)[-1]
+    name = (f"motor de patinadores {x.model}: tasas por minuto de sus últimos {params.max_games} partidos como mucho, "
+            f"{CALC_HOW.get(variant, variant)}, × minutos esperados × entorno del partido")
+    return dict(calc_name=name, calc_why=x.why.split(": cada estadística", 1)[0] if variant == "simple" else CALC_WHY)
+
+
 def with_engine(cfg, props: List[dict], pg: pd.DataFrame, tg: pd.DataFrame, view: dict, extras: Optional[dict] = None) -> List[dict]:
     """Las filas de `player_props` con los números del motor en los mercados que el motor tiene validados
     (`[markets] display` de `config/sports/nhl_players.toml`). Devuelve las mismas filas, en el mismo orden; todas
-    salen con `model_name` y `why`.
+    salen con `model_name` y `why`, y las del motor también con `calc_name` y `calc_why` (lo que dice de ellas la
+    leyenda de las secciones 5 y 6).
 
     - Fila que hoy lleva probabilidad: probabilidad a la línea de la fila, intervalo, proyección y partidos usados
       pasan a ser los del motor.
@@ -168,11 +185,11 @@ def with_engine(cfg, props: List[dict], pg: pd.DataFrame, tg: pd.DataFrame, view
         if row["model"] is None:
             if x.publishable:
                 why += f"; sin probabilidad: {_held(row, min_games)}"
-            out.append({**row, "proj": x.mean, "model_name": x.model, "why": why})
+            out.append({**row, "proj": x.mean, "model_name": x.model, "why": why, **_calc(x, params)})
             continue
         line = float(row["line"])
         out.append({**row, "proj": x.mean, "model": x.prob_over(line), "ci90": x.prob_interval(line), "n": x.games_used,
-                    "model_name": x.model, "why": why})
+                    "model_name": x.model, "why": why, **_calc(x, params)})
     return out
 
 
