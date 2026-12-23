@@ -1,6 +1,6 @@
 # Motor de equipos de NHL (sports/hockey/team_engine.py). Cada valor dice cómo se midió.
 # Medición: 333 partidos de la temporada 2026-27 en los que los dos equipos tenían 15 o más partidos previos; los
-# valores se eligieron con los primeros 196 (hasta el 2026-12-02) y se comprobaron con los últimos 137.
+# valores se eligieron con los primeros 196 (hasta el 2026-12-03) y se comprobaron con los últimos 137 (desde el 04).
 # Informe: docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md. Se reproduce con tools/nhl_team_check.py.
 
 [model]
@@ -16,9 +16,9 @@ k = 20.0
 # Varianza = media + dispersión × media². 0 = Poisson. Una por mercado con toda la muestra, nunca por equipo.
 # Elegida por máxima verosimilitud en los 196 partidos de selección (392 filas equipo-partido) y no retocada después.
 # Aviso: en los 137 partidos no vistos los tiros salieron más abiertos (el mismo ajuste daría 0,0153 en tiros a puerta,
-# 0,0201 en intentos y 0,0455 en tiros del segundo periodo; con los 333 juntos, 0,0102, 0,0153 y 0,0347). Con los
-# valores de abajo, lo que el motor dio con 35 % pasó el 41 % de las veces. Cambiarlos es una decisión pendiente: no
-# se puede comprobar con partidos nuevos hasta que los haya.
+# 0,0201 en intentos y 0,0455 en tiros del segundo periodo; con los 333 juntos, 0,0102, 0,0153 y 0,0347). Se probó
+# poner esos valores de los 333: no cambia nada medible (±0,0005 en las líneas, dentro de la muestra), así que se
+# quedan los elegidos antes de mirar los no vistos.
 sog = 0.0059                 # tiros a puerta del equipo (partido entero, con prórroga)
 attempts = 0.0117            # intentos de tiro (a puerta + desviados + bloqueados)
 # Superioridades: salen más parejas que con Poisson (media 2,97 y varianza 2,08 por equipo y partido). Valor negativo
