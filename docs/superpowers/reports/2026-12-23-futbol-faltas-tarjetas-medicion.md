@@ -1,8 +1,9 @@
 # Faltas y tarjetas en fútbol: lo medido
 
-Rama `futbol-faltas-tarjetas`, montada sobre `futbol-mitades-limpia`. Segunda versión de este informe (23 de diciembre
-de 2026): corrige la primera con lo que encontró una revisión independiente. La tarjeta y las faltas recibidas por
-jugador quedan conectadas al análisis, al dossier y a la pantalla de jugadores **en esta rama**. Nada está publicado.
+Rama `futbol-faltas-tarjetas`, montada sobre `main` (`ce890dd`, que ya lleva `futbol-v8`). Segunda versión de este
+informe (23 de diciembre de 2026): corrige la primera con lo que encontró una revisión independiente. La tarjeta y las
+faltas recibidas por jugador quedan conectadas al análisis, al dossier y a la pantalla de jugadores **en esta rama**.
+Nada de esta rama está publicado.
 
 Cómo leerlo:
 
@@ -16,6 +17,10 @@ Cómo leerlo:
   más, y ninguna elección de la segunda ronda los usó.
 - Las tablas de jugadores salen del análisis real, tal como queda conectado, con los 20 partidos por equipo que usa la
   app, y solo en las filas a las que el análisis les pone número.
+- Todo está medido sobre `main` en `ce890dd`. Ahí las herramientas de medición solo dan fuerza a un rival que tenga
+  cinco partidos guardados antes de la fecha. Eso mueve los goles ajustados por rival, no las faltas ni las tarjetas: la
+  fórmula publicada da los mismos números de falta y tarjeta, fila por fila (2.897 filas), que antes de ese cambio, y la
+  herramienta, corrida entera otra vez sobre esa base, da las mismas tablas.
 
 ## En corto
 
@@ -49,7 +54,8 @@ Cómo leerlo:
   recibidas son «si entra»; las demás columnas usan los minutos esperados, que ya cuentan que puede no entrar. Por eso
   un suplente con 5 minutos esperados puede tener 3 % de cometer falta y 22 % de recibirla.
 - Versión del modelo: `futbol-v9`. La evidencia de la familia de jugadores frente a la casa empieza de cero.
-- El análisis tarda 0.2 segundos más (1.25 → 1.46 en este partido, sin remuestreo).
+- El análisis tarda de 0.2 a 0.3 segundos más (1.25 → 1.46 en este partido, sin remuestreo; 1.60 → 1.92 con el equipo
+  ocupado).
 
 Atalanta – Nápoles, Serie A, 20 de diciembre de 2026, calculado solo con lo anterior a ese día y con su alineación:
 
@@ -528,4 +534,6 @@ Con la carpeta de datos en `FOOTBALL_DATA_DIR`:
   jugadores, `p_old` y `p_new` son antes y ahora con la alineación; `p_old_early` y `p_new_early`, sin ella.
 - La partición de la mejora de la tarjeta, la prueba del freno y la de los suplentes se hicieron con guiones de trabajo
   que no están en el repositorio: usan la fórmula publicada con otra constante y el modelo nuevo con y sin contexto,
-  sobre las mismas entradas que recibe el análisis.
+  sobre las mismas entradas que recibe el análisis. Esas entradas se capturaron otra vez sobre `main` en `ce890dd`: son
+  iguales a las de antes en los 302 partidos (solo cambia el ajuste de goles por rival, que aquí no se usa), y la
+  partición y la mirada posterior del freno, rehechas, dan los mismos números.

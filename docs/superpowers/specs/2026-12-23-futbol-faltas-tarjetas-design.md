@@ -101,8 +101,9 @@ hace el trabajo. Queda dicho como no probado.
 ### Equipos: `analysis/discipline_engine.py`
 
 - **Media del partido**: regresión de conteos (`core/count_regression.fit_counts`, la misma de remates y córners) con
-  las filas de los últimos 40 partidos de cada equipo: cuánto comete un equipo y cuánto le cometen a su rival. Peso por
-  recencia (cada 12 partidos, la mitad) y por tipo de torneo. Freno fuerte: 35 en faltas, 80 en tarjetas.
+  las filas de los últimos partidos de cada equipo (hasta 40 en la medición de equipos; dentro del análisis, los 20 de la
+  app): cuánto comete un equipo y cuánto le cometen a su rival. Peso por recencia (cada 12 partidos, la mitad) y por tipo
+  de torneo. Freno fuerte: 35 en faltas, 80 en tarjetas.
 - **Local**: en faltas no hay ventaja; en tarjetas el local recibe 6 % menos.
 - **Tipo de torneo**: las tarjetas de copa y de amistosos se llevan a nivel de liga antes de ajustar (0,77 y 0,36).
 - **Árbitro**: factor = (lo que pasó en sus partidos + k) / (lo esperable + k). k vale 17 partidos promedio en faltas
@@ -136,9 +137,9 @@ Todos los valores están en `config/sports/football_discipline.toml`, cada uno c
 
 ## 7. Resultado en una línea por pieza
 
-| Pieza | En partidos no vistos | Qué se propone |
+| Pieza | Lo medido (equipos: partidos no vistos; jugadores: partidos ya jugados, que ya no valen como veredicto) | Qué se propone |
 |---|---|---|
-| Tarjeta por jugador | Mejora a la fórmula anterior en las filas que hoy tienen número; cerca de la mitad de esa mejora la daría un freno más fuerte en la fórmula anterior | Conectada |
+| Tarjeta por jugador | Mejora a la fórmula anterior en las filas que hoy tienen número; un tercio de esa mejora (la mitad en titulares) la daría también un freno más fuerte en la fórmula anterior, y en el periodo de elección empata con ella | Conectada |
 | Faltas recibidas por jugador | Mejor que la fórmula anterior aplicada a esa estadística en 1 o más; empata en 2 o más | Conectadas como dos columnas; la casa no las vende |
 | Faltas cometidas por jugador | Empata con producción | Se queda la fórmula anterior, con una nota: de 70 % para arriba sale unos 5 puntos alta |
 | Faltas y tarjetas por equipo, mitades, quién tiene más | No mejora; en tarjetas tiende a peor | Queda fuera |
