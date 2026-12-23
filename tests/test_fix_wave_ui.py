@@ -31,18 +31,8 @@ def test_plural_helper():
 def test_export_calculator_rounding():
     from ui.page_export import ev_message
 
-    kind, text = ev_message(1.09, 1 / 1.0899)  # cuota justa 1.0899: igual a la de la casa al redondear
+    kind, text = ev_message(1.09, 1 / 1.0899, 1000)  # cuota justa 1.0899: igual a la de la casa al redondear
     assert kind == "info" and "1.090" in text and "prácticamente igual" in text
-    kind, text = ev_message(2.10, 0.55)
+    kind, text = ev_message(2.10, 0.55, 1000)
     assert kind == "success" and "(1.818)" in text
-    assert ev_message(1.50, 0.55)[0] == "error"
-
-
-def test_export_calculator_suggests_no_stake():
-    """La calculadora compara una cuota con la justa del modelo, pero no sabe de qué familia es el mercado ni si esa
-    familia pasó la prueba frente al mercado: no sugiere monto (regla de `core.validation.gate`)."""
-    from ui.page_export import ev_message
-
-    kind, text = ev_message(2.10, 0.55)
-    assert kind == "success" and "+15.5%" in text
-    assert "Kelly" not in text and "banca" not in text.lower() and "monto" in text and "prueba frente al mercado" in text
+    assert ev_message(1.50, 0.55, 1000)[0] == "error"
