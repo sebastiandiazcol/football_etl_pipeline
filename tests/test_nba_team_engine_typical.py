@@ -60,6 +60,15 @@ def test_distribution_is_what_the_engine_missed_in_earlier_games():
                       "ot_margin_sd", "ot_home_win"}
 
 
+def test_columns_that_gold_also_has_do_not_get_in_the_way():
+    """Gold trae su propia columna `pace` (y muchas más): no se confunde con el ritmo que esperaba el motor."""
+    rows, pool = _pool()
+    plain = TT.measure_distribution(pool, rows, PARAMS)
+    gold = TT.measure_distribution(pool, rows.assign(pace=0.0, mu_home=1.0, mu_away=2.0), PARAMS)
+    assert gold["pace_sd"] == plain["pace_sd"] and np.array_equal(gold["pace_cov_total"], plain["pace_cov_total"])
+    assert np.array_equal(gold["cov_total"], plain["cov_total"]) and np.array_equal(gold["cov_margin"], plain["cov_margin"])
+
+
 def test_overtime_values_need_enough_tied_games():
     rows, pool = _pool()                                     # un solo empate a 100 (el primero): se quedan los de antes
     few = TT.measure_distribution(pool, rows, PARAMS)

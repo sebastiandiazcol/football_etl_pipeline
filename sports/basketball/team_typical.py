@@ -84,7 +84,8 @@ def measure_distribution(pool: pd.DataFrame, rows: pd.DataFrame, before: TeamPar
     home = rows[rows["is_home"].to_numpy(float) == 1].dropna(subset=list(QUARTERS + OPP_QUARTERS))
     mine, theirs = home[list(QUARTERS)].to_numpy(float), home[list(OPP_QUARTERS)].to_numpy(float)
     shares = (mine.sum(axis=0) + theirs.sum(axis=0)) / (mine.sum() + theirs.sum())
-    d = pool.merge(home, on="game_id", how="inner")
+    actual = home[["game_id", "pace48", *QUARTERS, *OPP_QUARTERS]]                # solo lo que pasó: Gold trae su propio `pace`
+    d = pool[["game_id", "mu_home", "mu_away", "pace"]].merge(actual, on="game_id", how="inner")
     mine, theirs = d[list(QUARTERS)].to_numpy(float), d[list(OPP_QUARTERS)].to_numpy(float)
     mu_home, mu_away = d["mu_home"].to_numpy(float), d["mu_away"].to_numpy(float)
     totals = (mine + theirs) - np.outer(mu_home + mu_away, shares)                 # lo que pasó menos lo esperado

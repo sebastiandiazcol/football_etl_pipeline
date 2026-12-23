@@ -193,6 +193,9 @@ def test_probabilities_come_from_the_normal_of_each_market():
     assert lines == sorted(lines, reverse=True) and 0.0 < lines[-1] < lines[0] < 1.0
     with pytest.raises(ValueError):
         p.prob_over("q5", "total", 50.5)
+    for scope, variable in (("game", "margin"), ("game", "total"), ("game", "away"), ("q2", "home")):      # muchas líneas de una vez
+        many = np.array([-3.5, -0.5, 0.5, 4.5, 28.5, 110.5, 224.5])
+        assert p.prob_over(scope, variable, many) == pytest.approx([p.prob_over(scope, variable, x) for x in many], abs=1e-12)
 
 
 def test_overtime_counts_only_where_the_market_includes_it():

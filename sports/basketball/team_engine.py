@@ -159,26 +159,27 @@ class TeamProjection:
         extra, extra_sd = self._overtime(variable)
         return mean + tie * extra, float(np.sqrt(sd ** 2 + tie * extra_sd ** 2 + tie * (1.0 - tie) * extra ** 2))
 
-    def prob_over(self, scope: str, variable: str, line: float) -> Optional[float]:
-        """P(variable > line). Pensado para líneas de medio punto. En "game" cuenta la prórroga; en lo demás no."""
+    def prob_over(self, scope: str, variable: str, line):
+        """P(variable > line), para una línea o un vector de líneas. Pensado para líneas de medio punto. En "game" cuenta
+        la prórroga; en lo demás no."""
         if not self.ok:
             return None
         mean, sd = self._regulation(scope, variable)
-        above = float(norm.sf((line - mean) / sd))
-        if scope != "game":
-            return above
-        p, tie = self.params, self.tie_prob()
-        if variable == "margin":
-            # nadie acaba empatado: esa parte se reparte según quién gana la prórroga y por cuánto
-            regulation = float(norm.sf((max(line, 0.5) - mean) / sd)) if line > -0.5 else above - tie
-            longer = lambda x: float(norm.sf(x / p.ot_margin_sd) / norm.sf(0.5 / p.ot_margin_sd))  # noqa: E731
-            if line > 0:
-                extra_time = p.ot_home_win * longer(max(line, 0.5))
+        lines = np.asarray(line, float)
+        above = norm.sf((lines - mean) / sd)
+        if scope == "game":
+            p, tie = self.params, self.tie_prob()
+            if variable == "margin":
+                # nadie acaba empatado: esa parte se reparte según quién gana la prórroga y por cuánto
+                regulation = np.where(lines > -0.5, norm.sf((np.maximum(lines, 0.5) - mean) / sd), above - tie)
+                longer = lambda x: norm.sf(x / p.ot_margin_sd) / norm.sf(0.5 / p.ot_margin_sd)  # noqa: E731
+                extra_time = np.where(lines > 0, p.ot_home_win * longer(np.maximum(lines, 0.5)),
+                                      p.ot_home_win + (1.0 - p.ot_home_win) * (1.0 - longer(np.maximum(-lines, 0.5))))
+                above = regulation + tie * extra_time
             else:
-                extra_time = p.ot_home_win + (1.0 - p.ot_home_win) * (1.0 - longer(max(-line, 0.5)))
-            return regulation + tie * extra_time
-        extra, extra_sd = self._overtime(variable)
-        return (1.0 - tie) * above + tie * float(norm.sf((line - mean - extra) / np.sqrt(sd ** 2 + extra_sd ** 2)))
+                extra, extra_sd = self._overtime(variable)
+                above = (1.0 - tie) * above + tie * norm.sf((lines - mean - extra) / np.sqrt(sd ** 2 + extra_sd ** 2))
+        return float(above) if np.ndim(line) == 0 else above
 
     def market_prob(self, family: str, scope: str, side: str, line: Optional[float]) -> Optional[float]:
         """Misma firma que `sports.simple_model.market_prob`. None si el motor no cubre ese mercado."""
