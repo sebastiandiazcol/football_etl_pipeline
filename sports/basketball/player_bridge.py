@@ -276,7 +276,9 @@ def _freshness(par: pe.PlayerParams, now) -> Tuple[list, list]:
     alerts = [f"- Los valores típicos del motor de jugadores (ritmos por posición y escenarios de minutos) se midieron con "
               f"partidos hasta el {cut:%d/%m/%Y}, {ago}: más de {STALE_DAYS}. Conviene volver a medirlos "
               "(`tools/nba_player_check.py --typical`) antes de fiarse de las probabilidades de jugador."] if age > STALE_DAYS else []
-    return [(TYPICAL, OWN, f"medidos con partidos hasta el {cut:%d/%m/%Y} ({ago})")], alerts
+    # Edad negativa: un dossier armado con fecha anterior a la medición (rehacer un partido pasado). No se dice «hace −3 días».
+    shown = "" if age < 0 else " (hoy)" if age == 0 else f" ({ago})"
+    return [(TYPICAL, OWN, f"medidos con partidos hasta el {cut:%d/%m/%Y}{shown}")], alerts
 
 
 # ----------------------------------------------------------------------------- escalones «N o más»

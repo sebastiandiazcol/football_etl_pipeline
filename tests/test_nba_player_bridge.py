@@ -388,6 +388,17 @@ def test_warning_when_typical_values_are_older_than_28_days(days, warned, monkey
         assert "volver a medirlos" in n["alerts"][0]
 
 
+@pytest.mark.parametrize("now, text", [
+    (datetime(2026, 12, 23, 22, 0, tzinfo=timezone.utc), "medidos con partidos hasta el 23/12/2026 (hoy)"),
+    (datetime(2026, 12, 24, 1, 0, tzinfo=timezone.utc), "medidos con partidos hasta el 23/12/2026 (hace 1 día)"),
+    # un dossier armado con fecha anterior a la medición (rehacer un partido pasado): sin «hace −3 días»
+    (datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc), "medidos con partidos hasta el 23/12/2026"),
+])
+def test_freshness_text_never_shows_a_negative_age(now, text, monkeypatch):
+    n = _notes(now, monkeypatch=monkeypatch)
+    assert n["sources"][0][2] == text and n["alerts"] == []
+
+
 def test_parameters_without_a_date_say_so(monkeypatch):
     n = _notes(NOW, cut=None, monkeypatch=monkeypatch)
     assert "sin fecha" in n["sources"][0][2] and len(n["alerts"]) == 1 and "no tienen fecha" in n["alerts"][0]
