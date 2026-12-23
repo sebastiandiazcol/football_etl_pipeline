@@ -1,0 +1,274 @@
+"""Motor de patinadores NHL (`sports/hockey/skater_engine.py`): tasas contraídas en conjunto, minutos, entorno y probabilidad."""
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.stats import nbinom, poisson
+
+from sports.hockey import skater_engine as SE
+
+P = SE.load_params()
+BOX = ["sog", "goals", "assists", "points", "blocks", "hits", "takeaways"]
+PBP = ["missed", "blocked_att", "giveaways_pbp", "pp_attempts"]
+
+
+def league(players=120, games=25, seed=0, pbp=True):
+    """Liga inventada: cada jugador tiene un nivel de tiro propio; los intentos siguen al nivel; minutos estables."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for p in range(players):
+        pos, team = ("D" if p % 3 == 0 else "F"), p % 4 + 1
+        level = rng.gamma(6.0, 1.0 / 6.0)                                   # media 1, distinto en cada jugador
+        base_min = 14.0 + 6.0 * rng.random()
+        for g in range(games):
+            minutes = max(base_min + rng.normal(0, 2.0), 4.0)
+            lam = minutes * level
+            row = dict(game_id=1000 + g, start_utc=pd.Timestamp("2026-10-01") + pd.Timedelta(days=2 * g), team_id=team,
+                       opp_id=team % 4 + 1, is_home=g % 2, player_id=p + 1, name=f"J{p + 1}", pos=pos, minutes=minutes,
+                       sog=rng.poisson(0.10 * lam), goals=rng.poisson(0.012 * lam), assists=rng.poisson(0.02 * lam),
+                       blocks=rng.poisson((0.07 if pos == "D" else 0.03) * minutes), hits=rng.poisson(0.08 * minutes),
+                       takeaways=rng.poisson(0.02 * minutes), missed=rng.poisson(0.05 * lam),
+                       blocked_att=rng.poisson(0.05 * lam), giveaways_pbp=rng.poisson(0.02 * minutes),
+                       pp_attempts=rng.poisson(0.02 * lam))
+            row["points"] = row["goals"] + row["assists"]
+            rows.append(row)
+    d = pd.DataFrame(rows).astype({c: float for c in BOX + PBP})
+    return d if pbp else d.drop(columns=PBP)
+
+
+def player_rows(player_id, sog, minutes, n=None, start="2026-10-01", **cols):
+    """Partidos de un jugador añadido a mano (lo que no se diga vale 0)."""
+    n = n or len(np.atleast_1d(sog))
+    d = pd.DataFrame({"game_id": 5000 + np.arange(n), "start_utc": pd.Timestamp(start) + pd.to_timedelta(2 * np.arange(n), "D"),
+                      "team_id": 1, "opp_id": 2, "is_home": 1, "player_id": player_id, "name": f"J{player_id}", "pos": "F",
+                      "minutes": np.broadcast_to(np.asarray(minutes, float), n), "sog": np.broadcast_to(np.asarray(sog, float), n)})
+    for c in BOX[1:] + PBP:
+        d[c] = np.broadcast_to(np.asarray(cols.get(c, 0.0), float), n)
+    d["points"] = d["goals"] + d["assists"]
+    return d
+
+
+@pytest.fixture(scope="module")
+def table():
+    return league()
+
+
+# ----------------------------------------------------------------------------- contracción
+
+def test_one_statistic_alone_is_the_classic_shrinkage():
+    prior = SE.Prior(("sog",), np.array([0.10]), np.array([[0.0004]]), 0.0, False, 50)
+    mean, cov = SE.shrink(prior, np.array([30.0]), 200.0, 12)
+    k = 0.10 / 0.0004                                                         # minutos que «pesa» la posición
+    assert mean[0] == pytest.approx((30.0 + k * 0.10) / (200.0 + k))
+    assert cov[0, 0] == pytest.approx(0.0004 * (0.10 / 200.0) / (0.0004 + 0.10 / 200.0))
+
+
+def test_few_minutes_stay_near_the_position_and_many_minutes_near_the_player():
+    prior = SE.Prior(("sog",), np.array([0.10]), np.array([[0.0004]]), 0.0, False, 50)
+    rookie, _ = SE.shrink(prior, np.array([4.0]), 20.0, 2)                   # 0,20 por minuto en 20 minutos
+    veteran, _ = SE.shrink(prior, np.array([400.0]), 2000.0, 40)             # 0,20 por minuto en 2000 minutos
+    assert 0.10 < rookie[0] < 0.11 and 0.18 < veteran[0] < 0.20
+
+
+def test_a_related_statistic_lends_strength():
+    cov = np.array([[0.0004, 0.00036], [0.00036, 0.0004]])                   # tiros a puerta e intentos van juntos (0,9)
+    prior = SE.Prior(("sog", "missed"), np.array([0.10, 0.10]), cov, 0.0, False, 50)
+    busy, _ = SE.shrink(prior, np.array([20.0, 40.0]), 200.0, 12)            # mismos tiros a puerta, muchos más intentos
+    quiet, _ = SE.shrink(prior, np.array([20.0, 10.0]), 200.0, 12)
+    alone, _ = SE.shrink(SE.Prior(("sog",), prior.mean[:1], cov[:1, :1], 0.0, False, 50), np.array([20.0]), 200.0, 12)
+    assert busy[0] > alone[0] > quiet[0]
+
+
+def test_prior_recovers_the_population_and_low_rank_keeps_each_variance():
+    rng = np.random.default_rng(3)
+    n = 600
+    level = rng.gamma(8.0, 1.0 / 8.0, n)                                     # un solo rasgo mueve las dos tasas
+    rates = np.column_stack([0.10 * level, 0.05 * level])
+    minutes = rng.uniform(300, 900, n)
+    games = np.full(n, 30.0)
+    counts = rng.poisson(rates * minutes[:, None]).astype(float)
+    per_game = minutes / games
+    minutes_sq = games * (per_game ** 2 + 4.0)                               # cada jugador varía 2 minutos de un partido a otro
+    full = SE.fit_prior(counts, minutes, games, minutes_sq, ("a", "b"), use_minutes=True, rank=None, min_minutes=100, min_players=30)
+    assert full.mean[:2] == pytest.approx([0.10, 0.05], rel=0.03) and full.minutes_var == pytest.approx(4.0, rel=0.05)
+    true_var = np.array([0.10, 0.05]) ** 2 / 8.0
+    assert np.diag(full.cov)[:2] == pytest.approx(true_var, rel=0.25)
+    assert full.cov[0, 1] / np.sqrt(full.cov[0, 0] * full.cov[1, 1]) > 0.85
+    low = SE.fit_prior(counts, minutes, games, minutes_sq, ("a", "b"), use_minutes=True, rank=1, min_minutes=100, min_players=30)
+    assert np.diag(low.cov) == pytest.approx(np.diag(full.cov)) and np.linalg.eigvalsh(low.cov).min() > -1e-12
+    assert SE.fit_prior(counts[:20], minutes[:20], games[:20], minutes_sq[:20], ("a", "b"), min_players=30) is None
+
+
+# ----------------------------------------------------------------------------- tabla -> proyección
+
+def test_projection_is_rate_times_minutes_and_says_which_model(table):
+    e = SE.SkaterEngine(table, P)
+    pr = e.project(5)
+    own = table[table["player_id"] == 5]
+    assert set(pr) == set(SE.STATS)
+    s = pr["sog"]
+    assert s.model == f"{P.name}/conjunto-jugadas" and "jugada a jugada" in s.why and s.games_used == 25
+    assert s.expected_minutes == pytest.approx(e.expected_minutes(5)) and s.multiplier == 1.0
+    raw = own["sog"].sum() / own["minutes"].sum()
+    pos_rate = table.loc[table["pos"] == s.position, "sog"].sum() / table.loc[table["pos"] == s.position, "minutes"].sum()
+    rate = s.mean / s.expected_minutes
+    assert min(raw, pos_rate) - 0.01 < rate < max(raw, pos_rate) + 0.01            # entre lo suyo y lo de su posición
+    assert s.mean_interval[0] < s.mean < s.mean_interval[1]
+    assert pr["points"].mean == pytest.approx(pr["goals"].mean + pr["assists"].mean)
+
+
+def test_expected_minutes_weigh_recent_games_more():
+    old, new = player_rows(900, 2.0, 10.0, n=10), player_rows(900, 2.0, 20.0, n=5, start="2026-11-15")
+    t = pd.concat([league(), old, new.assign(game_id=new["game_id"] + 100)], ignore_index=True)
+    e = SE.SkaterEngine(t, P)
+    w = 0.5 ** (np.arange(15)[::-1] / P.minutes_half_life)                    # el último partido pesa 1
+    minutes = np.r_[np.full(10, 10.0), np.full(5, 20.0)]
+    assert e.expected_minutes(900) == pytest.approx((w * minutes).sum() / w.sum())
+    assert e.expected_minutes(900) > minutes.mean() + 2.0
+
+
+def test_under_15_games_there_is_a_mean_but_no_probability(table):
+    t = pd.concat([table, player_rows(901, 3.0, 18.0, n=14)], ignore_index=True)
+    s = SE.SkaterEngine(t, P).project(901)["sog"]
+    assert s.mean > 0 and not s.publishable and s.prob_over(2.5) is None and "15" in s.why
+    full = SE.SkaterEngine(pd.concat([table, player_rows(901, 3.0, 18.0, n=15)], ignore_index=True), P).project(901)["sog"]
+    assert full.publishable and 0.0 < full.prob_over(2.5) < 1.0
+
+
+def test_unknown_player_gets_nothing(table):
+    s = SE.SkaterEngine(table, P).project(424242)["sog"]
+    assert s.mean is None and s.prob_over(1.5) is None and not s.publishable and "sin partidos" in s.why
+
+
+def test_without_play_by_play_the_box_vector_is_used_and_said(table):
+    e = SE.SkaterEngine(league(pbp=False), P)
+    s = e.project(5)["sog"]
+    assert s.model == f"{P.name}/conjunto-caja" and "sin jugada a jugada" in s.why and s.mean > 0
+
+
+def test_small_population_falls_back_to_simple_shrinkage(table):
+    few = table[table["player_id"] <= 30]                                      # 10 defensas y 20 delanteros: no da para el conjunto
+    e = SE.SkaterEngine(few, P)
+    s = e.project(5)["sog"]
+    own = few[few["player_id"] == 5]
+    pos = few[few["pos"] == s.position]
+    k = P.simple_k["sog"]
+    rate = (own["sog"].sum() + k * pos["sog"].sum() / pos["minutes"].sum()) / (own["minutes"].sum() + k)
+    assert s.model == f"{P.name}/simple" and "pocos jugadores" in s.why
+    assert s.mean == pytest.approx(rate * e.expected_minutes(5))
+    forced = SE.SkaterEngine(table, replace(P, variant="simple")).project(5)["sog"]
+    assert forced.model == f"{P.name}/simple"
+
+
+def test_missing_values_are_left_out_never_counted_as_zero(table):
+    holes = table.copy()
+    mine = holes.index[holes["player_id"] == 5][:6]
+    holes.loc[mine, "sog"] = np.nan
+    with_holes = SE.SkaterEngine(holes, P).project(5)["sog"]
+    without = SE.SkaterEngine(holes.drop(index=mine), P)
+    assert with_holes.games_used == 19
+    assert with_holes.mean / with_holes.expected_minutes == pytest.approx(without.project(5)["sog"].mean / without.expected_minutes(5), rel=1e-3)
+
+
+def test_only_the_last_40_games_count(table):
+    ancient = player_rows(902, 9.0, 18.0, n=20, start="2026-06-01")
+    recent = player_rows(902, 1.0, 18.0, n=40, start="2026-09-01")
+    recent = recent.assign(game_id=recent["game_id"] + 100)
+    both = SE.SkaterEngine(pd.concat([table, ancient, recent], ignore_index=True), P).project(902)["sog"]
+    only = SE.SkaterEngine(pd.concat([table, recent], ignore_index=True), P).project(902)["sog"]
+    assert both.games_used == 40 and both.mean == pytest.approx(only.mean, rel=1e-3)
+
+
+def test_probability_is_poisson_or_negative_binomial_by_market_and_position(table):
+    e = SE.SkaterEngine(table, replace(P, dispersion={"sog": {"F": 0.0, "D": 0.3}}))
+    f, d = e.project(5)["sog"], e.project(4)["sog"]                           # 5 delantero, 4 defensa
+    assert (f.position, d.position) == ("F", "D") and f.alpha == 0.0 and d.alpha == 0.3
+    assert f.prob_over(2.5) == pytest.approx(poisson.sf(2, f.mean))
+    assert d.prob_over(1.5) == pytest.approx(nbinom.sf(1, 1 / 0.3, 1 / (1 + 0.3 * d.mean)))
+    assert f.prob_over(0.5) > f.prob_over(1.5) > f.prob_over(2.5)
+    assert f.pmf().sum() == pytest.approx(1.0, abs=1e-6) and d.pmf().sum() == pytest.approx(1.0, abs=1e-6)
+    assert (f.pmf() * np.arange(len(f.pmf()))).sum() == pytest.approx(f.mean, rel=1e-4)
+    lo, hi = f.count_interval()
+    assert poisson.cdf(hi, f.mean) - poisson.cdf(lo - 1, f.mean) >= 0.90 and lo <= f.mean <= hi
+
+
+def test_same_table_gives_the_same_numbers(table):
+    a, b = SE.SkaterEngine(table, P).project(7), SE.SkaterEngine(table.sample(frac=1.0, random_state=1), P).project(7)
+    assert all(a[s].mean == pytest.approx(b[s].mean, rel=1e-12) for s in SE.STATS)
+
+
+def test_roster_is_who_played_the_last_games_of_the_team(table):
+    gone = player_rows(903, 2.0, 15.0, n=3, start="2026-08-01").assign(team_id=1)
+    e = SE.SkaterEngine(pd.concat([table, gone], ignore_index=True), P)
+    ids = e.roster(1)
+    assert 903 not in ids and set(ids) == set(table.loc[table["team_id"] == 1, "player_id"])
+
+
+# ----------------------------------------------------------------------------- entorno del partido
+
+def team_games(n=20):
+    """Cuatro equipos; el 2 recibe 4 goles por partido y a sus rivales les bloquean 18 tiros; los demás, 3 y 14."""
+    rows = []
+    for g in range(n):
+        for home, away in ((1, 2), (3, 4)) if g % 2 == 0 else ((2, 3), (4, 1)):
+            for team, opp, is_home in ((home, away, 1), (away, home, 0)):
+                rows.append(dict(game_id=g * 10 + home, start_utc=pd.Timestamp("2026-10-01") + pd.Timedelta(days=2 * g),
+                                 team_id=team, opp_id=opp, is_home=is_home, sog=30.0, hits=20.0, pp_opps=3.0,
+                                 goals_final=4.0 if opp == 2 else 3.0,
+                                 blocks=(18.0 if opp == 2 else 14.0) + (1.0 if is_home else -1.0)))
+    return pd.DataFrame(rows)
+
+
+def test_default_context_shrinks_the_rival_and_knows_the_venue():
+    tg = team_games()
+    c = SE.default_context(tg, 1, 2, True, P, rest_days=2, back_to_back=False)
+    league_goals = tg["goals_final"].mean()
+    against = tg.loc[tg["opp_id"] == 2, "goals_final"]                        # lo que le marcan al 2
+    opp_factor = (against.sum() + P.opponent_k * league_goals) / (len(against) + P.opponent_k) / league_goals
+    assert c.multiplier("goals") == pytest.approx(opp_factor) and opp_factor > 1.05
+    league_blocks = tg["blocks"].mean()
+    blocked = tg.loc[tg["opp_id"] == 2, "blocks"]                             # lo que le bloquean al 2
+    opp_blocks = (blocked.sum() + P.opponent_k * league_blocks) / (len(blocked) + P.opponent_k) / league_blocks
+    home_blocks = tg.loc[tg["is_home"] == 1, "blocks"].mean() / league_blocks
+    assert c.multiplier("blocks") == pytest.approx(opp_blocks * home_blocks)
+    assert c.multiplier("sog") == 1.0 and c.multiplier("hits") == 1.0         # medido: el rival no ayuda en tiros ni golpes
+    assert c.usual["sog"] == pytest.approx(30.0) and c.expected["pp_chances"] == pytest.approx(3.0)
+    assert (c.team_games, c.opponent_games, c.rest_days, c.back_to_back) == (20, 20, 2, False)
+    away = SE.default_context(tg, 1, 2, False, P)
+    assert away.multiplier("blocks") < c.multiplier("blocks")
+
+
+def test_context_without_history_changes_nothing():
+    c = SE.default_context(team_games().iloc[:0], 1, 2, True, P)
+    assert c.multiplier("goals") == 1.0 and c.team_games == 0
+    assert SE.GameContext(1, 2, True, 20, 20, {"sog": 30.0}, {}).multiplier("sog") == 1.0
+
+
+def test_team_engine_can_replace_what_is_expected_and_few_team_games_block_the_probability(table):
+    e = SE.SkaterEngine(table, P)
+    plain = e.project(5)
+    ctx = SE.GameContext(1, 2, True, 20, 20, usual={"sog": 30.0, "goals": 3.0}, expected={"sog": 33.0, "goals": 3.0})
+    moved = e.project(5, ctx)
+    assert moved["sog"].mean == pytest.approx(1.1 * plain["sog"].mean) and moved["sog"].multiplier == pytest.approx(1.1)
+    assert moved["points"].mean == pytest.approx(plain["points"].mean) and moved["blocks"].mean == pytest.approx(plain["blocks"].mean)
+    young = e.project(5, replace(ctx, opponent_games=14))["sog"]
+    assert not young.publishable and young.prob_over(2.5) is None and "equipo" in young.why
+
+
+# ----------------------------------------------------------------------------- parámetros y dispersión
+
+def test_params_come_from_the_toml_and_cover_every_market():
+    assert P.name.startswith("nhl-patinadores") and (P.max_games, P.min_games) == (40, 15)
+    assert set(P.components_box) < set(P.components_pbp) and P.rank == 2 and P.use_minutes
+    assert set(SE.STATS) <= set(P.simple_k) and set(SE.STATS) <= set(P.lines) and set(SE.STATS) <= set(P.dispersion)
+    assert all(set(v) == {"F", "D"} for v in P.dispersion.values())
+    assert set(P.context) >= {"sog", "goals", "blocks", "hits"}
+
+
+def test_dispersion_is_fitted_with_the_whole_sample():
+    rng = np.random.default_rng(5)
+    mu = rng.uniform(0.5, 4.0, 6000)
+    over = rng.negative_binomial(1 / 0.3, 1 / (1 + 0.3 * mu))
+    assert SE.fit_dispersion(over, mu) == pytest.approx(0.3, abs=0.06)
+    assert SE.fit_dispersion(rng.poisson(mu), mu) < 0.03
