@@ -79,7 +79,7 @@ def test_the_cut_is_the_moment_of_the_export_in_utc(sport_dbs):
 
 
 def test_the_weight_and_the_family_gate_of_the_handicap_forget_the_old_calculation(sport_dbs):
-    """Prueba histórica: el modelo iguala o mejora al mercado en el hándicap (300 selecciones, 100 partidos). Registro
+    """Prueba histórica: la mezcla supera al mercado en el hándicap (300 selecciones, 100 partidos). Registro
     viejo: 15 partidos donde el cálculo anterior falló mucho. Si contara, la familia dejaría de superar al mercado."""
     from core import mixing
     from sports.prediction_log import evidence_rows
@@ -87,8 +87,10 @@ def test_the_weight_and_the_family_gate_of_the_handicap_forget_the_old_calculati
     cfg, plain = _cfg({"hándicap": CUT}), _cfg(None)
     starts = {g: _export(cfg, g, BEFORE + timedelta(minutes=g), model_spread=0.99) for g in range(100, 115)}
     _results(sport_dbs, starts)                                                      # el −1,5 del local pierde en todos
-    history = pd.DataFrame([dict(sport="nhl", family=f, day="2026-12-10", source="prueba histórica bwin", n=300, matches=100,
-                                 sxy=1.5, sxx=3.0, se_model=58.0, se_market=60.0) for f in ("hándicap", "ganador", "total")])
+    # 100 partidos en 50 días, una fila por partido: `core.validation.gate` compara partidos, no sumas de un solo día
+    history = pd.DataFrame([dict(sport="nhl", family=f, day=f"2026-{10 + i // 50}-{1 + i // 2 % 25:02d}", source="prueba histórica bwin",
+                                 match_id=9000 + i, n=3, matches=1, sxy=0.015 + 0.002 * (i % 3 - 1), sxx=0.03, se_model=0.58, se_market=0.60)
+                            for f in ("hándicap", "ganador", "total") for i in range(100)])
     day = "2027-01-15"
     alone = mixing.weights("nhl", day, live=None, history=history)
     old, new = (mixing.weights("nhl", day, live=evidence_rows(c), history=history) for c in (plain, cfg))
