@@ -21,7 +21,7 @@ enteros, el ganador, la calibración, la cobertura de los intervalos, el entorno
 `--typical` imprime los valores típicos para `config/sports/nba_team.toml`. `--out` guarda la tabla de predicciones.
 `--until` deja fuera los partidos desde ese día (para elegir sin mirar la prueba). Lo lento (las medias del motor y el
 modelo de hoy) se guarda en `--cache`, por defecto en la carpeta temporal del sistema; con otros datos u otros parámetros
-se calcula de nuevo. La primera vez tarda alrededor de un minuto con `--jobs 2`.
+se calcula de nuevo. La primera vez tarda de uno a tres minutos con `--jobs 2`, según lo ocupado que esté el PC.
 """
 from __future__ import annotations
 

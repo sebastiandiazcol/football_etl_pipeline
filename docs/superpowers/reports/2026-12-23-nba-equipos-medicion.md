@@ -287,5 +287,9 @@ python tools/nba_team_check.py --data CARPETA --until 2026-12-10 --jobs 2       
 python -m pytest -q tests/test_nba_team_engine.py tests/test_nba_team_engine_typical.py tests/test_nba_team_engine_check.py
 ```
 
-La primera tarda alrededor de un minuto y guarda lo lento para la siguiente vez. Imprime todas las tablas de este informe (selección, prueba y
-todo), la calibración, la cobertura, la casa y los valores de `config/sports/nba_team.toml`.
+La primera tarda de uno a tres minutos (medido: 75 s y 139 s con el PC ocupado) y guarda lo lento para la siguiente vez. Imprime todas las
+tablas de este informe (selección, prueba y todo), la calibración, la cobertura, la casa y los valores de `config/sports/nba_team.toml`.
+
+Pruebas: 37 propias (20 del motor, 6 de los valores típicos, 11 de la herramienta). La suite completa dio 1 269 pasadas y 1 fallo,
+`tests/test_confidence.py::test_bootstrap_time_budget`: una prueba de tiempo de fútbol (tardó 4.4 s con tope de 4.0 s, con el PC compartido)
+que no toca nada de este trabajo.
