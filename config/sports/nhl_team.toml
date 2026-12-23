@@ -13,21 +13,27 @@ half_life_games = 20.0
 k = 20.0
 
 [dispersion]
-# Varianza = media + dispersión × media². 0 = Poisson. Una por mercado con toda la muestra, nunca por equipo.
-# Elegida por máxima verosimilitud en los 196 partidos de selección (392 filas equipo-partido) y no retocada después.
-# Aviso: en los 137 partidos no vistos los tiros salieron más abiertos (el mismo ajuste daría 0,0153 en tiros a puerta,
-# 0,0201 en intentos y 0,0455 en tiros del segundo periodo; con los 333 juntos, 0,0102, 0,0153 y 0,0347). Se probó
-# poner esos valores de los 333: no cambia nada medible (±0,0005 en las líneas, dentro de la muestra), así que se
-# quedan los elegidos antes de mirar los no vistos.
-sog = 0.0059                 # tiros a puerta del equipo (partido entero, con prórroga)
-attempts = 0.0117            # intentos de tiro (a puerta + desviados + bloqueados)
+# Cuánto se abren los resultados de un partido a otro: varianza = media + dispersión × media². 0 = Poisson. Una por
+# mercado con toda la muestra, nunca por equipo. En tiros e intentos el motor suma además lo que puede estar equivocada
+# la propia media (su error estándar, unos 1,4 tiros a puerta: 0,0029 más de dispersión), así que estos valores son
+# solo la parte de partido a partido.
+# Segunda ronda: máxima verosimilitud con los 362 partidos anteriores al 2026-12-04 que tienen predicción (724 filas
+# equipo-partido, octubre incluido), no solo los 196 de selección, que fueron el tramo más cerrado de la temporada.
+# Con ± su error estándar: tiros a puerta 0,0046 ± 0,0023, intentos 0,0111 ± 0,0016, periodos 0,0038 ± 0,0062,
+# 0,0279 ± 0,0073 y 0,0391 ± 0,0083. Antes (solo selección, sin el error de la media): 0,0059, 0,0117, 0,0134, 0,0264,
+# 0,0397. La dispersión total casi no cambia (tiros a puerta: 0,0075 contra 0,0059).
+# Aviso: en los 137 partidos del 4 al 21 de diciembre los tiros salieron más abiertos que en todo lo anterior (error
+# típico 6,2 tiros contra 5,7) y ahí el motor prometió de más; ningún dato anterior a esa fecha lo anunciaba. Por eso
+# los tiros a puerta se enseñan como conteo esperado y no como porcentaje (ver el informe).
+sog = 0.0046                 # tiros a puerta del equipo (partido entero, con prórroga)
+attempts = 0.0111            # intentos de tiro (a puerta + desviados + bloqueados)
 # Superioridades: salen más parejas que con Poisson (media 2,97 y varianza 2,08 por equipo y partido). Valor negativo
 # = binomial con 1/|d| ocasiones; 12 ocasiones fue lo mejor entre 8, 10, 12, 15 y Poisson: frente a Poisson, −0,0196
 # [−0,0362, −0,0025] de puntaje logarítmico en la selección y −0,0181 [−0,0327, −0,0023] en los no vistos.
-pp_chances = -0.0833
-sog_p1 = 0.0134              # tiros a puerta por periodo: más dispersos cuanto más avanza el partido
-sog_p2 = 0.0264
-sog_p3 = 0.0397
+pp_chances = -0.0833         # sin sumar el error de la media: es la curva tal como se midió
+sog_p1 = 0.0038              # tiros a puerta por periodo: más dispersos cuanto más avanza el partido
+sog_p2 = 0.0279
+sog_p3 = 0.0391
 
 [saves]
 # % de atajadas del portero acercado a la liga con k_shots tiros. Se midió prediciendo las atajadas de cada titular

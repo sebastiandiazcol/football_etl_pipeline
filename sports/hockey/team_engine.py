@@ -62,22 +62,32 @@ def count_over(mean: float, dispersion: float, line: float) -> float:
 
 @dataclass(frozen=True)
 class CountDist:
-    """Lo esperado de un conteo y cómo se abre. `mean` None = sin dato (y `note` dice por qué)."""
+    """Lo esperado de un conteo y cómo se abre. `mean` None = sin dato (y `note` dice por qué).
+
+    Lo que se abre tiene dos partes: de un partido a otro (`dispersion`) y lo que puede estar equivocada la propia
+    media (`mean_se`, su error estándar). La probabilidad usa las dos; con `mean_se` 0 queda solo la primera."""
     mean: Optional[float]
     dispersion: float
     n: int                                      # partidos del equipo con ese dato
     model: str
     note: str = ""
+    mean_se: float = 0.0
+
+    @property
+    def spread(self) -> float:
+        """Dispersión total de lo que puede pasar: la de partido a partido más la de la media."""
+        return self.dispersion + ((self.mean_se / self.mean) ** 2 if self.mean and self.mean_se else 0.0)
 
     @property
     def sd(self) -> Optional[float]:
-        return None if self.mean is None else math.sqrt(max(self.mean + self.dispersion * self.mean ** 2, 0.0))
+        return None if self.mean is None else math.sqrt(max(self.mean + self.spread * self.mean ** 2, 0.0))
 
     def over(self, line: float) -> Optional[float]:
-        return None if self.mean is None else count_over(self.mean, self.dispersion, line)
+        return None if self.mean is None else count_over(self.mean, self.spread, line)
 
     def summary(self) -> dict:
-        return dict(mean=self.mean, sd=self.sd, dispersion=self.dispersion, n=self.n, model=self.model, note=self.note)
+        return dict(mean=self.mean, sd=self.sd, dispersion=self.dispersion, mean_se=self.mean_se, n=self.n, model=self.model,
+                    note=self.note)
 
 
 @dataclass(frozen=True)
@@ -159,8 +169,9 @@ def _stat_cfg(cfg, own: str, rival: str):
 
 
 def _count_pair(cfg, params: dict, before: pd.DataFrame, home_id: int, away_id: int, as_of, own: str, rival: str,
-                dispersion: float, rest: dict, missing: str) -> Dict[str, CountDist]:
-    """Lo esperado de una columna para los dos equipos con el método de producción. Sin dato: media vacía y el motivo."""
+                dispersion: float, rest: dict, missing: str, mean_error: bool = True) -> Dict[str, CountDist]:
+    """Lo esperado de una columna para los dos equipos con el método de producción. Sin dato: media vacía y el motivo.
+    `mean_error`: guarda también el error estándar de esa media (el del método de producción)."""
     m = params["model"]
     name = m["name"]
     if own not in before.columns or rival not in before.columns:
@@ -171,8 +182,9 @@ def _count_pair(cfg, params: dict, before: pd.DataFrame, home_id: int, away_id: 
     if p.status != "ok":
         note = missing if p.n_h == 0 or p.n_a == 0 else f"menos de {int(m['min_games'])} partidos con este dato"
         return {"home": CountDist(None, dispersion, p.n_h, name, note), "away": CountDist(None, dispersion, p.n_a, name, note)}
-    return {"home": CountDist(max(float(p.mu_h), 0.05), dispersion, p.n_h, name),
-            "away": CountDist(max(float(p.mu_a), 0.05), dispersion, p.n_a, name)}
+    se_h, se_a = (float(p.se_h), float(p.se_a)) if mean_error else (0.0, 0.0)
+    return {"home": CountDist(max(float(p.mu_h), 0.05), dispersion, p.n_h, name, mean_se=se_h),
+            "away": CountDist(max(float(p.mu_a), 0.05), dispersion, p.n_a, name, mean_se=se_a)}
 
 
 def _recent_level(pair: Dict[str, CountDist], played: pd.DataFrame, col: str, as_of, days: int) -> Dict[str, CountDist]:
@@ -187,7 +199,7 @@ def _recent_level(pair: Dict[str, CountDist], played: pd.DataFrame, col: str, as
         return pair
     factor = float(recent.mean()) / whole
     note = f"nivel de la liga de los últimos {days} días (×{factor:.3f})"
-    return {s: dataclasses.replace(d, mean=d.mean * factor, note=note) for s, d in pair.items()}
+    return {s: dataclasses.replace(d, mean=d.mean * factor, mean_se=d.mean_se * factor, note=note) for s, d in pair.items()}
 
 
 def _shares(before: pd.DataFrame, parts: List[str], whole: str) -> Optional[List[float]]:
@@ -299,10 +311,10 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
     played = before[pd.to_numeric(before["in_model"], errors="coerce") == 1]
     rival_sog = "opp_sog" if "opp_sog" in played.columns else "shots_against"
     no_pbp = "sin jugada a jugada: falta este dato"
-    count = lambda own, rival, dsp, why: _count_pair(cfg, params, before, home_id, away_id, as_of, own, rival, float(dsp), rest, why)  # noqa: E731
+    count = lambda own, rival, dsp, why, se=True: _count_pair(cfg, params, before, home_id, away_id, as_of, own, rival, float(dsp), rest, why, se)  # noqa: E731
     shots = count("sog", rival_sog, disp["sog"], "faltan los tiros a puerta en los datos")
     attempts = count("att", "opp_att", disp["attempts"], no_pbp)
-    pp = _recent_level(count("pp_opps", "opp_pp_opps", disp["pp_chances"], "faltan las superioridades en los datos"), played,
+    pp = _recent_level(count("pp_opps", "opp_pp_opps", disp["pp_chances"], "faltan las superioridades en los datos", False), played,
                        "pp_opps", as_of, int(params.get("pp_chances", {}).get("level_window_days", 0)))
 
     goal_share = _shares(played, [f"p{p}" for p in PERIODS], "goals_reg")
@@ -311,7 +323,8 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
     period_shots = {}
     if shot_share and shots["home"].mean is not None:
         for i, p in enumerate(PERIODS):
-            period_shots[p] = {s: CountDist(shots[s].mean * shot_share[i], float(disp[f"sog_p{p}"]), shots[s].n, m["name"])
+            period_shots[p] = {s: CountDist(shots[s].mean * shot_share[i], float(disp[f"sog_p{p}"]), shots[s].n, m["name"],
+                                            mean_se=shots[s].mean_se * shot_share[i])
                                for s in ("home", "away")}
 
     g = _goalie_rows(pg, as_of)

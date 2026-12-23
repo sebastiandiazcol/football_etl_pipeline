@@ -107,6 +107,18 @@ def test_count_dist_without_mean_gives_no_probability():
     assert full.sd == pytest.approx(np.sqrt(28.0 + 0.01 * 28.0 ** 2)) and 0 < full.over(27.5) < 1
 
 
+def test_the_predictive_spread_adds_the_uncertainty_of_the_mean_to_the_game_to_game_spread():
+    from sports.hockey.team_engine import CountDist
+
+    sure, unsure = CountDist(28.0, 0.005, 30, "x"), CountDist(28.0, 0.005, 30, "x", mean_se=1.5)
+    wider = 0.005 + (1.5 / 28.0) ** 2                                   # la media también puede estar equivocada
+    assert unsure.sd == pytest.approx(np.sqrt(28.0 + 0.005 * 28.0 ** 2 + 1.5 ** 2))
+    assert unsure.over(31.5) == pytest.approx(nbinom.sf(31, 1 / wider, 1 / (1 + wider * 28.0)))
+    assert unsure.over(31.5) > sure.over(31.5) and unsure.over(24.5) < sure.over(24.5)      # promete menos a los dos lados
+    assert sure.over(31.5) == pytest.approx(nbinom.sf(31, 1 / 0.005, 1 / (1 + 0.005 * 28.0)))
+    assert unsure.summary()["mean_se"] == 1.5 and sure.summary()["mean_se"] == 0.0
+
+
 def test_params_come_from_the_toml_with_every_block(params):
     assert params["model"]["name"] == "nhl-equipos-v1" and params["model"]["min_games"] == 15
     assert set(params["dispersion"]) >= {"sog", "attempts", "pp_chances", "sog_p1", "sog_p2", "sog_p3"}
@@ -213,6 +225,24 @@ def test_shots_follow_team_strength_and_carry_model_and_sample(result, params):
     assert home.n >= 15 and away.n >= 15 and home.dispersion == params["dispersion"]["sog"]
     assert home.model == "nhl-equipos-v1" and 0 < home.over(27.5) < 1
     assert result.attempts["home"].mean > home.mean and result.pp_chances["home"].mean == pytest.approx(3.0, abs=0.5)
+
+
+def test_shots_and_attempts_carry_the_standard_error_of_their_mean(data, cfg, params, result):
+    """El error estándar es el del método publicado aplicado a esa columna; con él la probabilidad promete menos."""
+    from sports.hockey.team_engine import CountDist, _stat_cfg
+    from sports.simple_model import project
+
+    tg, _ = data
+    m = params["model"]
+    for block, own, rival in ((result.shots, "sog", "opp_sog"), (result.attempts, "att", "opp_att")):
+        plain = project(_stat_cfg(cfg, own, rival), tg, 10, 1, _as_of(tg), float(m["half_life_games"]), float(m["k"]),
+                        walk=pd.DataFrame(), features=("b2b",), b2b_h=result.rest["home"], b2b_a=result.rest["away"], min_games=15)
+        assert block["home"].mean_se == pytest.approx(plain.se_h) and block["away"].mean_se == pytest.approx(plain.se_a)
+        assert block["home"].mean_se > 0.5
+    home = result.shots["home"]
+    line = float(np.floor(home.mean)) - 2.5
+    assert home.over(line) < CountDist(home.mean, home.dispersion, home.n, home.model).over(line)
+    assert result.pp_chances["home"].mean_se == 0.0                      # superioridades: curva binomial tal como se midió
 
 
 def test_power_play_chances_without_the_level_window_are_the_plain_shrunk_mean(data, cfg, params):
@@ -391,3 +421,6 @@ def test_period_shots_are_a_share_of_the_game_shots(result, params):
     parts = [result.period_shots[p]["home"] for p in (1, 2, 3)]
     assert sum(x.mean for x in parts) == pytest.approx(result.shots["home"].mean, rel=1e-6)
     assert parts[2].dispersion == params["dispersion"]["sog_p3"] and 0 < parts[0].over(8.5) < 1
+    game = result.shots["home"]
+    for x in parts:                                                     # el error de la media se reparte igual que la media
+        assert x.mean_se / x.mean == pytest.approx(game.mean_se / game.mean)
