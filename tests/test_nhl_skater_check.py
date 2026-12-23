@@ -128,6 +128,26 @@ def test_units_need_15_earlier_games_and_split_60_40_in_time(world):
     assert np.isnan(first["m0_sog"].iloc[0]) and first["m0_sog"].iloc[2] == pytest.approx(first["sog"].iloc[:2].mean())
 
 
+def test_gold_as_it_is_gives_what_the_measurement_used(world):
+    """Con la pretemporada guardada delante (como en Gold), la tabla de patinadores y la cuenta de partidos de cada
+    equipo que hacen los módulos por sí solos son las de la medición, que quita la pretemporada antes."""
+    tg, pg = gold()
+    pre_tg, pre_pg = gold(days=5, seed=9)
+    for d in (pre_tg, pre_pg):
+        d["game_id"], d["in_model"], d["start_utc"] = d["game_id"] + 900000, 0, d["start_utc"] - pd.Timedelta(days=10)
+    raw_tg, raw_pg = pd.concat([pre_tg, tg], ignore_index=True), pd.concat([pre_pg, pg], ignore_index=True)
+    table = world["table"]
+    as_it_is = check.SF.skater_table(world["cfg"], raw_pg, raw_tg)
+    pd.testing.assert_frame_equal(as_it_is, table[list(as_it_is.columns)])
+    first = world["games"].groupby("day")["start_utc"].min()
+    for game in (world["ok"].iloc[0], world["ok"].iloc[-1]):                  # el primer partido evaluable y el último
+        before = raw_tg[raw_tg["start_utc"] < first[game["day"]]]
+        ctx = SE.default_context(before, int(game["home_id"]), int(game["away_id"]), True, PARAMS)
+        counted = table[(table["game_id"] == game["game_id"]) & (table["team_id"] == game["home_id"])].iloc[0]
+        assert (ctx.team_games, ctx.opponent_games) == (counted["team_prior"], counted["opp_prior"])
+    assert world["ok"].iloc[0]["game_id"] == 1500 and ctx.team_games == 39    # 15 y 39 de temporada, nunca 20 ni 44
+
+
 def test_today_is_the_real_dossier_called_with_earlier_games_only(world):
     cfg, tg, pg, games, prod = (world[k] for k in ("cfg", "tg", "pg", "games", "prod"))
     game = world["ok"].iloc[-1]

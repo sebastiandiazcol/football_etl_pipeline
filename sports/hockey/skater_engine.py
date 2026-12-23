@@ -259,6 +259,19 @@ class GameContext:
         return float(expected) / float(usual)
 
 
+def counted_games(team_games: pd.DataFrame) -> pd.DataFrame:
+    """Filas de Gold `team_game` que cuentan para el modelo: sin pretemporada (`in_model` = 1) y solo de la temporada
+    más reciente. Es la regla del dossier de hoy (`sports.dossier._team_rows`) y la de la medición
+    (`sports.compare.season_games`): quien pasa Gold tal cual recibe lo mismo que quien filtra antes. Una tabla sin
+    esas columnas se devuelve entera."""
+    t = team_games
+    if "in_model" in t.columns:
+        t = t[pd.to_numeric(t["in_model"], errors="coerce") == 1]
+    if "season_num" in t.columns and t["season_num"].notna().any():
+        t = t[t["season_num"] == t["season_num"].max()]
+    return t
+
+
 def default_context(team_games: pd.DataFrame, team_id: int, opponent_id: int, is_home: bool, params: SkaterParams, *,
                     rest_days: Optional[float] = None, back_to_back: Optional[bool] = None,
                     absent_player_ids: Iterable[int] = ()) -> GameContext:
@@ -266,10 +279,12 @@ def default_context(team_games: pd.DataFrame, team_id: int, opponent_id: int, is
 
     Habitual = media del equipo en sus últimos `max_games` partidos. Esperado = habitual por los factores de
     `params.context`: «opponent» (lo que al rival de hoy le hacen, acercado a la media de la liga con `opponent_k`
-    partidos) y «home» (la diferencia de la liga entre casa y fuera)."""
+    partidos) y «home» (la diferencia de la liga entre casa y fuera). La pretemporada y las temporadas anteriores no
+    cuentan (`counted_games`), tampoco para la regla de los 15 partidos de cada equipo."""
     usual: Dict[str, float] = {}
     expected: Dict[str, float] = {}
     n_team = n_opp = 0
+    team_games = counted_games(team_games)
     if len(team_games):
         t = team_games.sort_values(["start_utc", "game_id", "team_id"])
         cols = [c for c in DRIVER_COLUMNS.values() if c in t.columns]

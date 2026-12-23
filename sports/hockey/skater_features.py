@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from sports.dossier import fill_omitted_zeros
+from sports.hockey.skater_engine import counted_games
 
 BOX_COUNTS = ("sog", "goals", "assists", "points", "blocks", "hits", "takeaways")
 PBP_COUNTS = ("missed", "blocked_att", "giveaways_pbp", "pp_attempts")
@@ -104,8 +105,16 @@ def skater_table(cfg, pg: pd.DataFrame, tg: pd.DataFrame, counts: Optional[pd.Da
     """Una fila por patinador y partido jugado (minutos > 0, sin porteros), en orden de tiempo.
 
     Columnas: partido, fecha, equipo, rival, sede, jugador, `pos` («F» delantero, «D» defensa), `minutes` y los conteos
-    de `BOX_COUNTS`; con `counts` (de `pbp_counts`) también los de `PBP_COUNTS`. Lo que falta queda nulo, nunca 0."""
+    de `BOX_COUNTS`; con `counts` (de `pbp_counts`) también los de `PBP_COUNTS`. Lo que falta queda nulo, nunca 0.
+
+    Se le puede pasar Gold tal cual: la pretemporada (`in_model` = 0) y las temporadas anteriores se quedan fuera
+    aquí, con la misma regla que el dossier de hoy y que la medición (`skater_engine.counted_games`)."""
     d = cfg.raw["dossier"]
+    counted = counted_games(tg)
+    keep = ~pg["game_id"].isin(set(tg["game_id"]) - set(counted["game_id"]))      # partidos que `team_game` dice que no cuentan
+    if "in_model" in pg.columns:
+        keep &= pd.to_numeric(pg["in_model"], errors="coerce") == 1
+    pg, tg = pg[keep], counted
     p = fill_omitted_zeros(cfg, pg, tg)
     toi = pd.to_numeric(p[d["minutes_col"]], errors="coerce")
     goalie = pd.to_numeric(p["is_goalie"], errors="coerce").fillna(0) == 1 if "is_goalie" in p.columns else False

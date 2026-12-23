@@ -263,6 +263,36 @@ def test_default_context_shrinks_the_rival_and_knows_the_venue():
     assert away.multiplier("blocks") < c.multiplier("blocks")
 
 
+def not_counted(tg):
+    """Partidos que no cuentan, con números exagerados: 6 de pretemporada y 8 de la temporada anterior por equipo."""
+    wild = dict(goals_final=9.0, blocks=40.0, sog=60.0)
+    pre = team_games(6).assign(in_model=0, season_num=118, **wild)
+    old = team_games(8).assign(in_model=1, season_num=117, **wild)
+    pre["game_id"], old["game_id"] = pre["game_id"] + 7000, old["game_id"] + 9000
+    pre["start_utc"], old["start_utc"] = pre["start_utc"] - pd.Timedelta(days=30), old["start_utc"] - pd.Timedelta(days=200)
+    return pd.concat([old, pre, tg.assign(in_model=1, season_num=118)], ignore_index=True)
+
+
+def test_default_context_leaves_out_preseason_and_older_seasons_by_itself():
+    """Gold tal cual (con pretemporada y otra temporada) da el mismo entorno que quitándolas antes."""
+    tg = team_games()
+    as_it_is = SE.default_context(not_counted(tg), 1, 2, True, P)
+    assert as_it_is == SE.default_context(tg.assign(in_model=1, season_num=118), 1, 2, True, P)
+    assert as_it_is == SE.default_context(tg, 1, 2, True, P)                  # una tabla sin esas columnas se usa entera
+    assert (as_it_is.team_games, as_it_is.opponent_games) == (20, 20) and as_it_is.usual["sog"] == pytest.approx(30.0)
+
+
+def test_the_15_game_rule_counts_only_games_that_count_for_the_model(table):
+    """14 partidos de temporada regular no dan probabilidad aunque haya 6 de pretemporada y 8 del año pasado guardados."""
+    e = SE.SkaterEngine(table, P)
+    short = SE.default_context(not_counted(team_games(14)), 1, 2, True, P)
+    assert (short.team_games, short.opponent_games) == (14, 14)
+    s = e.project(5, short)["sog"]
+    assert not s.publishable and s.prob_over(2.5) is None and "equipo" in s.why
+    enough = SE.default_context(not_counted(team_games(15)), 1, 2, True, P)
+    assert enough.team_games == 15 and e.project(5, enough)["sog"].publishable
+
+
 def test_context_without_history_changes_nothing():
     c = SE.default_context(team_games().iloc[:0], 1, 2, True, P)
     assert c.multiplier("goals") == 1.0 and c.team_games == 0
