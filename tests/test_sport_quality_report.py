@@ -78,7 +78,7 @@ def test_counts_what_does_not_add_up_in_nba(nba):
             "UPDATE team_game SET fga = 0 WHERE team_id = 1326",
             "INSERT INTO player_game (game_id, team_id, player_id, name, in_model) SELECT game_id, team_id, player_id, name, in_model "
             "FROM player_game WHERE player_id = 67210274",
-            "INSERT INTO data_check (game_id, team_id, stat, \"check\", detail, excluded) VALUES (4812554, 1311, 'pts', 'players_sum', 'x', 1), "
+            "INSERT INTO data_check (game_id, team_id, stat, \"check\", detail, excluded) VALUES (4812554, 1311, 'stl', 'players_sum', 'x', 1), "
             "(4812554, 1311, 'seconds', 'team_minutes', 'x', 0)")[OFFICIAL]
     assert d["Jugadores distintos del equipo: asistencias"] == 1 and d["Jugadores distintos del equipo: puntos"] == 1
     assert d["Jugadores distintos del equipo: rebotes ofensivos"] == 0
@@ -90,9 +90,9 @@ def test_counts_what_does_not_add_up_in_nba(nba):
     assert d["Marcas que excluyen una estadística"] == 1 and d["Partidos y equipo con alguna estadística de jugadores excluida"] == 1
 
 
-def test_excluded_statistics_no_longer_count_as_a_mismatch(sport_dbs, sport_json):
-    """Lo que un modelo puede leer: una estadística ya excluida (nula en esos jugadores) no cuenta como descuadre; cuenta
-    como marca."""
+def test_a_marked_mismatch_no_longer_counts_as_a_mismatch(sport_dbs, sport_json):
+    """Lo que un modelo puede leer sin aviso: un descuadre ya marcado (con el culpable señalado y su casilla excluida, o
+    con la estadística excluida) no cuenta como descuadre; cuenta como marca, y lo excluido se cuenta aparte."""
     from sports.basketball.gold import build_nba_gold
     from sports.config import load_sport
 
@@ -107,6 +107,18 @@ def test_excluded_statistics_no_longer_count_as_a_mismatch(sport_dbs, sport_json
     assert d["Jugadores distintos del equipo: puntos"] == 0 and d["Puntos de un jugador distintos de lo que dan sus tiros"] == 0
     assert d["Marcas en data_check: jugadores no suman el equipo"] == 1 and d["Marcas en data_check: puntos de un jugador contra sus tiros"] == 1
     assert d["Partidos y equipo con alguna estadística de jugadores excluida"] == 1
+    assert d["Descuadres de jugadores con el culpable señalado (a los demás no se les quita nada)"] == 1
+    assert d["Casillas de jugador excluidas (el valor original queda en excluded_value)"] == 1
+    assert d["Casillas de equipo excluidas (períodos)"] == 0 and d["Marcas en data_check: falta la fila de un jugador"] == 0
+
+
+def test_an_unmarked_mismatch_still_counts(nba):
+    """Si el descuadre no tiene marca (los controles no lo vieron), el informe lo cuenta: es su trabajo comprobarlo por
+    su cuenta."""
+    d = nba("UPDATE player_game SET stl = stl + 1 WHERE player_id = 67210274")[OFFICIAL]
+    assert d["Jugadores distintos del equipo: robos"] == 1 and d["Marcas en data_check: todas"] == 0
+    d = nba("INSERT INTO data_check (game_id, team_id, stat, \"check\", detail, excluded) VALUES (4812554, 1311, 'stl', 'players_sum', 'x', 0)")[OFFICIAL]
+    assert d["Jugadores distintos del equipo: robos"] == 0 and d["Marcas en data_check: todas"] == 1
 
 
 def test_healthy_nhl_game_and_what_does_not_add_up(nhl):
@@ -148,6 +160,7 @@ def test_reads_a_base_from_before_and_writes_nothing(nba, capsys):
     out = capsys.readouterr().out
     assert "## NBA" in out and "| Control | Antes | Después |" in out and "| Partidos | 1 | 1 |" in out
     assert "| Marcas en data_check: todas | no existía | no existía |" in out
+    assert "| Jugadores distintos del equipo: puntos | 0 | 0 |" in out           # sin marcas se cuenta todo, como antes
     assert gold.read_bytes() == content
 
 

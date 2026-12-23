@@ -2,9 +2,11 @@
 """Calidad de los datos NBA y NHL guardados, en tablas Markdown. Solo lee: abre las bases en modo lectura.
 
 Uso: python -m tools.sport_quality_report --data data [--before otra_carpeta] [--sport nba nhl]
-Cada carpeta tiene `<deporte>/gold.db` y, si están, `silver.db`, `bronze.db` y `odds.db`. Los descuadres se cuentan sobre
-lo que un modelo puede leer: una estadística ya excluida (nula en esos jugadores) no cuenta como descuadre, cuenta
-como marca. Una tabla o columna que esa versión no tenía sale como «no existía».
+Cada carpeta tiene `<deporte>/gold.db` y, si están, `silver.db`, `bronze.db` y `odds.db`. Los descuadres entre jugadores
+y equipo se cuentan sobre lo que un modelo puede leer sin aviso: uno que ya tiene su marca en `data_check` (con el
+culpable señalado, o con la estadística excluida en esos jugadores) no cuenta como descuadre; cuenta como marca, y las
+casillas que se dejaron nulas se cuentan aparte (sus valores originales están en `excluded_value`). Una tabla o
+columna que esa versión no tenía sale como «no existía».
 """
 from __future__ import annotations
 
@@ -31,21 +33,25 @@ CHECKS = {"periods_sum": "períodos no suman el final", "players_sum": "jugadore
           "team_points": "marcador contra los tiros del equipo", "team_minutes": "minutos del equipo",
           "player_minutes": "minutos de un jugador", "roster_size": "número de patinadores",
           "saves_identity": "paradas contra tiros en contra", "duplicate_player": "jugador repetido",
-          "missing_players": "partido sin jugadores", "missing_sheet": "partido sin estadísticas de equipo"}
+          "missing_players": "partido sin jugadores", "missing_sheet": "partido sin estadísticas de equipo",
+          "missing_player_row": "falta la fila de un jugador", "truncated_row": "fila de jugador incompleta"}
 NHL_GOALIE = ("goals", "assists", "sog", "giveaways")      # lo que hace el portero y su hoja no trae (`goalie_*` del equipo)
 _SO_WIN = "(CASE WHEN t.went_so = 1 AND t.goals_final > t.opp_goals_final THEN 1 ELSE 0 END)"
 _SO_LOSS = "(CASE WHEN t.went_so = 1 AND t.opp_goals_final > t.goals_final THEN 1 ELSE 0 END)"
 
 
-def _players_differ(stat: str, team: str, where: str, op: str = "<>", plus: str = "0") -> str:
-    """Equipos y partidos donde algún jugador trae el dato y la suma (más `plus`) no da el total del equipo (nulo suma 0)."""
-    return (f"SELECT COUNT(*) FROM (SELECT game_id, team_id, SUM({stat}) s FROM player_game GROUP BY 1, 2) p "
-            f"JOIN team_game t USING (game_id, team_id) WHERE {where} AND p.s IS NOT NULL AND p.s + {plus} {op} {team}")
-
-
-def _scoped(cfg, official: bool) -> Dict[str, str]:
+def _scoped(cfg, official: bool, marked: bool = True) -> Dict[str, str]:
+    """Las consultas de un grupo de partidos. `marked`: la base tiene `data_check`; si no, todo descuadre cuenta."""
     def scope(alias: str) -> str:
         return f"{alias}.in_model = 1" if official else f"COALESCE({alias}.in_model, 0) <> 1"
+
+    def _players_differ(stat: str, team: str, where: str, op: str = "<>", plus: str = "0") -> str:
+        """Equipos y partidos donde algún jugador trae el dato, la suma (más `plus`) no da el total del equipo (nulo suma
+        0) y ese descuadre no tiene ya su marca."""
+        unmarked = ("" if not marked else " AND NOT EXISTS (SELECT 1 FROM data_check d WHERE d.game_id = t.game_id AND "
+                    f"d.team_id = t.team_id AND d.stat = '{stat}' AND d.\"check\" IN ('players_sum', 'players_above_team'))")
+        return (f"SELECT COUNT(*) FROM (SELECT game_id, team_id, SUM({stat}) s FROM player_game GROUP BY 1, 2) p "
+                f"JOIN team_game t USING (game_id, team_id) WHERE {where} AND p.s IS NOT NULL AND p.s + {plus} {op} {team}{unmarked}")
 
     t, p = scope("t"), scope("p")
     nba = cfg.key == "nba"
@@ -122,9 +128,14 @@ def _scoped(cfg, official: bool) -> Dict[str, str]:
     for check, label in CHECKS.items():
         q[f"Marcas en data_check: {label}"] = f"SELECT COUNT(*) {marks} AND d.\"check\" = '{check}'"
     q["Marcas que excluyen una estadística"] = f"SELECT COUNT(*) {marks} AND d.excluded = 1"
+    q["Descuadres de jugadores con el culpable señalado (a los demás no se les quita nada)"] = (
+        f"SELECT COUNT(*) {marks} AND d.\"check\" IN ('players_sum', 'players_above_team') AND d.excluded = 0")
     q["Partidos y equipo con alguna estadística de jugadores excluida"] = (
         f"SELECT COUNT(*) FROM (SELECT DISTINCT d.game_id, d.team_id {marks} AND d.excluded = 1 AND d.stat <> 'periods')")
     q["Filas de jugador con alguna marca"] = f"SELECT COUNT(*) FROM player_game p WHERE {p} AND quality_flags IS NOT NULL"
+    kept = f"SELECT COUNT(*) FROM excluded_value e JOIN team_game t USING (game_id, team_id) WHERE {t}"
+    q["Casillas de jugador excluidas (el valor original queda en excluded_value)"] = f"{kept} AND e.player_id IS NOT NULL"
+    q["Casillas de equipo excluidas (períodos)"] = f"{kept} AND e.player_id IS NULL"
     return q
 
 
@@ -187,7 +198,8 @@ def measure(folder, sport: str) -> Dict[str, Dict[str, object]]:
         for name in ATTACHED:
             if (base / f"{name}.db").exists():
                 con.execute(f"ATTACH DATABASE 'file:{(base / f'{name}.db').resolve().as_posix()}?mode=ro' AS {name}")
-        for group, queries in ((OFFICIAL, _scoped(cfg, True)), (OTHER, _scoped(cfg, False)), (GENERAL, _general(cfg))):
+        marked = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'data_check'").fetchone() is not None
+        for group, queries in ((OFFICIAL, _scoped(cfg, True, marked)), (OTHER, _scoped(cfg, False, marked)), (GENERAL, _general(cfg))):
             out[group] = {}
             for label, sql in queries.items():
                 try:

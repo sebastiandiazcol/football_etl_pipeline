@@ -11,7 +11,8 @@ Fórmulas (por equipo y partido):
 Un dato faltante deja nulo todo lo que depende de él.
 
 Al final pasan los controles de `sports/quality.py`: lo que no cuadra se guarda en la tabla `data_check` y en la
-columna `quality_flags`, y esa estadística queda nula en los jugadores de ese equipo y partido.
+columna `quality_flags`. Queda nulo solo lo que se demuestra mal (con el mapa de tiros se busca al culpable; si no lo
+hay, esa estadística en los jugadores de ese equipo y partido) y cada valor quitado se guarda en `excluded_value`.
 """
 from __future__ import annotations
 
@@ -97,6 +98,6 @@ def build_nba_gold(cfg: SportConfig) -> Dict[str, int]:
     else:
         pg = pd.DataFrame(columns=["game_id", "team_id", "player_id", "name", "started", "seconds", "usage", "position_group",
                                    "position_role"])
-    marks = quality.marks_for(cfg, tg, pg, periods)
-    tg, pg = quality.apply_marks(tg, pg, marks, exclude=quality.excludes(cfg))
-    return write_gold(eng.gold, {"team_game": tg, "player_game": pg, "data_check": marks})
+    marks = quality.marks_for(cfg, tg, pg, periods, read_silver(eng.silver, "shot_chart"))
+    tg, pg, kept = quality.apply_marks(tg, pg, marks, exclude=quality.excludes(cfg))
+    return write_gold(eng.gold, {"team_game": tg, "player_game": pg, "data_check": marks, "excluded_value": kept})

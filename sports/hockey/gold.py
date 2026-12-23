@@ -18,7 +18,8 @@
   (`goalie_goals`, `goalie_assists`, `goalie_sog`, `goalie_giveaways`). Así jugadores + portero = equipo, y la fila
   del portero queda como la mandó la fuente. Nulo sin jugada a jugada.
 - Al final pasan los controles de `sports/quality.py`: lo que no cuadra se guarda en la tabla `data_check` y en la
-  columna `quality_flags`, y esa estadística queda nula en los jugadores de ese equipo y partido.
+  columna `quality_flags`, esa estadística queda nula en los jugadores de ese equipo y partido y cada valor quitado se
+  guarda en la tabla `excluded_value`.
 - goalie_pulled_s = 3600 − minutos en hielo de todos los porteros del equipo, en partidos sin prórroga y solo si es
   mayor que 0 (si el titular sale, el suplente no cuenta como portería vacía).
 """
@@ -175,5 +176,5 @@ def build_nhl_gold(cfg: SportConfig) -> Dict[str, int]:
     tg = add_rest(tg, read_silver(eng.silver, "schedule_game"), read_silver(eng.silver, "schedule_coverage"))
     tg = tg.merge(goalie_part(tg, pg, pbp), on=["game_id", "team_id"], how="left")
     marks = quality.marks_for(cfg, tg, pg, periods)
-    tg, pg = quality.apply_marks(tg, pg, marks, exclude=quality.excludes(cfg))
-    return write_gold(eng.gold, {"team_game": tg, "player_game": pg, "data_check": marks})
+    tg, pg, kept = quality.apply_marks(tg, pg, marks, exclude=quality.excludes(cfg))
+    return write_gold(eng.gold, {"team_game": tg, "player_game": pg, "data_check": marks, "excluded_value": kept})

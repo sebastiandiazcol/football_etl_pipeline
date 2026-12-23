@@ -3,12 +3,20 @@
 
 Aquí solo se compara y se marca. Cada marca dice el partido, el equipo, el jugador (si aplica), la estadística, el
 control que falló y los números que no cuadran. `apply_marks` anota las marcas en la columna `quality_flags` de
-`team_game` y `player_game` y, si `exclude` es cierto, deja nula la estadística que no cuadra:
+`team_game` y `player_game` y, si `exclude` es cierto, deja nulo lo que se demuestra que está mal, y solo eso:
 
-- jugadores que no suman el equipo: esa estadística queda nula en los jugadores de ese equipo y partido (y lo que se
-  calcula con ella); la fila del equipo se conserva y se marca, porque su total coincide con el marcador;
+- jugadores que no suman el equipo (NBA, con el mapa de tiros): si a un jugador con tiros en el mapa le falta la fila,
+  el total del equipo y las filas presentes están bien: se avisa y no se anula nada (`missing_player_row`); si la fila
+  de un jugador trae menos tiros que su mapa y eso es justo lo que le falta al equipo, se excluye esa fila entera y
+  ninguna más (`truncated_row`); si los puntos de un jugador no salen de sus tiros y esa casilla explica la diferencia
+  entera, se excluye esa casilla;
+- sin culpable a la vista: esa estadística queda nula en los jugadores de ese equipo y partido (y lo que se calcula
+  con ella); la fila del equipo se conserva y se marca, porque su total coincide con el marcador;
 - un jugador cuyos puntos no salen de sus tiros, o con más minutos que el partido: esa casilla queda nula;
 - períodos que no suman el marcador final: quedan nulos los períodos, nunca el marcador.
+
+Ningún valor se pierde: `apply_marks` devuelve además la tabla `excluded_value`, con cada casilla que dejó nula, su
+valor original, la regla y los números. Se guarda en Gold y se publica con las filas.
 
 Hay marcas que solo avisan y no anulan nada (`excluded` falso): partido sin jugadores o sin hoja de equipo, minutos
 del equipo que no dan la duración del partido, jugador repetido o paradas que no cuadran con los tiros en contra.
@@ -29,7 +37,12 @@ import numpy as np
 import pandas as pd
 
 MARK_COLUMNS = ["game_id", "team_id", "player_id", "stat", "check", "detail", "excluded"]
+KEPT_COLUMNS = ["game_id", "team_id", "player_id", "stat", "value", "rule", "detail"]   # tabla `excluded_value`
 KEYS = ["game_id", "team_id"]
+# lo que identifica una fila de jugador: no son estadísticas y nunca se anulan
+ROW_KEYS = ("game_id", "team_id", "player_id", "name", "started", "in_model", "start_utc", "position", "position_group",
+            "position_role", "is_goalie", "quality_flags")
+SHOOTING = ("pts", "fgm", "fg3m", "ftm")       # puntos = 2 × fgm + fg3m + ftm: un descuadre en una no señala a la otra
 
 # estadística del jugador -> columna del equipo con la que debe sumar igual
 NBA_SUMS = {k: k for k in ("pts", "fgm", "fga", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb", "ast", "stl", "blk", "pf")}
@@ -117,6 +130,7 @@ def _sum_marks(tg: pd.DataFrame, pg: pd.DataFrame, sums: Dict[str, str], at_most
         for gid, tid, t, p, g, e in zip(m.loc[bad, "game_id"], m.loc[bad, "team_id"], team[bad], mine[bad], part[bad], exact[bad]):
             out.append(mark(gid, tid, None, stat, "players_sum" if e else "players_above_team",
                              f"equipo {t:g}, jugadores {p:g}" + (f", porteros {g:g}" if pd.notna(g) and g else ""), True))
+            out[-1]["gap"] = float(t - p - (g if pd.notna(g) else 0.0))         # lo que al equipo le sobra sobre sus jugadores
     return out
 
 
@@ -152,8 +166,9 @@ def _nba_points(tg: pd.DataFrame, pg: pd.DataFrame) -> List[dict]:
         v = pg[need].apply(pd.to_numeric, errors="coerce")
         calc = 2 * v["fgm"] + v["fg3m"] + v["ftm"]
         bad = v.notna().all(axis=1) & (v["pts"] != calc)
-        out += [mark(g, t, p, "pts", "player_points", f"puntos {a:g}, sus tiros dan {b:g}", True)
-                for g, t, p, a, b in zip(pg.loc[bad, "game_id"], pg.loc[bad, "team_id"], pg.loc[bad, "player_id"], v.loc[bad, "pts"], calc[bad])]
+        for g, t, p, a, b in zip(pg.loc[bad, "game_id"], pg.loc[bad, "team_id"], pg.loc[bad, "player_id"], v.loc[bad, "pts"], calc[bad]):
+            out.append(mark(g, t, p, "pts", "player_points", f"puntos {a:g}, sus tiros dan {b:g}", True))
+            out[-1]["fix"] = float(b - a)                                       # lo que cambia la suma si se corrige
     if _has(tg, KEYS + need):
         v = tg[need].apply(pd.to_numeric, errors="coerce")
         calc = 2 * v["fgm"] + v["fg3m"] + v["ftm"]
@@ -212,10 +227,93 @@ def _nhl_saves(tg: pd.DataFrame) -> List[dict]:
             for g, t, s, a, x in zip(tg.loc[bad, "game_id"], tg.loc[bad, "team_id"], v.loc[bad, "saves"], against[bad], v.loc[bad, "shots_against"])]
 
 
-def nba_marks(tg: pd.DataFrame, pg: pd.DataFrame, periods: Optional[pd.DataFrame], tolerance_s: float = 60.0) -> pd.DataFrame:
-    """Marcas de NBA: cuartos + prórroga = final, jugadores suman el equipo, puntos según los tiros, minutos válidos,
-    jugadores repetidos y partidos sin jugadores."""
-    rows = (_period_marks(tg, periods, "pts") + _sum_marks(tg, pg, NBA_SUMS, NBA_AT_MOST) + _nba_points(tg, pg)
+def _chart_shots(tg: pd.DataFrame, chart: Optional[pd.DataFrame]) -> Dict[tuple, Dict[int, Tuple[int, int]]]:
+    """(partido, equipo) -> jugador -> (tiros, anotados) según el mapa de tiros (`competitor_num` 1 = local; `type` 0 =
+    anotado)."""
+    out: Dict[tuple, Dict[int, Tuple[int, int]]] = defaultdict(dict)
+    if not _has(chart, ["game_id", "competitor_num", "player_id", "type"]) or not _has(tg, KEYS + ["is_home"]):
+        return out
+    side = {(int(g), 1 if bool(h) else 2): int(t) for g, t, h in zip(tg["game_id"], tg["team_id"], tg["is_home"])}
+    c = chart.dropna(subset=["game_id", "competitor_num", "player_id"])
+    c = c.assign(made=(pd.to_numeric(c["type"], errors="coerce") == 0).astype(int))
+    shots = c.groupby(["game_id", "competitor_num", "player_id"])["made"].agg(["size", "sum"])
+    for (gid, num, pid), (n, made) in zip(shots.index, shots.to_numpy()):
+        team = side.get((int(gid), int(num)))
+        if team is not None:
+            out[(int(gid), team)][int(pid)] = (int(n), int(made))
+    return out
+
+
+def _like_a_line(gaps: Dict[str, float]) -> bool:
+    """Lo que le falta al equipo puede ser la línea de un jugador: todo positivo, puntos = 2 × anotados + triples +
+    libres y nunca más anotados que intentados."""
+    g = defaultdict(float, gaps)
+    return (all(v > 0 for v in gaps.values()) and g["pts"] == 2 * g["fgm"] + g["fg3m"] + g["ftm"]
+            and g["fgm"] <= g["fga"] and g["fg3m"] <= g["fg3a"] and g["ftm"] <= g["fta"]
+            and g["fg3m"] <= g["fgm"] and g["fg3a"] <= g["fga"])
+
+
+def _find_culprits(rows: List[dict], tg: pd.DataFrame, pg: pd.DataFrame, chart: Optional[pd.DataFrame]) -> List[dict]:
+    """Jugadores que no suman el equipo: busca a quién señalan los datos y deja sin excluir a todos los demás.
+
+    - Fila que falta o fila incompleta: jugadores con tiros en el mapa de tiros de ese equipo y sin fila en el partido,
+      o con más tiros en el mapa que en su fila. Solo vale si lo que le falta al equipo puede ser la línea de un
+      jugador (`_like_a_line`) y si los tiros (intentados y anotados) que muestra el mapa son exactamente los que le
+      faltan al equipo. Entonces las filas presentes están bien: un jugador sin fila solo se avisa; una fila incompleta
+      se excluye entera. El mapa solo trae tiros: a quien le falte la fila sin haber tirado no se le encuentra.
+    - Una casilla: los puntos de un jugador que no salen de sus tiros, si corregirlos cierra la diferencia de puntos y
+      los tiros del equipo sí suman.
+    Si nada lo explica exactamente, la marca queda como estaba: se excluye la estadística de ese equipo y partido."""
+    sums: Dict[tuple, Dict[str, dict]] = defaultdict(dict)
+    cells: Dict[tuple, List[dict]] = defaultdict(list)
+    for m in rows:
+        if m["check"] == "players_sum" and m["player_id"] is None:
+            sums[(m["game_id"], m["team_id"])][m["stat"]] = m
+        elif m["check"] == "player_points" and m["player_id"] is not None:
+            cells[(m["game_id"], m["team_id"])].append(m)
+    if not sums or not _has(pg, KEYS + ["player_id"]):
+        return rows
+    shots = _chart_shots(tg, chart)
+    box = {(int(g), int(p)): (int(t), a, b) for g, p, t, a, b in
+           zip(pg["game_id"], pg["player_id"], pg["team_id"], _num(pg, "fga", np.nan), _num(pg, "fgm", np.nan))}
+    extra: List[dict] = []
+    for (gid, tid), marks in sums.items():
+        gaps = {stat: m["gap"] for stat, m in marks.items()}
+        ghosts, short = {}, {}
+        for pid, (n, made) in sorted(shots.get((gid, tid), {}).items()):
+            if (gid, pid) not in box:
+                ghosts[pid] = (n, made)
+            else:
+                team, fga, fgm = box[(gid, pid)]
+                if team == tid and pd.notna(fga) and pd.notna(fgm) and n > fga and made >= fgm:
+                    short[pid] = (n - fga, made - fgm, fga)
+        missing_a = sum(v[0] for v in ghosts.values()) + sum(v[0] for v in short.values())
+        missing_m = sum(v[1] for v in ghosts.values()) + sum(v[1] for v in short.values())
+        if (ghosts or short) and _like_a_line(gaps) and gaps.get("fga", 0.0) == missing_a and gaps.get("fgm", 0.0) == missing_m:
+            for pid, (n, _made) in ghosts.items():
+                extra.append(mark(gid, tid, None, "players", "missing_player_row",
+                                  f"falta la fila del jugador {pid}: {n:g} tiros en el mapa de tiros", False))
+            for pid, (more, _made, fga) in short.items():
+                extra.append(mark(gid, tid, pid, "row", "truncated_row",
+                                  f"fila incompleta: {fga:g} tiros en su hoja, {fga + more:g} en el mapa de tiros", True))
+            who = [f"falta la fila del jugador {p}" for p in ghosts] + [f"la fila del jugador {p} está incompleta" for p in short]
+            for m in marks.values():
+                m["excluded"], m["detail"] = False, f"{m['detail']}; lo explica: {', '.join(who)}"
+            continue
+        fixes = cells.get((gid, tid), [])
+        if set(gaps) & set(SHOOTING) == {"pts"} and fixes and sum(c["fix"] for c in fixes) == gaps["pts"]:
+            who = ", ".join(str(c["player_id"]) for c in fixes)
+            m = marks["pts"]
+            m["excluded"], m["detail"] = False, f"{m['detail']}; lo explica la casilla de puntos del jugador {who}"
+    return rows + extra
+
+
+def nba_marks(tg: pd.DataFrame, pg: pd.DataFrame, periods: Optional[pd.DataFrame], tolerance_s: float = 60.0,
+              chart: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """Marcas de NBA: cuartos + prórroga = final, jugadores suman el equipo (y, con el mapa de tiros `chart`, quién es
+    el culpable cuando no suman), puntos según los tiros, minutos válidos, jugadores repetidos y partidos sin jugadores."""
+    rows = _find_culprits(_sum_marks(tg, pg, NBA_SUMS, NBA_AT_MOST) + _nba_points(tg, pg), tg, pg, chart)
+    rows = (_period_marks(tg, periods, "pts") + rows
             + _nba_minutes(tg, pg, tolerance_s) + _duplicate_players(pg) + _missing_players(tg, pg) + _missing_sheet(tg, "fga"))
     return frame(rows)
 
@@ -239,49 +337,94 @@ def excludes(cfg) -> bool:
     return bool(cfg.raw.get("quality", {}).get("exclude", True))
 
 
-def marks_for(cfg, tg: pd.DataFrame, pg: pd.DataFrame, periods: Optional[pd.DataFrame]) -> pd.DataFrame:
+def marks_for(cfg, tg: pd.DataFrame, pg: pd.DataFrame, periods: Optional[pd.DataFrame],
+              chart: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """Las marcas del deporte. `chart`: mapa de tiros de Silver (NBA), para señalar al culpable de un descuadre."""
     tolerance = float(cfg.raw.get("quality", {}).get("minutes_tolerance_s", 60.0))
     if cfg.key == "nba":
-        return nba_marks(tg, pg, periods, tolerance)
+        return nba_marks(tg, pg, periods, tolerance, chart)
     if cfg.key == "nhl":
         return nhl_marks(tg, pg, periods, tolerance)
     raise ValueError(f"Sin controles de calidad para {cfg.key!r}")
 
 
-def apply_marks(tg: pd.DataFrame, pg: pd.DataFrame, marks: pd.DataFrame, exclude: bool = True) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def kept_frame(rows: List[dict]) -> pd.DataFrame:
+    """Lista de casillas excluidas -> tabla `excluded_value`, con sus tipos aunque venga vacía."""
+    df = pd.DataFrame(rows, columns=KEPT_COLUMNS).sort_values(["game_id", "team_id", "player_id", "stat"], na_position="first")
+    df = df.astype({"game_id": "int64", "team_id": "int64", "value": "float64"}).reset_index(drop=True)
+    df["player_id"] = pd.array(df["player_id"], dtype="Int64")
+    return df.astype({"stat": object, "rule": object, "detail": object})
+
+
+def _null_cells(df: pd.DataFrame, why: List[Dict[str, List[tuple]]], ids: List[tuple], kept: List[dict]) -> None:
+    """Deja nulas en `df` las casillas de `why` (por fila: columna -> [(regla, detalle)]) y anota en `kept` las que tenían
+    valor. `ids`: (partido, equipo, jugador o None) de cada fila."""
+    for col in sorted(set().union(*why)) if why else []:
+        if col not in df.columns:
+            continue
+        numbers = pd.to_numeric(df[col], errors="coerce").astype(float)
+        if numbers.notna().sum() != df[col].notna().sum():
+            continue                                               # trae texto: no es una estadística y no se toca
+        rows = [i for i, w in enumerate(why) if col in w]
+        for i in rows:
+            if pd.notna(numbers.iat[i]):
+                gid, tid, pid = ids[i]
+                kept.append(dict(game_id=gid, team_id=tid, player_id=pid, stat=col, value=float(numbers.iat[i]),
+                                 rule=",".join(sorted({r for r, _ in why[i][col]})),
+                                 detail="; ".join(dict.fromkeys(d for _, d in why[i][col]))))
+        numbers.iloc[rows] = np.nan
+        df[col] = numbers
+
+
+def apply_marks(tg: pd.DataFrame, pg: pd.DataFrame, marks: pd.DataFrame,
+                exclude: bool = True) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Devuelve copias de `team_game` y `player_game` con la columna `quality_flags` (estadísticas marcadas de esa fila,
-    separadas por comas; nulo si no hay) y, si `exclude`, con lo que las marcas excluyen en nulo."""
+    separadas por comas; nulo si no hay) y, si `exclude`, con lo que las marcas excluyen en nulo; y la tabla
+    `excluded_value` con cada casilla que quedó nula, su valor original, la regla y los números (`KEPT_COLUMNS`).
+    Una marca de equipo que excluye cubre a todos los jugadores de ese equipo y partido; una que solo avisa (porque el
+    culpable ya está señalado, o no hay nada que quitar) se anota en la fila del equipo y no toca a los jugadores."""
     tg, pg = tg.copy(), pg.copy()
     team_flags = defaultdict(set)                                  # (partido, equipo) -> marcas de la fila del equipo
-    wide_flags, wide_null = defaultdict(set), defaultdict(set)     # (partido, equipo) -> todos sus jugadores
-    own_flags, own_null = defaultdict(set), defaultdict(set)       # (partido, jugador) -> ese jugador
-    periods_null = set()
+    wide_flags, wide_why = defaultdict(set), defaultdict(dict)     # (partido, equipo) -> todos sus jugadores
+    own_flags, own_why = defaultdict(set), defaultdict(dict)       # (partido, jugador) -> ese jugador
+    row_why: Dict[tuple, List[tuple]] = defaultdict(list)          # (partido, jugador) -> su fila entera
+    periods_why: Dict[tuple, List[tuple]] = defaultdict(list)
     for m in marks.itertuples(index=False):
-        key = (int(m.game_id), int(m.team_id))
+        key, reason = (int(m.game_id), int(m.team_id)), (m.check, m.detail)
         stats = {m.stat, *(LINKED.get(m.stat, ()) if m.excluded else ())}
         if pd.isna(m.player_id):
             team_flags[key].add(m.stat)
-            if m.check in TEAM_WIDE:
+            if m.check in TEAM_WIDE and m.excluded:
                 wide_flags[key] |= stats
-                wide_null[key] |= stats if m.excluded else set()
+                for stat in stats:
+                    wide_why[key].setdefault(stat, []).append(reason)
             if m.stat == "periods" and m.excluded:
-                periods_null.add(key)
+                periods_why[key].append(reason)
         else:
             player = (int(m.game_id), int(m.player_id))
+            if m.stat == "row":
+                own_flags[player].add("row")
+                if m.excluded:
+                    row_why[player].append(reason)
+                continue
             own_flags[player] |= stats
-            own_null[player] |= stats if m.excluded else set()
+            for stat in stats if m.excluded else ():
+                own_why[player].setdefault(stat, []).append(reason)
 
+    kept: List[dict] = []
     if all(c in pg.columns for c in KEYS + ["player_id"]) and len(pg):
         teams = list(zip(pg["game_id"].astype("int64"), pg["team_id"].astype("int64")))
         players = list(zip(pg["game_id"].astype("int64"), pg["player_id"].astype("int64")))
         if exclude:
-            nulls = [wide_null.get(t, set()) | own_null.get(p, set()) for t, p in zip(teams, players)]
-            for stat in set().union(*nulls):
-                rows = [i for i, stats in enumerate(nulls) if stat in stats]
-                if stat in pg.columns and rows:
-                    if pg[stat].dtype.kind in "iub":
-                        pg[stat] = pg[stat].astype(float)
-                    pg.iloc[rows, pg.columns.get_loc(stat)] = np.nan
+            row_stats = [c for c in pg.columns if c not in ROW_KEYS]
+            why = []
+            for t, p in zip(teams, players):
+                cell: Dict[str, List[tuple]] = {}
+                for source in (wide_why.get(t, {}), own_why.get(p, {}), {c: row_why[p] for c in row_stats} if p in row_why else {}):
+                    for stat, reasons in source.items():
+                        cell.setdefault(stat, []).extend(reasons)
+                why.append(cell)
+            _null_cells(pg, why, [(int(t[0]), int(t[1]), int(p[1])) for t, p in zip(teams, players)], kept)
         flags = [wide_flags.get(t, set()) | own_flags.get(p, set()) for t, p in zip(teams, players)]
         pg["quality_flags"] = [",".join(sorted(f)) if f else None for f in flags]
     else:
@@ -289,12 +432,10 @@ def apply_marks(tg: pd.DataFrame, pg: pd.DataFrame, marks: pd.DataFrame, exclude
 
     if all(c in tg.columns for c in KEYS) and len(tg):
         keys = list(zip(tg["game_id"].astype("int64"), tg["team_id"].astype("int64")))
-        rows = [i for i, k in enumerate(keys) if k in periods_null] if exclude else []
-        for col in PERIOD_COLS:
-            if col in tg.columns and rows:
-                tg[col] = pd.to_numeric(tg[col], errors="coerce").astype(float)
-                tg.iloc[rows, tg.columns.get_loc(col)] = np.nan
+        if exclude:
+            why = [{c: periods_why[k] for c in PERIOD_COLS if c in tg.columns} if k in periods_why else {} for k in keys]
+            _null_cells(tg, why, [(int(g), int(t), None) for g, t in keys], kept)
         tg["quality_flags"] = [",".join(sorted(team_flags[k])) if k in team_flags else None for k in keys]
     else:
         tg["quality_flags"] = None
-    return tg, pg
+    return tg, pg, kept_frame(kept)
