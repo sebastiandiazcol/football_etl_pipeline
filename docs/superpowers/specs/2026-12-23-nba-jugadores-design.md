@@ -1,7 +1,8 @@
 # Motor de jugadores NBA — diseño
 
-Fecha: 2026-12-23, segunda vuelta (después de la revisión independiente). Rama `nba-jugadores`. Nada está conectado a la
-app ni llega a `main`. Los números están en `docs/superpowers/reports/2026-12-23-nba-jugadores-medicion.md`.
+Fecha: 2026-12-23, tercera vuelta: el motor queda conectado al dossier en la rama `nba-jugadores-conexion` (sale de
+`main`). Nada está publicado: publicar lo aprueba el usuario. Los números están en
+`docs/superpowers/reports/2026-12-23-nba-jugadores-medicion.md`.
 
 ## 0. Decisiones del coordinador (2026-12-23, después de la revisión)
 
@@ -15,6 +16,27 @@ Son del coordinador, no del autor del motor:
    mucho 0.003 de log loss en puntos.
 3. La abstención (sin probabilidad para quien acaba de volver o de cambiar de rol) pasa a ser regla del motor, igual a la
    del modelo de hoy.
+
+Tercera vuelta (2026-12-23, al aceptar la segunda y ordenar la conexión; también del coordinador):
+
+4. Los escalones altos de triples que prometían de más en selección (vistos mercado por mercado después de la mirada a
+   los no vistos): el motor se queda como está. 11 de 96 casillas con intervalo que excluye el cero es lo que da el azar,
+   los partidos no vistos no lo repiten, y cambiar algo ahora sería elegir con esos partidos a la vista. La idea de un
+   factor de la liga reciente por pieza queda pendiente, con su prueba escrita desde ya (sección 11).
+5. Ajuste por rival apagado, abstención igual a la del modelo de hoy, posición desde `position_role` y no usar la lista
+   de bajas guardada: aceptado.
+6. Versión: la del deporte (`model_version`) sigue siendo `nba-simple-v3`. Subirla reiniciaría la cuenta de partidos por
+   versión de los mercados principales, cuyo cálculo no cambia. Cada fila de jugador lleva su propio `model_name`
+   (`nba-jugadores-v1`, o `nba-simple-v3` cuando se cae al modelo simple) y su `why`; la cabecera dice los dos nombres.
+7. Valores típicos: se publica con ellos medidos al día, su fecha de corte sale en «De dónde sale cada dato» y hay un
+   aviso en palabras llanas cuando tienen más de 28 días. Rehacerlos es una orden más un commit hecho a mano; no hay
+   tarea programada.
+8. Las cautelas del motor van en el dossier como un párrafo fijo, en español llano.
+
+Del autor de la conexión, no del coordinador (queda para su revisión): **el motor solo lleva a un jugador si conoce su
+posición.** Sin ella los rebotes salen sesgados según la posición (medido: sección 8). Gold en `main` todavía no trae la
+columna `position_role`, así que con los datos de hoy la conexión no cambia ningún número y el dossier lo avisa; el
+motor entra solo, sin tocar código, cuando esa columna llegue a Gold.
 
 ## 1. Pedido
 
@@ -92,8 +114,8 @@ usados. `PlayerProjection.prob_interval(mercado, línea)` da entre qué valores 
 un extremo u otro de su margen (lo que el dossier muestra hoy como «IC 90 %»). `PlayerProjection.sample()` devuelve
 partidos simulados completos del jugador, para cualquier otra combinación.
 
-Sin posición conocida: se encoge hacia la media de la liga y se dice. Un dato que falta deja ese mercado sin número, nunca
-en 0. Las explicaciones usan nombres en español (rebotes, triples intentados, base, pívot), no nombres de columnas.
+Sin posición conocida el motor, llamado suelto, encoge hacia la media de la liga y lo dice; conectado al dossier, a ese
+jugador no lo lleva el motor (secciones 8 y 9). Un dato que falta deja ese mercado sin número, nunca en 0. Las explicaciones usan nombres en español (rebotes, triples intentados, base, pívot), no nombres de columnas.
 
 La versión `nba-jugadores-v1` es esta configuración (rival apagado, abstención). Con el rival encendido nunca se publicó
 ni se guardó nada.
@@ -112,10 +134,18 @@ loss de rebotes de 0.6306 a 0.6061; conocer el ritmo, nada.
 - `sports/basketball/player_math.py`: cuentas (minutos, tasas encogidas, distribuciones, regla de ausencia y cambio de rol).
 - `sports/basketball/rival.py`: ajuste por rival con `fit_counts` (apagado).
 - `sports/basketball/player_engine.py`: contexto, parámetros y proyección.
-- `config/sports/nba_players.toml`: parámetros, cada uno con cómo se midió; escalones de la casa; columna de la posición.
+- `config/sports/nba_players.toml`: parámetros, cada uno con cómo se midió; escalones de la casa; columna de la posición;
+  fecha de los valores típicos (`typical_cut`).
 - `tools/nba_player_check.py`: recorrido del modelo de hoy y del motor en las mismas líneas y en los escalones «N o más»,
-  tablas del informe y valores típicos.
-- Pruebas: `tests/test_nba_player_engine*.py` (76).
+  tablas del informe y valores típicos (`--typical`); `--params` mide con otro archivo de parámetros.
+- `sports/player_bridge.py` (pieza común con NHL): por dónde entra al dossier el motor de jugadores de un deporte y qué
+  no puede tocar.
+- `sports/basketball/player_bridge.py`: la conexión de NBA (líneas, tabla de jugadores, notas del dossier y escalones).
+- Archivos que ya existían y cambian: `sports/dossier.py` (cada línea de jugador lleva `player_id`; las llamadas al
+  puente; columna «Modelo usado» en las dos tablas de jugador; cabecera, frescura, alertas y método),
+  `sports/service.py` (una llamada) y `config/sports/nba.toml` (tres líneas en `[dossier]`).
+- Pruebas: `tests/test_nba_player_engine*.py` (79), `tests/test_player_bridge.py` (68) y
+  `tests/test_nba_player_bridge.py` (33).
 
 ## 7. Valores típicos del archivo de parámetros: cómo y cada cuánto rehacerlos
 
@@ -123,8 +153,15 @@ Tres cosas del archivo salen de toda la liga y envejecen: las tasas por minuto d
 la liga y los escenarios de minutos (seis tramos de 20 valores).
 
 Cómo: `python tools/nba_player_check.py --data <carpeta> --typical --cut <fecha>` imprime los tres, medidos solo con
-partidos anteriores a esa fecha. Se copian a mano a `[prior.*]` y a `[minutes] nodes` de
-`config/sports/nba_players.toml`. La herramienta no escribe el archivo.
+partidos anteriores a esa fecha, y la línea `typical_cut = "<día del último partido medido>"`. Se copian a mano a
+`[prior.*]`, a `[minutes] nodes` y a `typical_cut` de `config/sports/nba_players.toml`. La herramienta no escribe el
+archivo: rehacerlos es esa orden más un commit hecho a mano (decisión 7); no hay tarea programada. El dossier muestra
+`typical_cut` en «De dónde sale cada dato» y pone una alerta cuando tiene más de 28 días.
+
+Estado: el archivo del repositorio está medido con todos los partidos guardados el 2026-12-23 (9.310 filas de jugador de
+423 partidos, el último del 2026-12-21; 2.952 filas de minutos: 153, 509, 630, 767, 626 y 267 por tramo; acierto de
+triples de la liga 35.6 %). Son los «valores al día» de la tabla de abajo. La medición del informe se hizo con los del
+corte 2026-12-11.
 
 Cuánto cambian las probabilidades si no se rehacen (medido sin mirar resultados: los mismos 78 últimos partidos con
 valores de distintas fechas, contra los valores al día, que son los medidos hasta el 2026-12-22 con 2.952 filas de
@@ -132,7 +169,7 @@ minutos; en puntos de probabilidad):
 
 | Valores medidos | Filas de minutos con que se midieron | Línea central: media / 95 % / máximo | Escalones 55-97 %: media / 95 % / máximo |
 |---|---|---|---|
-| El archivo de hoy (corte 2026-12-11) | 1.633 | 0.27 / 0.65 / 2.74 | 0.25 / 0.64 / 3.83 |
+| Los de la medición del informe (corte 2026-12-11) | 1.633 | 0.27 / 0.65 / 2.74 | 0.25 / 0.64 / 3.83 |
 | 2 semanas antes (2026-12-08) | 1.468 | 0.26 / 0.60 / 2.70 | 0.30 / 0.74 / 3.73 |
 | 4 semanas antes (2026-11-24) | 200 | 0.60 / 1.58 / 9.91 | 0.54 / 1.30 / 11.52 |
 | 4 semanas antes, solo las tasas de posición | — | 0.10 / 0.24 / 0.49 | 0.06 / 0.18 / 0.46 |
@@ -146,9 +183,12 @@ minutos; en puntos de probabilidad):
 - Regla: rehacerlos cada 2 semanas mientras algún tramo de minutos tenga menos de 300 filas; después, una vez al mes.
   Nunca reemplazar un tramo medido con menos de 100 filas: se deja el valor anterior de ese tramo. Al empezar una temporada
   se usa el archivo de la anterior (de todos modos nadie tiene probabilidad hasta su partido 15).
-- Al conectar el motor conviene rehacerlos con la fecha del día. Desde ese momento el bloque «no vistos» de la herramienta
-  deja de ser limpio para esos valores (quedarían medidos con esos mismos partidos); para repetir el veredicto hay que
-  usar el archivo de este commit.
+- Al conectar el motor se rehicieron con la fecha del día (decisión 7). Desde entonces el bloque «no vistos» de la
+  herramienta ya no es limpio con el archivo del repositorio: sus valores típicos están medidos con esos mismos
+  partidos. Para repetir el veredicto del informe hay que medir con los del corte 2026-12-11:
+  `--typical --cut "2026-12-11 00:30"` los imprime (comprobado: salen idénticos a los de la medición), se pegan en una
+  copia del archivo y se corre la herramienta con `--params <la copia>`. Con los valores al día las probabilidades de
+  los 78 últimos partidos se mueven 0.27 puntos de media respecto de las del informe (primera fila de la tabla).
 
 ## 8. Posición del jugador: de qué columna y con qué valores
 
@@ -161,76 +201,124 @@ El motor recibe la posición de una de dos maneras: un diccionario `positions` (
 | `position_role` | `formation` | PG, SG, SF, PF, C | Sí: las tasas del archivo están medidas por estos cinco |
 | `position_group` | `position` | Base (casi siempre PG o SG), Atacante (SF o PF), Pivot (C) | No tal cual: ninguno de esos valores está en el archivo, así que todos quedarían como «posición desconocida» y se encogerían hacia la media de la liga (la explicación lo dice). Para usarla habría que volver a medir las tasas por esos tres grupos con `--typical` y comprobar que no predice peor |
 
-En los datos de hoy los 500 jugadores con minutos tienen `formation`, uno solo por jugador. Hasta que la rama de datos
-llegue, la conexión puede pasar `positions` leído de Silver, como hace `tools/nba_player_check.py::load_tables`.
+En los datos de hoy los 500 jugadores con minutos tienen `formation`, uno solo por jugador.
 
-## 9. Receta para conectarlo (no se hizo; la ejecuta otro agente cuando el usuario lo apruebe)
+**Gold en `main` todavía no trae ninguna de las dos columnas** (las añade la rama de datos), y la app solo lee Gold: en
+la nube, la base externa no guarda Silver. Qué le pasa al motor sin posición (todos los jugadores encogidos hacia la
+media de la liga), medido con las tablas guardadas del recorrido y los valores típicos de la medición:
 
-Lo que el motor necesita ya lo carga la app: `sports/service.py:320-324` lee `tg` (`team_game` de toda la liga) y `pg`
+- En los ocho mercados juntos casi no se nota (no vistos: +0.0004 de log loss [−0.0006, +0.0015] contra el motor con
+  posición; selección: +0.0032 [+0.0020, +0.0043]), y por eso pasó inadvertido en la primera cuenta.
+- En rebotes sí, y con signo contrario según la posición. Lo que promete de más el «más de» de la línea central (lo que
+  dice menos lo que pasa, en puntos; jugador-partido en que los dos modelos dan probabilidad):
+
+| Rebotes, línea central | Motor sin posición | Motor con posición | Modelo de hoy |
+|---|---|---|---|
+| Bases y escoltas, 78 no vistos (429 jugador-partido) | +5.6 [+1.8, +9.5] | +1.0 [−2.7, +4.8] | +0.9 [−2.9, +4.3] |
+| Bases y escoltas, selección (597) | +8.9 [+5.6, +12.1] | +3.3 [+0.2, +6.5] | +4.3 [+1.2, +7.4] |
+| Ala-pívots y pívots, 78 no vistos (351) | −4.4 [−8.8, −0.3] | +0.7 [−4.0, +5.1] | +1.3 [−3.4, +5.5] |
+| Ala-pívots y pívots, selección (468) | −10.8 [−14.7, −6.9] | −4.8 [−8.6, −0.9] | −3.9 [−7.9, +0.1] |
+
+  La media de rebotes de bases y escoltas sale 0.27 alta en los no vistos [+0.13, +0.41] y 0.42 en selección
+  [+0.28, +0.56]; la de ala-pívots y pívots, 0.21 baja [−0.49, +0.06] y 0.66 baja [−0.89, −0.42]. En aleros, y en
+  asistencias, triples y puntos de todas las posiciones, sin posición y con posición dan lo mismo.
+- Rebotes de titulares habituales, motor sin posición contra la media de la temporada: +0.0103 de log loss
+  [+0.0020, +0.0186] en selección (peor) y +0.0072 [−0.0019, +0.0159] en los no vistos.
+
+Por eso la conexión no deja que el motor lleve a un jugador cuya posición no conoce (sección 9). Y no lee la posición de
+Silver por su cuenta: daría números distintos en el PC (que tiene Silver) y en la nube (que no). Alternativa no hecha,
+por si se quiere encender el motor antes de que llegue la rama de datos: un archivo de posiciones en el repositorio,
+escrito desde Silver por la herramienta y rehecho a mano como los valores típicos.
+
+## 9. Cómo quedó conectado (tercera vuelta)
+
+Lo que el motor necesita ya lo carga la app: `sports/service.py` lee `tg` (`team_game` de toda la liga) y `pg`
 (`player_game` solo de los dos equipos). Una prueba confirma que con las filas de los dos equipos el motor da lo mismo
-que con las de toda la liga. Tiempo por partido: 0.2 s el motor, 0.6 s con el intervalo de todos los escalones de todos
-los jugadores.
+que con las de toda la liga.
 
-1. `sports/dossier.py::player_props()` (línea 367, el `dict` de cada fila): añadir `player_id=int(p["player_id"])`. Hoy la
-   fila solo lleva nombre y equipo, y hace falta para buscar al jugador en el motor sin volver a casar nombres.
-2. Función nueva, con sus pruebas, por ejemplo `sports/basketball/player_bridge.py::with_engine(cfg, props, pg, tg, view)`:
-   - `par = load_params()`; `ctx = default_context(tg, h, a, view["start_utc"], game_id=view.get("game_id"), max_games=par.max_games)`
-     (`h` y `a` son los identificadores de local y visitante, como en `build_dossier`);
-     `jugadores = {p.player_id: p for p in project_game(pg, tg, ctx, par)}`. Sin `absent` ni `playing` (ver punto 7).
-     Para cada fila, `jugador = jugadores.get(fila["player_id"])` y `s = jugador.stats[mercado]`.
-   - Mercado de cada fila: `player_points` → `pts`, `player_rebounds` → `reb`, `player_assists` → `ast`, `player_threes` →
-     `fg3m`, `player_pra` → `pra`, `player_pr` → `pr`, `player_pa` → `pa`, `player_ra` → `ra`.
-   - Si la fila viene descartada porque la línea no cuadra con las otras del jugador (`sports.line_check.REASON`), no
-     se toca: ahí no hay probabilidad con ningún modelo.
-   - Si el motor tiene al jugador y da probabilidad (`s.pmf is not None`): `model = s.prob_over(fila["line"])` (la línea ya
-     viene convertida por `_threshold`: en ofertas «sí» con línea entera N es N − 0.5, lo mismo que `s.at_least(N)`),
-     `ci90 = jugador.prob_interval(mercado, fila["line"])`, `proj = s.mean`, `n = s.games`,
-     `exp_minutes = jugador.minutes`, y dos campos nuevos: `model_name = s.model` y `why = s.why`. `sd` describe la
-     campana del modelo de hoy: en estas filas se deja vacía.
-   - Lo que el puente no toca: la línea (la sigue eligiendo `player_props`: la principal de la casa y, si hay varias, la
-     más cercana a la proyección del modelo de hoy), `fair`, `best_odds`, `best_house`, `p_simple` (la media de la
-     temporada, que sigue sirviendo de referencia) y los aciertos contra la línea.
-   - Si el motor tiene al jugador y se abstiene (`s.pmf is None` y `s.mean` con valor: menos de 15 partidos, vuelta de
-     ausencia, cambio de rol): sin probabilidad (`model = None`), `proj = s.mean`, `discarded = s.why` (ya está en
-     palabras: «volvió tras 4 partidos del equipo sin jugar; lleva 6 partidos desde entonces y hacen falta 15: sin
-     probabilidad; …»). El modelo de hoy se abstiene en las mismas filas.
-   - Respaldo, «el siguiente modelo más simple, y se dice»: si el motor no tiene al jugador, o le falta un dato de ese
-     mercado (`s.mean is None`), o falla entero, la fila se queda con los números del modelo de hoy y lleva
-     `model_name = "nba-simple-v3"` y `why = "el motor de jugadores no dio número (<motivo del motor>); se usa el modelo simple"`.
-     Si tampoco el modelo de hoy da número, queda sin probabilidad con su motivo, como hoy.
-3. `sports/dossier.py::build_dossier()` (línea 554): después de `props = player_props(...)`, solo para NBA,
-   `props = with_engine(cfg, props, pg, tg, view)`. `selections()` y lo demás leen las mismas claves de siempre.
-4. Tabla «Líneas de jugador de hoy» (`sports/dossier.py:971-984`): una columna corta «Modelo» (`jugadores-v1` o
-   `simple-v3`); la explicación completa (`why`) va al JSON de detalle, no al resumen (límite de 60.000 bytes), con un
-   párrafo fijo que explique el motor una vez. Donde no hay probabilidad se muestra `discarded`, como hoy.
-5. Versión: `config/sports/nba.toml:100` `model_version = "nba-simple-v3"` pasa a un nombre nuevo que diga las dos partes,
-   por ejemplo `"nba-simple-v3+jugadores-v1"`. Ese texto es el que sale en la cabecera (`sports/dossier.py:863`) y el que
-   se guarda con cada predicción (`sports/prediction_log.py:41`): así el historial separa lo predicho antes y después, y
-   la cuenta de 200 partidos por versión empieza de nuevo.
-6. Marca de candidata (`core/selection.py:112-116`: titular con 28 minutos esperados o más): pasará a usar los minutos del
-   motor en las filas del motor. En el recorrido eso cambia de lado a 72 de 995 jugador-partido (7 %). `starter` sigue
-   saliendo del modelo de hoy. `player_value_enabled = false` no se toca: nada de esto prueba valor contra la casa.
-7. Bajas: no pasar al motor la lista de bajas guardada. Medido: en las líneas no mejora y con ella los escalones de 70 %
-   o más prometen 3.2 a 3.7 puntos de más (sin ella, 0.4 a 1.3): los minutos recientes de los presentes ya traen esa
-   ausencia y repartirla otra vez la cuenta doble. `playing` (lista exacta de quién juega) sí mejora, pero solo se sabe
-   cerca del inicio: queda para cuando el usuario la confirme a mano.
-8. Escaleras «N o más» (hoy la app no las lee; el lector es trabajo de la rama de cuotas): por cada oferta (jugador,
-   mercado, N) el motor entrega la probabilidad `s.at_least(N)`, su intervalo `jugador.prob_interval(mercado, N − 0.5)`,
-   los partidos usados `s.games`, el modelo y la explicación. Son ofertas de un solo lado: quitar el margen de la casa es
-   asunto de `core/devig.one_sided` (rama `cuotas`), como ya hace fútbol en `analysis/value.py`; el motor no opina del
-   margen. Un partido trae cientos de escalones en la zona del usuario (un titular tiene unos 6 entre 62 % y 77 %): antes
-   de llamar «valor» a alguno hace falta la corrección por la cantidad de mercados mirados (sección 9 de la especificación).
-9. Avisos que el dossier debería llevar mientras no haya más partidos medidos: de 80 % para arriba el motor prometió unos
-   2 puntos de más en los partidos no vistos (sobre todo en rebotes y en las combinadas que los llevan); en titulares
-   habituales no predice mejor que la media de la temporada. Pendiente de mirar con más partidos: los escalones altos de
-   triples de titulares prometieron 3.9 puntos de más en selección y 1.1 en los no vistos (informe, sección 5).
-10. Antes de publicar: rehacer los valores típicos (sección 7) y correr `tests/test_nba_player_engine*.py` y las pruebas
-    de `sports/`.
+**Pieza común con NHL, `sports/player_bridge.py`.** Cada deporte declara su motor de jugadores en su propio archivo de
+configuración, en `[dossier]`, como `"paquete.módulo:función"`. Sin declaración el dossier sale con los números de
+siempre.
 
-Fechas: el motor compara `start_utc` de las tablas con el del partido igual que `sports/service.py:140`
-(`pd.to_datetime(...) < pd.Timestamp(...)`); si un lado trae zona horaria y el otro no, falla igual que fallaría ese código.
+| Clave | Qué hace la función | Qué no puede tocar (lo comprueba la pieza común) |
+|---|---|---|
+| `player_bridge` | recibe las filas de «Líneas de jugador de hoy» y las devuelve con sus números | añadir, quitar o reordenar filas; jugador, equipo, mercado, línea, cuotas, mercado sin margen y aciertos |
+| `player_table` | lo mismo con la tabla de jugadores de la sección 9 del dossier | jugadores, marca, titularidad, partidos del modelo simple y las medias de últimos 5, últimos 10 y temporada |
+| `player_notes` | filas para «De dónde sale cada dato», alertas y párrafos del método | — |
+| `player_extras` | carga lo que el motor necesite de fuera (NBA no lo usa; NHL, su referencia de liga) | — |
+
+Pase lo que pase, cada fila sale con `model_name` y `why`. Si no hay motor declarado, si la función falla o si rompe una
+de esas reglas, las filas se quedan con los números de hoy a nombre del modelo simple, y `why` dice el motivo («Se usó el
+modelo simple (nba-simple-v3): …»): «si falta un dato, usa el siguiente modelo más simple y dilo en el dossier».
+
+**La conexión de NBA, `sports/basketball/player_bridge.py`**, declarada en `config/sports/nba.toml`:
+
+1. Corre el motor una vez por partido (0.2 a 0.3 s) con los datos guardados; las líneas, la tabla y los escalones usan esa
+   misma corrida. No le pasa la lista de bajas guardada (medido: con ella los escalones de 70 % o más prometen 3.2 a 3.7
+   puntos de más, contra 0.4 a 1.3 sin ella).
+2. Líneas: la probabilidad del motor en la línea de la fila, su intervalo, la proyección, los partidos usados y los
+   minutos esperados. Mercados: puntos, rebotes, asistencias, triples y las cuatro combinadas. La línea la sigue
+   eligiendo el modelo de hoy.
+3. Quién tiene probabilidad es exactamente quien la tiene hoy. Donde hoy no la hay (menos de 15 partidos desde una
+   ausencia larga o un cambio de rol, o una línea que no cuadra con las otras del jugador) tampoco la da el motor: la
+   fila conserva su motivo y lleva la proyección del motor.
+4. Un jugador sale entero con un solo modelo. El motor lo lleva solo si lo proyecta, conoce su posición, tiene todas las
+   columnas de la tabla de jugadores y da probabilidad en cada línea en que el modelo de hoy la da. Si no, todas sus
+   filas y su fila de la tabla se quedan con los números de hoy, a nombre de `nba-simple-v3`, con el motivo en `why`.
+   Un mercado que el motor no cubre se queda con el número de hoy y lo dice, sin arrastrar a los demás.
+5. Tabla de jugadores: minutos esperados, proyección y partidos usados del motor en puntos, rebotes, asistencias y
+   triples. Así la tabla de jugadores y la de líneas nunca muestran dos números distintos para el mismo jugador y la
+   misma estadística; la columna «Modelo usado» de cada tabla dice de dónde sale la fila. Las medias de últimos 5,
+   últimos 10 y temporada son datos, no modelo, y no cambian.
+6. Lo que el dossier dice del motor: la cabecera («Versión del modelo: nba-simple-v3; jugadores: nba-jugadores-v1»); en
+   «De dónde sale cada dato», hasta qué fecha se midieron los valores típicos; una alerta si tienen más de 28 días; en
+   la sección 9, un párrafo que dice qué modelo hace cada número y otro, fijo, con las cautelas medidas. En el JSON,
+   `model_name` y `why` en cada línea y en cada jugador, y `meta.player_models` con cuántas filas hizo cada modelo.
+7. Con los datos de hoy (Gold sin `position_role`) ningún jugador tiene posición: todas las filas quedan con el modelo
+   simple, ningún número cambia y el dossier lleva una sola alerta que lo dice. Con la columna en Gold el motor entra
+   solo, sin tocar código (hay prueba con la columna y sin ella).
+8. Marca de candidata (`core/selection.py`: titular con 28 minutos esperados o más): en las filas del motor lee los
+   minutos del motor, que son los que muestra la tabla. `starter` sigue saliendo del modelo de hoy.
+   `player_value_enabled = false` no se toca: nada de esto prueba valor contra la casa.
+9. Versión: `model_version` no cambia (decisión 6). Guardar las filas de jugador en el historial de predicciones no es
+   parte de esta rama (lo hace un solo mecanismo para NBA y NHL, en la rama de NHL); cada fila ya lleva el `model_name`
+   que ese mecanismo necesita.
+10. La pantalla NBA de la app no calcula jugadores por su cuenta: sus números de jugador solo existen dentro del dossier,
+    que arma una única llamada (`service.export_dossier`). Una prueba vigila que siga así. Los números de equipo de esa
+    pantalla son asunto de otra rama.
+11. Escalones «N o más»: `rungs(cfg, ofertas, pg, tg, view)` devuelve, por cada oferta guardada (jugador, mercado, N,
+    cuota, casa, hora), la probabilidad de llegar a N (`at_least(N)`), su intervalo, los partidos usados, el modelo y el
+    porqué; sin número y con el motivo cuando no se puede (jugador sin identificar o sin posición, mercado que el motor
+    no cubre, oferta de un cuarto, oferta sin N, jugador sin probabilidad por la regla de los 15 partidos). Probada con
+    las dos capturas reales del lector de escaleras. **No sale en el dossier en esta vuelta**: son ofertas de un solo
+    lado (quitarles el margen es asunto de `core/devig`) y un partido trae cientos; cómo entran en la lista de candidatas
+    se decide aparte, con la corrección por la cantidad de mercados mirados.
+
+Para apagar el motor basta quitar las tres líneas de `config/sports/nba.toml`: el dossier vuelve a los números de antes
+(comprobado en tres partidos: el JSON queda idéntico al de `main` salvo los campos nuevos).
+
+Al juntar esta rama con las vecinas:
+
+- La rama del bloque de selección pone en cada selección de jugador un texto fijo de cómo se calculó; debería leer el
+  `model_name` y el `why` de la fila.
+- Los dos archivos `tests/fixtures/sports/kambi_nba_ladders_*.json` son copias idénticas de los de la rama del lector de
+  escaleras.
+- La columna se llama «Modelo usado» y no «Modelo» porque la misma tabla ya tiene «Modelo más de (IC 90 %)», que es una
+  probabilidad.
+
+Fechas y tipos: la conexión pasa las fechas a UTC sin zona y los números a números antes de llamar al motor (la app trae
+la hora del partido con zona y la base externa puede devolver texto).
 
 ## 10. Lo que no cubre
 
 La casa también vende, por jugador, y el motor no los tiene: puntos en el primer cuarto, robos, tapones, robos + tapones
-y doble-doble. No hay modelo para ellos en esta rama.
+y doble-doble. No hay modelo para ellos en esta rama. Los escalones «N o más» los responde `rungs` pero no salen en el
+dossier (sección 9, punto 11).
+
+## 11. Pendiente, con su prueba escrita de antemano
+
+Idea sin probar: un factor de la liga reciente por pieza (lo que la liga rebotea o intenta de tres en las últimas
+semanas contra las semanas de donde salen las tasas de cada jugador). Sale de la sección 5 del informe. La prueba que
+decidirá si entra la fijó el coordinador el 2026-12-23, antes de construir nada, y está escrita en la sección 16 del
+informe: escalones de triples y de rebotes en que el motor dice de 70 % a 97 %, titulares habituales, solo partidos
+jugados después del 2026-12-23, una sola mirada.

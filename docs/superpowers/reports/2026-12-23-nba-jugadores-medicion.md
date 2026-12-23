@@ -1,7 +1,8 @@
 # Jugadores NBA: antes y después
 
-Motor `nba-jugadores-v1` contra el modelo de hoy (`nba-simple-v3`), rama `nba-jugadores`. No está conectado a la app.
-Segunda vuelta, después de la revisión independiente del 2026-12-23.
+Motor `nba-jugadores-v1` contra el modelo de hoy (`nba-simple-v3`). Las secciones 1 a 14 son la medición (segunda
+vuelta, después de la revisión independiente del 2026-12-23). La sección 15 es la tercera vuelta: el motor conectado al
+dossier en la rama `nba-jugadores-conexion`, con el antes y después en tres partidos. Nada está publicado.
 
 Cómo se midió. Todo sale de partidos ya jugados, analizados como si faltara jugarlos: cada uno solo con partidos de días
 anteriores. El modelo de hoy se llamó de verdad (`sports.dossier.players` y `player_props`), no se reescribió. Los dos
@@ -15,6 +16,23 @@ Esto mide si el motor predice mejor que el modelo de hoy y si sus porcentajes se
 no hay historia de cuotas de jugador para comprobarlo.
 
 ## Lo primero
+
+Tercera vuelta, en corto (detalle en la sección 15):
+
+- El motor ya está conectado al dossier de NBA, pero **con los datos de hoy no cambia ningún número**. Solo lleva a un
+  jugador si conoce su posición, y Gold todavía no trae esa columna (`position_role`, de la rama de datos). El dossier
+  lo dice en una alerta, y cada fila de jugador dice qué modelo la hizo. Cuando la columna llegue a Gold el motor entra
+  solo, sin tocar código.
+- Por qué esa regla: sin posición los rebotes del motor salen sesgados. En su «más de», bases y escoltas prometen 5.6
+  puntos de más en los no vistos y 8.9 en selección; ala-pívots y pívots, 4.4 y 10.8 de menos. Es una decisión del
+  autor de la conexión, no del coordinador.
+- Con la posición, en tres partidos guardados: no aparece ni desaparece ninguna línea, nadie gana ni pierde la
+  probabilidad y ninguna selección cambia de columna. Las probabilidades se mueven 5.6, 6.5 y 5.7 puntos de media.
+- Los valores típicos del archivo de parámetros se volvieron a medir con todos los partidos guardados (hasta el
+  2026-12-21). Todas las cifras de acierto de este informe se hicieron con los anteriores (corte 2026-12-11).
+- Decisiones del coordinador de esta vuelta (diseño, sección 0): el motor no se toca por lo de triples; la versión del
+  deporte no cambia y cada fila lleva el nombre de su modelo; valores típicos al día, con su fecha en el dossier y aviso
+  a los 28 días; las cautelas, en un párrafo fijo del dossier.
 
 Decisiones del coordinador después de la revisión (son suyas, no del autor del motor):
 
@@ -335,7 +353,7 @@ contra los valores al día (en puntos de probabilidad, línea central):
 
 | Valores medidos hasta | Media | 95 % de las líneas se mueve menos de | Máximo | Se mueven más de 1 punto |
 |---|---|---|---|---|
-| 2026-12-11 (el archivo) | 0.27 | 0.65 | 2.74 | 2.0 % |
+| 2026-12-11 (los de esta medición) | 0.27 | 0.65 | 2.74 | 2.0 % |
 | 2 semanas antes | 0.26 | 0.60 | 2.70 | 2.0 % |
 | 4 semanas antes | 0.60 | 1.58 | 9.91 | 12.0 % |
 
@@ -344,6 +362,10 @@ media, 0.49 como mucho); lo que se mueve son los escenarios de minutos, y la cif
 temporada: ese día solo había 200 filas para medirlos. «4 semanas antes del corte del archivo» no se puede calcular (no
 había ninguna fila). La regla para rehacerlos está en el diseño, sección 7: cada 2 semanas hasta tener 300 filas por
 tramo, después cada mes.
+
+Tercera vuelta: el archivo del repositorio quedó con los valores al día de esta tabla (medidos con los 423 partidos
+guardados, el último del 2026-12-21). El dossier muestra esa fecha y avisa cuando pasan más de 28 días. Rehacerlos es
+una orden más un commit hecho a mano.
 
 ## 9. Minutos, referencias simples y líneas reales
 
@@ -407,29 +429,175 @@ tope de 20 partidos en vez de 40 (empate; con 40 hay más jugadores con probabil
   si se supiera antes cuánto se va a fallar), asistencias como parte de los tiros anotados del equipo, la regresión «con
   y sin el compañero», un escenario explícito de partido cortado, mercados por cuarto y mitad, zonas de tiro, y un
   factor de la liga reciente por pieza (lo que la liga rebotea o intenta de tres en las últimas semanas contra las
-  anteriores), que es la idea que sale de la sección 5 y no está probada.
+  anteriores), que es la idea que sale de la sección 5 y no está probada (su prueba ya está escrita: sección 16).
+- De la conexión con el dossier: lo que no está probado está en la sección 15.4.
 - Variantes probadas: unas 1.100 combinaciones de rejilla para tasas y minutos y unas 50 variantes de modelo en la
   primera vuelta, todas antes del corte; en la segunda, una (100 escenarios).
 
 ## 13. Lo que la casa vende y el motor no cubre
 
 Puntos del jugador en el primer cuarto, robos, tapones, robos + tapones y doble-doble. Los escalones «N o más» de los
-ocho mercados sí los responde el motor, pero la app todavía no los lee.
+ocho mercados sí los responde el motor (función `rungs` de la conexión, probada con dos capturas reales de la casa),
+pero todavía no salen en el dossier.
 
 ## 14. Cómo reproducir
 
+El archivo de parámetros del repositorio ya tiene los valores típicos al día. Las tablas de las secciones 1 a 10 se
+hicieron con los del corte 2026-12-11: primero hay que armar una copia del archivo con esos valores (la primera orden los
+imprime, idénticos a los de la medición; se pegan en una copia de `config/sports/nba_players.toml`, aquí `medicion.toml`).
+`<carpeta>` es la que tiene `gold.db`, `silver.db` y `odds.db` de NBA.
+
 ```
-python tools/nba_player_check.py --data <carpeta con gold.db, silver.db y odds.db de NBA> --jobs 2 --cache <carpeta> --out tabla.pkl
-python tools/nba_player_check.py --data <carpeta> --cache <carpeta> --only-selection       # sin mirar los no vistos
-python tools/nba_player_check.py --data <carpeta> --cache <carpeta> --scenario lineup      # techo: quién jugó
-python tools/nba_player_check.py --data <carpeta> --cache <carpeta> --scenario absences    # lista de bajas guardada
-python tools/nba_player_check.py --data <carpeta> --typical --cut <fecha>                  # valores típicos del .toml
+python tools/nba_player_check.py --data <carpeta> --typical --cut "2026-12-11 00:30"
+python tools/nba_player_check.py --data <carpeta> --params medicion.toml --jobs 2 --cache <carpeta de caché> --out tabla.pkl
+python tools/nba_player_check.py --data <carpeta> --params medicion.toml --cache <carpeta de caché> --only-selection     # sin mirar los no vistos
+python tools/nba_player_check.py --data <carpeta> --params medicion.toml --cache <carpeta de caché> --scenario lineup    # techo: quién jugó
+python tools/nba_player_check.py --data <carpeta> --params medicion.toml --cache <carpeta de caché> --scenario absences  # lista de bajas guardada
+python tools/nba_player_check.py --data <carpeta> --typical --cut <fecha>      # valores típicos al día, para pegar en el .toml
 python -m pytest -q tests/test_nba_player_engine.py tests/test_nba_player_engine_math.py tests/test_nba_player_engine_rival.py tests/test_nba_player_engine_check.py
+python -m pytest -q tests/test_player_bridge.py tests/test_nba_player_bridge.py      # la conexión con el dossier
 ```
 
-La primera orden imprime, para selección, no vistos y todo: la tabla por mercado con puntos y combinadas como un solo
+La segunda orden imprime, para selección, no vistos y todo: la tabla por mercado con puntos y combinadas como un solo
 resultado, la comparación con la media de la temporada por minutos, los «más de» y los «menos de» por población, los
 cortes por minutos y los escalones por tramo. La primera corrida tarda unos 20 minutos con 2 procesos (lo lento es el
 modelo de hoy, que ahora también responde cada escalón); con `--cache`, las siguientes tardan unos 2 minutos. Las
-secciones 5 (diagnóstico), 6 (de dónde sale la mejora), 8 y 10 y los escalones por mercado de la sección 4 salen de
-guiones de trabajo que leen la tabla guardada; no están en el repositorio.
+secciones 5 (diagnóstico), 6 (de dónde sale la mejora), 8 y 10, los escalones por mercado de la sección 4, la medición
+sin posición y el antes y después de la sección 15 salen de guiones de trabajo que leen la tabla guardada o arman el
+dossier sin red; no están en el repositorio.
+
+## 15. Conectado al dossier (tercera vuelta)
+
+El motor entra al dossier de NBA por una pieza común con NHL (diseño, sección 9). La versión del deporte sigue siendo
+`nba-simple-v3`. Cada línea de jugador y cada jugador de la tabla dicen en la columna «Modelo usado» qué modelo hizo sus
+números, y en el JSON por qué (`why`).
+
+### 15.1 Con los datos de hoy no cambia ningún número
+
+El motor solo lleva a un jugador si conoce su posición, y Gold en `main` todavía no trae la columna (`position_role`,
+de la rama de datos). Con los datos tal como están guardados hoy, en los tres partidos de la sección 15.2:
+
+- El JSON del dossier es idéntico al de `main` salvo los campos nuevos (`player_id`, `model_name`, `why` y
+  `meta.player_models`).
+- Todas las filas dicen `nba-simple-v3`, y su `why`: «Se usó el modelo simple (nba-simple-v3): el motor de jugadores no
+  conoce la posición de este jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots).»
+- El resumen gana la columna «Modelo usado» en las dos tablas de jugador y una alerta: «Motor de jugadores
+  (nba-jugadores-v1) sin usar en este archivo: estos datos no traen la posición de los jugadores (columna
+  `position_role`) y sin ella los rebotes del motor salen sesgados: altos en bases y escoltas, bajos en pívots. Las
+  filas de jugador usan el modelo simple (nba-simple-v3).»
+
+Por qué la regla. Es del autor de la conexión, no del coordinador; la tabla completa está en el diseño, sección 8. Sin
+posición el motor acerca a todos a la media de la liga, y en rebotes eso sube a los bases y escoltas y baja a los
+pívots:
+
+| «Más de» de rebotes en la línea central: promete de más (puntos) | Motor sin posición | Motor con posición | Modelo de hoy |
+|---|---|---|---|
+| Bases y escoltas, no vistos | +5.6 [+1.8, +9.5] | +1.0 | +0.9 |
+| Bases y escoltas, selección | +8.9 [+5.6, +12.1] | +3.3 | +4.3 |
+| Ala-pívots y pívots, no vistos | −4.4 [−8.8, −0.3] | +0.7 | +1.3 |
+| Ala-pívots y pívots, selección | −10.8 [−14.7, −6.9] | −4.8 | −3.9 |
+
+El log loss de los ocho mercados juntos no lo delataba (sin posición contra con posición, no vistos: +0.0004
+[−0.0006, +0.0015]). Lo destapó una fila del antes y después: Trae Young, más de 2.5 rebotes, pasaba de 39.2 % a 56.2 %
+con el motor sin posición (la casa sin margen, 44.3 %; en la temporada lo hizo 11 veces de 27). Con su posición queda
+en 51.0 %.
+
+### 15.2 Con la posición: antes y después en tres partidos guardados
+
+«Antes» es el código de `main`. «Después» es esta rama con la columna `position_role` puesta en las filas de jugador como
+la arma la rama de datos (la posición de Silver, por partido y jugador). Mismas cuotas guardadas, mismos datos, misma
+hora. Los dos primeros partidos son los únicos con cuotas de jugador guardadas; el tercero usa las cuotas que capturó el
+coordinador el 2026-12-23, antes de jugarse. Esto enseña qué cambia, no quién acierta.
+
+| | Wizards – Knicks (19/12) | Hornets – Trail Blazers (19/12) | Hawks – Pistons (cuotas del 23/12) |
+|---|---|---|---|
+| Líneas de jugador, antes y después | 86 y 86 | 75 y 75 | 74 y 74 |
+| Aparecen, desaparecen, ganan o pierden la probabilidad | 0 | 0 | 0 |
+| Con línea, cuota, aciertos o motivo distintos | 0 | 0 | 0 |
+| Líneas con probabilidad | 78 | 55 | 50 |
+| Cambio de la probabilidad: media / mediana / máximo (puntos) | 5.6 / 3.8 / 15.4 | 6.5 / 6.5 / 16.8 | 5.7 / 5.7 / 17.2 |
+| Cambian más de 5 puntos / más de 10 | 31 / 16 | 31 / 12 | 26 / 8 |
+| Suben / bajan | 23 / 55 | 15 / 40 | 22 / 28 |
+| Cruzan el 50 % | 26 | 13 | 9 |
+| Líneas a 70 % o más, antes → después | 1 → 0 | 0 → 0 | 1 → 0 |
+| Líneas entre 62 % y 77 %, antes → después | 5 → 2 | 3 → 0 | 3 → 0 |
+| Partidos en que se apoya cada línea (mediana) | 15 → 26 | 15 → 25 | 15 → 27 |
+| Ancho medio del intervalo de la probabilidad (puntos) | 32 → 22 | 33 → 22 | 32 → 21 |
+| Selecciones de jugador; con la marca CANDIDATA | 78; 60 → 60 | 55; 39 → 39 | 50; 38 → 38 |
+| Selecciones que cambian de columna | 0 | 0 | 0 |
+| Candidatas que cambian entre mostrada y oculta | 4 de jugador y 1 de equipo | 2 de jugador | 0 |
+| Jugadores que cruzan los 28 minutos de la marca | ninguno | ninguno | John Collins (28.1 → 27.4), hoy sin líneas |
+| Tamaño del resumen en bytes (límite 60.000) | 39.917 → 44.456 | 37.036 → 41.207 | 34.313 → 38.454 |
+| Tiempo de armar un dossier, 3 corridas (segundos) | 4.4 a 4.8 → 4.6 a 4.7 | 3.8 a 4.0 → 4.4 a 5.0 | 4.0 a 4.3 → 4.4 a 5.1 |
+| De ese tiempo, el motor de jugadores | 0.3 | 0.3 | 0.2 a 0.3 |
+
+- Todas las líneas y todos los jugadores de la tabla salen con el motor (posición conocida de los 42, 37 y 39 jugadores
+  con filas en cada partido). Ningún número distinto entre la tabla de jugadores y la de líneas. Ninguna probabilidad fuera de
+  5 % a 95 %, ni antes ni después.
+- Los cambios mayores. Wizards – Knicks: Mikal Bridges puntos + asistencias más de 17.5, 52.6 % → 37.2 %; Landry Shamet
+  puntos + rebotes más de 14.5, 60.2 % → 44.9 %; AJ Dybantsa rebotes + asistencias más de 10.5, 58.7 % → 43.4 %. Hornets –
+  Trail Blazers: Deni Avdija puntos + rebotes más de 32.5, 61.5 % → 44.6 %; rebotes más de 7.5, 59.7 % → 45.4 %. Hawks –
+  Pistons: Corey Kispert rebotes más de 3.5, 65.3 % → 48.1 %; Zuby Ejiofor puntos más de 7.5, 54.8 % → 39.8 %; Daniss
+  Jenkins rebotes más de 3.5, 32.6 % → 44.3 %.
+- Las dos líneas que estaban en 70 % o más dejan de estarlo: Alex Sarr triples más de 0.5, 72.7 % → 66.6 % (la casa sin
+  margen, 62.8 %; cuota 1.48), y Corey Kispert rebotes + asistencias más de 4.5, 70.9 % → 58.3 % (54.8 %; cuota 1.70).
+  En las líneas centrales casi nada llega a 70 %: esa zona está en los escalones «N o más», que todavía no salen en el
+  dossier.
+- Candidatas que cambian entre mostrada y oculta (el tope de candidatas mostradas es uno solo para equipos y jugadores y
+  se llena de mejor a peor resultado medio esperado, que depende de la probabilidad). Wizards – Knicks: salen Trae Young
+  asistencias más de 8.5 y Kyshawn George puntos más de 14.5; entran Trae Young puntos + rebotes más de 18.5, Kyshawn
+  George triples más de 1.5 y el hándicap Wizards +6.5. Hornets – Trail Blazers: sale Deni Avdija rebotes más de 7.5 y
+  entra Donovan Clingan puntos más de 10.5.
+- La probabilidad del motor queda más cerca de la de la casa sin margen que la del modelo de hoy: distancia media 6.5
+  → 4.6, 6.1 → 4.6 y 7.5 → 5.9 puntos. Es solo una descripción: no dice quién acierta ni prueba valor.
+
+### 15.3 Lo que el dossier dice del motor
+
+- Cabecera: «Versión del modelo: nba-simple-v3; jugadores: nba-jugadores-v1».
+- «De dónde sale cada dato»: «Valores típicos del motor de jugadores (ritmos por posición y escenarios de minutos)»,
+  con la fecha hasta la que se midieron («medidos con partidos hasta el 21/12/2026 (hace 2 días)»). Con más de 28 días,
+  una alerta que pide volver a medirlos.
+- Sección 9: un párrafo que dice qué modelo hace cada número y cómo, y un párrafo fijo de cautelas: en titulares
+  habituales acierta lo mismo que la media de la temporada; de 80 % para arriba promete unos 2 puntos de más, sobre todo
+  en rebotes y en las combinadas que los llevan; falta revisar triples de titulares con más partidos; no usa noticias ni
+  la lista de bajas; no se ha comparado con las cuotas de la casa y nada de esto prueba valor.
+- Si el motor falla entero, el dossier sale con los números de hoy y un aviso con el motivo.
+
+### 15.4 Lo que no está probado de la conexión
+
+- Con los valores típicos al día no hay medición de acierto: los 78 partidos no vistos ya están dentro de esos valores.
+  Lo medido, sin mirar resultados, es cuánto mueven las probabilidades: 0.27 puntos de media, menos de 0.65 en el 95 % de
+  las líneas (sección 8).
+- El motor conectado se vio en tres partidos. Eso enseña qué cambia en el dossier; el acierto es el de las secciones 1
+  a 6, medido con el motor suelto en las mismas líneas. En los dos partidos del 19/12 los valores típicos al día ya
+  incluyen esos mismos partidos.
+- Que la columna `position_role` llegue a Gold y a la base externa como la arma la rama de datos. Las pruebas usan datos
+  de mentira con esa columna y sin ella; el antes y después la tomó de Silver, igual que esa rama.
+- Que el intervalo de la probabilidad cubra lo que dice. Se estrecha (de 32 a 22 puntos de ancho) porque el motor se
+  apoya en más partidos; no se midió cuántas veces el resultado cae dentro.
+- Los escalones «N o más» no salen en el dossier. La función que los responde está probada con dos capturas reales, sin
+  resultados: su calibración es la de la sección 4.
+- La marca CANDIDATA con los minutos del motor: en el recorrido cambia de lado a 72 de 995 jugador-partido de titulares
+  (7 %); en los tres partidos, a un jugador sin líneas.
+- Que le gane a la casa: sigue sin poder comprobarse.
+
+## 16. Pendiente: factor de la liga reciente, con su prueba escrita antes de construirlo
+
+La idea (sección 5): las dos veces que un mercado prometió de más en los escalones altos coincidió con un cambio de toda
+la liga respecto de las semanas de donde salen las tasas de cada jugador (menos intentos de triple en las semanas de
+selección, menos rebotes en las de los no vistos). Un factor por pieza que siga el nivel reciente de la liga podría
+corregirlo. No está construido ni probado.
+
+La prueba que decidirá si entra la fijó el coordinador el 2026-12-23, antes de construir nada:
+
+- Qué se mira: los escalones «N o más» de triples y de rebotes en que el motor dice entre 70 % y 97 %.
+- De quién: titulares habituales (titular con 28 minutos esperados o más, como en todo este informe).
+- Con qué partidos: solo los jugados después del 2026-12-23. Los 191 de este informe ya no sirven: se miraron.
+- Cuántas veces: una sola mirada.
+
+Lo que añade el autor para que se pueda ejecutar sin decidir nada después, con las reglas de siempre: el factor y sus
+valores se eligen solo con partidos hasta el 2026-12-23; se comparan el motor de hoy y el motor con el factor en los
+mismos escalones, con lo que dice menos lo que pasa y con el log loss, e intervalo del 90 % remuestreando partidos
+enteros; entra solo si mejora con un intervalo que excluye el cero, y si empata se queda el motor de hoy, que es más
+simple. Con 78 partidos el intervalo de esos escalones fue de unos ±3 puntos: conviene no mirar con menos de 80 partidos
+nuevos.
