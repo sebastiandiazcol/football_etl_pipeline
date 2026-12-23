@@ -123,9 +123,11 @@ def test_today_model_is_the_real_production_code(season, result):
                                          ("home", "team_total_home", "over", 1), ("away", "team_total_away", "over", 1)):
         rows = mine[(mine["scope"] == "game") & (mine["variable"] == variable)]
         assert rows["p_hoy"].tolist() == pytest.approx([market_prob(p, family, "game", side, sign * x) for x in rows["line"]])
-    assert result["winner"].set_index("game_id").loc[g["game_id"], "p_hoy"] == pytest.approx(market_prob(p, "moneyline", "game", "home", None))
+    winner = result["winner"].set_index("game_id").loc[g["game_id"], "p_hoy"]
+    assert winner == pytest.approx(market_prob(p, "moneyline", "game", "home", None))
     total = mine[(mine["scope"] == "game") & (mine["variable"] == "total")]
-    assert total["mean_hoy"].iloc[0] == pytest.approx(p.mu_h + p.mu_a, abs=1.5) and abs(total["line"].iloc[2] - total["mean_hoy"].iloc[0]) <= 0.5
+    assert total["mean_hoy"].iloc[0] == pytest.approx(p.mu_h + p.mu_a, abs=1.5)
+    assert abs(total["line"].iloc[2] - total["mean_hoy"].iloc[0]) <= 0.5
 
 
 def test_the_distribution_of_a_day_comes_from_earlier_days(season, result):
@@ -183,7 +185,8 @@ def test_house_lines_are_scored_at_the_house_line_and_pushes_are_left_out(result
     h = check.house_rows(result, house).set_index("family")
     assert len(h) == 3 and h.loc["moneyline", "p_casa"] == 0.60 and h.loc["moneyline", "y"] == float(margin > 0)
     motor = result["projections"]["motor"][gid]
-    assert h.loc["spread", "y"] == float(margin > 4.5) and h.loc["spread", "p_motor"] == pytest.approx(motor.market_prob("spread", "game", "home", -4.5))
+    assert h.loc["spread", "y"] == float(margin > 4.5)
+    assert h.loc["spread", "p_motor"] == pytest.approx(motor.market_prob("spread", "game", "home", -4.5))
     assert h.loc["total", "y"] == 1.0 and h.loc["total", "p_motor"] == pytest.approx(motor.market_prob("total", "game", "over", total - 0.5))
     from sports.simple_model import market_prob
 
@@ -196,15 +199,20 @@ def test_house_main_line_is_read_as_what_the_house_expects(result):
     g = result["games"].iloc[0]
     gid = int(g["game_id"])
     house = pd.DataFrame([
-        dict(game_id=gid, family="total", side="over", line=219.5, fair=0.56), dict(game_id=gid, family="total", side="over", line=221.5, fair=0.49),
-        dict(game_id=gid, family="total", side="under", line=221.5, fair=0.51), dict(game_id=gid, family="total", side="over", line=223.5, fair=0.41),
-        dict(game_id=gid, family="spread", side="home", line=-3.5, fair=0.52), dict(game_id=gid, family="spread", side="away", line=3.5, fair=0.48),
-        dict(game_id=gid, family="spread", side="home", line=-5.5, fair=0.44), dict(game_id=gid, family="moneyline", side="home", line=np.nan, fair=0.6)])
+        dict(game_id=gid, family="total", side="over", line=219.5, fair=0.56),
+        dict(game_id=gid, family="total", side="over", line=221.5, fair=0.49),               # la más pareja: la principal
+        dict(game_id=gid, family="total", side="under", line=221.5, fair=0.51),
+        dict(game_id=gid, family="total", side="over", line=223.5, fair=0.41),
+        dict(game_id=gid, family="spread", side="home", line=-3.5, fair=0.52),               # la principal: local favorito por 3,5
+        dict(game_id=gid, family="spread", side="away", line=3.5, fair=0.48),
+        dict(game_id=gid, family="spread", side="home", line=-5.5, fair=0.44),
+        dict(game_id=gid, family="moneyline", side="home", line=np.nan, fair=0.6)])
     e = check.house_environment(result, house).set_index("target")
     assert e["casa"].to_dict() == {"total": 221.5, "margen": 3.5, "puntos del local": 112.5, "puntos del visitante": 109.0}
     assert e.loc["total", "real"] == g["pts"] + g["opp_pts"] and e.loc["puntos del visitante", "real"] == g["opp_pts"]
     motor = result["projections"]["motor"][gid]
-    assert e.loc["margen", "motor"] == pytest.approx(motor.mu_home - motor.mu_away) and e.loc["total", "motor"] > motor.mu_home + motor.mu_away
+    assert e.loc["margen", "motor"] == pytest.approx(motor.mu_home - motor.mu_away)
+    assert e.loc["total", "motor"] > motor.mu_home + motor.mu_away                    # con la parte de la prórroga
     assert e.loc["margen", "abs_casa"] == abs(3.5 - (g["pts"] - g["opp_pts"]))
     only_total = check.house_environment(result, house[house["family"] == "total"])
     assert only_total["target"].tolist() == ["total"]

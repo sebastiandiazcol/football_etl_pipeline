@@ -300,8 +300,9 @@ def run(table: pd.DataFrame, base: TE.TeamParams, jobs: int = 1, cache=None, min
                                     **spread(pool[["game_id", "mu_home", "mu_away", "pace"]]))
         liga = dataclasses.replace(base, **spread(pd.DataFrame({"game_id": home["game_id"].to_numpy(), "mu_home": league[0],
                                                                 "mu_away": league[1], "pace": league[2]})))
-        split = dataclasses.replace(base, **spread(pd.DataFrame({"game_id": pool["game_id"].to_numpy(), "mu_home": pool["hoy_home"].to_numpy(),
-                                                                 "mu_away": pool["hoy_away"].to_numpy(), "pace": league[2]})))
+        split = dataclasses.replace(base, **spread(pd.DataFrame({
+            "game_id": pool["game_id"].to_numpy(), "mu_home": pool["hoy_home"].to_numpy(), "mu_away": pool["hoy_away"].to_numpy(),
+            "pace": league[2]})))
         for r in block.itertuples(index=False):
             p = simple[r.game_id]
             if min(r.n_home, r.n_away) < unit_min_games or p.status != "ok":
@@ -459,7 +460,8 @@ def _calibration(lines: pd.DataFrame, model: str, scopes) -> list:
     d = lines[lines["scope"].isin(scopes)].dropna(subset=[f"p_{model}"])
     p, hit = np.r_[d[f"p_{model}"], 1 - d[f"p_{model}"]], np.r_[d["hit"], ~d["hit"].astype(bool)].astype(float)
     bins = pd.cut(p, [0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0001], right=False)
-    t = pd.DataFrame({"tramo": bins, "p": p, "hit": hit}).groupby("tramo", observed=True).agg(n=("p", "size"), dice=("p", "mean"), pasa=("hit", "mean"))
+    t = pd.DataFrame({"tramo": bins, "p": p, "hit": hit}).groupby("tramo", observed=True).agg(
+        n=("p", "size"), dice=("p", "mean"), pasa=("hit", "mean"))
     return [f"    {str(k):12s} n {int(v.n):6d}   dice {v.dice:.3f}   pasa {v.pasa:.3f}" for k, v in t.iterrows()]
 
 
@@ -475,7 +477,8 @@ def _coverage(result: dict, ids) -> list:
                 y = {"total": home + away, "margin": home - away, "home": home, "away": away}[variable]
                 mean, sd = p.moments(scope, variable)
                 kind = "48 minutos" if scope == "regulation" else "mitades" if scope in HALVES else "cuartos"
-                z.setdefault((kind, "equipo" if variable in TEAMS else {"total": "total", "margin": "margen"}[variable]), []).append((y - mean) / sd)
+                what = "equipo" if variable in TEAMS else {"total": "total", "margin": "margen"}[variable]
+                z.setdefault((kind, what), []).append((y - mean) / sd)
     out = []
     for (kind, variable), values in z.items():
         v = np.array(values)
@@ -524,7 +527,8 @@ def _blowout(env: pd.DataFrame, threshold: float) -> list:
            f"{d['blowout_motor'].mean():.1%} y la liga {d['blowout_liga'].mean():.1%}. Brier motor {d['brier_motor'].mean():.4f}, "
            f"liga {d['brier_liga'].mean():.4f}, motor − liga {_gap(d, 'liga', 'motor', 'brier')}"]
     thirds = pd.qcut(d["blowout_motor"], 3, duplicates="drop")
-    for k, v in d.groupby(thirds, observed=True).agg(n=("blowout", "size"), dice=("blowout_motor", "mean"), pasa=("blowout", "mean")).iterrows():
+    by_third = d.groupby(thirds, observed=True).agg(n=("blowout", "size"), dice=("blowout_motor", "mean"), pasa=("blowout", "mean"))
+    for k, v in by_third.iterrows():
         out.append(f"    el motor decía {v.dice:.1%} (n {int(v.n)}): pasó {v.pasa:.1%}")
     return out
 
@@ -535,7 +539,8 @@ def report(result: dict, cut: Optional[pd.Timestamp] = None) -> str:
     parts = [("todo", games["start_utc"] > pd.Timestamp.min)]
     if cut is not None:
         parts = [("selección", games["start_utc"] < cut), ("prueba", games["start_utc"] >= cut)] + parts
-    out = [f"Partidos predichos por el motor: {len(result['means'])}; evaluables (los dos equipos con {UNIT_MIN_GAMES} anteriores): {len(games)}"]
+    out = [f"Partidos predichos por el motor: {len(result['means'])}; evaluables (los dos equipos con {UNIT_MIN_GAMES} anteriores): "
+           f"{len(games)}"]
     for name, mask in parts:
         ids = set(games.loc[mask, "game_id"])
         if not ids:
