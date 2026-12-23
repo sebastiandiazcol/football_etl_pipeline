@@ -189,6 +189,32 @@ def test_no_engine_row_trips_the_common_checks(world):
         assert not [e for e in d["quality"].excluded if "intervalo" in str(e) or "imposible" in str(e)]
 
 
+def test_each_player_selection_says_which_calculation_made_it(world):
+    """Sección 10: la columna «Cálculo» de las secciones 5 y 6 y su leyenda «Cálculos de las filas de hoy». Con el motor
+    conectado una fila de jugador no puede seguir describiendo el cálculo simple: dice «jugador (motor)» y la leyenda
+    nombra el modelo de patinadores y por qué se usó. Sin motor declarado sale lo de siempre."""
+    rates, game = "tasas por minuto de sus últimos 40 partidos como mucho", "× minutos esperados × entorno del partido"
+    engine = f"motor de patinadores {JOINT}: {rates}, acercadas a su posición en conjunto (estadísticas de la caja), {game}"
+    why = "el motor tiene validado este mercado y partidos de este jugador"
+    for key in ("wired", "whole"):
+        rows = [s for s in world[key]["json"]["selections"] if s["kind"] == "player"]
+        assert len(rows) == 34 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in rows} == {("jugador (motor)", engine, why)}
+        md = world[key]["md"]
+        assert f"**jugador (motor)** = {engine} ({why})" in md and "único cálculo de jugadores" not in md
+        printed = [ln for ln in md.split("## 6.")[1].split("## 7.")[0].splitlines() if ln.startswith("| F") and "Jugador" in ln]
+        assert len(printed) >= 10 and all("| jugador (motor) |" in ln for ln in printed)
+    # sin referencia de la liga: el modelo simple DEL MOTOR, con su nombre y con el motivo
+    bare = [s for s in world["bare"]["json"]["selections"] if s["kind"] == "player"]
+    assert len(bare) == 34 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in bare} == {
+        ("jugador (motor)", f"motor de patinadores {P.name}/simple: {rates}, cada una acercada sola a la media de su posición, {game}",
+         "modelo simple porque falta la referencia de la liga y la tabla solo trae 2 equipos (la media de cada posición sale "
+         "solo de ellos)")}
+    # sin motor declarado: el único cálculo de jugadores, como hasta ahora
+    today = [s for s in world["today"]["json"]["selections"] if s["kind"] == "player"]
+    assert len(today) == 34 and {s["calc"] for s in today} == {"jugador"}
+    assert "**jugador** = producción por minuto de sus últimos partidos" in world["today"]["md"]
+
+
 def test_rows_without_the_columns_the_engine_needs_leave_todays_dossier_and_say_why(world):
     """Gold de NHL siempre trae la posición; si un día faltara, el dossier sigue saliendo con el modelo simple."""
     pg = world["two"].drop(columns=["position"])
@@ -198,9 +224,17 @@ def test_rows_without_the_columns_the_engine_needs_leave_todays_dossier_and_say_
     assert strip(d["json"]["players"]) == strip(today["json"]["players"])
     for r in d["json"]["props"] + d["json"]["players"]:
         assert r["model_name"] == SIMPLE and "faltan columnas en las filas de jugadores: position" in r["why"]
-    # el archivo es el de hoy más lo que el motor dice de sí mismo: que no se usó, y de cuándo es su referencia
-    rest = lambda md: [ln for ln in md.splitlines() if ln.strip() and "otor de patinadores" not in ln]  # noqa: E731
+    # el archivo es el de hoy más lo que el motor dice de sí mismo (que no se usó, y de cuándo es su referencia) y el
+    # «Cálculo» de las filas de jugador, que ya no es «jugador» sino «jugador (respaldo)» con el motivo
+    backup = "modelo simple de respaldo: el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)"
+    rest = lambda md: [ln.replace("| jugador (respaldo) |", "| jugador |") for ln in md.splitlines()  # noqa: E731
+                       if ln.strip() and "otor de patinadores" not in ln and not ln.startswith("Cálculos de las filas de hoy")]
     assert rest(d["md"]) == rest(today["md"])
+    assert ("**jugador (respaldo)** = producción por minuto de sus últimos partidos, acercada a su temporada y a su posición, "
+            f"× minutos esperados ({backup})") in d["md"]
+    players = [s for s in d["json"]["selections"] if s["kind"] == "player"]
+    assert len(players) == 34 and {(s["calc"], s["calc_why"]) for s in players} == {("jugador (respaldo)", backup)}
+    assert {s["calc"] for s in today["json"]["selections"] if s["kind"] == "player"} == {"jugador"}
     assert "**Motor de patinadores.** No se usó en este archivo: todas las proyecciones de jugador salen del modelo simple" in d["md"]
     assert "| Referencia de la liga (motor de patinadores) | cálculo propio con los partidos de toda la liga |" in d["md"]
     assert d["json"]["meta"]["player_models"] == {SIMPLE: 38 + 21}
