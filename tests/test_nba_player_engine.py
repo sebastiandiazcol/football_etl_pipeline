@@ -437,3 +437,13 @@ def test_probability_interval_of_many_lines_builds_the_two_distributions_once(mo
     monkeypatch.setattr(engine, "_stat_pmfs", real)
     assert rungs == [fresh.prob_interval("pts", n - 0.5) for n in range(10, 40, 2)]        # y da lo mismo que armándolas
     assert rungs[0][1] > rungs[-1][1] and all(low <= high for low, high in rungs)
+
+
+def test_parameters_carry_the_date_of_their_typical_values(tmp_path):
+    """`typical_cut`: día del último partido con que se midieron los valores típicos; un archivo viejo sin él sigue leyéndose."""
+    cut = load_params().typical_cut
+    assert isinstance(cut, str) and pd.Timestamp(cut) == pd.Timestamp(cut).normalize()
+    undated = tmp_path / "sin_fecha.toml"
+    undated.write_text("\n".join(ln for ln in PARAMS_PATH.read_text(encoding="utf-8").splitlines() if not ln.startswith("typical_cut")),
+                       encoding="utf-8")
+    assert load_params(undated).typical_cut is None

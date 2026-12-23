@@ -17,6 +17,10 @@ candidate_games = 5     # se proyecta a quien jugó alguno de los últimos 5 par
 # la columna ausente: "posición desconocida" y se usa la media de la liga. `position_group` (Base, Atacante, Pivot)
 # NO sirve aquí: las tasas de abajo están medidas por PG a C.
 position_column = "position_role"
+# Día (UTC) del último partido con que se midieron los valores típicos de este archivo (tasas por posición, acierto de
+# triples de la liga y escenarios de minutos). Lo imprime `--typical`. El dossier lo muestra en «De dónde sale cada
+# dato» y avisa cuando pasan más de 28 días.
+typical_cut = "2026-12-11"
 
 [ladder]
 # Escalones «N o más» que vende la casa (Kambi: "N+ ... By The Player - Including Overtime", solo el «Sí»), por mercado.

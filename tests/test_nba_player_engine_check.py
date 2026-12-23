@@ -85,6 +85,32 @@ def test_typical_values_use_only_games_before_the_cut():
     assert all(len(row) == check.NODE_COUNT and np.mean(row) == pytest.approx(1.0) for row in late["nodes"])
 
 
+def test_typical_values_say_which_game_was_the_last_one_used():
+    """La fecha del último partido medido es la que el dossier muestra como antigüedad de los valores típicos."""
+    pg, tg = with_final_game()
+    values = check.typical_values(tg, pg, {}, params(), "2026-11-11")
+    used = pg[(pg["in_model"] == 1) & (pg["seconds"] > 0) & (pg["start_utc"] < pd.Timestamp("2026-11-11"))]
+    assert values["last_game"] == f"{used['start_utc'].max():%Y-%m-%d}" and values["last_game"] < "2026-11-11"
+    assert f'typical_cut = "{values["last_game"]}"' in check.typical_report(values)
+    assert check.typical_values(tg, pg, {}, params(), "2026-12-25")["last_game"] == "2026-12-19"
+
+
+def test_another_parameters_file_can_be_measured(tmp_path, monkeypatch):
+    """`--params` deja repetir una medición con los valores con los que se hizo, aunque el archivo del repositorio cambie."""
+    from sports.basketball.player_engine import PARAMS_PATH
+
+    other = tmp_path / "medicion.toml"
+    other.write_text(PARAMS_PATH.read_text(encoding="utf-8").replace("max_games = 40", "max_games = 23", 1), encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(check, "load_tables", lambda folder: dict(tg=None, pg=None, positions={}))
+    monkeypatch.setattr(check, "typical_values", lambda tg, pg, positions, par, cut: seen.append(par) or {})
+    monkeypatch.setattr(check, "typical_report", lambda values: "")
+    for extra in ([], ["--params", str(other)]):
+        monkeypatch.setattr("sys.argv", ["nba_player_check.py", "--data", str(tmp_path), "--typical", *extra])
+        assert check.main() == 0
+    assert [par.max_games for par in seen] == [40, 23]
+
+
 def test_minutes_history_expects_from_earlier_games_only():
     pg, tg = league()
     pg.loc[(pg["player_id"] == 101) & (pg["game_id"] == 119), "seconds"] = 60.0 * 10       # el último partido, raro

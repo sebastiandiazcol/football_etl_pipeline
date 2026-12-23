@@ -78,6 +78,7 @@ class PlayerParams:
     role_recent: int = 5                # partidos recientes que se comparan con los anteriores
     role_shift: float = 0.6             # cambio en la parte de titularidades que cuenta como cambio de rol
     ladder: Mapping[str, tuple] = field(default_factory=dict)   # mercado -> escalones «N o más» que vende la casa
+    typical_cut: Optional[str] = None   # día (UTC) del último partido con que se midieron los valores típicos
 
 
 def load_params(path: Optional[Path] = None) -> PlayerParams:
@@ -97,7 +98,8 @@ def load_params(path: Optional[Path] = None) -> PlayerParams:
         position_column=raw.get("position_column"), absence_games=int(change.get("absence_games", 3)),
         role_games=int(change.get("role_games", 10)), role_recent=int(change.get("role_recent", 5)),
         role_shift=float(change.get("role_shift", 0.6)),
-        ladder={stat: tuple(int(n) for n in levels) for stat, levels in raw.get("ladder", {}).items()})
+        ladder={stat: tuple(int(n) for n in levels) for stat, levels in raw.get("ladder", {}).items()},
+        typical_cut=str(raw["typical_cut"]) if raw.get("typical_cut") else None)
 
 
 @dataclass(frozen=True)

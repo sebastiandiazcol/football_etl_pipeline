@@ -3,7 +3,7 @@
 
 Uso:  python tools/nba_player_check.py --data <carpeta con gold.db, y si están silver.db y odds.db>
           [--cut "2026-12-11 00:30"] [--jobs 4] [--cache <carpeta>] [--scenario strict|absences|lineup] [--out tabla.csv]
-          [--max-games 40] [--limit 0] [--typical] [--only-selection]
+          [--max-games 40] [--limit 0] [--typical] [--only-selection] [--params <otro archivo de parámetros>]
 
 Cada partido con 15 partidos previos de los dos equipos se predice dos veces, solo con partidos de días anteriores y sin
 llamar a internet: con el código real de producción (`sports.dossier.players` y `player_props`) y con el motor nuevo, en
@@ -17,7 +17,9 @@ contra lo que pasa por tramo. Escenarios: `strict` (nada
 del partido: la comparación principal), `absences` (se le dicen al motor las bajas de la tabla `availability` de Silver) y
 `lineup` (se le dice exactamente quién jugó). Los dos últimos usan datos que aquí se conocieron después del partido: son
 techos de lo que da confirmar las bajas o la alineación, no una medida de uso real.
-`--typical` imprime los valores típicos que van en `config/sports/nba_players.toml`, medidos antes del corte.
+`--typical` imprime los valores típicos que van en `config/sports/nba_players.toml`, medidos antes del corte, y el día
+del último partido que entró (`typical_cut`). `--params` mide con otro archivo de parámetros: sirve para repetir una
+medición con los valores típicos con los que se hizo, aunque los del repositorio se hayan vuelto a medir después.
 La parte lenta es producción (unos 3 s por partido); con `--cache` se guarda y la segunda corrida tarda segundos.
 """
 from __future__ import annotations
@@ -464,7 +466,8 @@ def typical_values(tg: pd.DataFrame, pg: pd.DataFrame, positions: dict, params: 
         counts.append(int(len(inside)))
         row = np.quantile(inside, marks) if len(inside) else np.ones(NODE_COUNT)
         nodes.append((row / row.mean()).round(3).tolist())
-    return dict(priors=priors, nodes=nodes, node_rows=counts, rows=int(len(p)), games=int(p["game_id"].nunique()))
+    return dict(priors=priors, nodes=nodes, node_rows=counts, rows=int(len(p)), games=int(p["game_id"].nunique()),
+                last_game=f"{p['start_utc'].max():%Y-%m-%d}" if len(p) else None)
 
 
 def _table(rows: pd.DataFrame) -> list:
@@ -572,7 +575,8 @@ def report(rows: pd.DataFrame, cut=DEFAULT_CUT, only_selection: bool = False) ->
 
 
 def typical_report(values: dict) -> str:
-    out = [f"Valores típicos con {values['rows']} filas de jugador de {values['games']} partidos anteriores al corte."]
+    out = [f"Valores típicos con {values['rows']} filas de jugador de {values['games']} partidos anteriores al corte.",
+           f"typical_cut = \"{values['last_game']}\"   # día (UTC) del último partido que entró"]
     for pos, row in values["priors"].items():
         out.append(f"[prior.{pos}]  # {row['rows']} filas\n" + "\n".join(f"{k} = {v:.4f}" for k, v in row.items() if k != "rows"))
     out.append(f"nodes (filas por tramo {values['node_rows']}):")
@@ -592,8 +596,9 @@ def main() -> int:
     ap.add_argument("--out", default=None, help="guardar la tabla de predicciones (.csv o .pkl)")
     ap.add_argument("--typical", action="store_true", help="imprimir los valores típicos medidos antes del corte y salir")
     ap.add_argument("--only-selection", action="store_true", help="imprimir solo los partidos anteriores al corte")
+    ap.add_argument("--params", default=None, help="otro archivo de parámetros (para repetir una medición con sus valores)")
     args = ap.parse_args()
-    params = pe.load_params()
+    params = pe.load_params(args.params)
     if args.max_games:
         params = replace(params, max_games=int(args.max_games))
     if args.typical:
