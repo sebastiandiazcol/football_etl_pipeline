@@ -14,6 +14,12 @@ seasons_back = 2
 kambi_path = "ice_hockey/nhl"
 model_types = ["regular", "play_in", "playoffs"]
 
+# Controles de calidad de Gold (sports/quality.py). Lo que no cuadra se marca siempre (tabla `data_check` y columna
+# `quality_flags`); con exclude = true, además, esa estadística queda nula en los jugadores de ese equipo y partido.
+[quality]
+exclude = true
+minutes_tolerance_s = 60      # holgura al comparar los minutos de los jugadores con la duración del partido
+
 # NHL solo publica estadísticas del partido completo
 [stats_filters]
 full = -1

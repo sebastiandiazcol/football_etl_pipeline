@@ -46,14 +46,16 @@ def wide_stats(stats: pd.DataFrame, id_cols: list, names: Dict[str, str], ratio_
     return out
 
 
-def null_empty_sheets(df: pd.DataFrame, cols: Iterable[str]) -> pd.DataFrame:
-    """Una hoja de estadísticas de equipo que llega entera en 0 es una hoja vacía de la fuente, no un partido sin
-    tiros (NHL 4862916, pretemporada: todo 0 con marcador 4-2). Se deja en nulo: dato faltante, nunca 0."""
+def null_empty_sheets(df: pd.DataFrame, cols: Iterable[str], anchor: str) -> pd.DataFrame:
+    """Un partido terminado en el que un equipo no tiene ni un tiro (`anchor` en 0), o en el que todo lo que trae la
+    hoja es 0, no existe: es una hoja vacía de la fuente (NHL 4862916, pretemporada: todo en 0 salvo un saque, con
+    marcador 4-2). Se deja en nulo entera: dato faltante, nunca 0."""
     present = [c for c in cols if c in df.columns]
-    if not present or df.empty:
+    if anchor not in df.columns or not present or df.empty:
         return df
     values = df[present].apply(pd.to_numeric, errors="coerce")
-    empty = values.fillna(0).eq(0).all(axis=1) & values.notna().any(axis=1)
+    all_zero = values.fillna(0).eq(0).all(axis=1) & values.notna().any(axis=1)
+    empty = pd.to_numeric(df[anchor], errors="coerce").eq(0) | all_zero
     if empty.any():
         df = df.copy()
         df.loc[empty, present] = np.nan

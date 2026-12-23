@@ -51,12 +51,15 @@ def test_minutes_follow_the_overtimes_really_played(sport_dbs, sport_json):
 
 
 def test_player_position_and_role(sport_dbs, sport_json):
-    """Posición (Base, Atacante, Pivot) y puesto (PG..C) del jugador: hacen falta para comparar con los de su posición."""
+    """Posición (Base, Atacante, Pivot) y puesto (PG..C) del jugador: hacen falta para comparar con los de su posición.
+    No se llaman `position`: el dossier agrupa por esa columna en cuanto existe (hoy NBA agrupa por titular o suplente)
+    y cambiar eso es cambiar el modelo, que se decide con una validación y no al añadir una columna."""
     _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json")
     pg = _gold(sport_dbs, "player_game")
     miller = pg[pg.player_id == 67210274].iloc[0]
-    assert (miller.position, miller.formation) == ("Atacante", "SF")
-    assert set(pg.position.dropna()) <= {"Base", "Atacante", "Pivot"} and pg.position.notna().all()
+    assert (miller.position_group, miller.position_role) == ("Atacante", "SF")
+    assert set(pg.position_group.dropna()) <= {"Base", "Atacante", "Pivot"} and pg.position_group.notna().all()
+    assert "position" not in pg.columns and "formation" not in pg.columns
 
 
 def test_empty_stat_sheet_is_null_not_zero(sport_dbs, sport_json):
