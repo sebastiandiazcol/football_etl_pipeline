@@ -1,6 +1,8 @@
 # Sección 4, fútbol: goles por mitad sacados del partido completo
 
-Rama `futbol-mitades` (sale de `480b2b1`). Nada está publicado ni fusionado. Todo sale de partidos ya jugados, analizados
+Rama de origen `futbol-mitades` (salía de `480b2b1`); sus commits se reaplicaron sobre `main` (`b5f011e`) y se publicaron el
+23/12/2026 como `futbol-v8`. La sección 10 trae lo que añadió la revisión independiente antes de publicar, que corrige o
+matiza varias cifras de este informe. Todo sale de partidos ya jugados, analizados
 como si faltara por jugarlos: cada uno solo con partidos anteriores. Se midió con la prueba corregida de la rama
 `futbol-backtest-rivales` (un rival solo tiene fuerza en la prueba si la base guarda al menos 5 partidos suyos antes de
 la fecha; así el factor por rival promedia 1.06, como en la app, y no 1.17). «Error» es el log loss: menos es mejor.
@@ -222,7 +224,7 @@ que es desde cuando hay cuotas de bwin para mitades. Con las mitades nuevas esas
 completo no (diferencia máxima 0.0). En el registro, lo anotado con v7 o antes para mercados de 1T y 2T sigue contando
 dentro de «ganador», «total» y las demás; cuántas filas son no lo puedo ver, porque el registro vive en la base externa
 del usuario, que no toco. **Las tres familias hechas solo de mitades** (descanso/final, gana ambas mitades, gol en ambas
-mitades) sí empiezan de cero en v8: va en un commit aparte (`657c386`) que se puede quitar solo.
+mitades) sí empiezan de cero en v8: va en un commit aparte (`1b532a1` en `main`) que se puede quitar solo.
 
 w por familia como lo calcula `core/mixing.py` (selecciones y partidos entre paréntesis). Regenerado en mi carpeta de
 trabajo, **no** en `config/w_evidence.csv`:
@@ -291,9 +293,12 @@ trabajo, **no** en `config/w_evidence.csv`:
 `config/sports/football.toml`, `README.md`, `tests/test_half_split.py` (nuevo, 13 pruebas), `tests/test_tracking.py`
 (una línea: la lista fijada de familias con evidencia reiniciada) y este informe.
 
-Commits: `fb15264` (mitades desde el partido completo), `f3612ee` (la banda), `81b5af4` (textos y versión v8), `657c386`
-(evidencia de las tres familias solo de mitades), `2f4db02` (si quien llama trae su propia parte del 1T, la banda se
-mueve alrededor de esa; hoy nadie la trae y los números no cambian).
+Commits, como quedaron en `main`: `b5cb5fc` (mitades desde el partido completo), `4ae2970` (la banda), `c67cb35` (textos y
+versión v8), `1b532a1` (evidencia de las tres familias solo de mitades), `2092743` (si quien llama trae su propia parte del
+1T, la banda se mueve alrededor de esa; hoy nadie la trae y los números no cambian). Antes van `dc79677` y `369dd2a` (la
+prueba retrospectiva solo da fuerza a un rival con cinco partidos guardados) y después `6e494d0` (las filas de fútbol de
+`config/w_evidence.csv` recalculadas con v8 sobre los datos del PC: 155 partidos, 1.120 selecciones; ninguna familia
+alcanza al mercado).
 
 ## 9. Cómo repetirlo
 
@@ -320,3 +325,91 @@ cd WTB && ENV python -m pytest -q -p no:cacheprovider tests/test_half_split.py
 Salidas guardadas en `A/out2/`: `halves_points.txt`, `halves_bands_selection.txt`, `halves_bands_unseen.txt`,
 `band_bench.txt`, `halves_bands_c_selection.txt`, `halves_bands_c_unseen.txt`, `w_evidence/`. El cuaderno con cada paso,
 cada regla escrita antes de medir y cada decisión: `A/progress.md` (segunda ronda, pasos 22 a 41).
+
+## 10. Revisión independiente antes de publicar (23/12/2026)
+
+Otro agente, solo con permiso de lectura, repitió las cuentas con su propio código sobre los mismos 223 partidos de liga
+y sembró fallos en el código para ver si las pruebas los detectan. Confirmó lo medido; lo que sigue lo añade o lo corrige.
+Intervalos del 90 % remuestreando partidos enteros.
+
+**Con el código que se publica (parte fija de 0.44).** Error nuevo menos anterior, conjunto principal: −0.0233
+[−0.0337, −0.0133] en los 223; selección −0.0247 [−0.0386, −0.0114]; no vistos −0.0212 [−0.0373, −0.0050]. Las cifras de la
+sección 2 usan la parte conocida antes de cada partido; fijar 0.44 no filtra información: −0.0004 [−0.0013, +0.0004].
+«Anterior» es exactamente el código publicado hasta v7 (10 análisis reales por árbol, diferencia máxima 0).
+
+**Donde la app publica** (los dos equipos con 15 o más partidos oficiales: 53 partidos). No hay mejora medida en el error:
+
+| Qué | Nuevo menos anterior |
+|---|---|
+| Conjunto principal | −0.0033 [−0.0225, +0.0150] |
+| Todas las filas de mitades | −0.0085 [−0.0230, +0.0050] |
+| Totales de goles del 1T | +0.0089 [−0.0022, +0.0204] |
+
+Ningún tipo de mercado sale peor más allá del azar con ese corte. Con un corte más amplio (15 o más filas de muestra por
+equipo, 90 partidos) todas las filas de mitades mejoran (−0.0183 [−0.0298, −0.0070]), pero los totales de goles del 1T
+empeoran (+0.0112 [+0.0018, +0.0203]; línea 2.5: +0.0230 [+0.0080, +0.0394]). Lectura: en mercados de resultado, hándicap
+y goles por equipo de cada mitad el reparto nuevo es igual o mejor; en más/menos goles del primer tiempo es probablemente
+algo peor cuando los equipos traen muchos partidos. Con menos de 15 partidos oficiales (170 partidos) el conjunto
+principal mejora −0.0296.
+
+**Zona de 70 % o más, mismo corte de 53 partidos.** Las probabilidades de mitades se mueven 3.9 puntos de media y el 28 %
+de las filas, 5 puntos o más. Qué filas quedan arriba de 70 % cambia a favor:
+
+| Filas | Dicen | Pasó | Dicho menos pasado |
+|---|---|---|---|
+| Solo el reparto anterior las ponía en 70 % o más (109 filas, 42 partidos) | 74.3 % | 65.1 % | +9.2 [−0.8, +18.9] |
+| Solo el nuevo las pone en 70 % o más (90 filas, 41 partidos) | 73.2 % | 77.8 % | −4.6 [−13.0, +4.6] |
+| Entre 70 % y 76.9 %, reparto anterior (277 filas) | 73.6 % | 74.7 % | −1.1 [−5.2, +3.0] |
+| Entre 70 % y 76.9 %, reparto nuevo (286 filas) | 73.7 % | 79.4 % | −5.7 [−8.9, −2.3] |
+
+En los 223 partidos, las filas que solo el reparto anterior ponía en 70 % o más decían 74.3 % y pasó 61.6 %
+(+12.7 [+7.9, +17.5]). En ninguna zona con 15 o más partidos el reparto nuevo promete de más fuera del azar.
+
+**La banda (sección 3).** Las coberturas 0.968 y 0.858 que cita la sección 3 son de la variante con la parte conocida antes
+de cada partido. Con el código publicado: selección 0.992, no vistos 0.863 (si el modelo fuera exacto se esperaría 0.881;
+percentil 5: 0.779). En los 53 partidos donde la app publica: antes 0.949, ahora 0.797 (esperado 0.792). Esa prueba no
+confirma el ancho de la banda: una banda de un cuarto del ancho también la pasa (0.356 contra 0.346 esperado). Los 89
+partidos «no vistos» ya se habían mirado tres veces; la banda no se retocó después.
+
+**Etiquetas de confianza.** Con 15 o más partidos, «Alta» pasa de 28.8 % a 48.8 % de las filas de mitades y «Baja» de
+42.6 % a 11.1 %; el ancho medio de la banda, de 0.193 a 0.127. Las filas «Alta» se cumplen como dicen: selección, dicen
+84.8 % y pasó 85.7 %; no vistos, 84.6 % y 85.3 %. Entre 70 % y 76.9 % con 15 o más partidos, las «Alta» nuevas dicen 73.6 %
+y pasó 82.4 % (102 filas); las «Alta» del reparto anterior decían 73.5 % y pasó 55.6 % (27 filas; +17.9 [+4.2, +32.6]).
+Por partido quedan 6.0 filas de mitades con probabilidad bajo 76.9 % y mínimo del intervalo de 62.5 % o más (cuota justa
+entre 1.30 y 1.60), contra 3.5 antes; dicen 72.8 % y pasó 78.7 %. Entre las filas de mitades con cuota, «Revisar» baja de
+19 a 3 y «Valor firme» de 1 a 0.
+
+**Ese salto de etiquetas cuelga de un número que los datos no fijan**: `first_half_share_sd` = 0.037. Lo más que los
+equipos pueden diferir en su parte del 1T sin que los datos lo descarten depende de cómo se corten los goles: 0.025 con los
+goles a favor, 0.035 con todos, 0.060 con los goles en contra. Con 0.061, en 7 partidos reales, el ancho pasa de 0.127 a
+0.153 y «Alta» de 49.2 % a 32.7 % (antes de v8: 33.5 %). Se deja 0.037 porque con él las filas «Alta» se cumplen en las dos
+partes de la muestra; el costo si es estrecho: unas 16 de cada 100 filas de mitades llevarían «Alta» sin merecerla. Una
+prueba impide que el número salga del rango que los datos dejan abierto (0.013 a 0.062).
+
+**Lo que no es de mitades no se mueve.** 13.353 filas en 10 análisis reales: probabilidad, P05, P95 y etiqueta idénticas.
+Sí cambian y no estaba dicho: el «promedio simple» de las 109 claves de mitades (hasta 0.21) y la lista de 15 señales
+(cambia en 9 de 10 partidos; las filas de mitades pasan de 1 a 3, a 2 a 5). `analysis/dossier.py` sigue exportando los
+promedios de liga por mitad, que el modelo ya no usa.
+
+**Prueba retrospectiva y rivales.** En 56 de los 223 partidos, el factor por rival promedia 1.062 con el mínimo de cinco
+partidos y 1.168 con uno. La app en vivo no importa `tools/backtest.py`. Entre un mínimo y otro no cambia ninguna de 5.977
+filas de conteos (tiros, tiros a puerta, córners) en 7 partidos, así que la evidencia de conteos de `futbol-v7` sigue
+valiendo; sí se mueven las filas de goles y 67 de 603 filas de jugadores.
+
+**Contra bwin** (308 filas de mitades con cuota, 40 partidos; Brier): nuevo menos bwin +0.0073 [+0.0026, +0.0121]; nuevo
+menos anterior −0.0022 [−0.0067, +0.0019]. La casa sigue siendo mejor en mitades.
+
+**Pruebas.** De 23 fallos sembrados, las pruebas detectaban 19. Los cuatro que pasaban (el visitante con la parte del local
+en el 1T, mínimo de tres partidos del rival, desviación 0.074, parte 0.47) tienen ahora su prueba: cada una se vio fallar
+con el fallo sembrado y pasar con el código real.
+
+**En un partido real** (Olympiacos–AEK del 23/12/2026, precios de las 12:09, mismos datos con los dos códigos): 746 de 746
+mercados del partido completo idénticos; en las 73 filas de mitades con cuota la distancia media a la casa baja de 6.5 a
+3.6 puntos y las que quedan a más de 8 puntos, de 27 a 4. Un partido ilustra el mecanismo, no prueba nada.
+
+**Sin comprobar.** Qué descarta en el registro externo el reinicio de las tres familias solo de mitades, y cuántas filas de
+mitades del reparto anterior quedan dentro de familias mixtas («ganador», «total»); el factor por rival en vivo (1.058,
+pide red); el punto (f) en los 223 partidos. **Sin juzgar:** una parte del 1T por liga (Bundesliga 0.380 en 129 goles,
+p 0.57) y si las filas de mitades merecen más sitio entre las señales mientras bwin acierte más que el modelo ahí.
+**Idea pendiente**: acercar la parte del 1T de cada equipo a la típica según cuántos goles suyos se conocen, y medirla solo
+con 15 o más partidos, donde hoy no hay mejora.

@@ -216,8 +216,11 @@ def lambda_variants(
 
 # Cómo se reparten entre 1T y 2T los goles esperados del partido:
 #   "match": cada mitad = lo esperado del partido × su parte típica, la misma para todos los equipos (`first_half_goal_share`).
-#            Es lo que predijo mejor partidos no vistos: los goles por mitad de 20 partidos saltan mucho y entre equipos la parte
-#            del 1T no se distingue del azar (docs/superpowers/reports/2026-12-23-futbol-mitades-medicion.md).
+#            En 223 partidos de liga predijo mejor que estimar cada mitad aparte, casi todo por los equipos con menos de 15
+#            partidos previos: los goles por mitad de 20 partidos saltan mucho y entre equipos la parte del 1T no se distingue
+#            del azar. Con 15 o más (cuando la app publica) empata en conjunto; las filas que pone en 70 % o más se cumplen y las
+#            que solo ponía el reparto anterior no; en totales de goles del 1T tiende a ser algo peor
+#            (docs/superpowers/reports/2026-12-23-futbol-mitades-medicion.md, sección 10).
 #   "model": cada mitad estimada con sus propios goles y reescalada para sumar el partido (lo anterior; queda para poder comparar).
 #   "team":  reparto propio de cada equipo, acercado a la parte típica.
 HALF_SPLIT = "match"

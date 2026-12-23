@@ -57,9 +57,11 @@ corners = { dispersion = { ft = 0.10, ht = 0.13, 2h = 0.14 } }
 # 43,7 % [41,6 %, 45,9 %]. Con lo anterior a cada partido de la prueba fue de 42,2 % a 44,1 %. Entre ligas y entre equipos no se ve
 # diferencia más allá del azar. No es la del motor de conteos (first_half): en el 1T cae el 45,6 % de los remates y el 46,1 % de los córners
 first_half_share = 0.44
-# Lo que no se sabe de esa parte, por equipo: lo más que los equipos pueden diferir sin que los datos lo descarten (0,035) junto con el
-# error de la medición (0,013). El remuestreo mueve con esta desviación la parte de cada equipo, para que la banda de 1T y 2T no se
-# estreche solo por haber fijado el reparto
+# Lo que no se sabe de esa parte, por equipo: lo más que los equipos pueden diferir sin que los datos lo descarten, contando todos los
+# goles de sus partidos (0,035), junto con el error de la medición (0,013). Ese tope depende del corte: 0,025 con los goles a favor y
+# 0,060 con los goles en contra; los datos no alcanzan para elegir. El remuestreo mueve con esta desviación la parte de cada equipo,
+# para que la banda de 1T y 2T no se estreche solo por haber fijado el reparto. De este número cuelga la etiqueta de confianza de las
+# mitades: con 0,061 la banda se ensancha un quinto y «Alta» queda tan frecuente como antes de futbol-v8 (medido en 7 partidos)
 first_half_share_sd = 0.037
 
 [dossier]
