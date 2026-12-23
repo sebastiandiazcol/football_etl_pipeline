@@ -1,8 +1,9 @@
 # Motor de equipos de NHL: márgenes, tiros a puerta, periodos y entorno — diseño
 
-Rama `nhl-equipos`. Motor `nhl-equipos-v2` (segunda ronda, tras una revisión independiente). No está conectado a la
-app: es un módulo probado, una herramienta de medición y un informe
-(`docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md`, donde están todos los números).
+Motor `nhl-equipos-v2` (segunda ronda, tras una revisión independiente). En la tercera ronda (rama
+`nhl-equipos-conexion`) se conectó al dossier lo que el coordinador aprobó: el hándicap con los márgenes corregidos y
+los conteos esperados (sección 9). No está publicado. Todos los números están en el informe
+(`docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md`).
 
 ## 1. Pedido
 
@@ -128,9 +129,12 @@ Parámetros en `config/sports/nhl_team.toml`, cada uno con cómo se midió. Medi
 
 ## 7. Fuera de alcance
 
-- Conectar el motor a la app, al dossier o a las cuotas de Kambi. Haría falta: que `sports/dossier.py` llame a
-  `team_engine.predict`; que el hándicap del dossier salga de `res.margins` si el coordinador lo aprueba; que Gold
-  guarde las columnas de la jugada a jugada (hoy solo están en Silver, que no sube a la nube).
+- Conectar al dossier lo que el coordinador no aprobó: porcentajes de tiros a puerta, superioridades, totales de
+  goles por periodo, «gana por uno exacto» y el entorno para el motor de patinadores. Lo aprobado está en la
+  sección 9.
+- Que Gold guarde las columnas de la jugada a jugada (hoy solo están en Silver, que no sube a la nube): sin eso la
+  nube no tiene intentos ni tiros del primer periodo.
+- Leer en Kambi mercados de tiros de equipo: `config/sports/nhl.toml` no tiene sus nombres.
 - Un cociente de entorno que lleve solo rival y sede (lo que probablemente sí serviría al motor de patinadores).
 - Bloqueos, tiros y puntos de jugadores: motor de patinadores. Atajadas: nadie.
 - Arreglar la columna `attempts` de Gold.
@@ -144,3 +148,45 @@ Parámetros en `config/sports/nhl_team.toml`, cada uno con cómo se midió. Medi
 - El entorno no mejora las predicciones del motor de patinadores en lo medido.
 - Los partidos del 4 al 21 de diciembre ya se miraron varias veces: lo que se diga con ellos no es veredicto. El
   próximo sale de partidos nuevos (`tools/nhl_team_check.py --part new`).
+
+## 9. Tercera ronda: la conexión con el dossier
+
+Decidido por el coordinador: los márgenes corregidos pasan al hándicap, sin corrección por lado; los conteos
+esperados se enseñan como información; la versión del modelo de NHL no cambia y la evidencia del hándicap empieza de
+nuevo. Lo que se midió al conectarlo está en la sección 17 del informe.
+
+### Las piezas
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Valor de liga | `config/sports/nhl.toml`, `[dossier] handicap_margins` | El desplazamiento, el día hasta el que se aprendió y con cuántos partidos |
+| Lectura del valor | `sports/simple_model.py::league_margins` | Lo pasa a la proyección (`margin_shift`, `margin_games`, `margin_until`). Si falta o está mal escrito, la proyección queda sin valor |
+| Hándicap | `sports/simple_model.py::market_prob` | Una condición en la rama del hándicap de hockey: con valor, corrige la tabla de marcadores antes de sumar. Lo demás del cálculo no se toca |
+| La corrección | `sports/hockey/team_margins.py::shift_grid` | La misma del motor, aplicada a la tabla de marcadores a 60 minutos |
+| Actualizar el valor | `tools/nhl_margin_refresh.py` | Enseña, guarda (`--write`) y mide cuánto envejece (`--age-days`). A mano |
+| Conteos | `sports/hockey/team_block.py` | `fill` corre el motor de equipos una vez al exportar; `lines` escribe la nota y la tabla; `source_rows`, la fila de frescura |
+| Evidencia | `sports/prediction_log.py::evidence_rows` y `[dossier] evidence_from` | Las filas de una familia anteriores a su fecha no cuentan para su peso ni su filtro |
+| Prueba histórica | `tools/market_backtest.py` y `tools/nhl_margin_refresh.py::as_learned_before` | Cada partido se puntúa con el valor aprendido solo con los anteriores |
+
+### Alternativas y lo elegido
+
+1. **Dónde vive la corrección.** Dentro de `market_prob`, como pidió el coordinador: el hándicap del dossier, el de
+   la mezcla con el mercado y el de la prueba histórica salen del mismo sitio y se componen con las reglas que ya
+   había (línea entera con devolución, ±0.5 con prórroga igual al ganador). La alternativa, que el dossier
+   sustituyera sus filas por las del motor de equipos, dejaba dos cálculos del mismo mercado.
+2. **De dónde sale el valor.** Guardado en la configuración, con su fecha y sus partidos, y actualizado con un
+   comando. Aprenderlo en cada exportación no envejece, pero el número cambiaría solo de un día a otro y no sería el
+   mismo en el computador y en la nube.
+3. **Cómo empieza de nuevo la evidencia.** Una fecha por familia en la configuración (unas 10 líneas, vale para NBA y
+   NHL). `evidence_since` de fútbol compara versiones del modelo y aquí la versión no cambia. Marcar cada fila con el
+   cálculo que la hizo no depende de acertar la fecha, pero cambia la tabla del registro en la base real.
+4. **Dónde se calculan los conteos.** En `sports/service.py`, al armar la vista, como los porteros; `sports/dossier.py`
+   solo llama a `team_block` (una importación y dos llamadas). El motor se corre sin el recorrido de la temporada
+   (`walk` vacío): los conteos no lo usan, y así no se repite ese cálculo.
+
+### Qué no hace
+
+- No corrige por lado (decisión del coordinador). La nota del dossier lo dice con su número.
+- No enseña porcentajes de tiros ni mete los conteos en las selecciones ni en el JSON.
+- No actualiza el valor solo: no hay tarea programada. El dossier enseña su edad y pide actualizarlo a los 30 días.
+- No sube la versión del modelo: ganador y total siguen contando sus partidos.

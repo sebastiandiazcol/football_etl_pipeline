@@ -1,8 +1,10 @@
 # Motor de equipos de NHL: lo medido
 
-Motor `nhl-equipos-v2`, rama `nhl-equipos`. No está conectado a la app.
+Motor `nhl-equipos-v2`. Tercera ronda (rama `nhl-equipos-conexion`): el hándicap del dossier de NHL ya usa los
+márgenes corregidos y el dossier enseña los conteos esperados, como decidió el coordinador. Está conectado en la rama;
+**no está publicado**. Lo de esa ronda está en la sección 17.
 
-Esta es la segunda versión del informe. Una revisión independiente encontró que la primera exageraba las mejoras
+Las secciones 1 a 16 son la segunda versión del informe. Una revisión independiente encontró que la primera exageraba las mejoras
 (las comparaba con líneas que favorecían al motor) y que los porcentajes de tiros a puerta prometían de más. Aquí
 están los números justos, lo que se quitó y lo que se añadió. Lo que cambió respecto de la primera versión está en
 «Lo que cambió en la segunda ronda», al final.
@@ -21,7 +23,8 @@ enteros: si no cruza el cero, la diferencia no se explica por azar.
    −0.0012 [−0.0067, +0.0043] en la selección) **y la casa predice mejor que los dos** en los 121 partidos con precio
    (motor +0.0097 [−0.0035, +0.0238] peor que la casa; modelo publicado +0.0086 [−0.0088, +0.0269]). Sirve para no
    prometer de más en el hándicap; no es una ventaja sobre la casa. Por lado no cuadra igual de bien: se pasa con el
-   local y se queda corto con el visitante (sección 1).
+   local y se queda corto con el visitante (sección 1). Tercera ronda: esta corrección ya entra en el hándicap del
+   dossier, con un valor de liga guardado (sección 17).
 2. **Tiros a puerta por equipo: el conteo esperado sí, el porcentaje no.** Lo esperado se equivoca menos que el
    promedio de la liga (4.43 tiros contra 4.67 en la selección; 5.14 contra 5.52 en los ya vistos). Como porcentaje,
    en los partidos del 4 al 21 de diciembre el motor dijo 64.7 % y pasó 59.9 % (−4.8 puntos [−7.7, −1.9]) aun después
@@ -45,7 +48,7 @@ enteros: si no cruza el cero, la diferencia no se explica por azar.
 | Atajadas | No | Quitadas del motor. |
 | Total de goles por periodo | No | El promedio de la liga es igual de bueno. |
 | Superioridades | No | No demuestra ser mejor que el promedio de la liga en los partidos ya vistos. |
-| Hándicap corregido | Lo decide el coordinador | Dice lo que pasa juntando los dos lados (por lado, ver la sección 1); no predice mejor que la tabla publicada ni que la casa. |
+| Hándicap corregido | Sí (decisión del coordinador, tercera ronda) | El hándicap del dossier corrige «por cuántos» con un valor de liga guardado. No se corrige por lado, y la nota del dossier lo dice con su número (sección 17). No predice mejor que la casa. |
 
 El motor sigue calculando quién gana cada periodo, los goles por equipo en el periodo y los tiros del 2.º y 3.er
 periodo, pero no están en la lista de lo que se enseña.
@@ -307,6 +310,9 @@ la media de partidos viejos. Ahora:
 - Con menos de 60 filas de la liga con jugada a jugada no hay relación de la que fiarse: los intentos quedan vacíos,
   con el motivo. Es lo que pasa hoy en la nube, que solo tiene Gold: sin intentos ni tiros por periodo, y la clave
   `attempts` no viaja en el entorno.
+- Tercera ronda: los tiros por periodo piden esas mismas 60 filas. Antes bastaba una: con la jugada a jugada de dos o
+  tres partidos recién bajados (lo que tiene la nube después de actualizar) el reparto por periodo salía de esos
+  pocos. Ahora no hay tiros por periodo y el resultado dice por qué (`period_shots_note`).
 - Medido en los 362 partidos anteriores al corte: el respaldo se equivoca 7.98 intentos de media contra 7.93 del
   modelo de intentos (+0.045 [−0.032, +0.123]) y 8.29 del promedio de la liga. Los dos umbrales (10 y 2) no se
   midieron: son sentido común.
@@ -389,7 +395,8 @@ De la segunda ronda, todo con la selección:
 4. Que la corrección de márgenes siga valiendo si cambia cómo se juegan los finales (portería vacía): es un número de
    la liga aprendido de la temporada en curso. Ni que cuadre por lado: depende de cuánto gane el local, que este motor
    toma del modelo publicado.
-5. Los umbrales del respaldo de la jugada a jugada (10 y 2) no se midieron.
+5. Los umbrales del respaldo de la jugada a jugada (10 y 2) no se midieron. Tampoco el de 30 días para pedir que se
+   actualice el valor de liga, ni si ese valor sirve de una temporada a la siguiente (sección 17).
 6. Una sola temporada, 35 partidos por equipo. Diferencias menores de 0.01 no se distinguen del azar con esta muestra.
 7. Todo lo marcado «ya vistos» se miró más de una vez. El próximo veredicto sale de partidos nuevos.
 
@@ -427,6 +434,11 @@ la selección; los partidos del 4 al 21 de diciembre se miraron una vez por tare
 commit, y se enseñan como «ya vistos», no como veredicto. Después de esa mirada solo se sacaron tablas descriptivas
 del mismo archivo de predicciones ya guardado (los márgenes por lado y cuánto gana el local); el motor, la herramienta
 y los parámetros no se tocaron.
+
+Tercera ronda: el comando que actualiza el valor de liga lo escribí antes de ver fallar sus pruebas; las vi fallar
+después, quitando el archivo, y lo vigilan los defectos plantados de la sección 14. Por orden del coordinador usé tres
+comandos de git que las reglas de los agentes no permiten por defecto: `git worktree add` y `git cherry-pick` para
+crear la rama con los commits del motor, y `git rebase` para ponerla sobre el `main` de hoy.
 
 Otros tropiezos: en la primera ronda corrí la herramienta con 4 procesos (el límite eran 2), escribí una vez
 `git stash list` (solo lectura) y, en la segunda, una vez `git log` dentro del worktree de otra rama (solo lectura).
@@ -495,3 +507,168 @@ líneas alrededor del motor en los ya vistos),
 (casos de datos incompletos sobre la base real), `env_contract.py`, `env_joint.py` y `env_players.py` (el entorno con
 el código del motor de patinadores), `mutants.py` con `mutations_*.py` (defectos plantados), y los de la primera ronda
 (`test_alt.py`, `eval_goals_mean.py`, `exp_periods.py`, `pp_window.py`, `pp_shape.py`, `env_house.py`, `kambi_two.py`).
+
+## 17. Tercera ronda: la conexión con el dossier
+
+El coordinador decidió que los márgenes corregidos pasan al hándicap del dossier, sin corregir por lado, y que los
+conteos esperados se enseñan como información. Esto es lo conectado (rama `nhl-equipos-conexion`, sobre `main` en
+`ce890dd`) y lo medido al conectarlo. La versión del modelo (`nhl-simple-v4`) no cambia: cuenta los partidos de
+ganador y total, que se calculan igual que antes.
+
+### Qué cambia en el dossier de NHL
+
+- **Hándicap.** El cálculo publicado (`sports/simple_model.py::market_prob`) corrige «por cuántos goles se gana» con
+  un único valor de liga antes de sacar el hándicap. Lo demás queda igual: quién gana, el empate a 60 minutos, los
+  totales, que la línea entera devuelva la apuesta y que el ±0.5 con prórroga sea el ganador. El +1.5 de un equipo y
+  el −1.5 del otro siguen sumando 100 %.
+- **El valor de liga** está en `config/sports/nhl.toml` (`handicap_margins`): hoy +0.4080, aprendido con 384 partidos
+  decididos en 60 minutos, hasta el 20 de diciembre. Si falta o está mal escrito, el hándicap sale del cálculo
+  publicado y el dossier lo dice en la sección 7 y en «De dónde sale cada dato».
+- **Nota del hándicap** (sección 7 del dossier): con qué valor se corrigió, con cuántos partidos y hasta qué día. Y que
+  no se corrige por lado, con su número: cuando el cálculo corregido daba entre 62 % y 77 % al «+1.5», el del
+  visitante se cumplió 6.0 puntos más de lo que decía [+1.1, +10.7] y el del local 2.0 menos [−7.7, +3.5]; el local
+  ganó el 48.3 % de esos 333 partidos y las cuotas contaban con el 53.7 %. Se toma como una racha de la temporada.
+- **Conteos esperados** (misma sección): tiros a puerta de cada equipo y, donde hay jugada a jugada, intentos de tiro
+  y tiros a puerta del primer periodo. Cada uno con el modelo que lo hizo y los partidos del equipo. Sin porcentaje, y
+  no entran en las selecciones. Donde no hay dato, la tabla dice por qué.
+- **Una fila en «De dónde sale cada dato»**: con cuántos partidos se aprendió el valor de liga, hasta qué día y
+  cuántos días antes del partido; pasados 30 días pide actualizarlo.
+
+En el computador hay jugada a jugada de toda la temporada y salen los tres conteos. En la nube solo está la de los
+partidos recién bajados, así que allí salen los tiros a puerta y, en intentos y primer periodo, «sin dato» con el
+motivo. Calcularlos añade unos 3 segundos a exportar en el computador (2.1 leyendo la jugada a jugada, 0.8 de
+cálculo, medidos con el equipo cargado) y 0.1 cuando no hay jugada a jugada, que es el caso de la nube (medido en el
+computador, no en la nube).
+
+Lo tocado en archivos que ya existían: `sports/simple_model.py` (tres campos en la proyección, una función que lee el
+valor y una condición en `market_prob`), `sports/dossier.py` (una línea de importación y dos llamadas),
+`sports/service.py` (una llamada, solo NHL), `sports/prediction_log.py` (el corte de la evidencia),
+`tools/market_backtest.py` (tres líneas nuevas), `config/sports/nhl.toml` (dos líneas con sus comentarios) y
+`config/w_evidence.csv` (17 líneas). El JSON del dossier lleva el valor de liga dentro de `projection`; los conteos
+no van en el JSON.
+
+### El valor de liga: cómo se actualiza y cuánto envejece
+
+Se actualiza a mano, con un comando. No hay tarea programada.
+
+```
+python -m tools.nhl_margin_refresh                 enseña el valor guardado y el que sale hoy (no escribe)
+python -m tools.nhl_margin_refresh --write         guarda el de hoy en config/sports/nhl.toml (solo esa línea)
+python -m tools.nhl_margin_refresh --age-days 30   mide cuánto cambia el hándicap con un valor de hace 30 días
+```
+
+Solo lee los partidos ya descargados; no llama a ninguna API. Después de `--write`, el cambio del TOML se publica
+como cualquier otro para que también lo use la nube.
+
+Cuánto se mueve el hándicap si el valor se queda viejo. Medido con los partidos guardados y sin mirar resultados: se
+compara lo que el modelo decía antes de cada partido con el valor de hoy y con el que se habría guardado entonces.
+
+| Valor de hace | Cuánto valía | Partidos desde entonces | Hándicap ±1.5: cambio medio (máximo) | Hándicap ±2.5 |
+|---|---|---|---|---|
+| 14 días | +0.3283 (312 partidos) | 105 | 0.62 puntos (0.79) | 0.36 (0.51) |
+| 30 días | +0.5281 (211 partidos) | 226 | 0.89 puntos (1.12) | 0.51 (0.75) |
+| 60 días | todavía no había 60 partidos decididos | — | — | — |
+
+La corrección entera mueve el hándicap 2.8 puntos de media en las 362 filas de la prueba histórica (4.3 como mucho;
+unos 4 en el ±1.5 de los tres partidos de más abajo). Un valor de hace un mes la deja 0.9 puntos fuera de sitio de
+media y 1.1 como mucho. El valor ha ido cambiando, siempre positivo: +0.385 el 1 de noviembre (106 partidos), +0.528
+el 21 de noviembre, +0.351 el 4 de diciembre, +0.408 hoy.
+
+### La evidencia del hándicap empieza de nuevo
+
+El peso del modelo en la mezcla y el filtro de cada familia salen de dos fuentes: la prueba histórica contra bwin
+(`config/w_evidence.csv`) y lo que la app va registrando. Como el cálculo del hándicap cambia sin que cambie la
+versión del modelo, hacía falta decir «el hándicap cuenta desde aquí»:
+
+- **En el registro de la app**: `config/sports/nhl.toml` lleva `evidence_from = { "hándicap" = fecha y hora UTC }`.
+  Las filas de hándicap exportadas antes de ese momento dejan de contar para su peso y su filtro. Ganador y total
+  conservan todas las suyas, y la cuenta de 200 partidos por versión no se toca. Probado: 15 filas viejas en las que
+  el cálculo anterior falló mucho dejarían al hándicap por debajo del mercado (peso 0.00); con el corte, el hándicap
+  queda exactamente como si esas filas no existieran, y ganador y total cuentan las mismas 315 selecciones con corte
+  y sin él. **La fecha debe ser el momento en que esto se publique**; en la rama está puesta al 24 de diciembre a las
+  12:00 UTC. Si queda antes de la publicación real, lo exportado entre medias con el cálculo viejo contaría como nuevo.
+- **¿Sirve la clave de fútbol (`evidence_since`)?** No. Compara la versión del modelo guardada en cada fila, y aquí
+  la versión no cambia. Usarla obligaría a subir la versión de NHL, que reinicia la cuenta de 200 partidos de ganador
+  y total. La clave nueva vale para NBA y NHL (leen el mismo registro) y cuesta unas 10 líneas, sin tocar la tabla
+  guardada. Fútbol tiene su propio registro y su propia clave: no se tocó.
+  La otra opción, marcar cada fila con el cálculo que la hizo, no depende de acertar la fecha pero obliga a cambiar la
+  tabla del registro en la base real.
+- **En la prueba histórica**: las 17 líneas de hándicap de NHL de `config/w_evidence.csv` se rehicieron con este
+  árbol sobre una copia de los datos guardados (333 partidos; 121 con líneas de hándicap de bwin, 362 filas). Cada
+  partido se puntúa con el valor de liga que se habría guardado justo antes de él, no con el de la configuración, que
+  ya vio esos resultados. Ninguna otra línea del archivo cambia: la misma corrida con el árbol de `main` reproduce
+  sus 84 líneas de NHL tal cual.
+
+Hándicap contra bwin, antes y después (error de Brier: menos es mejor):
+
+| | Filas | bwin | Antes | Después | Después − antes |
+|---|---|---|---|---|---|
+| Todas las líneas | 362 | 0.1887 | 0.1949 | 0.1940 | −0.0009 [−0.0034, +0.0014] |
+| ±1.5 | 238 | 0.1820 | 0.1866 | 0.1868 | +0.0002 [−0.0024, +0.0027] |
+| ±2.5 | 121 | 0.2048 | 0.2153 | 0.2121 | −0.0033 [−0.0062, −0.0005] |
+
+El peso del modelo en la mezcla del hándicap pasa de 0.13 a 0.12. La casa sigue prediciendo mejor (modelo − casa:
+antes +0.0062 [−0.0016, +0.0145], después +0.0053 [−0.0008, +0.0118]), así que el filtro de la familia sigue cerrado.
+Es lo esperado: la corrección arregla cuántos partidos acaban por un gol, no quién gana.
+
+Por qué baja el peso si el error mejora: el cálculo corregido se parece más a la casa (se separa de ella 6.4 puntos
+de media cuadrática; antes 8.3), y en lo poco que todavía discrepa no acierta más que ella. El peso que saldría solo
+de estas 362 filas es −0.14 (antes +0.05); con tan pocas filas ninguno de los dos se distingue de cero, y casi todo
+el 0.12 es el valor por defecto (0.15) hacia el que se contrae.
+
+### Tres partidos guardados, antes y después
+
+Solo hay dos partidos de NHL con cuotas de Kambi guardadas (18 y 19 de diciembre). El tercero es el último con
+líneas de hándicap de bwin; sus precios son de bwin y el archivo lo dice. Cada uno se rehízo como si se exportara
+antes de empezar: solo con partidos anteriores, con los porteros que de verdad salieron como «confirmados» (sin eso
+el archivo sale «sin selecciones» en las dos versiones) y con los pesos de ese día.
+
+| Partido | Fila | Cuota | Modelo antes | Modelo después | Columna antes → después |
+|---|---|---|---|---|---|
+| Philadelphia – Detroit (Kambi) | Philadelphia −1.5 | 2.48 | 32.6 % | 36.7 % | ninguna → ninguna |
+| | Detroit +1.5 | 1.54 | 67.4 % | 63.3 % | CANDIDATA → CANDIDATA |
+| New Jersey – Boston (Kambi) | New Jersey −1.5 | 2.20 | 36.3 % | 40.1 % | CANDIDATA → CANDIDATA |
+| | Boston +1.5 | 1.67 | 63.7 % | 59.9 % | CANDIDATA → CANDIDATA |
+| Colorado – Seattle (bwin) | Colorado −1.5 | 1.67 | 34.2 % | 38.0 % | ninguna → **CANDIDATA** |
+| | Seattle +1.5 | 2.10 | 65.8 % | 62.0 % | ninguna → ninguna |
+
+- En los dos de Kambi cada fila sale dos veces, «con prórroga y penaltis» y «60 minutos», con los mismos números (un
+  ±1.5 se decide igual en los dos casos). Son 22 filas de hándicap en total; las 12 de periodos no tienen modelo ni
+  antes ni después.
+- El modelo se mueve entre 3.8 y 4.1 puntos en cada fila; la mezcla, entre 0.4 y 0.6, porque esos días el modelo
+  pesaba 0.10 u 0.11 en el hándicap (con la evidencia rehecha, 0.08 a 0.10).
+- Una fila cambia de columna: Colorado −1.5 pasa a CANDIDATA porque la distancia entre modelo y mercado baja de 21.5
+  a 17.7 puntos, por debajo del límite de 20 de esa columna. El modelo sigue muy lejos del mercado en ese partido
+  (38 % contra 55.7 %).
+- Las 74 filas que no son de hándicap no cambian en ninguno de los tres.
+- El valor guardado (+0.4080) ya había visto los dos partidos de Kambi. Aprendido solo con partidos anteriores a cada
+  uno habría sido +0.4072 y +0.4035: 0.01 y 0.04 puntos de diferencia en esas filas. El tercero acabó empatado a 60
+  minutos, que no cuenta para el valor.
+
+Los seis archivos y la tabla completa están en la carpeta de trabajo del agente (`out/r3_games/antes`,
+`out/r3_games/despues`, `out/r3_games/comparacion.md`).
+
+### Decisiones de esta ronda y qué pasa si están mal
+
+1. **Un valor guardado en la configuración**, como pidió el coordinador, y no aprendido en cada exportación. Es el
+   mismo número en el computador y en la nube y queda a la vista con su fecha. Si está mal: se queda viejo (0.9
+   puntos de media con un mes de retraso) y alguien tiene que correr el comando. La alternativa, aprenderlo en cada exportación con el
+   recorrido que el dossier ya calcula, no envejece, pero el número cambiaría solo de un día a otro.
+2. **El corte de la evidencia es una fecha escrita a mano.** Si queda antes de la publicación real, cuentan como
+   nuevas las pocas filas exportadas entre medias; si queda después, se pierden algunas filas nuevas.
+3. **Pedir la actualización a los 30 días.** No se midió como el mejor umbral: es «una vez al mes».
+4. **El motor de equipos conserva los goles publicados** (sin el valor guardado) y aprende su propia corrección con
+   los partidos anteriores: así las tablas de las secciones 1 a 8 siguen midiendo sin mirar adelante. La herramienta
+   da la misma salida que en la segunda ronda, byte por byte.
+5. **Tiros por periodo solo con 60 filas de la liga con jugada a jugada.** Si está mal: la nube enseña menos.
+6. **Los conteos se calculan al exportar y no van en el JSON**, para tocar `sports/dossier.py` lo mínimo mientras
+   otros agentes lo editan.
+
+### Lo que no está demostrado en esta ronda
+
+- Que el valor de liga sirva de una temporada a la siguiente. Al empezar una temporada el valor guardado es el de la
+  anterior: el dossier enseña su edad y pide actualizarlo, y el comando no escribe hasta tener 60 partidos decididos.
+- Nada nuevo sobre la casa: el hándicap corregido empata en error con el anterior en ±1.5 y mejora en ±2.5, y la casa
+  sigue por delante.
+- Sigue sin haber partidos posteriores al 21 de diciembre en los datos: el veredicto con partidos nuevos está
+  pendiente (`tools/nhl_team_check.py --part new`).
