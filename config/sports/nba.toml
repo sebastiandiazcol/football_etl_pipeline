@@ -98,6 +98,14 @@ bootstrap = 2000
 # Dossier (paso 3). Método simple elegido en el paso 2 (comparación del 2026-12-18).
 [dossier]
 model_version = "nba-simple-v3"       # se guarda en cada predicción; la prueba B cuenta 200 partidos por versión
+# Motor de jugadores (`sports/basketball/player_bridge.py`; parámetros en `nba_players.toml`): pone sus números en las
+# líneas de jugador y en la tabla de jugadores, y cada fila dice qué modelo la hizo y por qué. Lo que no sabe calcular
+# se queda con el modelo simple de arriba y lo dice. `model_version` no cambia: los mercados de equipo siguen igual.
+# Necesita la posición de cada jugador (columna `position_role` de Gold): mientras Gold no la traiga, todos los
+# jugadores siguen con el modelo simple y el dossier lo avisa. Quitar estas tres líneas deja el dossier como antes.
+player_bridge = "sports.basketball.player_bridge:with_engine"
+player_table = "sports.basketball.player_bridge:table_with_engine"
+player_notes = "sports.basketball.player_bridge:notes"
 features = []             # hockey: "tie" corrección de empate a 60 min, "b2b" descanso (elegidos en la 1.ª mitad)
 hidden_props = ["player_goal"]
 starter_from = "started"          # titular: "started" (3 de los últimos 5) o "minutes" (minutos esperados ≥ player_min_minutes) # «anotará»: oculto hasta que apruebes su calibración
