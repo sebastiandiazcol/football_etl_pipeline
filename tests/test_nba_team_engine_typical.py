@@ -128,3 +128,30 @@ def test_typical_values_plug_into_the_engine_and_into_the_file():
         "points", "points_sd", "margin_sd", "home_win", "tie_ratio", "ties", "games"}
     assert back["overtime"]["tie_ratio"] == pytest.approx(params.ot_tie_ratio, abs=1e-3)
     assert (back["overtime"]["ties"], back["overtime"]["games"]) == (params.ot_ties, params.ot_games) and params.ot_games == 180
+
+
+def test_step_one_block_goes_to_the_file_and_comes_back(tmp_path):
+    """Lo que imprime la herramienta para el paso 1 se pega en el archivo y `team_markets.load_published` lo lee."""
+    from sports.basketball import team_markets as TM
+
+    t = league(teams=10, rounds=36, rng=np.random.default_rng(6))
+    rows = TE.season_rows(t, AS_OF)
+    games = rows["game_id"].unique()
+    engine = TT.typical(PARAMS, rows, pd.DataFrame({"game_id": games, "mu_home": 111.0, "mu_away": 109.5, "pace": 100.0}))
+    other = TT.measure_distribution(pd.DataFrame({"game_id": games, "mu_home": 118.0, "mu_away": 104.0, "pace": 100.0}), rows, PARAMS)
+    step_one = dataclasses.replace(engine, **other)
+    text = TT.published_to_toml(step_one, "otro-v2", 123, ("game", "h1"), 7.0, 12.0)
+    assert text.splitlines()[0] == "[published]" and set(tomllib.loads(text)["published"]) == {
+        "model", "k", "half_life_games", "shown_scopes", "games", "cov_total", "cov_margin", "possessions_cov_total", "tie_ratio"}
+    head = ('[model]\nname = "x"\nlast_n = 40\nhalf_life_games = 15.0\nmin_games = 15\npace_level_half_life_days = 14.0\n'
+            'timezone = "UTC"\n\n')
+    path = tmp_path / "team.toml"
+    path.write_text(head + TT.to_toml(engine) + "\n[blowout]\nthreshold = 15.0\n\n" + text, encoding="utf-8")
+    s = TM.load_published(str(path))
+    assert (s.means_model, s.games, s.shown_scopes, s.k, s.half_life) == ("otro-v2", 123, ("game", "h1"), 7.0, 12.0)
+    assert s.params.cov_total == pytest.approx(step_one.cov_total, abs=0.006)
+    assert s.params.cov_margin == pytest.approx(step_one.cov_margin, abs=0.006)
+    assert not np.allclose(s.params.cov_margin, engine.cov_margin, atol=1.0)        # la del paso 1, no la del motor
+    assert s.params.pace_cov_total == pytest.approx(step_one.pace_cov_total, abs=0.006)
+    assert s.params.ot_tie_ratio == pytest.approx(step_one.ot_tie_ratio, abs=6e-4)
+    assert s.params.shares == pytest.approx(engine.shares, abs=6e-5) and s.params.ot_games == 180

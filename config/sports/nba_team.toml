@@ -73,3 +73,34 @@ games = 424
 # (154 en partidos igualados). Medido en los 342 partidos anteriores al 2026-12-10.
 [blowout]
 threshold = 15.0
+
+# PASO 1 (`sports/basketball/team_markets.py`): los mismos repartos y la misma medida de dispersión, pero alrededor de las
+# dos medias del modelo PUBLICADO (`sports.simple_model.project`), que sigue siendo el único que da ganador, hándicap y
+# total del partido. `model`, `k` y `half_life_games`: versión, freno y vida media del modelo publicado con cuyos errores se
+# midió; si cambia cualquiera de los tres hay que medir otra vez y hasta entonces el paso 1 no da probabilidades (una
+# prueba lo compara con `[dossier]` de nba.toml). `shown_scopes`: lo que se
+# publica, que es lo que la casa vende antes del partido (visto el 2026-12-23: partido, 1.ª mitad y 1.er cuarto); la 2.ª
+# mitad y los cuartos 2 a 4 se calculan y no se enseñan. `games`: partidos con 8 o más previos por equipo en los que se
+# midieron los errores. De aquí sale: desviación del total de 48 minutos 17,7; del margen 14,4; de los puntos de un
+# equipo 11,4 (el modelo publicado usa total/√2 = 13,4, más de lo que falla). `tie_ratio`: como en [overtime], con la
+# curva de estas medias (17 empates en 424 partidos; la curva daba 10,8).
+[published]
+model = "nba-simple-v3"
+k = 5
+half_life_games = 10
+shown_scopes = ["game", "h1", "q1"]
+games = 300
+cov_total = [
+    [63.32, -0.10, 1.01, 1.96],
+    [-0.10, 63.45, 7.64, 3.45],
+    [1.01, 7.64, 71.96, 7.85],
+    [1.96, 3.45, 7.85, 70.24],
+]
+cov_margin = [
+    [80.66, -7.93, -5.83, -5.03],
+    [-7.93, 64.90, -3.11, -3.85],
+    [-5.83, -3.11, 70.63, -8.75],
+    [-5.03, -3.85, -8.75, 59.71],
+]
+possessions_cov_total = [4.19, 6.14, 6.90, 10.21]
+tie_ratio = 1.297

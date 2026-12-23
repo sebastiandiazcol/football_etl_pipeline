@@ -124,17 +124,34 @@ def typical(before: TeamParams, rows: pd.DataFrame, pool: pd.DataFrame) -> TeamP
     return dataclasses.replace(before, **measure_strength(rows), **measure_distribution(pool, rows, before))
 
 
+def _row(values, digits: int = 2) -> str:
+    return "[" + ", ".join(f"{x:.{digits}f}" for x in values) + "]"
+
+
+def _matrix(m) -> str:
+    return "[\n" + "".join(f"    {_row(v)},\n" for v in m) + "]"
+
+
 def to_toml(p: TeamParams) -> str:
     """Los valores típicos como van en `config/sports/nba_team.toml` (sin los comentarios de cómo se midieron)."""
-    row = lambda v, digits=2: "[" + ", ".join(f"{x:.{digits}f}" for x in v) + "]"  # noqa: E731
-    matrix = lambda m: "[\n" + "".join(f"    {row(v)},\n" for v in m) + "]"  # noqa: E731
     return "\n".join([
         "[pace]", f"tau = {p.pace_tau:.4f}", f"phi = {p.pace_phi:.3f}", "",
         "[efficiency]", f"home_edge = {p.eff_edge:.4f}", f"tau_attack = {p.eff_tau_attack:.4f}",
         f"tau_defence = {p.eff_tau_defence:.4f}", f"phi = {p.eff_phi:.3f}", "",
-        "[quarters]", f"shares = {row(p.shares, 4)}", f"cov_total = {matrix(p.cov_total)}",
-        f"cov_margin = {matrix(p.cov_margin)}", "",
-        "[possessions]", f"sd = {p.pace_sd:.2f}", f"cov_total = {row(p.pace_cov_total)}", "",
+        "[quarters]", f"shares = {_row(p.shares, 4)}", f"cov_total = {_matrix(p.cov_total)}",
+        f"cov_margin = {_matrix(p.cov_margin)}", "",
+        "[possessions]", f"sd = {p.pace_sd:.2f}", f"cov_total = {_row(p.pace_cov_total)}", "",
         "[overtime]", f"points = {p.ot_points:.1f}", f"points_sd = {p.ot_points_sd:.1f}",
         f"margin_sd = {p.ot_margin_sd:.1f}", f"home_win = {p.ot_home_win:.2f}", f"tie_ratio = {p.ot_tie_ratio:.3f}",
         f"ties = {p.ot_ties}", f"games = {p.ot_games}", ""])
+
+
+def published_to_toml(p: TeamParams, model: str, games: int, shown_scopes, k: float, half_life: float) -> str:
+    """El bloque `[published]` del mismo archivo: la dispersión medida alrededor de las medias del modelo publicado
+    (`p`: los parámetros con esa medida), la versión, el freno y la vida media de ese modelo, con cuántos partidos se
+    midió y qué alcances se publican (eso no se mide: se deja como estaba)."""
+    return "\n".join([
+        "[published]", f'model = "{model}"', f"k = {float(k):g}", f"half_life_games = {float(half_life):g}",
+        "shown_scopes = [" + ", ".join(f'"{s}"' for s in shown_scopes) + "]",
+        f"games = {int(games)}", f"cov_total = {_matrix(p.cov_total)}", f"cov_margin = {_matrix(p.cov_margin)}",
+        f"possessions_cov_total = {_row(p.pace_cov_total)}", f"tie_ratio = {p.ot_tie_ratio:.3f}", ""])
