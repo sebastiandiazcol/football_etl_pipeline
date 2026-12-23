@@ -43,6 +43,12 @@ class SportConfig:
         return dict(self.raw.get("kambi_markets", {}))
 
     @property
+    def kambi_ladders(self) -> Dict[str, str]:
+        """Texto de una escalera «N+ …» de Kambi, con {n} donde va el número -> familia de la línea normal
+        ([kambi_ladders] del TOML; vacío si el deporte no tiene)."""
+        return dict(self.raw.get("kambi_ladders", {}))
+
+    @property
     def odds(self) -> dict:
         """Parámetros de cuotas ([odds] del TOML): casas, ventana de «cierre»."""
         return dict(self.raw.get("odds", {}))
