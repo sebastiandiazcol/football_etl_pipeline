@@ -109,11 +109,17 @@ def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life:
 # ----------------------------------------------------------------------------- probabilidades por mercado
 
 
+def _no_push(win: float, lose: float) -> float:
+    """Probabilidad de ganar la apuesta entre los casos en que no se devuelve. Con media línea `win + lose` es 1."""
+    return win / (win + lose) if win + lose > 0 else float("nan")
 
 
 def market_prob(p: Projection, family: str, scope: str, side: str, line: Optional[float],
                 mh: Optional[float] = None, ma: Optional[float] = None) -> Optional[float]:
-    """Probabilidad del modelo para (familia, alcance, lado, línea). None si el método no cubre ese mercado."""
+    """Probabilidad del modelo para (familia, alcance, lado, línea). None si el método no cubre ese mercado.
+
+    En línea entera (total 6, hándicap −1) el precio de dos lados de la casa devuelve la apuesta si el resultado cae
+    justo en la línea; la probabilidad es la de ganar DADO que no cae en ella, y los dos lados suman 1."""
     mh = p.mu_h if mh is None else mh
     ma = p.mu_a if ma is None else ma
     if scope not in ("game", "regulation"):
@@ -131,7 +137,13 @@ def market_prob(p: Projection, family: str, scope: str, side: str, line: Optiona
             return ph if side == "home" else 1 - ph if side == "away" else None
         if family == "spread" and line is not None:
             hl = line if side == "home" else -line                 # línea del local
-            cover = float(m[(h - a + hl) > 0].sum())              # prórroga gana por 1: no cambia ±1,5
+            diff = h - a + hl
+            decided = ~tie if with_ot else np.ones_like(tie)       # con prórroga el empate a 60 minutos acaba en ±1
+            win, lose = float(m[decided & (diff > 0)].sum()), float(m[decided & (diff < 0)].sum())
+            if with_ot:
+                for margin, share in ((1, p.q_ot_home), (-1, 1 - p.q_ot_home)):
+                    win, lose = win + p_tie * share * (margin + hl > 0), lose + p_tie * share * (margin + hl < 0)
+            cover = _no_push(win, lose)
             return cover if side == "home" else 1 - cover
         if family in ("total", "team_total_home", "team_total_away") and line is not None:
             if family == "total":
@@ -141,22 +153,24 @@ def market_prob(p: Projection, family: str, scope: str, side: str, line: Optiona
                 val, extra = h, tie * p.q_ot_home
             else:
                 val, extra = a, tie * (1 - p.q_ot_home)
-            if with_ot:
-                over = float((m * ((val > line) * (1 - extra) + ((val + 1) > line) * extra)).sum())
-            else:
-                over = float(m[val > line].sum())
+            if not with_ot:
+                extra = np.zeros_like(m)
+            over = _no_push(float((m * ((val > line) * (1 - extra) + ((val + 1) > line) * extra)).sum()),
+                            float((m * ((val < line) * (1 - extra) + ((val + 1) < line) * extra)).sum()))
             return over if side == "over" else 1 - over if side == "under" else None
         return None
-    # baloncesto: normal sobre margen y total reglamentarios
+    # baloncesto: normal sobre margen y total reglamentarios. Los puntos son enteros: con línea entera se gana desde
+    # línea + 0,5 y se pierde hasta línea − 0,5 (la misma lectura que ya tiene la media línea)
     d, t = mh - ma, mh + ma
     sd_m, sd_t = p.sd_margin, p.sd_total
+    step = 0.5 if line is not None and float(line).is_integer() else 0.0
     p_tie = float(norm.cdf((0.5 - d) / sd_m) - norm.cdf((-0.5 - d) / sd_m))
     if family == "moneyline":
         ph = float(1 - norm.cdf((0.5 - d) / sd_m)) + p_tie * p.q_ot_home
         return ph if side == "home" else 1 - ph if side == "away" else None
     if family == "spread" and line is not None:
         hl = line if side == "home" else -line
-        cover = float(1 - norm.cdf((-hl - d) / sd_m))
+        cover = _no_push(float(1 - norm.cdf((-hl + step - d) / sd_m)), float(norm.cdf((-hl - step - d) / sd_m)))
         return cover if side == "home" else 1 - cover
     if family in ("total", "team_total_home", "team_total_away") and line is not None:
         if family == "total":
@@ -164,9 +178,11 @@ def market_prob(p: Projection, family: str, scope: str, side: str, line: Optiona
         else:
             mu = mh if family == "team_total_home" else ma
             sd, extra = sd_t / math.sqrt(2), p.ot_pts / 2
-        over = float(1 - norm.cdf((line - mu) / sd))
-        if with_ot:
-            over = (1 - p_tie) * over + p_tie * float(1 - norm.cdf((line - extra - mu) / sd))
+        def above(x: float) -> float:
+            reg = float(1 - norm.cdf((x - mu) / sd))
+            return (1 - p_tie) * reg + p_tie * float(1 - norm.cdf((x - extra - mu) / sd)) if with_ot else reg
+
+        over = _no_push(above(line + step), 1 - above(line - step))
         return over if side == "over" else 1 - over if side == "under" else None
     return None
 
