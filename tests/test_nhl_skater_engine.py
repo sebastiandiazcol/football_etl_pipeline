@@ -162,6 +162,16 @@ def test_under_15_games_there_is_a_mean_but_no_probability(table):
     assert full.publishable and 0.0 < full.prob_over(2.5) < 1.0
 
 
+def test_the_reason_reads_well_whatever_the_number_of_games(table):
+    """El porqué lo lee el usuario en el dossier: con un solo partido no puede decir «últimos 1 partidos»."""
+    one = SE.SkaterEngine(pd.concat([table, player_rows(901, 3.0, 18.0, n=1)], ignore_index=True), P).project(901)["sog"]
+    assert one.games_used == 1 and "1 partidos" not in one.why and "su único partido" in one.why
+    several = SE.SkaterEngine(pd.concat([table, player_rows(901, 3.0, 18.0, n=14)], ignore_index=True), P).project(901)["sog"]
+    assert "últimos 14 partidos" in several.why
+    alone = SE.SkaterEngine(pd.concat([table, player_rows(901, 3.0, 18.0, n=1)], ignore_index=True), replace(P, variant="simple"))
+    assert "1 partidos" not in alone.project(901)["sog"].why and "su único partido" in alone.project(901)["sog"].why
+
+
 def test_unknown_player_gets_nothing(table):
     s = SE.SkaterEngine(table, P).project(424242)["sog"]
     assert s.mean is None and s.prob_over(1.5) is None and not s.publishable and "sin partidos" in s.why

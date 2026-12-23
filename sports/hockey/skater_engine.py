@@ -486,6 +486,11 @@ def _misfit(league: LeagueReference, p: SkaterParams) -> Optional[str]:
 
 # ----------------------------------------------------------------------------- motor
 
+def _games_text(used: int) -> str:
+    """Con cuántos partidos se hizo la cuenta, para el porqué que lee el usuario."""
+    return "su único partido" if used == 1 else f"últimos {used} partidos"
+
+
 class SkaterEngine:
     """Ajusta lo necesario con la tabla de partidos anteriores y proyecta a quien se le pida.
 
@@ -584,7 +589,7 @@ class SkaterEngine:
                 model = f"{p.name}/{self.vector}"
                 why = (f"{len(self.components)} estadísticas de la caja y del jugada a jugada" if self.vector == "conjunto-jugadas"
                        else f"sin jugada a jugada: {len(self.components)} estadísticas de la caja")
-                why = f"tasas acercadas a su posición en conjunto ({why}), últimos {used} partidos"
+                why = f"tasas acercadas a su posición en conjunto ({why}), {_games_text(used)}"
             else:
                 simple = self._simple(pid, pos, stat)
                 if simple is None:
@@ -596,7 +601,7 @@ class SkaterEngine:
                 model = f"{p.name}/simple"
                 reason = self._off or ("pocos jugadores de su posición para medir la relación entre estadísticas"
                                        if self._priors.get(pos) is None else "sin partidos con todas las estadísticas")
-                why = f"{reason}: cada estadística se acerca sola a la media de su posición, últimos {used} partidos"
+                why = f"{reason}: cada estadística se acerca sola a la media de su posición, {_games_text(used)}"
             if self.reference_source == "guardada":
                 why += "; referencia de la liga guardada" + (f", con partidos hasta el {self.league.last_game[:10]}"
                                                              if self.league.last_game else "")
