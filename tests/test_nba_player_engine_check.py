@@ -138,3 +138,53 @@ def test_report_shows_both_windows_and_the_coverage():
     assert "12 partidos" in text and "cobertura" in text and "error medio hoy 2.000, motor 1.000" in text
     alone = check.report(rows, cut="2026-12-13", only_selection=True)
     assert "SELECCIÓN" in alone and "PRUEBA" not in alone and "TODO" not in alone
+
+
+def test_zone_gap_is_what_is_said_minus_what_happens_with_an_interval_by_games():
+    rng = np.random.default_rng(11)
+    over = (rng.uniform(size=800) < 0.60).astype(float)
+    rows = pd.DataFrame(dict(game_id=np.repeat(np.arange(80), 10), over=over, p_new=0.70, p_prod=0.55))
+    out = check.zone_gap(rows, "p_new")
+    assert out["n"] == 800 and out["says"] == pytest.approx(0.70) and out["happens"] == pytest.approx(over.mean())
+    assert out["gap"] == pytest.approx(0.70 - over.mean()) and 0.0 < out["lo"] < out["gap"] < out["hi"]   # promete de más
+    assert check.zone_gap(rows, "p_prod")["n"] == 0                          # 55 % queda fuera de la zona
+    under = check.zone_gap(rows.assign(p_new=0.30), "p_new")                 # 30 % de "más de" es 70 % de "menos de"
+    assert under["says"] == pytest.approx(0.70) and under["happens"] == pytest.approx(1.0 - over.mean())
+    one = check.zone_gap(rows[rows["game_id"] == 0], "p_new")                # un solo partido: se remuestrean partidos enteros
+    assert one["lo"] == pytest.approx(one["gap"]) and one["hi"] == pytest.approx(one["gap"])
+    assert check.zone_gap(rows.assign(p_new=np.nan), "p_new")["n"] == 0
+
+
+def cut_rows():
+    rng = np.random.default_rng(12)
+    n = 1200
+    truth = rng.uniform(0.25, 0.75, n)
+    bench = np.tile(np.arange(20) >= 10, 60)                                 # en cada partido, 10 filas de suplentes
+    rows = pd.DataFrame(dict(game_id=np.repeat(np.arange(60), 20), player_id=np.tile(np.arange(20), 60),
+                             over=(rng.uniform(size=n) < truth).astype(float), stat=np.tile(["reb", "pts"], n // 2),
+                             p_prod=0.5, p_new=np.where(bench, truth, 0.5),  # el motor solo sabe más de los suplentes
+                             min_prod=np.where(bench, 12.0, 30.0)))
+    rows.loc[rows.index[:40], "p_prod"] = np.nan                             # dos partidos sin probabilidad de hoy
+    return rows
+
+
+def test_cuts_separate_regulars_from_bench_players_and_join_markets():
+    out = {c["label"]: c for c in check.cuts(cut_rows())}
+    regular, low = out["20 minutos o más: los ocho"], out["menos de 20 minutos: los ocho"]
+    assert regular["n"] == 580 and low["n"] == 580 and regular["games"] == 58      # sin las 40 filas que hoy no cubre
+    assert regular["ll_diff"] == 0.0 and low["ll_hi"] < 0.0
+    assert out["20 minutos o más: reb"]["n"] + out["20 minutos o más: pts"]["n"] == regular["n"]
+    assert out["20 minutos o más: rebotes, asistencias y triples"]["n"] == out["20 minutos o más: reb"]["n"]
+    assert out["menos de 20 minutos: puntos y combinadas"]["n"] == out["menos de 20 minutos: pts"]["n"]
+    assert out["todos: los ocho"]["n"] == 1160
+    assert "20 minutos o más: ast" not in out                                 # sin filas no hay renglón
+
+
+def test_report_shows_the_cuts_and_the_rows_only_the_engine_covers():
+    rows = cut_rows().assign(line=4.5, kind="mid", y=5.0, p_simple=0.5, p_pos=0.5, mean_prod=4.0, mean_new=4.5, min_new=20.0,
+                             min_real=21.0, start_utc=pd.Timestamp("2026-12-01"))
+    rows.loc[rows.index[:40], "p_new"] = 0.70                                 # ahí solo el motor da probabilidad
+    text = check.report(rows, cut="2026-12-13", only_selection=True)
+    assert "20 minutos o más: los ocho" in text and "menos de 20 minutos: reb" in text
+    assert "solo el motor da probabilidad en 40 filas de 40 jugador-partido" in text
+    assert "diferencia +" in text or "diferencia -" in text

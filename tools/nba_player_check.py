@@ -50,6 +50,8 @@ RESAMPLES = 4000
 CLIP = 1e-4
 NODE_COUNT = 20
 BET_ZONE = (0.62, 0.77)                         # cuotas 1.30 a 1.60: donde apuesta el usuario
+REGULAR_MINUTES = 20.0                          # minutos esperados (modelo de hoy) desde los que suele haber línea
+POOLS = (("rebotes, asistencias y triples", PRIORITY), ("puntos y combinadas", ("pts", "pra", "pr", "pa", "ra")))
 
 
 def local_day(ts: pd.Series) -> pd.Series:
@@ -325,6 +327,36 @@ def bet_zone(p, y, zone=BET_ZONE) -> tuple:
     return int(inside.sum()), float(side[inside].mean()), float(won[inside].mean())
 
 
+def zone_gap(rows: pd.DataFrame, column: str, seed: int = 7, resamples: int = RESAMPLES) -> dict:
+    """En la zona de apuesta, lo que dice el modelo menos lo que pasa (positivo: promete de más), con su intervalo
+    90 % remuestreando partidos enteros."""
+    d = rows[rows[column].notna()]
+    p, y = d[column].to_numpy(float), d["over"].to_numpy(float)
+    side, won = np.maximum(p, 1.0 - p), np.where(p >= 0.5, y, 1.0 - y)
+    inside = (side >= BET_ZONE[0]) & (side < BET_ZONE[1])
+    if not inside.any():
+        return dict(n=0)
+    gap, low, high = _game_bootstrap((side - won)[inside], d["game_id"].to_numpy()[inside], seed, resamples)
+    return dict(n=int(inside.sum()), says=float(side[inside].mean()), happens=float(won[inside].mean()), gap=gap, lo=low, hi=high)
+
+
+def cuts(rows: pd.DataFrame) -> list:
+    """Cortes de lectura, no usados para elegir: jugadores con 20 minutos esperados o más según el modelo de hoy (los
+    que suelen tener línea), los de menos, y todos; por mercado y juntando mercados. Cada uno es un `compare` con etiqueta."""
+    both = rows[rows["p_new"].notna() & rows["p_prod"].notna()]
+    every = tuple(s for s, _ in FAMILIES.values())
+    out = []
+    for group, part, single in (("20 minutos o más", both[both["min_prod"] >= REGULAR_MINUTES], True),
+                                ("menos de 20 minutos", both[both["min_prod"] < REGULAR_MINUTES], True),
+                                ("todos", both, False)):
+        pieces = [(s, (s,)) for s in PRIORITY + ("pts",)] if single else []
+        for name, stats in pieces + list(POOLS) + [("los ocho", every)]:
+            c = compare(part[part["stat"].isin(stats)])
+            if c["n"]:
+                out.append(dict(label=f"{group}: {name}", **c))
+    return out
+
+
 def minutes_history(tg: pd.DataFrame, pg: pd.DataFrame, params: pe.PlayerParams) -> pd.DataFrame:
     """Por jugador y partido con `min_games` partidos previos en su equipo: minutos esperados antes del partido y reales."""
     t = tg[tg["in_model"] == 1]
@@ -389,6 +421,13 @@ def _table(rows: pd.DataFrame, stats) -> list:
     return lines
 
 
+def _zone_text(z: dict) -> str:
+    if not z["n"]:
+        return "0 filas"
+    return (f"{z['n']} filas, dice {z['says']:.3f}, pasa {z['happens']:.3f}, diferencia {z['gap']:+.3f} "
+            f"({z['lo']:+.3f} a {z['hi']:+.3f})")
+
+
 def report(rows: pd.DataFrame, cut=DEFAULT_CUT, only_selection: bool = False) -> str:
     """Tabla antes/después por tramo de tiempo: selección (antes del corte), prueba (después) y todo. Con
     `only_selection` solo se imprime la selección: para elegir variantes sin mirar los partidos de prueba."""
@@ -411,7 +450,7 @@ def report(rows: pd.DataFrame, cut=DEFAULT_CUT, only_selection: bool = False) ->
         if len(mins):
             out.append(f"minutos ({len(mins)} jugador-partido): error medio hoy {(mins['min_real'] - mins['min_prod']).abs().mean():.3f}"
                        f", motor {(mins['min_real'] - mins['min_new']).abs().mean():.3f}")
-        for label, stats in (("rebotes, asistencias y triples", PRIORITY), ("puntos y combinadas", ("pts", "pra", "pr", "pa", "ra"))):
+        for label, stats in POOLS:
             part = both[both["stat"].isin(stats)]
             if part.empty:
                 continue
@@ -422,8 +461,17 @@ def report(rows: pd.DataFrame, cut=DEFAULT_CUT, only_selection: bool = False) ->
                 cal = calibration(part[column], part["over"])
                 out.append(f"   calibración {name:5s}: " + "  ".join(f"{r.tramo} dice {r.dice:.3f} pasa {r.pasa:.3f} (n={r.n})"
                                                                      for r in cal.itertuples()))
-                n, says, happens = bet_zone(part[column], part["over"])
-                out.append(f"   zona {BET_ZONE[0]:.0%}-{BET_ZONE[1]:.0%} {name:5s}: {n} filas, dice {says:.3f}, pasa {happens:.3f}")
+                out.append(f"   zona {BET_ZONE[0]:.0%}-{BET_ZONE[1]:.0%} {name:5s}: " + _zone_text(zone_gap(part, column)))
+        listed = cuts(d)
+        if listed:
+            out.append("-- cortes de lectura (no se usaron para elegir): log loss hoy -> motor, diferencia (90 %)")
+            out += [f"   {c['label']:52s} {c['n']:6d} filas  {c['ll_old']:.4f} -> {c['ll_new']:.4f}  {c['ll_diff']:+.4f} "
+                    f"({c['ll_lo']:+.4f} a {c['ll_hi']:+.4f})" for c in listed]
+        only = d[d["p_new"].notna() & d["p_prod"].isna()]
+        if len(only):
+            out.append(f"-- solo el motor da probabilidad en {len(only)} filas de {only.groupby(['game_id', 'player_id']).ngroups} "
+                       f"jugador-partido (el modelo de hoy se abstiene); zona {BET_ZONE[0]:.0%}-{BET_ZONE[1]:.0%}: "
+                       + _zone_text(zone_gap(only, "p_new")))
     return "\n".join(out)
 
 
