@@ -76,6 +76,20 @@ def test_a_candidate_is_the_published_model_with_another_k(season, studied):
     assert margins("k20").std() < 0.8 * margins("k5").std()              # con más freno los equipos se parecen más
 
 
+def test_the_winner_is_scored_with_what_each_candidate_gave_to_the_team_that_won(studied):
+    from sports.simple_model import market_prob
+
+    rows, games = studied["selection"], studied["result"]["games"].set_index("game_id")
+    winner = rows[(rows["family"] == "ganador") & (rows["ladder"] == "cuantiles")]
+    assert len(winner) == rows["game_id"].nunique() == 16 and 0.0 < winner["y"].mean() < 1.0      # ganan locales y visitantes
+    for r in winner.itertuples(index=False):
+        g, projected = games.loc[r.game_id], studied["candidates"]["k20"][r.game_id]
+        home_won = bool(g["pts"] > g["opp_pts"])
+        given = market_prob(projected, "moneyline", "game", "home" if home_won else "away", None)
+        assert r.y == float(home_won) and r.logloss_k20 == pytest.approx(-np.log(given))
+        assert r.brier_k20 == pytest.approx((1.0 - given) ** 2)
+
+
 def test_other_candidates_never_see_the_test_games_before_the_choice(studied, asked):
     """Antes de elegir, a los candidatos solo se les piden partidos de selección; después, uno solo mira la prueba."""
     assert studied["best"] == "k20"
@@ -140,19 +154,23 @@ def test_it_holds_only_if_the_criterion_is_clearly_better_on_both_ladders_and_no
 # ----------------------------------------------------------------------------- lo que vería el usuario
 
 def test_what_the_user_would_see_change_is_counted_in_points_and_picks():
-    games = pd.DataFrame({"game_id": [1, 2, 3], "pts": [120, 100, 125], "opp_pts": [110, 104, 111]})
-    a = {1: projection(114.0, 110.0), 2: projection(109.0, 110.0), 3: projection(122.0, 110.0)}       # k de hoy
-    b = {1: projection(113.0, 111.0), 2: projection(110.5, 109.5), 3: projection(118.0, 112.0)}       # con más freno
+    games = pd.DataFrame({"game_id": [1, 2, 3, 4], "pts": [120, 100, 125, 100], "opp_pts": [110, 104, 111, 110]})
+    a = {1: projection(114.0, 110.0), 2: projection(109.0, 110.0), 3: projection(122.0, 110.0), 4: projection(108.0, 120.0)}   # k de hoy
+    b = {1: projection(113.0, 111.0), 2: projection(110.5, 109.5), 3: projection(118.0, 112.0), 4: projection(111.0, 117.0)}   # más freno
     c = shrink.changes(games, a, b)
-    assert c["total"].tolist() == [0.0, 1.0, -2.0] and c["margin"].tolist() == [-2.0, 2.0, -6.0]
-    assert c["home"].tolist() == [-1.0, 1.5, -4.0] and c["away"].tolist() == [1.0, -0.5, 2.0]
-    assert c["flip"].tolist() == [False, True, False] and c["strong_a"].tolist() == [False, False, True]
-    assert not c["strong_b"].any() and c["hit_a"].tolist() == [True, True, True] and c["hit_b"].tolist() == [True, False, True]
+    assert c["total"].tolist() == [0.0, 1.0, -2.0, 0.0] and c["margin"].tolist() == [-2.0, 2.0, -6.0, 6.0]
+    assert c["home"].tolist() == [-1.0, 1.5, -4.0, 3.0] and c["away"].tolist() == [1.0, -0.5, 2.0, -3.0]
+    assert c["flip"].tolist() == [False, True, False, False]
+    assert c["strong_a"].tolist() == [False, False, True, True]                  # el 4.º: favorito claro el visitante (80 %)
+    assert not c["strong_b"].any() and c["hit_a"].tolist() == [True] * 4 and c["hit_b"].tolist() == [True, False, True, True]
     assert c["winner"].iloc[2] == pytest.approx(0.6658 - 0.8042, abs=2e-4)        # el local, de 80 % a 67 %
+    assert c["winner"].iloc[3] == pytest.approx(0.8042 - 0.6658, abs=2e-4)        # y en el 4.º, de 20 % a 33 %
     text = "\n".join(shrink.changes_text(c, "k 5", "k 20"))
-    assert "el favorito cambia en 1 de 3" in text and "70 % o más" in text
-    assert "3,33" in text and "máximo 6,0" in text                               # margen: (2 + 2 + 6) / 3
-    assert "1,67" in text and "k 5 da 1 (acertó 1); k 20 da 0 (acertó 0)" in text   # un equipo: (1 + 1,5 + 4 + 1 + 0,5 + 2) / 6
+    assert "el favorito cambia en 1 de 4" in text and "70 % o más" in text
+    assert "total esperado (puntos): cambia 0,75 de media" in text               # (0 + 1 + 2 + 0) / 4
+    assert "margen esperado (puntos): cambia 4,00 de media" in text and "máximo 6,0" in text      # (2 + 2 + 6 + 6) / 4
+    assert "puntos esperados de un equipo: cambia 2,00 de media" in text         # (1 + 1,5 + 4 + 3 + 1 + 0,5 + 2 + 3) / 8
+    assert "k 5 da 2 (acertó 2); k 20 da 0 (acertó 0)" in text
 
 
 # ----------------------------------------------------------------------------- el informe

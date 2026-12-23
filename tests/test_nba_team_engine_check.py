@@ -79,6 +79,9 @@ def test_no_conclusion_hangs_on_the_seed_of_the_resampling():
     rows = pd.DataFrame({"game_id": np.arange(160) // 2, "logloss_a": 0.0, "logloss_b": rng.normal(0.0, 0.1, 160)})
     first = check.compare(rows, "a", "b", "logloss", seed=7)
     assert 0.0005 < first["high"] - first["low"] < 0.1 and 0.0 < first["high_error"] < (first["high"] - first["low"]) / 50
+    per_game = rows.groupby("game_id")["logloss_b"].mean().to_numpy()
+    width = 2 * 1.645 * per_game.std() / np.sqrt(len(per_game))          # 90 %: la media ± 1,645 errores estándar
+    assert first["high"] - first["low"] == pytest.approx(width, rel=0.05)
     ends = np.array([check.compare(rows, "a", "b", "logloss", seed=k)["high"] for k in range(8)])
     assert ends.std() < 3 * first["high_error"] and ends.std() > first["high_error"] / 3     # el error dicho es el que se ve
     on_the_edge = rows.assign(logloss_b=rows["logloss_b"] - first["high"] - 0.5 * first["high_error"])   # extremo alto: −0,5 errores
@@ -88,6 +91,11 @@ def test_no_conclusion_hangs_on_the_seed_of_the_resampling():
     assert {o["verdict"] for o in other} == {"al filo"}                  # con otra semilla puede cruzar el 0: no se concluye
     clear = check.compare(rows.assign(logloss_b=rows["logloss_b"] - first["high"] - 10 * first["high_error"]), "a", "b", "logloss")
     assert clear["verdict"] == "mejor"
+    worse = rows.assign(logloss_b=rows["logloss_b"] - first["low"] + 0.5 * first["low_error"])           # extremo bajo: +0,5 errores
+    edge = check.compare(worse, "a", "b", "logloss", seed=7)
+    assert edge["low"] > 0.0 and edge["verdict"] == "al filo"            # tampoco se dice «peor» por medio error
+    clear = check.compare(rows.assign(logloss_b=rows["logloss_b"] - first["low"] + 10 * first["low_error"]), "a", "b", "logloss")
+    assert clear["verdict"] == "peor"
     text = check._gap(on_the_edge, "a", "b", "logloss")
     assert "±" in text and "al filo" in text and "±" not in check._gap(rows.assign(logloss_b=rows["logloss_b"] - 1.0), "a", "b", "logloss")
 
@@ -253,6 +261,9 @@ def test_period_winner_rows_follow_the_engine_and_what_happened(result):
     won = r["outcome"] == "home"
     expected = np.nan if r["outcome"] == "draw" else -np.log(p.market_prob("draw_no_bet", "q1", "home" if won else "away", None))
     assert (np.isnan(r["dnb_paso1"]) and np.isnan(expected)) or r["dnb_paso1"] == pytest.approx(expected)
+    tied = periods["outcome"] == "draw"                               # en «empate no apuesta» el empate se devuelve: ni acierto ni fallo
+    refunds = periods[[f"dnb_{model}" for model in check.MODELS]]
+    assert 0 < tied.sum() < len(periods) and refunds[tied].isna().all().all() and refunds[~tied].notna().all().all()
     for model in check.MODELS:
         assert (periods[[f"p_home_{model}", f"p_draw_{model}", f"p_away_{model}"]].sum(axis=1) - 1.0).abs().max() < 1e-9
     hoy = result["projections"]["hoy"][r["game_id"]]                    # hoy, a partes iguales: un cuarto del margen y la mitad de su desviación
@@ -286,6 +297,14 @@ def test_report_gives_every_family_with_its_interval(result, monkeypatch):
                  "paso 1 − liga", "paso 1 − hoy", "paso 1 − motor", "motor − hoy", "hoy − liga"):
         assert word in text, word
     assert text.count("[") > 150 and not re.search(r"\bnan\b", text)
+    # lo que vende la casa por periodo, mercado a mercado: 1.ª mitad y 1.er cuarto, cada uno con total, margen y equipos
+    assert check.FAMILIES["1.ª mitad: total"] == (("h1",), ("total",)) and check.FAMILIES["1.er cuarto: margen"] == (("q1",), ("margin",))
+    assert check.FAMILIES["1.ª mitad: total por equipo"] == (("h1",), check.TEAMS)
+    assert {"1.ª mitad: margen", "1.er cuarto: total", "1.er cuarto: total por equipo"} <= set(check.FAMILIES)
+    m = result["markets"]
+    own = m[(m["scope"] == "h1") & (m["variable"] == "total") & (m["ladder"] == "liga")]
+    numbers = r"\s+\d\.\d{4}\s+\d\.\d{4}\s+"                             # liga y hoy; después viene el paso 1
+    assert re.search(r"1\.ª mitad: total" + numbers + re.escape(f"{own['logloss_paso1'].mean():.4f}"), text)
     assert "hoy repartido" not in text and "ya mirados" in text           # todo lo de la tabla son partidos ya vistos
 
 

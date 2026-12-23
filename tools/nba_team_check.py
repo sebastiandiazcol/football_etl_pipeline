@@ -88,7 +88,11 @@ FAMILIES = {                                   # familia -> (alcances, variables
     "partido: total por equipo": (("game",), TEAMS),
     "mitades: total": (HALVES, ("total",)), "mitades: margen": (HALVES, ("margin",)), "mitades: total por equipo": (HALVES, TEAMS),
     "cuartos: total": (QUARTERS, ("total",)), "cuartos: margen": (QUARTERS, ("margin",)),
-    "cuartos: total por equipo": (QUARTERS, TEAMS), "1.ª mitad (todo)": (("h1",), TE.VARIABLES),
+    "cuartos: total por equipo": (QUARTERS, TEAMS),
+    "1.ª mitad: total": (("h1",), ("total",)), "1.ª mitad: margen": (("h1",), ("margin",)),        # lo que vende la casa
+    "1.ª mitad: total por equipo": (("h1",), TEAMS), "1.er cuarto: total": (("q1",), ("total",)),
+    "1.er cuarto: margen": (("q1",), ("margin",)), "1.er cuarto: total por equipo": (("q1",), TEAMS),
+    "1.ª mitad (todo)": (("h1",), TE.VARIABLES),
     "1.er cuarto (todo)": (("q1",), TE.VARIABLES), "1.ª mitad y 1.er cuarto (todo)": (("h1", "q1"), TE.VARIABLES),
     "mitades y cuartos (todo)": (PERIODS, TE.VARIABLES)}
 STRENGTH = ("pace_tau", "pace_phi", "eff_edge", "eff_tau_attack", "eff_tau_defence", "eff_phi")
