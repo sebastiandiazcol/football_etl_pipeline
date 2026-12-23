@@ -64,6 +64,7 @@ def _scoped(cfg, official: bool) -> Dict[str, str]:
                                         "(SELECT 1 FROM silver.pbp_event e WHERE e.game_id = t.game_id)",
         "Equipo y partido sin estadísticas de equipo": f"SELECT COUNT(*) FROM team_game t WHERE {t} AND {anchor} IS NULL",
         "Hoja de equipo con 0 tiros (vacía, guardada como 0)": f"SELECT COUNT(*) FROM team_game t WHERE {t} AND {anchor} = 0",
+        "Sin dato: días de descanso": f"SELECT COUNT(*) FROM team_game t WHERE {t} AND rest_days IS NULL",
         "Períodos + prórroga distinto del marcador final (partidos)":
             "SELECT COUNT(*) FROM silver.game t JOIN (SELECT game_id, SUM(home) h, SUM(away) a FROM silver.game_period "
             "WHERE period_key <> 'so' GROUP BY game_id) s USING (game_id) LEFT JOIN (SELECT game_id, home sh, away sa "

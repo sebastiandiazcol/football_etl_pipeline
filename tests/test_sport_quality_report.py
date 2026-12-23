@@ -54,6 +54,7 @@ def test_healthy_nba_game(nba):
     assert official["Períodos + prórroga distinto del marcador final (partidos)"] == 0
     assert official["Minutos de los jugadores distintos de 5 × la duración del partido"] == 0
     assert official["Partidos sin jugada a jugada"] == 1 and official["Marcas en data_check: todas"] == 0
+    assert official["Sin dato: días de descanso"] == 2          # un solo partido guardado: no se conoce el anterior de ningún equipo
     assert d[GENERAL]["Partidos oficiales por equipo: mínimo"] == 1 and d[GENERAL]["Equipos con 15 o más partidos oficiales"] == 0
     assert d[GENERAL]["Partidos oficiales con los dos equipos en 15 o más partidos previos"] == 0
 
