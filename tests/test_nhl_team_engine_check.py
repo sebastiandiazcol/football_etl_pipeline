@@ -175,3 +175,25 @@ def test_report_pools_the_periods_by_kind_of_bet_and_shows_the_band(setup):
     assert "· P1" not in pooled
     band = text.split("SELECCIONES ENTRE 62 % Y 77 %")[1]
     assert "tiros a puerta" in band and "dice" in band and "pasa" in band
+
+
+def test_cache_key_follows_the_data_and_every_piece_of_code_and_parameters_behind_the_numbers(tmp_path):
+    """Una caché vieja no puede pasar por resultado nuevo: la clave cambia si cambia el contenido de cualquier archivo
+    de código o de parámetros del que salen los números (también el modelo de producción), o los datos."""
+    from tools import nhl_team_check as chk
+
+    (tmp_path / "nhl").mkdir()
+    for name in ("gold.db", "silver.db"):
+        (tmp_path / "nhl" / name).write_bytes(b"datos")
+    code = tmp_path / "modelo.py"
+    code.write_text("k = 20\n", encoding="utf-8")
+    first = chk.cache_key(str(tmp_path), None, code=[code])
+    assert first == chk.cache_key(str(tmp_path), None, code=[code])              # nada cambió: la misma clave
+    code.write_text("k = 10\n", encoding="utf-8")                               # mismo tamaño, otro contenido
+    changed = chk.cache_key(str(tmp_path), None, code=[code])
+    assert changed != first
+    (tmp_path / "nhl" / "gold.db").write_bytes(b"datos nuevos")
+    assert chk.cache_key(str(tmp_path), None, code=[code]) != changed
+    watched = {f.name for f in chk.code_files()}
+    assert {"simple_model.py", "compare.py", "reference_odds.py", "goalies.py", "team_engine.py", "team_features.py", "nhl.toml",
+            "nhl_team.toml", "nhl_team_check.py"} <= watched

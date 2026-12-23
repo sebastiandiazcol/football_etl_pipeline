@@ -357,13 +357,23 @@ def _fmt(t: pd.DataFrame) -> str:
     return "\n".join(lines)
 
 
-def _key(data_dir: str, bwin: Optional[str]) -> str:
+def code_files() -> List[Path]:
+    """Código y parámetros de los que salen los números: el motor, el modelo de producción al que llama, los dos TOML
+    y esta herramienta."""
+    root = Path(__file__).resolve().parent.parent
+    return sorted({*(root / "sports").glob("*.py"), *(root / "sports" / "hockey").glob("*.py"), root / "config" / "sports" / "nhl.toml",
+                   Path(te.PARAMS_FILE).resolve(), Path(__file__).resolve()})
+
+
+def cache_key(data_dir: str, bwin: Optional[str], code: Optional[List[Path]] = None) -> str:
+    """Clave de la caché. Cambia con los datos (tamaño y fecha de cada base) y con el contenido del código y de los
+    parámetros (`code_files`): una caché hecha con otro motor o con otro modelo de producción no se reutiliza."""
     h = hashlib.sha1()
-    files = [Path(data_dir) / "nhl" / "gold.db", Path(data_dir) / "nhl" / "silver.db", te.PARAMS_FILE, Path(te.__file__), Path(__file__),
-             Path(te.__file__).with_name("team_features.py")] + ([Path(bwin)] if bwin else [])
-    for f in files:
+    for f in [Path(data_dir) / "nhl" / "gold.db", Path(data_dir) / "nhl" / "silver.db"] + ([Path(bwin)] if bwin else []):
         st = f.stat()
         h.update(f"{f.name}:{st.st_size}:{int(st.st_mtime)}".encode())
+    for f in code_files() if code is None else code:
+        h.update(Path(f).name.encode() + hashlib.sha1(Path(f).read_bytes()).digest())
     return h.hexdigest()[:16]
 
 
@@ -418,7 +428,7 @@ def main(argv=None) -> int:
     tg, pg = load_tables(a.data)
     games = evaluable_games(tg)
     bwin = load_bwin(a.bwin, cfg) if a.bwin else None
-    rows = run(cfg, params, tg, pg, games, jobs=a.jobs, cache=a.cache, key=_key(a.data, a.bwin) if a.cache else None, bwin=bwin)
+    rows = run(cfg, params, tg, pg, games, jobs=a.jobs, cache=a.cache, key=cache_key(a.data, a.bwin) if a.cache else None, bwin=bwin)
     if rows.empty:
         print("No hay partidos evaluables (hacen falta 15 partidos previos de cada equipo).")
         return 1
