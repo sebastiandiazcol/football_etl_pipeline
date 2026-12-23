@@ -139,23 +139,27 @@ def game_rows(cfg, params: dict, tg: pd.DataFrame, pg: pd.DataFrame, walk: pd.Da
     rows: List[dict] = []
 
     def add(market, family, stat, side, line, real, hit, p_new, mu_new, p_ref, mu_ref, period=None, player_id=None, scope="game",
-            p_bwin=None):
+            p_bwin=None, ls_new=None, ls_ref=None):
         if p_new is None or p_ref is None or pd.isna(real) or pd.isna(p_ref):
             return
         team = game.home_id if side == "home" else game.away_id if side == "away" else None
         rows.append(dict(game_id=int(game.game_id), market=market, family=family, scope=scope, period=period, side=side, team_id=team,
                          player_id=player_id, stat=stat, line=line, real=float(real), hit=float(hit), p_new=float(p_new),
-                         mu_new=mu_new, p_ref=float(p_ref), mu_ref=mu_ref, ref="liga", p_bwin=p_bwin))
+                         mu_new=mu_new, p_ref=float(p_ref), mu_ref=mu_ref, ref="liga", p_bwin=p_bwin, ls_new=ls_new, ls_ref=ls_ref))
 
     def counts(market, stat, dist, real, league_mean, league_disp, offsets=None, lines=None, period=None, player_id=None, side=None,
                over=None):
         if dist is None or dist.mean is None or pd.isna(league_mean):
             return
         base = math.floor(dist.mean) + 0.5
+        mine = over or dist.over
+        theirs = lambda line: te.count_over(league_mean, league_disp, line)  # noqa: E731
+        # puntaje de la curva entera: −log de la probabilidad que cada modelo daba a lo que pasó (no depende de las líneas)
+        score = lambda f: -math.log(max(f(real - 0.5) - f(real + 0.5), 1e-12))  # noqa: E731
+        ls_new, ls_ref = (score(mine), score(theirs)) if pd.notna(real) else (None, None)
         for line in (lines if lines is not None else [base + o for o in offsets]):
-            p = over(line) if over else dist.over(line)
-            add(market, "over", stat, side, line, real, real > line, p, dist.mean, te.count_over(league_mean, league_disp, line),
-                league_mean, period=period, player_id=player_id)
+            add(market, "over", stat, side, line, real, real > line, mine(line), dist.mean, theirs(line), league_mean, period=period,
+                player_id=player_id, ls_new=ls_new, ls_ref=ls_ref)
 
     for side, _, is_home in SIDES:
         me = home if is_home else away
@@ -304,6 +308,21 @@ def summary(rows: pd.DataFrame, by: str = "market", new: str = "p_new", ref: str
     return pd.DataFrame(out)
 
 
+def curve_summary(rows: pd.DataFrame, resamples: int = RESAMPLES) -> pd.DataFrame:
+    """Medidas que no dependen de las líneas, una vez por caso (equipo o portero y partido): error medio de lo esperado y
+    puntaje de la curva entera (−log de la probabilidad dada a lo que pasó); diferencia motor − referencia con intervalo."""
+    d = rows[rows["ls_new"].notna()].drop_duplicates(["game_id", "market", "period", "side"])
+    out = []
+    for name, x in d.groupby("market", sort=False):
+        err_new, err_ref = (x["real"] - x["mu_new"]).abs(), (x["real"] - x["mu_ref"]).abs()
+        mae = boot(x["game_id"], err_new - err_ref, resamples)
+        curve = boot(x["game_id"], x["ls_new"] - x["ls_ref"], resamples)
+        out.append(dict(mercado=name, partidos=mae[3], casos=len(x), mae_ref=float(err_ref.mean()), mae_nuevo=float(err_new.mean()),
+                        mae_dif=mae[0], mae_lo=mae[1], mae_hi=mae[2], curva_ref=float(x["ls_ref"].mean()), curva_nuevo=float(x["ls_new"].mean()),
+                        curva_dif=curve[0], curva_lo=curve[1], curva_hi=curve[2]))
+    return pd.DataFrame(out)
+
+
 def calibration(rows: pd.DataFrame, col: str = "p_new", bins=(0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0001)) -> pd.DataFrame:
     """Por tramo de probabilidad: cuántas filas, lo que dice el modelo en promedio y cuántas veces pasa."""
     cut = pd.cut(rows[col].astype(float), list(bins), right=False)
@@ -339,6 +358,11 @@ def report(rows: pd.DataFrame, part: str, resamples: int = RESAMPLES) -> str:
            "Referencia -> motor (diferencia motor − referencia [intervalo 90 %]); menos es mejor.", ""]
     new = d[d["market"] != "goles del partido"]
     out += ["MERCADOS SIN MODELO HOY (referencia: promedio de la liga con ventaja de local)", _fmt(summary(new, resamples=resamples)), ""]
+    out.append("Sin líneas: error medio de lo esperado y puntaje de la curva entera")
+    for r in curve_summary(new, resamples).itertuples():
+        out.append(f"  {r.mercado:<20} casos {r.casos:>4} | error medio {r.mae_ref:.3f} -> {r.mae_nuevo:.3f} ({r.mae_dif:+.3f} [{r.mae_lo:+.3f}, "
+                   f"{r.mae_hi:+.3f}]) | curva {r.curva_ref:.4f} -> {r.curva_nuevo:.4f} ({r.curva_dif:+.4f} [{r.curva_lo:+.4f}, {r.curva_hi:+.4f}])")
+    out.append("")
     per = new[new["market"].isin(["goles por periodo", "tiros por periodo"])]
     per = per.assign(detalle=per["market"] + " · " + per["family"].replace({"over": "equipo"}) + " · P" + per["period"].astype(int).astype(str))
     out += ["Por periodo y tipo", _fmt(summary(per, by="detalle", resamples=resamples)), ""]

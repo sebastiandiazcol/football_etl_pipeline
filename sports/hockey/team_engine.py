@@ -33,7 +33,6 @@ PARAMS_FILE = CONFIG_DIR / "nhl_team.toml"
 PERIODS = (1, 2, 3)
 PERIOD_SCOPES = {f"p{p}": p for p in PERIODS}
 MAX_PERIOD_GOALS = 10
-MIN_LEVEL_ROWS = 60                             # filas equipo-partido recientes para fiarse del nivel reciente de la liga
 _NO_WALK = pd.DataFrame()                       # los conteos no usan la corrección de empates de los goles
 
 
@@ -171,21 +170,6 @@ def _count_pair(cfg, params: dict, before: pd.DataFrame, home_id: int, away_id: 
             "away": CountDist(max(float(p.mu_a), 0.05), dispersion, p.n_a, name)}
 
 
-def _recent_level(pair: Dict[str, CountDist], played: pd.DataFrame, col: str, as_of, days: int) -> Dict[str, CountDist]:
-    """Lleva lo esperado al nivel de la liga en los últimos `days` días (la liga cambia a lo largo de la temporada: se
-    pitan menos faltas según avanza). 0 días = sin ajuste."""
-    if days <= 0 or col not in played.columns or pair["home"].mean is None:
-        return pair
-    values = pd.to_numeric(played[col], errors="coerce")
-    recent = values[played["start_utc"] >= as_of - pd.Timedelta(days=days)].dropna()
-    whole = float(values.mean())
-    if len(recent) < MIN_LEVEL_ROWS or not whole > 0:
-        return pair
-    factor = float(recent.mean()) / whole
-    note = f"nivel de la liga de los últimos {days} días (×{factor:.3f})"
-    return {s: dataclasses.replace(d, mean=d.mean * factor, note=note) for s, d in pair.items()}
-
-
 def _shares(before: pd.DataFrame, parts: List[str], whole: str) -> Optional[List[float]]:
     """Qué parte del total de la liga cae en cada columna (p. ej. goles de cada periodo sobre los goles del partido)."""
     if any(c not in before.columns for c in [*parts, whole]):
@@ -294,8 +278,7 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
     count = lambda own, rival, dsp, why: _count_pair(cfg, params, before, home_id, away_id, as_of, own, rival, float(dsp), rest, why)  # noqa: E731
     shots = count("sog", rival_sog, disp["sog"], "faltan los tiros a puerta en los datos")
     attempts = count("att", "opp_att", disp["attempts"], no_pbp)
-    pp = _recent_level(count("pp_opps", "opp_pp_opps", disp["pp_chances"], "faltan las superioridades en los datos"), played,
-                       "pp_opps", as_of, int(params.get("pp_chances", {}).get("level_window_days", 0)))
+    pp = count("pp_opps", "opp_pp_opps", disp["pp_chances"], "faltan las superioridades en los datos")
 
     goal_share = _shares(played, [f"p{p}" for p in PERIODS], "goals_reg")
     period_goals = {p: (goals.mu_h * goal_share[i], goals.mu_a * goal_share[i]) for i, p in enumerate(PERIODS)} if goal_share else {}

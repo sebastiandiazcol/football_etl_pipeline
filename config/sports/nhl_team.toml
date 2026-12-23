@@ -18,8 +18,11 @@ k = 20.0
 sog = 0.0059                 # tiros a puerta del equipo (partido entero, con prórroga)
 attempts = 0.0117            # intentos de tiro (a puerta + desviados + bloqueados)
 # Superioridades: salen más parejas que con Poisson (media 2,97 y varianza 2,08 por equipo y partido). Valor negativo
-# = binomial con 1/|d| ocasiones; 12 ocasiones fue lo mejor entre 8, 10, 12, 15 y Poisson: −0,0175 [−0,0345, −0,0003]
-# de puntaje logarítmico frente a Poisson en la selección.
+# = binomial con 1/|d| ocasiones; 12 ocasiones fue lo mejor entre 8, 10, 12, 15 y Poisson: frente a Poisson, −0,0175
+# [−0,0345, −0,0003] de puntaje logarítmico en la selección y −0,0181 [−0,0327, −0,0023] en los no vistos.
+# Probado y fuera: llevar lo esperado al nivel de la liga de los últimos 30 días (la liga pitó menos de septiembre a
+# noviembre). Mejoró la selección (−0,0032 [−0,0060, −0,0004]) y empeoró los no vistos (+0,0073 [−0,0015, +0,0159];
+# puntaje logarítmico +0,0171 [+0,0029, +0,0312]): la bajada no siguió en diciembre.
 pp_chances = -0.0833
 sog_p1 = 0.0134              # tiros a puerta por periodo: más dispersos cuanto más avanza el partido
 sog_p2 = 0.0264
@@ -40,10 +43,3 @@ replaced_prior_games = 100.0
 replaced_ratio_prior = 0.5
 replaced_ratio_prior_games = 10.0
 replaced_dispersion = 0.25   # dispersión de las atajadas cuando lo cambian (momentos de los 72 casos: 0,27)
-
-[pp_chances]
-# La liga pita menos según avanza la temporada (3,29 superioridades por equipo en septiembre, 3,20 en octubre, 2,89 en
-# noviembre, 2,73 en diciembre): lo esperado se lleva al nivel de los últimos 30 días. En la selección, frente a no
-# ajustar: −0,0032 [−0,0060, −0,0004] en las líneas 1,5 a 4,5 (con 14 días −0,0049 [−0,0110, +0,0010]; con 45,
-# −0,0017). En tiros a puerta e intentos el mismo ajuste no cambió nada y no se usa. 0 = sin ajuste.
-level_window_days = 30

@@ -48,6 +48,10 @@ def test_game_rows_cover_every_market_with_probabilities_and_what_happened(setup
     assert saves["player_id"].notna().all() and len(saves) == 6
     goals = rows[rows["market"] == "goles del partido"]
     assert (goals["ref"] == "liga").all() and {"moneyline", "match_3way", "total", "spread"} <= set(goals["family"])
+    # puntaje de la curva entera en lo que pasó (no depende de las líneas): el mismo en las tres líneas de un equipo
+    one = shots[shots["side"] == "home"]
+    assert one["ls_new"].nunique() == 1 and one["ls_new"].iloc[0] > 0 and one["ls_ref"].iloc[0] > 0
+    assert saves["ls_new"].notna().all() and goals["ls_new"].isna().all()
 
 
 def test_game_rows_do_not_look_at_the_game_being_predicted(setup):
@@ -128,3 +132,19 @@ def test_load_tables_reads_gold_and_silver_and_adds_features(data, tmp_path):
     t, g = chk.load_tables(str(tmp_path))
     assert len(t) == len(raw) and len(g) == len(pg) and {"att", "opp_sog", "sog_p1", "opp_en_for"} <= set(t.columns)
     assert t["att"].notna().sum() == 2 and pd.api.types.is_datetime64_any_dtype(t["start_utc"])
+
+
+def test_curve_summary_measures_mean_error_and_whole_curve_score_once_per_case():
+    from tools import nhl_team_check as chk
+
+    rows = []
+    for game in range(30):
+        for side, real in (("home", 30.0), ("away", 20.0)):
+            for line in (25.5, 27.5, 29.5):                                    # tres líneas del mismo caso: cuenta una vez
+                rows.append(dict(game_id=game, market="tiros a puerta", period=None, side=side, line=line, real=real,
+                                 mu_new=real - 1.0, mu_ref=25.0, ls_new=2.0, ls_ref=2.5))
+    t = chk.curve_summary(pd.DataFrame(rows), resamples=300).set_index("mercado").loc["tiros a puerta"]
+    assert t["partidos"] == 30 and t["casos"] == 60
+    assert t["mae_ref"] == pytest.approx(5.0) and t["mae_nuevo"] == pytest.approx(1.0)
+    assert t["curva_ref"] == pytest.approx(2.5) and t["curva_nuevo"] == pytest.approx(2.0)
+    assert t["curva_dif"] == pytest.approx(-0.5) and t["curva_lo"] <= -0.5 <= t["curva_hi"]
