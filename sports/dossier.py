@@ -411,8 +411,10 @@ def _threshold(line: Optional[float], side: str) -> float:
 
 # ----------------------------------------------------------------------------- mercados
 
-def market_rows(cfg, proj, odds, home: str, away: str, weights: Optional[dict] = None) -> List[dict]:
-    """Líneas principales de equipo: modelo (IC 90 %, n), mercado sin margen, mezcla, mejor cuota, valor."""
+def market_rows(cfg, proj, odds, home: str, away: str, weights: Optional[dict] = None, step=None) -> List[dict]:
+    """Líneas principales de equipo: modelo (IC 90 %, n), mercado sin margen, mezcla, mejor cuota, valor.
+    `step` (`period_step`, NBA): da el modelo de las filas que el modelo del dossier deja «sin modelo» y él sí publica
+    (mitad y cuarto); esas filas dicen además qué modelo es, de dónde sale el número y lo medido."""
     if odds is None or odds.status != "ok" or odds.markets is None or odds.markets.empty:
         return []
     m = odds.markets[odds.markets["is_main"] & odds.markets["family"].isin(ODDS_MARKETS)]
@@ -425,6 +427,8 @@ def market_rows(cfg, proj, odds, home: str, away: str, weights: Optional[dict] =
             model = market_prob(proj, r.family, r.scope, r.side, line)
             if model is not None:
                 ci = market_interval(proj, r.family, r.scope, r.side, line)
+        extra = (step.row(r.family, r.scope, r.side, line) if step is not None and model is None else None) or {}
+        model, ci = extra.pop("model", model), extra.pop("ci90", ci)
         fair = None if _missing(r.fair) else float(r.fair)
         w = mixing.weight_for(weights, mixing.group(cfg.key, r.family, scope=r.scope))
         mix = mixing.mix(model, fair, w.w) if model is not None and fair is not None else None
@@ -432,9 +436,71 @@ def market_rows(cfg, proj, odds, home: str, away: str, weights: Optional[dict] =
                          scope_text=_scope_text(r.scope, r.includes_ot, r.includes_so), side=r.side,
                          side_text=sides.get(r.side, r.side), line=line, model=model, ci90=ci,
                          n=min(proj.n_h, proj.n_a), fair=fair, w=w.w, mix=mix, best_odds=float(r.best_odds),
-                         best_house=r.best_house, value=(mix * float(r.best_odds) - 1) if mix is not None else None))
+                         best_house=r.best_house, value=(mix * float(r.best_odds) - 1) if mix is not None else None, **extra))
     order = {"game": 0, "regulation": 1}
     return sorted(rows, key=lambda x: (order.get(x["scope"], 2), x["scope"], list(ODDS_MARKETS).index(x["family"])))
+
+
+# ----------------------------------------------------------------------------- mitad y cuarto (NBA, paso 1)
+
+PERIOD_REASON = "mercado por periodo en prueba: sin ventaja medida"
+PERIOD_CALC = "media del partido × la parte de los puntos que cae en ese periodo en la liga, con la dispersión medida de ese periodo"
+
+
+def period_step(cfg, proj, tg: pd.DataFrame, h: int, a: int, start):
+    """NBA: mitad y cuarto alrededor de la proyección del dossier (`sports/basketball/team_markets.py`). None en otro deporte."""
+    if cfg.key != "nba":
+        return None
+    from sports.basketball.team_markets import period_markets
+
+    return period_markets(proj, tg, h, a, start, str(cfg.raw["dossier"]["model_version"]))
+
+
+def _period_selection(cfg) -> bool:
+    """¿Pueden las filas de mitad y cuarto del paso entrar en CON VALOR o CANDIDATA? (`[selection] period_selection_enabled`)."""
+    return bool(cfg.raw["selection"].get("period_selection_enabled", False))
+
+
+def period_info(cfg, sels: List[dict], mkts: List[dict]) -> List[dict]:
+    """Filas de equipo que calculó el paso (`market_rows` las marca con `model_name`): dicen con qué modelo se calcularon y,
+    mientras el interruptor esté apagado, solo informan: ni CON VALOR ni CANDIDATA, con el motivo delante. Las demás filas,
+    de cualquier deporte, salen como entraron."""
+    on = _period_selection(cfg)
+    by = {(r["family"], r["scope"], r["side"], r["line"]): r for r in mkts if "model_name" in r}
+    out = []
+    for s in sels:
+        r = by.get((s["family"], s["scope"], s["side"], s.get("line"))) if s.get("kind") == "team" else None
+        if r is not None:
+            s = {**s, **{k: r.get(k) for k in ("model_name", "source", "note")}, "calc": "periodo",
+                 "calc_name": f"{PERIOD_CALC} ({r['model_name']})",
+                 "calc_why": "el cálculo de equipo no da mitades ni cuartos" if on else PERIOD_REASON}
+            if not on:
+                s = {**s, "column": None, "info_only": True, "failed_value": [PERIOD_REASON, *s["failed_value"]],
+                     "failed_fun": [PERIOD_REASON, *s["failed_fun"]]}
+        out.append(s)
+    return out
+
+
+def _period_block(cfg, step, info: List[dict], home: str, away: str) -> List[str]:
+    """Mitad y cuarto en el resumen: lo esperado de cada periodo con su dispersión, lo medido y las filas con cuota. Las
+    que solo informan se imprimen aquí, por mercado y no por valor, y no están en las secciones 5 y 6."""
+    if step is None:
+        return []
+    only = not _period_selection(cfg)
+    L = ["", "### Mitad y cuarto · EN PRUEBA" + (", solo información" if only else ""), ""]
+    if only:
+        L += [f"Estas filas no pueden ser CON VALOR ni CANDIDATA: {PERIOD_REASON}. No están en las secciones 5 y 6.", ""]
+    L += step.text(home, away)
+    if info:
+        sides = ("home", "away", "over", "under")
+        place = lambda r: (r["scope"], list(ODDS_MARKETS).index(r["family"]), sides.index(r["side"]) if r["side"] in sides else 9)  # noqa: E731
+        L += ["", _table(["Selección", "Cuota", "Casa", "Cálculo", "Modelo", "Intervalo 90 %", "Mercado", "Observado total (n)",
+                          "Observado sede (n)", "Lo medido", "Por qué no entra"],
+                         [[r["label"], f(r["odds"], 2), r["house"], r.get("model_name") or r.get("calc") or SIN, pct(r["model"]),
+                           _ci_text(r.get("ci90")), pct(r["fair"]), f"{pct(r.get('obs_total'))} ({r.get('n_total', 0)})",
+                           f"{pct(r.get('obs_venue'))} ({r.get('n_venue', 0)})", r.get("note") or "—", ", ".join(r["failed_fun"])]
+                          for r in sorted(info, key=place)])]
+    return L
 
 
 def calibration(cfg, tg: pd.DataFrame, half_life: float, k: float, features: tuple = ()) -> dict:
@@ -546,6 +612,7 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
                    has_history=r.get("has_history"), exp_minutes=r.get("exp_minutes"),
                    **{**about, **PLAYER_CALC, "player": r["name"], "team": r["team"]})
         out.append({**sel, **classify(cfg, sel)})
+    out = period_info(cfg, out, mkts)
     out = limit_candidates(out, cfg)
     return sorted(out, key=lambda x: (RANK[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))
 
@@ -570,13 +637,14 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
                    min_games=int(d["min_games_publish"]),
                    goalies=(goalies["home"]["factor"], goalies["away"]["factor"]) if goalies else (1.0, 1.0),
                    b2b_h=_b2b(cfg, tg, h, view["start_utc"]), b2b_a=_b2b(cfg, tg, a, view["start_utc"]))
+    step = period_step(cfg, proj, tg, h, a, view["start_utc"])
     ctx = {"home": team_context(cfg, tg, h), "away": team_context(cfg, tg, a)}
     outs = outliers(cfg, tg, h, names) + outliers(cfg, tg, a, names)
     plist = [{**p, "is_home": True} for p in players(cfg, pg, tg, h, home)] + \
             [{**p, "is_home": False} for p in players(cfg, pg, tg, a, away)]
     matched = match_names(cfg, view, odds, pg, squads, aliases)
     props = player_props(cfg, odds, plist, pg, tg, matched)
-    mkts = market_rows(cfg, proj, odds, home, away, weights)
+    mkts = market_rows(cfg, proj, odds, home, away, weights, step=step)
     sels = selections(cfg, tg, proj, mkts, props, h, a, weights, goalies=goalies,
                       priced_at=odds.fetched_at if odds is not None and odds.status == "ok" else None)
     quality, sels = Q.review(_checks(cfg, view, odds, proj, matched, freshness, goalies, sample_reasons), sels, now)
@@ -608,11 +676,11 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     last = {"home": last_games(cfg, tg, h, names, outs), "away": last_games(cfg, tg, a, names, outs)}
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
                    include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                   quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen)
+                   quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, periods=step)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
                        include_all=False, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen)
+                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, periods=step)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
@@ -621,6 +689,7 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
                             "player_k_minutes": d["player_k_minutes"],
                             "k_status": "elegidos con la primera mitad de la temporada", "distribution": proj.dist}},
         "projection": {k2: _clean(v) for k2, v in proj.__dict__.items()},
+        "period_markets": step.summary() if step is not None else None,
         "markets": [{k2: _clean(v) for k2, v in r.items()} for r in mkts],
         "team_context": ctx, "outliers": outs, "last_games": last,
         "players": [{**{k2: _clean(v) for k2, v in p.items() if k2 != "stats"},
@@ -912,7 +981,7 @@ def shown_tables(cfg, sels: List[dict]) -> Dict[str, List[dict]]:
     dv = sc["diversion"]
     passing = [r for r in sels if r["column"] is not None and r.get("shown", True)]
     fun = sorted((r for r in passing if r["column"] == CANDIDATE), key=lambda r: (odds_range(dv, r["odds"]) or 0, -r["value"]))
-    one = [r for r in sels if r["column"] is None and len(r["failed_fun"]) == 1][:int(sc["max_failing_shown"])]
+    one = [r for r in sels if r["column"] is None and len(r["failed_fun"]) == 1 and not r.get("info_only")][:int(sc["max_failing_shown"])]
     return {"V": [r for r in passing if r["column"] == CON_VALOR], "C": fun, "F": one}
 
 
@@ -1072,13 +1141,15 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
               include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None,
               goalies: Optional[dict] = None, ref: Optional[List[dict]] = None, quality: Optional[Q.Quality] = None,
               matched: Optional[dict] = None, weights: Optional[dict] = None, facts: Optional[confirm.Facts] = None,
-              scenarios: Optional[dict] = None) -> str:
+              scenarios: Optional[dict] = None, periods=None) -> str:
     d = cfg.raw["dossier"]
     home, away = view["home"]["name"], view["away"]["name"]
     start = (view.get("start_local") or "")[:16].replace("T", " ")
     fetched = (pd.Timestamp(odds.fetched_at).tz_convert(cfg.timezone).strftime("%d/%m %H:%M")
                if odds is not None and odds.status == "ok" else None)
     sels = sels or []
+    info = [r for r in sels if r.get("info_only")]              # mitad y cuarto: se imprimen aparte, en la sección 7
+    sels = [r for r in sels if not r.get("info_only")]
     last = last or {"home": [], "away": []}
     no_odds = odds is None or odds.status != "ok" or odds.markets is None or odds.markets.empty
     L = template.header(quality or Q.Quality(), not no_odds, f"{cfg.label}: {home} vs {away} · EN PRUEBA", d["model_version"],
@@ -1157,6 +1228,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
                      cells(b, "last10"), cells(b, "season"), alert or "—"])
     L.append(_table(["Métrica", f"{home} últ. 5", f"{home} últ. 10", f"{home} temporada", f"{away} últ. 5",
                      f"{away} últ. 10", f"{away} temporada", "Alerta"], rows))
+    L += _period_block(cfg, periods, info, home, away)
     # 8. últimos 10
     L += ["", "## 8. Últimos 10 partidos", "",
           "Atípico = margen extremo; se marca y sigue dentro de los promedios.", ""]

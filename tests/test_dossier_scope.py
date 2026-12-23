@@ -4,6 +4,11 @@
 con el de 480b2b1 daba lo mismo salvo el último decimal de 99 números de NHL, 2,2e-16 como mucho):
 las selecciones de fútbol y los `datos_completos.json` de NBA y NHL de los datos de prueba. Todo lo que hay ahí debe seguir
 igual; solo pueden aparecer campos nuevos. Para reescribirlo a propósito: DOSSIER_SCOPE_WRITE=1 (y explicar por qué cambió).
+
+Cambiado a propósito el 23/12/2026 (rama nba-equipos-conexion), solo en la parte de NBA y solo en lo que ese cambio mueve:
+las 16 filas de 1.ª mitad y 1.er cuarto de `markets` (hándicap, total y total de cada equipo) dejan de ser «sin modelo»
+(`sports/basketball/team_markets.py`), entran en `selections` como 16 filas que solo informan (`info_only`, sin columna) y
+aparece el bloque `period_markets`. Fútbol, NHL y, en NBA, todas las filas del partido entero siguen siendo las de ce890dd.
 """
 import json
 import os

@@ -323,9 +323,12 @@ def test_each_selection_says_its_calculation_price_time_and_family(sport_json):
     """«Modelo usado y por qué», hora de la cuota y familia de mercado en cada fila, también en el JSON."""
     for (_, d), tag in ((_nba(sport_json), "equipo"), (_nhl(sport_json), "equipo (sin portero)")):
         sels = d["json"]["selections"]
-        assert sels and all(s["calc"] == tag and s["calc_name"] and s["calc_why"] for s in sels if s["kind"] == "team")
+        whole = [s for s in sels if s["kind"] == "team" and s["scope"] in ("game", "regulation")]
+        assert whole and all(s["calc"] == tag and s["calc_name"] and s["calc_why"] for s in whole)
+        parts = [s for s in sels if s["scope"] not in ("game", "regulation")]          # NBA: mitad y cuarto, con su propio cálculo
+        assert all(s["calc"] == "periodo" and "nba-equipos-v1" in s["calc_name"] and s["w_family"] == "por periodo" for s in parts)
         assert all(s["odds_at"] == "2027-01-20T15:00:00+00:00" for s in sels)
-        assert {s["w_family"] for s in sels} <= {"ganador", "hándicap", "total", "total por equipo", "jugadores"}
+        assert {s["w_family"] for s in whole} <= {"ganador", "hándicap", "total", "total por equipo"}
         assert all(s["player"] is None and s["team"] is None for s in sels if s["kind"] == "team")
         assert all({"ref", "min_odds_value", "min_odds_even"} <= set(s) for s in sels)
         printed = [s for s in sels if s["ref"]]
