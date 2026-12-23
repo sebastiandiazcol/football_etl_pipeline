@@ -1,13 +1,16 @@
 # Faltas y tarjetas de fútbol: equipos (analysis/discipline_engine.py) y jugadores (analysis/player_discipline.py).
 # Todo lo de aquí se midió con tools/discipline_check.py en la base guardada el 2026-12-22, usando solo los partidos
-# ANTERIORES al 2026-11-28 (periodo de elección). Los partidos desde esa fecha quedaron para el veredicto y no se usaron
-# para elegir nada. «--typical» vuelve a medir los valores típicos; el informe está en
+# ANTERIORES al 2026-11-28 (periodo de elección). «--typical» vuelve a medir los valores típicos; el informe está en
 # docs/superpowers/reports/2026-12-23-futbol-faltas-tarjetas-medicion.md
 #
-# Veredicto (104 partidos desde el 2026-11-28, leídos una sola vez; después no se cambió ningún valor de este archivo):
-#   - [players]: la tarjeta por jugador mejora a producción; faltas recibidas es mercado nuevo; faltas cometidas empata.
+# Primera ronda: los 104 partidos desde el 2026-11-28 se leyeron una sola vez como veredicto, con todo ya fijado.
 #   - [teams]: NO mejora a producción (faltas empata; tarjetas tiende a peor). Sus mercados no deben mostrarse.
-#     Se conserva porque la tarjeta del jugador se midió usando lo que este cálculo espera del equipo hoy.
+#     Se conserva porque la tarjeta del jugador usa lo que este cálculo espera del equipo hoy.
+#   - [players]: la tarjeta por jugador mejora a producción; faltas cometidas empata.
+# Segunda ronda, tras una revisión independiente: en [players] se quitó el mínimo propio de partidos y los multiplicadores
+#   de suplente pasaron a ser minutos añadidos (`substitute_minutes`), elegido otra vez solo con partidos anteriores al
+#   2026-11-28. Los partidos posteriores ya estaban leídos: para los jugadores son una mirada más, no un veredicto.
+#   La tarjeta y las faltas recibidas (columnas informativas: la casa no las vende) quedaron conectadas al análisis.
 
 [teams]
 min_matches = 8               # partidos con el dato que necesita cada equipo (igual que count_engine); con 15 quedan 63 partidos para medir

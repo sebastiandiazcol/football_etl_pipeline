@@ -20,7 +20,7 @@ ya se leyeron varias veces. Cada diferencia lleva un intervalo del 90 % remuestr
 Uso, con la carpeta de datos en FOOTBALL_DATA_DIR:
     python -m tools.discipline_check --cache CARPETA [--jobs 2] [--out CARPETA] [--selection-only] [--typical]
                                      [--set teams.fouls.ridge=50] [--limit N]
-`--cache` guarda el análisis de producción de cada partido (lo lento: unos 6 minutos la primera vez, 2 después);
+`--cache` guarda el análisis de producción de cada partido (lo lento: unos 12 minutos la primera vez, menos de 1 después);
 `--out` deja el informe y las tablas de predicciones (`discipline_teams.csv`, `discipline_players.csv`);
 `--selection-only` no muestra el veredicto; `--typical` vuelve a medir los valores típicos de
 `config/sports/football_discipline.toml` con los partidos del periodo de elección; `--set` cambia un parámetro para probar.
