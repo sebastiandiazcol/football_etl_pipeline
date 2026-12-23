@@ -45,7 +45,7 @@ enteros: si no cruza el cero, la diferencia no se explica por azar.
 | Atajadas | No | Quitadas del motor. |
 | Total de goles por periodo | No | El promedio de la liga es igual de bueno. |
 | Superioridades | No | No demuestra ser mejor que el promedio de la liga en los partidos ya vistos. |
-| Hándicap corregido | Lo decide el coordinador | Dice lo que pasa; no predice mejor que la tabla publicada ni que la casa. |
+| Hándicap corregido | Lo decide el coordinador | Dice lo que pasa juntando los dos lados (por lado, ver la sección 1); no predice mejor que la tabla publicada ni que la casa. |
 
 El motor sigue calculando quién gana cada periodo, los goles por equipo en el periodo y los tiros del 2.º y 3.er
 periodo, pero no están en la lista de lo que se enseña.
@@ -106,7 +106,8 @@ Por lado no cuadra igual de bien, y conviene saberlo porque se apuesta a un lado
 | El visitante gana por 2 o más | 29.1 % | 27.0 % | 23.8 % | −0.0061 [−0.0132, +0.0008] |
 
 - El local ganó menos de lo que esperaban el modelo publicado y la casa: 48.3 % de los 333 partidos contra 53.8 % y
-  53.7 % (−5.5 puntos [−10.0, −1.1] para el modelo). Eso es «quién gana», que este motor no toca.
+  53.7 % (−5.5 puntos [−10.0, −1.1] para el modelo). Eso es «quién gana», que este motor no toca. Que la casa esperara
+  lo mismo apunta más a una racha de resultados que a un defecto del modelo; solo los partidos nuevos lo dirán.
 - Por eso la tabla publicada cuadra con el local (cree de más en él y pone pocos resultados abultados: los dos errores
   se compensan) y se queda 5.4 puntos corta con el visitante [1.4, 9.3]. El motor queda 3.8 puntos alto con el local
   [−0.2, 7.7] y 2.1 bajo con el visitante [−1.8, 6.1].
