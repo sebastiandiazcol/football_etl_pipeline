@@ -16,8 +16,9 @@ si un modelo acierta más que la casa, y nada de esto dice qué apostar.
 
 ## En corto
 
-- **En la línea normal el escalón cuesta lo mismo que la línea de dos lados: 6,9 %** (de 6,5 a 7,3 %). No supone nada: 76
-  escalones son la misma apuesta que un «más de» de dos lados; 70 llevan el mismo precio, 6 un paso menos, ninguno más.
+- **En la línea normal el escalón cuesta lo mismo que la línea de dos lados: 6,9 %** (el más barato 6,5 %, el más caro
+  7,3 %). No supone nada: 76 escalones son la misma apuesta que un «más de» de dos lados; 70 llevan el mismo precio, 6 un
+  paso menos, ninguno más.
 - **Lejos de la línea normal el costo no es parejo: sube con la cuota.** En los escalones de 1,30 a 1,60 cuesta **4,8 %
   [4,6 - 5,0]**; en los de 2,36 a 3,50, 12,0 % [11,5 - 12,4]; por encima de 3,50, 22,2 % [20,8 - 23,5]. Con margen
   parejo serían 6,8 % en todos; con el 10 % que la app supone en fútbol para un solo lado, 9,1 %.
@@ -61,8 +62,8 @@ De los 1 024 escalones guardados, 938 tienen la línea normal de dos lados del m
 escaleras). El nivel del margen de esas líneas normales es 7,3 % (125 líneas, desviación 0,2): cada lado cuesta 6,8 %.
 
 76 escalones caen justo en la línea normal («9+ rebotes» y «más de 8,5 rebotes»). 70 tienen el mismo precio que el «más
-de», 6 un paso de precio menos y ninguno más. Su costo con la probabilidad sin margen de la línea normal: **6,9 %** (de
-6,5 a 7,3 %).
+de», 6 un paso de precio menos y ninguno más. Su costo con la probabilidad sin margen de la línea normal: **6,9 %** de
+media (el más barato 6,5 %, el más caro 7,3 %).
 
 ### 2.2 Lejos de la línea normal
 
