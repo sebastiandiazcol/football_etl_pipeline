@@ -256,7 +256,7 @@ def notes(cfg, plist: List[dict], props: List[dict], extras: Optional[dict] = No
     if league is not None:
         age = (extras or {}).get("age_days")
         day = f"{local_day(cfg, league.last_game):%d/%m/%Y}" if league.last_game else "sin dato"
-        when = "" if age is None else " (de hoy)" if age <= 0 else " (hace 1 día)" if age == 1 else f" (hace {int(age)} días)"
+        when = "" if age is None else " (hace menos de un día)" if age <= 0 else " (hace 1 día)" if age == 1 else f" (hace {int(age)} días)"
         sources.append((SOURCE_ROW, "cálculo propio con los partidos de toda la liga",
                         f"partidos hasta el {day}{when}; {league.games} partidos de {league.teams} equipos"))
         old = _old(league, extras)

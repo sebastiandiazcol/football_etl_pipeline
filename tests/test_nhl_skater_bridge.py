@@ -378,7 +378,7 @@ def test_notes_show_the_reference_with_the_data_freshness_and_name_the_source_of
         "últimos partidos de su equipo). Promedios y minutos esperados no cambian. En «Líneas de jugador de hoy» la "
         "probabilidad sale para los mismos jugadores que antes: hacen falta 15 partidos con el dato desde su vuelta o su "
         "cambio de rol.", ""]
-    assert notes_of(league, {**league["extras"], **STORED, "age_days": 0})["sources"][0][2].startswith("partidos hasta el 02/11/2026 (de hoy)")
+    assert notes_of(league, {**league["extras"], **STORED, "age_days": 0})["sources"][0][2].startswith("partidos hasta el 02/11/2026 (hace menos de un día); ")
 
 
 def test_beyond_seven_days_the_dossier_says_how_old_the_reference_is(league):
