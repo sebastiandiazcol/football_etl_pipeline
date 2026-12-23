@@ -8,7 +8,11 @@ Dos medidas, las dos solo con los partidos que se le pasan (quien llama decide h
   descontado lo que es ruido, y con eso se vuelve a calcular el freno, hasta que no cambia. De ahí sale el freno del
   motor (ruido / separación²) sin elegirlo a mano.
 - `measure_distribution`: el reparto de los puntos por cuartos, y cuánto falló el motor en el total y en el margen de
-  cada cuarto en partidos que predijo sin haberlos visto. Esa es la dispersión que usan sus probabilidades.
+  cada cuarto en partidos que predijo sin haberlos visto. Esa es la dispersión que usan sus probabilidades. También
+  cuenta los empates a 48 minutos de la liga frente a los que da la curva normal del margen, y mide las prórrogas.
+
+Las dos medidas valen igual para otras medias: con las del modelo publicado en `pool` sale la dispersión del paso 1
+(`sports/basketball/team_markets.py`).
 """
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 from scipy.linalg import cho_solve
+from scipy.stats import norm
 
 from core.count_regression import fit_counts
 from sports.basketball.team_engine import MAX_RIDGE, QUARTERS, TeamParams
@@ -28,6 +33,7 @@ ITERATIONS = 40
 TOLERANCE = 1e-10
 MIN_OVERTIMES = 5              # con menos partidos empatados se dejan los valores de prórroga que ya había
 OT_HOME_PRIOR_GAMES = 20.0     # prórrogas «de liga» al 50 % que acompañan a las observadas
+OT_TIE_PRIOR = 10.0            # empates «de liga» que acompañan a los vistos y a los de la curva (como el modelo de hoy en hockey)
 OPP_QUARTERS = tuple(f"opp_{q}" for q in QUARTERS)
 
 
@@ -92,6 +98,13 @@ def measure_distribution(pool: pd.DataFrame, rows: pd.DataFrame, before: TeamPar
     margins = (mine - theirs) - np.outer(mu_home - mu_away, shares)
     pace = d["pace48"].to_numpy(float) - d["pace"].to_numpy(float)
     n = len(d)
+    cov_margin = margins.T @ margins / n
+    # empates a 48 minutos de toda la liga frente a los que da la curva normal con esta dispersión: en los partidos
+    # predichos, alrededor de su margen esperado; en los demás, alrededor de la ventaja media del local
+    real = (home["pts_reg"] - home["opp_pts_reg"]).to_numpy(float)
+    expected = home["game_id"].map(dict(zip(d["game_id"], mu_home - mu_away))).fillna(float(real.mean())).to_numpy(float)
+    sd = float(np.sqrt(cov_margin.sum()))
+    curve = float((norm.cdf((0.5 - expected) / sd) - norm.cdf((-0.5 - expected) / sd)).sum())
     tied = home[home["pts_reg"] == home["opp_pts_reg"]]
     extra = (tied["pts"] + tied["opp_pts"] - tied["pts_reg"] - tied["opp_pts_reg"]).to_numpy(float)
     gap = (tied["pts"] - tied["opp_pts"]).to_numpy(float)
@@ -99,10 +112,11 @@ def measure_distribution(pool: pd.DataFrame, rows: pd.DataFrame, before: TeamPar
         ot = (float(extra.mean()), float(extra.std()), float(np.sqrt((gap ** 2).mean())))
     else:
         ot = (before.ot_points, before.ot_points_sd, before.ot_margin_sd)
-    return {"shares": shares, "cov_total": totals.T @ totals / n, "cov_margin": margins.T @ margins / n,
+    return {"shares": shares, "cov_total": totals.T @ totals / n, "cov_margin": cov_margin,
             "pace_sd": float(np.sqrt((pace ** 2).mean())), "pace_cov_total": totals.T @ pace / n,
             "ot_points": ot[0], "ot_points_sd": ot[1], "ot_margin_sd": ot[2],
-            "ot_home_win": float(((gap > 0).sum() + OT_HOME_PRIOR_GAMES / 2.0) / (len(tied) + OT_HOME_PRIOR_GAMES))}
+            "ot_home_win": float(((gap > 0).sum() + OT_HOME_PRIOR_GAMES / 2.0) / (len(tied) + OT_HOME_PRIOR_GAMES)),
+            "ot_tie_ratio": (len(tied) + OT_TIE_PRIOR) / (curve + OT_TIE_PRIOR), "ot_ties": len(tied), "ot_games": len(home)}
 
 
 def typical(before: TeamParams, rows: pd.DataFrame, pool: pd.DataFrame) -> TeamParams:
@@ -122,4 +136,5 @@ def to_toml(p: TeamParams) -> str:
         f"cov_margin = {matrix(p.cov_margin)}", "",
         "[possessions]", f"sd = {p.pace_sd:.2f}", f"cov_total = {row(p.pace_cov_total)}", "",
         "[overtime]", f"points = {p.ot_points:.1f}", f"points_sd = {p.ot_points_sd:.1f}",
-        f"margin_sd = {p.ot_margin_sd:.1f}", f"home_win = {p.ot_home_win:.2f}", ""])
+        f"margin_sd = {p.ot_margin_sd:.1f}", f"home_win = {p.ot_home_win:.2f}", f"tie_ratio = {p.ot_tie_ratio:.3f}",
+        f"ties = {p.ot_ties}", f"games = {p.ot_games}", ""])

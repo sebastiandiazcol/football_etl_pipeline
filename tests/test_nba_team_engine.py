@@ -4,6 +4,7 @@ import dataclasses
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import brentq
 from scipy.stats import norm
 
 from sports.basketball import team_engine as TE
@@ -18,7 +19,7 @@ PARAMS = TE.TeamParams(
     pace_tau=0.014, pace_phi=0.17, eff_edge=EDGE, eff_tau_attack=0.02, eff_tau_defence=0.028, eff_phi=1.0,
     shares=np.array(SHARES), cov_total=COV_TOTAL, cov_margin=COV_MARGIN, pace_sd=4.0,
     pace_cov_total=np.array([8.0, 8.0, 8.0, 8.0]), ot_points=24.0, ot_points_sd=8.0, ot_margin_sd=6.0, ot_home_win=0.5,
-    blowout_threshold=15.0)
+    ot_tie_ratio=1.0, ot_ties=17, ot_games=424, blowout_threshold=15.0)
 
 
 def table(games, rng=None) -> pd.DataFrame:
@@ -76,6 +77,26 @@ def test_expected_points_follow_both_teams_and_shrink_towards_the_league():
     assert 113.0 < p.mu_home < 126.0 and 108.0 < p.mu_away < 111.0
     assert p.pace == pytest.approx(PACE, rel=1e-3) and p.mu_home == pytest.approx(p.pace * p.ppp_home)
     assert 0.3 < p.se_home < 6.0 and p.pace_se == pytest.approx(0.0, abs=1e-6)      # todos jugaron a 100: del ritmo no hay duda
+
+
+def test_two_teams_that_only_met_each_other_give_the_number_of_the_formula():
+    """El 1 le metió 116 al 2 y recibió 104 en sus 20 partidos, a 100 posesiones; el resto de la liga anota 100. Con solo
+    esos dos equipos la cuenta se puede hacer a mano: efecto de ataque + efecto de defensa = t, donde
+    t = Σ peso · (puntos − esperado(t)) · (1/freno de ataque + 1/freno de defensa), con freno = ruido / separación²."""
+    pair = [(day, 1 + day % 2, 2 - day % 2, 116.0 if day % 2 == 0 else 104.0, 104.0 if day % 2 == 0 else 116.0, PACE)
+            for day in range(20)]
+    rest = [(day, 3, 4, 100.0, 100.0, PACE) for day in range(20)]
+    level = np.log((20 * 220.0 + 20 * 200.0) / (40 * 2 * PACE))            # la liga entera: 1,05 puntos por posesión
+    weight = 0.5 ** (np.arange(20) / 15.0)                                   # el último partido pesa 1; 15 atrás, la mitad
+    venue = np.where((19 - np.arange(20)) % 2 == 0, 0.5, -0.5)               # el 1 fue local los días pares
+    brake = 0.02 ** 2 / 1.0 + 0.028 ** 2 / 1.0
+    scored = brentq(lambda t: t - (weight * (116.0 - PACE * np.exp(level + EDGE * venue + t))).sum() * brake, -1.0, 1.0)
+    allowed = brentq(lambda t: t - (weight * (104.0 - PACE * np.exp(level - EDGE * venue + t))).sum() * brake, -1.0, 1.0)
+    p = TE.project(table(pair + rest), 1, 2, AS_OF, PARAMS)
+    assert p.status == "ok" and (p.n_home, p.n_away, p.n_games) == (20, 20, 20) and p.pace == pytest.approx(PACE, abs=1e-6)
+    assert p.mu_home == pytest.approx(PACE * np.exp(level + EDGE / 2 + scored), abs=1e-5) == pytest.approx(112.574, abs=1e-3)
+    assert p.mu_away == pytest.approx(PACE * np.exp(level - EDGE / 2 + allowed), abs=1e-5) == pytest.approx(103.795, abs=1e-3)
+    assert 105.0 * np.exp(EDGE / 2) < p.mu_home < 116.0                      # entre la liga y lo que hizo
 
 
 def test_home_edge_shows_up_when_both_teams_are_equal():
@@ -141,6 +162,16 @@ def test_fewer_than_15_games_gives_no_probability_and_says_why():
     assert TE.project(league(rounds=10), 1, 2, AS_OF, PARAMS, min_games=8).status == "ok"       # la herramienta de medición
 
 
+def test_both_teams_need_15_games_not_just_one():
+    t = league(rounds=24)
+    late_games_of_2 = t.loc[(t["team_id"] == 2) & (t["start_utc"] >= "2026-10-30"), "game_id"]       # el 2 se queda con 10
+    p = TE.project(t[~t["game_id"].isin(late_games_of_2)], 1, 2, AS_OF, PARAMS)
+    assert (p.n_home, p.n_away) == (22, 10) and p.status == "muestra_insuficiente" and "visitante 10" in p.reason
+    assert p.market_prob("total", "h1", "over", 110.5) is None
+    swapped = TE.project(t[~t["game_id"].isin(late_games_of_2)], 2, 1, AS_OF, PARAMS)
+    assert swapped.status == "muestra_insuficiente" and "local 10" in swapped.reason
+
+
 def test_unknown_data_is_left_out_instead_of_counting_as_zero():
     t = league()
     last = t[t["team_id"] == 1]["game_id"].max()
@@ -166,6 +197,22 @@ def test_only_the_current_season_is_used():
     t = league()
     a, b = TE.project(pd.concat([old, t]), 1, 2, AS_OF, PARAMS), TE.project(t, 1, 2, AS_OF, PARAMS)
     assert a.mu_home == pytest.approx(b.mu_home, abs=1e-9) and a.n_home == 24
+
+
+def test_the_season_is_chosen_with_the_whole_table_as_the_published_model_does():
+    """Primera noche de una temporada: la tabla ya trae los partidos nuevos (con fecha posterior) y lo jugado antes es
+    todo de la temporada pasada. No se contesta con la temporada pasada; el modelo publicado, con su código, tampoco."""
+    from sports.config import load_sport
+    from sports.simple_model import project as published
+
+    old = league(rounds=30, attack={1: 0.4}).assign(
+        season_num=0, game_id=lambda d: d["game_id"] + 9000,
+        start_utc=lambda d: (pd.to_datetime(d["start_utc"]) - pd.Timedelta(days=365)).astype(str))
+    both, opening = pd.concat([old, league(rounds=2)]), pd.Timestamp("2026-10-20 12:00")        # la nueva empieza a las 23:00
+    p = TE.project(both, 1, 2, opening, PARAMS)
+    assert p.status == "sin_datos" and (p.n_home, p.n_away) == (0, 0) and p.prob_over("game", "home", 110.5) is None
+    assert published(load_sport("nba"), both, 1, 2, opening, 10.0, 5.0, min_games=15).status == "sin_datos"
+    assert TE.season_rows(both, AS_OF)["game_id"].nunique() == 8 and TE.season_rows(old, opening)["game_id"].nunique() == 120
 
 
 # ----------------------------------------------------------------------------- la distribución
@@ -214,6 +261,66 @@ def test_overtime_counts_only_where_the_market_includes_it():
     assert p.prob_over("game", "margin", -0.5) == pytest.approx(p.prob_over("game", "margin", 0.5))  # nadie acaba empatado
 
 
+def test_overtime_adds_half_of_its_points_to_each_team():
+    """Prórroga de 24 ± 8 puntos entre los dos y diferencia final de 6: a cada equipo le tocan 12 ± 5, no los 24. Los
+    partidos empatados se quitan de la curva del equipo donde estaban (los dos con la mitad del total: 110 ± 17,4/2) y
+    vuelven con esos puntos de más."""
+    p = projection(mu_home=110.0, mu_away=110.0)
+    sd_team, half_total, tie = np.sqrt((304.0 + 232.0) / 4), np.sqrt(304.0) / 2, p.tie_prob()
+    over = (norm.sf(2.5 / sd_team) - tie * norm.sf(2.5 / half_total)
+            + tie * norm.sf((112.5 - 122.0) / np.sqrt(half_total ** 2 + 25.0)))
+    assert p.prob_over("game", "home", 112.5) == pytest.approx(over) == pytest.approx(0.4260, abs=5e-5)
+    assert p.prob_over("regulation", "home", 112.5) == pytest.approx(0.4145, abs=5e-5)
+    uneven = projection(mu_home=120.0, mu_away=104.0)               # empatados, los dos llevan 112: la mitad del total
+    assert uneven.prob_over("game", "away", 123.5) - uneven.prob_over("regulation", "away", 123.5) == pytest.approx(
+        uneven.tie_prob() * (norm.sf((123.5 - 124.0) / np.sqrt(half_total ** 2 + 25.0)) - norm.sf((123.5 - 112.0) / half_total)))
+    assert p.moments("game", "away") == pytest.approx((110.0 + tie * 12.0, np.sqrt(sd_team ** 2 + tie * 25.0 + tie * (1 - tie) * 144.0)))
+    assert p.moments("game", "away") == pytest.approx((110.314, 11.761), abs=1e-3)
+    assert p.moments("game", "home")[0] + p.moments("game", "away")[0] == pytest.approx(p.moments("game", "total")[0])
+
+
+def test_handicap_with_overtime_on_both_sides_of_zero():
+    """114 a 110; el local gana 6 de cada 10 prórrogas y la diferencia final típica es 6."""
+    p = projection(ot_home_win=0.6)
+    sd, tie = np.sqrt(232.0), p.tie_prob()
+    longer = lambda x: norm.sf(x / 6.0) / norm.sf(0.5 / 6.0)  # noqa: E731 - prórrogas que acaban con más de x de diferencia
+    assert tie == pytest.approx(norm.cdf(-3.5 / sd) - norm.cdf(-4.5 / sd))
+    above = norm.sf((3.5 - 4.0) / sd) + tie * 0.6 * longer(3.5)                    # gana por 4 o más
+    below = norm.sf((-3.5 - 4.0) / sd) - tie + tie * (0.6 + 0.4 * (1 - longer(3.5)))    # no pierde por 4 o más
+    assert p.prob_over("game", "margin", 3.5) == pytest.approx(above) == pytest.approx(0.5222, abs=5e-5)
+    assert p.prob_over("game", "margin", -3.5) == pytest.approx(below) == pytest.approx(0.6827, abs=5e-5)
+    assert p.market_prob("spread", "game", "away", 3.5) == pytest.approx(1 - above)          # el visitante con +3,5
+    assert p.market_prob("spread", "game", "home", 3.5) == pytest.approx(below)
+    assert p.market_prob("moneyline", "game", "home", None) == pytest.approx(0.6061, abs=5e-5)
+    even = projection(110.0, 110.0)                                # iguales: lo que vale para un lado vale para el otro
+    for line in (0.5, 1.5, 3.5, 7.5):
+        assert even.prob_over("game", "margin", -line) == pytest.approx(1 - even.prob_over("game", "margin", line))
+
+
+def test_ties_after_48_minutes_follow_the_count_of_the_data():
+    """Con cociente 1,5 hay la mitad más de empates que los de la curva, y salen de los finales por 1 o 2 puntos."""
+    plain, more = projection(110.0, 110.0), projection(110.0, 110.0, ot_tie_ratio=1.5)
+    sd = np.sqrt(232.0)
+    curve = norm.cdf(0.5 / sd) - norm.cdf(-0.5 / sd)
+    assert plain.tie_prob() == pytest.approx(curve) == pytest.approx(0.02619, abs=5e-6)
+    assert more.tie_prob() == pytest.approx(1.5 * curve) == pytest.approx(0.03928, abs=5e-6)
+    assert more.prob_over("regulation", "margin", 2.5) == pytest.approx(norm.sf(2.5 / sd))         # lejos del empate, igual
+    assert more.prob_over("regulation", "margin", 0.5) == pytest.approx(norm.sf(0.5 / sd) - 0.25 * curve)
+    assert more.prob_over("regulation", "margin", -0.5) == pytest.approx(norm.sf(0.5 / sd) + 1.25 * curve)
+    near = norm.cdf(2.5 / sd) - norm.cdf(0.5 / sd)
+    assert more.prob_over("regulation", "margin", 1.5) == pytest.approx(
+        norm.sf(1.5 / sd) - 0.25 * curve * (norm.cdf(2.5 / sd) - norm.cdf(1.5 / sd)) / near)
+    assert more.prob_over("game", "margin", 0.5) == pytest.approx(0.5) and more.moments("game", "total")[0] == pytest.approx(
+        220.0 + 1.5 * curve * 24.0)
+    assert more.prob_over("game", "total", 225.5) > plain.prob_over("game", "total", 225.5)
+    assert more.prob_over("h1", "margin", 0.5) == plain.prob_over("h1", "margin", 0.5)             # las mitades no cambian
+    env = more.environment()
+    assert env["overtime"] == pytest.approx(1.5 * curve) and env["overtime_basis"] == {"ties": 17, "games": 424, "ratio": 1.5}
+    assert projection(130.0, 100.0, ot_tie_ratio=1.5).tie_prob() == pytest.approx(
+        1.5 * (norm.cdf(-29.5 / sd) - norm.cdf(-30.5 / sd)))       # una paliza anunciada casi nunca acaba empatada
+    assert projection(110.0, 110.0, ot_tie_ratio=0.5).tie_prob() == pytest.approx(curve)           # nunca menos que la curva
+
+
 def test_market_prob_speaks_the_same_language_as_the_simple_model():
     p = projection()
     home = p.market_prob("moneyline", "game", "home", None)
@@ -224,9 +331,27 @@ def test_market_prob_speaks_the_same_language_as_the_simple_model():
     assert p.market_prob("total", "q1", "under", 55.5) == pytest.approx(1 - p.prob_over("q1", "total", 55.5))
     assert p.market_prob("team_total_home", "h1", "over", 56.5) == pytest.approx(p.prob_over("h1", "home", 56.5))
     assert p.market_prob("team_total_away", "game", "over", 109.5) == pytest.approx(p.prob_over("game", "away", 109.5))
-    assert p.market_prob("moneyline", "h1", "home", None) is None            # ganador por mitad o cuarto: sin medir
+    assert p.market_prob("moneyline", "h1", "home", None) is None            # sin empate posible solo en el partido entero
     assert p.market_prob("player_points", "game", "over", 20.5) is None and p.market_prob("total", "p1", "over", 5.5) is None
     assert p.market_prob("total", "game", "over", None) is None
+
+
+def test_period_winner_with_draw_and_draw_no_bet():
+    """Lo que vende la casa por mitad y por cuarto: ganador con empate y «empate no apuesta». 114 a 110."""
+    p = projection()
+    home, away = norm.sf((0.5 - 1.0) / np.sqrt(67.0)), norm.cdf((-0.5 - 1.0) / np.sqrt(67.0))     # 1.er cuarto: se espera +1
+    assert p.market_prob("match_3way", "q1", "home", None) == pytest.approx(home) == pytest.approx(0.5244, abs=5e-5)
+    assert p.market_prob("match_3way", "q1", "draw", None) == pytest.approx(1 - home - away) == pytest.approx(0.0483, abs=5e-5)
+    assert p.market_prob("match_3way", "q1", "away", None) == pytest.approx(away) == pytest.approx(0.4273, abs=5e-5)
+    assert p.market_prob("draw_no_bet", "q1", "home", None) == pytest.approx(home / (home + away)) == pytest.approx(0.5510, abs=5e-5)
+    assert p.market_prob("draw_no_bet", "q1", "away", None) == pytest.approx(away / (home + away))
+    half = [p.market_prob("match_3way", "h1", side, None) for side in ("home", "draw", "away")]
+    assert half == pytest.approx([0.5527, 0.0347, 0.4126], abs=5e-5) and sum(half) == pytest.approx(1.0)
+    more = projection(ot_tie_ratio=1.5)                             # a los 48 minutos el empate es el de los datos
+    full = [more.market_prob("match_3way", "regulation", side, None) for side in ("home", "draw", "away")]
+    assert full[1] == pytest.approx(more.tie_prob()) and sum(full) == pytest.approx(1.0) and full[0] > full[2]
+    assert p.market_prob("match_3way", "game", "home", None) is None       # con prórroga nadie empata: eso es "moneyline"
+    assert p.market_prob("draw_no_bet", "game", "home", None) is None and p.market_prob("match_3way", "q1", "over", None) is None
 
 
 def test_blowout_is_the_margin_after_three_quarters():
@@ -260,6 +385,24 @@ def test_draws_are_whole_games_that_add_up_and_repeat_with_the_same_seed():
     assert (d["home_final"] > d["away_final"]).mean() == pytest.approx(p.market_prob("moneyline", "game", "home", None), abs=0.01)
 
 
+def test_draws_agree_with_the_formulas_near_a_tie_and_in_overtime():
+    """El sorteo es lo que usará la simulación de jugadores: tiene que dar los mismos empates, el mismo hándicap y las
+    mismas prórrogas que las fórmulas."""
+    p = projection(111.0, 110.0, ot_tie_ratio=1.5, ot_home_win=0.6)
+    d = p.draw(400000, seed=2)
+    final = d["home_final"] - d["away_final"]
+    assert d["overtime"].mean() == pytest.approx(p.tie_prob(), abs=0.0015)
+    assert np.array_equal(d["overtime"], d["home_quarters"].sum(1) == d["away_quarters"].sum(1))
+    for line in (-3.5, -1.5, -0.5, 0.5, 1.5, 3.5, 9.5):
+        assert (final > line).mean() == pytest.approx(p.prob_over("game", "margin", line), abs=0.004)
+    late = np.abs(final[d["overtime"]])
+    for line in (1.5, 4.5):                                         # diferencia final de las prórrogas
+        assert (late > line).mean() == pytest.approx(norm.sf(line / 6.0) / norm.sf(0.5 / 6.0), abs=0.012)
+    assert (late >= 1).all() and (final[d["overtime"]] > 0).mean() == pytest.approx(0.6, abs=0.012)
+    assert ((d["home_final"] + d["away_final"]) > 225.5).mean() == pytest.approx(p.prob_over("game", "total", 225.5), abs=0.004)
+    assert (d["home_final"] > 113.5).mean() == pytest.approx(p.prob_over("game", "home", 113.5), abs=0.004)
+
+
 def test_environment_has_what_the_player_engine_needs():
     p = TE.project(league(attack={1: 0.08}, defence={2: 0.06}), 1, 2, AS_OF, PARAMS)
     env = p.environment()
@@ -270,6 +413,7 @@ def test_environment_has_what_the_player_engine_needs():
     assert env["total"]["sd"] == pytest.approx(np.sqrt(304.0)) and env["points_sd"] == pytest.approx(np.sqrt(134.0))
     assert env["blowout"] == p.blowout() and env["blowout"]["home"] > env["blowout"]["away"]
     assert env["home_win"] == pytest.approx(p.market_prob("moneyline", "game", "home", None)) and 0 < env["overtime"] < 0.05
+    assert env["overtime"] == p.tie_prob() and env["overtime_basis"] == {"ties": 17, "games": 424, "ratio": 1.0}
     assert set(env["rest"]) == {"home", "away"} and set(env["rest"]["home"]) == {"rest_days", "b2b", "three_in_four"}
 
 
@@ -294,4 +438,55 @@ def test_config_has_every_typical_value_and_they_make_sense():
     assert 15.0 < np.sqrt(c.cov_total.sum()) < 21.0 and 11.0 < np.sqrt(c.cov_margin.sum()) < 17.0
     assert 0.005 < c.pace_tau < 0.05 and 0.005 < c.eff_tau_attack < 0.06 and 0.005 < c.eff_tau_defence < 0.06
     assert 0.0 < c.eff_edge < 0.04 and 2.0 < c.pace_sd < 6.0 and 15.0 < c.ot_points < 30.0 and 0.3 < c.ot_home_win < 0.7
+    assert c.ot_tie_ratio >= 1.0 and 0 < c.ot_ties < c.ot_games and 3.0 < c.ot_margin_sd < c.ot_points_sd + 3.0
     assert TE.project(league(), 1, 2, AS_OF).status == "ok"                     # sin parámetros: los del archivo
+
+
+FILE = """
+[model]
+name = "x"
+last_n = 31
+half_life_games = 12.5
+min_games = 17
+pace_level_half_life_days = 9.0
+timezone = "UTC"
+[pace]
+tau = 0.011
+phi = 0.12
+[efficiency]
+home_edge = 0.013
+tau_attack = 0.014
+tau_defence = 0.015
+phi = 0.96
+[quarters]
+shares = [0.21, 0.22, 0.27, 0.30]
+cov_total = [[61.0, 1.0, 2.0, 3.0], [1.0, 62.0, 4.0, 5.0], [2.0, 4.0, 63.0, 6.0], [3.0, 5.0, 6.0, 64.0]]
+cov_margin = [[71.0, -1.0, -2.0, -3.0], [-1.0, 72.0, -4.0, -5.0], [-2.0, -4.0, 73.0, -6.0], [-3.0, -5.0, -6.0, 74.0]]
+[possessions]
+sd = 3.3
+cov_total = [4.1, 4.2, 4.3, 4.4]
+[overtime]
+points = 23.5
+points_sd = 7.5
+margin_sd = 5.25
+home_win = 0.55
+tie_ratio = 1.2
+ties = 9
+games = 250
+[blowout]
+threshold = 16.0
+"""
+
+
+def test_each_value_of_the_file_reaches_its_own_field(tmp_path):
+    path = tmp_path / "team.toml"
+    path.write_text(FILE, encoding="utf-8")
+    c = TE.load_params(str(path))
+    assert (c.last_n, c.half_life_games, c.min_games, c.pace_level_half_life_days, c.timezone) == (31, 12.5, 17, 9.0, "UTC")
+    assert (c.pace_tau, c.pace_phi) == (0.011, 0.12)
+    assert (c.eff_edge, c.eff_tau_attack, c.eff_tau_defence, c.eff_phi) == (0.013, 0.014, 0.015, 0.96)
+    assert list(c.shares) == [0.21, 0.22, 0.27, 0.30] and c.cov_total[1, 3] == 5.0 and c.cov_margin[1, 3] == -5.0
+    assert list(np.diag(c.cov_total)) == [61.0, 62.0, 63.0, 64.0] and list(np.diag(c.cov_margin)) == [71.0, 72.0, 73.0, 74.0]
+    assert c.pace_sd == 3.3 and list(c.pace_cov_total) == [4.1, 4.2, 4.3, 4.4]
+    assert (c.ot_points, c.ot_points_sd, c.ot_margin_sd, c.ot_home_win) == (23.5, 7.5, 5.25, 0.55)
+    assert (c.ot_tie_ratio, c.ot_ties, c.ot_games, c.blowout_threshold) == (1.2, 9, 250, 16.0)

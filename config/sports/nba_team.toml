@@ -55,11 +55,18 @@ cov_total = [4.24, 6.19, 6.96, 10.26]
 # Prórrogas: los 17 partidos que acabaron empatados los 48 minutos. Puntos de los dos equipos en la prórroga (media y
 # desviación), diferencia final típica y parte que ganó el local (9 de 17, con 20 partidos «de liga» al 50 %, como hace
 # el modelo de hoy).
+# `tie_ratio`: empates que hubo / empates que da la curva normal del margen. Hubo 17 en 424 partidos (4,0 %); la curva
+# daba 11,4 (2,7 %). Con 10 empates «de liga» a cada lado para no fiarse de tan poco: (17 + 10) / (11,4 + 10) = 1,26.
+# El motor multiplica por ese cociente su probabilidad de empate (queda en torno al 3,3 %) y quita los empates de más de
+# los finales por 1 o 2 puntos, que es donde faltan: hubo 25 y la curva daba 47.
 [overtime]
 points = 23.2
 points_sd = 7.3
 margin_sd = 5.5
 home_win = 0.51
+tie_ratio = 1.260
+ties = 17
+games = 424
 
 # Paliza: ventaja de 15 o más al acabar el tercer cuarto (pasó en el 30 % de los 424 partidos). Desde ahí los titulares
 # pierden minutos: juntos jugaron 151 min con ventajas de 10 a 15, 145 con 15 a 20, 138 con 20 a 25 y 127 con más de 25

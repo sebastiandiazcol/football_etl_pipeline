@@ -16,6 +16,10 @@ Alrededor de esas dos medias va una distribución medida con los errores del pro
 visitante) son dos vectores normales. De ahí salen partido, mitades, cuartos, total de cada equipo, hándicap, ganador,
 la probabilidad de paliza y sorteos de partidos enteros para el motor de jugadores.
 
+Los empates a 48 minutos no salen solo de la curva: en la NBA hay más de los que da una normal y menos finales por 1 o 2
+puntos (el que pierde por poco empata al final). El cociente entre los que hubo y los que daba la curva se mide con su
+cuenta, y los empates de más se quitan de esos finales apretados. Fórmulas y sorteos usan la misma regla.
+
 Los valores típicos viven en `config/sports/nba_team.toml`; cómo se midió cada uno, en
 `docs/superpowers/reports/2026-12-23-nba-equipos-medicion.md` (`tools/nba_team_check.py` los vuelve a calcular).
 """
@@ -41,6 +45,7 @@ SCOPES = {"game": (0, 1, 2, 3), "regulation": (0, 1, 2, 3), "h1": (0, 1), "h2": 
           "q1": (0,), "q2": (1,), "q3": (2,), "q4": (3,)}          # "game" incluye la prórroga; lo demás no
 VARIABLES = ("total", "margin", "home", "away")
 TEAM_TOTALS = {"total": "total", "team_total_home": "home", "team_total_away": "away"}
+NEAR = 2.5                               # finales «apretados»: por 1 o 2 puntos (de ahí salen los empates de más)
 NEEDED = ("pts", "pts_reg", "minutes", "poss", "opp_poss")
 REGULATION_MINUTES = 48.0
 MAX_RIDGE = 1e7
@@ -70,6 +75,9 @@ class TeamParams:
     ot_points_sd: float
     ot_margin_sd: float                  # diferencia típica al final de un partido con prórroga
     ot_home_win: float                   # con qué frecuencia la gana el local
+    ot_tie_ratio: float                  # empates a 48 minutos que hubo / los que da la curva normal del margen
+    ot_ties: int                         # la cuenta detrás de ese cociente: partidos empatados...
+    ot_games: int                        # ...entre tantos partidos medidos
     blowout_threshold: float             # paliza: ventaja de tantos puntos o más al acabar el tercer cuarto
 
 
@@ -88,6 +96,7 @@ def load_params(path: Optional[str] = None) -> TeamParams:
         cov_margin=np.array(q["cov_margin"], float), pace_sd=float(poss["sd"]),
         pace_cov_total=np.array(poss["cov_total"], float), ot_points=float(ot["points"]),
         ot_points_sd=float(ot["points_sd"]), ot_margin_sd=float(ot["margin_sd"]), ot_home_win=float(ot["home_win"]),
+        ot_tie_ratio=float(ot["tie_ratio"]), ot_ties=int(ot["ties"]), ot_games=int(ot["games"]),
         blowout_threshold=float(c["blowout"]["threshold"]))
 
 
@@ -141,12 +150,27 @@ class TeamProjection:
             return p.ot_points, p.ot_points_sd
         return p.ot_points / 2.0, float(np.sqrt(p.ot_points_sd ** 2 + p.ot_margin_sd ** 2) / 2.0)
 
+    def _tie(self) -> Tuple[float, float]:
+        """(probabilidad de empate a los 48 minutos, parte de los finales por 1 o 2 puntos que acaba en empate)."""
+        mean, sd = self._regulation("regulation", "margin")
+        cdf = norm.cdf((np.array([-NEAR, -0.5, 0.5, NEAR]) - mean) / sd)
+        curve, near = float(cdf[2] - cdf[1]), float((cdf[1] - cdf[0]) + (cdf[3] - cdf[2]))
+        moved = min(max(self.params.ot_tie_ratio - 1.0, 0.0) * curve, near)        # nunca menos empates que la curva
+        return curve + moved, (moved / near if near > 0 else 0.0)
+
+    def _margin_above(self, lines: np.ndarray) -> np.ndarray:
+        """P(margen de los 48 minutos > línea) sin contar los partidos empatados."""
+        mean, sd = self._regulation("regulation", "margin")
+        moved = self._tie()[1]
+        edges = np.array([-np.inf, -NEAR, -0.5, 0.5, NEAR, np.inf])
+        keep = np.array([1.0, 1.0 - moved, 0.0, 1.0 - moved, 1.0])                  # lo que queda de cada tramo
+        low = np.maximum(np.asarray(lines, float)[..., None], edges[:-1])
+        mass = norm.cdf((edges[1:] - mean) / sd) - norm.cdf((low - mean) / sd)
+        return (keep * np.clip(mass, 0.0, None)).sum(axis=-1)
+
     def tie_prob(self) -> Optional[float]:
         """Probabilidad de acabar empatados los 48 minutos (y de que haya prórroga)."""
-        if not self.ok:
-            return None
-        mean, sd = self._regulation("regulation", "margin")
-        return float(norm.cdf((0.5 - mean) / sd) - norm.cdf((-0.5 - mean) / sd))
+        return self._tie()[0] if self.ok else None
 
     def moments(self, scope: str, variable: str) -> Optional[Tuple[float, float]]:
         """(media, desviación) de `variable` (total, margin = local − visitante, home, away) en `scope`."""
@@ -167,19 +191,39 @@ class TeamProjection:
         mean, sd = self._regulation(scope, variable)
         lines = np.asarray(line, float)
         above = norm.sf((lines - mean) / sd)
-        if scope == "game":
+        if scope in ("game", "regulation") and variable == "margin":
             p, tie = self.params, self.tie_prob()
-            if variable == "margin":
+            above = self._margin_above(lines)
+            if scope == "regulation":
+                above = above + tie * (lines < 0)                   # empatados: margen 0
+            else:
                 # nadie acaba empatado: esa parte se reparte según quién gana la prórroga y por cuánto
-                regulation = np.where(lines > -0.5, norm.sf((np.maximum(lines, 0.5) - mean) / sd), above - tie)
                 longer = lambda x: norm.sf(x / p.ot_margin_sd) / norm.sf(0.5 / p.ot_margin_sd)  # noqa: E731
                 extra_time = np.where(lines > 0, p.ot_home_win * longer(np.maximum(lines, 0.5)),
                                       p.ot_home_win + (1.0 - p.ot_home_win) * (1.0 - longer(np.maximum(-lines, 0.5))))
-                above = regulation + tie * extra_time
-            else:
-                extra, extra_sd = self._overtime(variable)
+                above = above + tie * extra_time
+        elif scope == "game":
+            tie = self.tie_prob()
+            extra, extra_sd = self._overtime(variable)
+            if variable == "total":
                 above = (1.0 - tie) * above + tie * norm.sf((lines - mean - extra) / np.sqrt(sd ** 2 + extra_sd ** 2))
+            else:
+                # empatados, los dos equipos llevan la mitad del total: esos partidos salen de la curva del equipo por
+                # ahí y vuelven con los puntos de la prórroga
+                middle, half_sd = self._regulation("regulation", "total")
+                middle, half_sd = middle / 2.0, half_sd / 2.0
+                above = (above - tie * norm.sf((lines - middle) / half_sd)
+                         + tie * norm.sf((lines - middle - extra) / np.sqrt(half_sd ** 2 + extra_sd ** 2)))
         return float(above) if np.ndim(line) == 0 else above
+
+    def _three_way(self, scope: str) -> Tuple[float, float, float]:
+        """(gana el local, empate, gana el visitante) al acabar `scope`, sin prórroga."""
+        if scope == "regulation":
+            home, draw = float(self._margin_above(np.array(0.5))), self.tie_prob()
+            return home, draw, 1.0 - home - draw
+        mean, sd = self._regulation(scope, "margin")
+        home, away = float(norm.sf((0.5 - mean) / sd)), float(norm.cdf((-0.5 - mean) / sd))
+        return home, 1.0 - home - away, away
 
     def market_prob(self, family: str, scope: str, side: str, line: Optional[float]) -> Optional[float]:
         """Misma firma que `sports.simple_model.market_prob`. None si el motor no cubre ese mercado."""
@@ -187,9 +231,16 @@ class TeamProjection:
             return None
         if family == "moneyline":
             if scope != "game" or side not in ("home", "away"):
-                return None                                    # ganador por mitad o cuarto: sin medir
+                return None                                    # sin empate posible solo en el partido entero
             home = self.prob_over("game", "margin", 0.5)
             return home if side == "home" else 1.0 - home
+        if family in ("match_3way", "draw_no_bet"):
+            if scope == "game":
+                return None                                    # con prórroga nadie empata: ese mercado es el de arriba
+            home, draw, away = self._three_way(scope)
+            if family == "match_3way":
+                return {"home": home, "draw": draw, "away": away}.get(side)
+            return {"home": home / (home + away), "away": away / (home + away)}.get(side)
         if line is None:
             return None
         if family == "spread" and side in ("home", "away"):
@@ -222,10 +273,15 @@ class TeamProjection:
         margins = rng.multivariate_normal(p.shares * (self.mu_home - self.mu_away), p.cov_margin, size=n, method="eigh")
         home = np.maximum(np.rint((totals[:, :4] + margins) / 2.0), 0.0)
         away = np.maximum(np.rint((totals[:, :4] - margins) / 2.0), 0.0)
+        behind = home.sum(axis=1) - away.sum(axis=1)
+        late = (np.abs(behind) >= 1) & (np.abs(behind) < NEAR) & (rng.random(n) < self._tie()[1])
+        home[:, 3] += np.where(late & (behind < 0), -behind, 0.0)        # el que pierde por 1 o 2 empata al final
+        away[:, 3] += np.where(late & (behind > 0), behind, 0.0)
         home_final, away_final = home.sum(axis=1), away.sum(axis=1)
         tied = home_final == away_final
         k = int(tied.sum())
-        gap = np.maximum(np.rint(np.abs(rng.normal(0.0, p.ot_margin_sd, k))), 1.0)
+        # la diferencia final de una prórroga sale de la misma curva que usa la fórmula: una normal que no baja de medio punto
+        gap = np.maximum(np.rint(p.ot_margin_sd * norm.isf(rng.random(k) * norm.sf(0.5 / p.ot_margin_sd))), 1.0)
         loser = np.maximum(np.rint((rng.normal(p.ot_points, p.ot_points_sd, k) - gap) / 2.0), 0.0)
         home_wins = rng.random(k) < p.ot_home_win
         home_final[tied] += loser + gap * home_wins
@@ -239,12 +295,14 @@ class TeamProjection:
                "games": {"home": self.n_home, "away": self.n_away}, "rest": self.rest}
         if not self.ok:
             return {**out, **dict.fromkeys(("possessions", "possessions_sd", "possessions_se", "points", "points_sd", "total",
-                                            "margin", "home_win", "overtime", "blowout"))}
+                                            "margin", "home_win", "overtime", "overtime_basis", "blowout"))}
+        p = self.params
         total, margin = self.moments("regulation", "total"), self.moments("regulation", "margin")
-        return {**out, "possessions": self.pace, "possessions_sd": self.params.pace_sd, "possessions_se": self.pace_se,
+        return {**out, "possessions": self.pace, "possessions_sd": p.pace_sd, "possessions_se": self.pace_se,
                 "points": {"home": self.mu_home, "away": self.mu_away}, "points_sd": self.moments("regulation", "home")[1],
                 "total": {"mean": total[0], "sd": total[1]}, "margin": {"mean": margin[0], "sd": margin[1]},
                 "home_win": self.market_prob("moneyline", "game", "home", None), "overtime": self.tie_prob(),
+                "overtime_basis": {"ties": p.ot_ties, "games": p.ot_games, "ratio": p.ot_tie_ratio},
                 "blowout": self.blowout()}
 
 
@@ -261,12 +319,16 @@ def _days(times) -> np.ndarray:
 
 def season_rows(team_game: pd.DataFrame, as_of) -> pd.DataFrame:
     """Filas de `team_game` (Gold) que el motor puede usar: partidos de modelo de la temporada en curso, anteriores a
-    `as_of` y con sus datos. A la fila que le falta un dato se la deja fuera: nunca cuenta como cero."""
+    `as_of` y con sus datos. A la fila que le falta un dato se la deja fuera: nunca cuenta como cero.
+
+    La temporada en curso es la más reciente de toda la tabla, se mire la fecha que se mire: la misma regla que el modelo
+    publicado (`sports.compare.season_games`). La primera noche de una temporada no se contesta con la anterior."""
     t = team_game.copy()
     t["start_utc"] = pd.to_datetime(t["start_utc"])
-    t = t[(pd.to_numeric(t["in_model"], errors="coerce") == 1) & (t["start_utc"] < _naive(as_of))]
+    t = t[pd.to_numeric(t["in_model"], errors="coerce") == 1]
     if "season_num" in t.columns and t["season_num"].notna().any():
         t = t[t["season_num"] == t["season_num"].max()]
+    t = t[t["start_utc"] < _naive(as_of)]
     for col in NEEDED + ("game_id", "team_id", "opp_id", "is_home"):
         t[col] = pd.to_numeric(t[col], errors="coerce")
     t = t.dropna(subset=list(NEEDED) + ["game_id", "team_id", "opp_id", "is_home"])

@@ -5,6 +5,7 @@ import tomllib
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
 from sports.basketball import team_engine as TE
 from sports.basketball import team_typical as TT
@@ -57,7 +58,7 @@ def test_distribution_is_what_the_engine_missed_in_earlier_games():
     assert m["pace_sd"] == pytest.approx(np.sqrt((4.0 + 16.0 + 0.0) / 3))
     assert m["pace_cov_total"] == pytest.approx(totals.T @ np.array([-2.0, 4.0, 0.0]) / 3)
     assert set(m) == {"shares", "cov_total", "cov_margin", "pace_sd", "pace_cov_total", "ot_points", "ot_points_sd",
-                      "ot_margin_sd", "ot_home_win"}
+                      "ot_margin_sd", "ot_home_win", "ot_tie_ratio", "ot_ties", "ot_games"}
 
 
 def test_columns_that_gold_also_has_do_not_get_in_the_way():
@@ -86,6 +87,29 @@ def test_overtime_values_need_enough_tied_games():
     assert m["ot_home_win"] == pytest.approx((8 + 10.0) / (8 + 20.0))
 
 
+def test_tie_ratio_is_the_ties_seen_over_the_ties_of_the_curve_with_its_count():
+    """30 partidos predichos a 100-100: 6 acabaron empatados y los otros 24 por 12 o por 20. Con esa dispersión la curva
+    normal espera menos de un empate: el cociente lleva 10 empates «de liga» en cada lado para no fiarse de tan poco."""
+    scores = [(100.0, 100.0)] * 6 + [(106.0, 94.0), (94.0, 106.0), (110.0, 90.0), (90.0, 110.0)] * 6
+    rows = TE.season_rows(table([(day, 1 + day % 4, 5 + day % 3, hp, ap, 100.0) for day, (hp, ap) in enumerate(scores)]), AS_OF)
+    pool = pd.DataFrame({"game_id": rows["game_id"].unique(), "mu_home": 100.0, "mu_away": 100.0, "pace": 100.0})
+    m = TT.measure_distribution(pool, rows, PARAMS)
+    sd = np.sqrt(24 * (144.0 + 400.0) / 2 / 30)
+    assert np.sqrt(m["cov_margin"].sum()) == pytest.approx(sd)
+    curve = 30 * (norm.cdf(0.5 / sd) - norm.cdf(-0.5 / sd))
+    assert (m["ot_ties"], m["ot_games"]) == (6, 30) and 0.7 < curve < 0.9
+    assert m["ot_tie_ratio"] == pytest.approx((6 + 10.0) / (curve + 10.0)) == pytest.approx(1.479, abs=1e-3)
+    late = TT.measure_distribution(pool.iloc[10:], rows, PARAMS)          # sin predicción: el partido cuenta con la media de la liga
+    wider = np.sqrt(20 * (144.0 + 400.0) / 2 / 20)
+    assert (late["ot_ties"], late["ot_games"]) == (6, 30) and np.sqrt(late["cov_margin"].sum()) == pytest.approx(wider)
+    assert late["ot_tie_ratio"] == pytest.approx((6 + 10.0) / (30 * (norm.cdf(0.5 / wider) - norm.cdf(-0.5 / wider)) + 10.0))
+    lopsided = TT.measure_distribution(pool.assign(mu_home=130.0, mu_away=70.0), rows, PARAMS)      # se esperaban palizas por 60
+    far = np.sqrt(24 * (144.0 + 400.0) / 2 / 30 + 3600.0)
+    assert np.sqrt(lopsided["cov_margin"].sum()) == pytest.approx(far)
+    assert lopsided["ot_tie_ratio"] == pytest.approx(
+        (6 + 10.0) / (30 * (norm.cdf(-59.5 / far) - norm.cdf(-60.5 / far)) + 10.0))        # la curva mira el margen esperado
+
+
 def test_typical_values_plug_into_the_engine_and_into_the_file():
     rng = np.random.default_rng(5)
     t = league(teams=10, rounds=36, attack={1: 0.05}, rng=rng)
@@ -101,4 +125,6 @@ def test_typical_values_plug_into_the_engine_and_into_the_file():
     assert np.array(back["quarters"]["cov_margin"]) == pytest.approx(params.cov_margin, abs=0.01)
     assert back["quarters"]["shares"] == pytest.approx(list(params.shares), abs=1e-4)
     assert back["possessions"]["sd"] == pytest.approx(params.pace_sd, abs=0.01) and set(back["overtime"]) == {
-        "points", "points_sd", "margin_sd", "home_win"}
+        "points", "points_sd", "margin_sd", "home_win", "tie_ratio", "ties", "games"}
+    assert back["overtime"]["tie_ratio"] == pytest.approx(params.ot_tie_ratio, abs=1e-3)
+    assert (back["overtime"]["ties"], back["overtime"]["games"]) == (params.ot_ties, params.ot_games) and params.ot_games == 180
