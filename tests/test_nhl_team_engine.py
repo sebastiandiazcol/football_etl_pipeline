@@ -112,7 +112,7 @@ def test_params_come_from_the_toml_with_every_block(params):
     assert set(params["dispersion"]) >= {"sog", "attempts", "pp_chances", "sog_p1", "sog_p2", "sog_p3"}
     assert all(v >= 0 for k, v in params["dispersion"].items() if k != "pp_chances") and params["dispersion"]["pp_chances"] < 0
     assert params["saves"]["k_shots"] > 0 and 0 < params["saves"]["replaced_rate_prior"] < 0.5
-    assert "pp_chances" not in params                              # el ajuste de nivel reciente no llegó a la vara: fuera
+    assert params["pp_chances"]["level_window_days"] == 30
 
 
 # ----------------------------------------------------------------------------- goles: los de producción, sin cambios
@@ -152,18 +152,47 @@ def test_shots_follow_team_strength_and_carry_model_and_sample(result, params):
     assert result.attempts["home"].mean > home.mean and result.pp_chances["home"].mean == pytest.approx(3.0, abs=0.5)
 
 
-def test_power_play_chances_are_the_plain_shrunk_mean_with_binomial_shape(data, cfg, params, result):
-    """El nivel reciente de la liga se probó y no llegó a la vara en partidos no vistos: no hay ajuste de nivel."""
-    from sports.hockey.team_engine import _stat_cfg
+def test_power_play_chances_without_the_level_window_are_the_plain_shrunk_mean(data, cfg, params):
+    """Con la ventana en 0 no hay ajuste de nivel: queda el promedio encogido de producción, con forma binomial."""
+    from sports.hockey.team_engine import _stat_cfg, predict
     from sports.simple_model import project
 
-    tg, _ = data
+    tg, pg = data
     m = params["model"]
+    off = predict(cfg, {**params, "pp_chances": {"level_window_days": 0}}, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
     plain = project(_stat_cfg(cfg, "pp_opps", "opp_pp_opps"), tg, 10, 1, _as_of(tg), float(m["half_life_games"]), float(m["k"]),
-                    walk=pd.DataFrame(), features=("b2b",), b2b_h=result.rest["home"], b2b_a=result.rest["away"], min_games=15)
-    assert result.pp_chances["home"].mean == pytest.approx(plain.mu_h) and result.pp_chances["away"].mean == pytest.approx(plain.mu_a)
-    assert result.pp_chances["home"].dispersion < 0 and result.pp_chances["home"].note == ""
-    assert result.pp_chances["home"].sd < np.sqrt(result.pp_chances["home"].mean)          # más cerrado que Poisson
+                    walk=pd.DataFrame(), features=("b2b",), b2b_h=off.rest["home"], b2b_a=off.rest["away"], min_games=15)
+    assert off.pp_chances["home"].mean == pytest.approx(plain.mu_h) and off.pp_chances["away"].mean == pytest.approx(plain.mu_a)
+    assert off.pp_chances["home"].dispersion < 0 and off.pp_chances["home"].note == ""
+    assert off.pp_chances["home"].sd < np.sqrt(off.pp_chances["home"].mean)                # más cerrado que Poisson
+
+
+def test_power_play_chances_follow_the_recent_level_of_the_league(data, cfg, params):
+    """Las superioridades bajan a lo largo de la temporada: el nivel sale de los últimos días, no de toda la temporada."""
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    recent = pd.to_datetime(tg["start_utc"]) >= _as_of(tg) - pd.Timedelta(days=int(params["pp_chances"]["level_window_days"]))
+    lower = tg.copy()
+    lower.loc[recent, ["pp_opps", "opp_pp_opps"]] = lower.loc[recent, ["pp_opps", "opp_pp_opps"]] * 0.5
+    r = predict(cfg, params, lower, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    off = {**params, "pp_chances": {"level_window_days": 0}}
+    plain = predict(cfg, off, lower, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    level_recent, level_all = lower.loc[recent, "pp_opps"].mean(), lower["pp_opps"].mean()
+    assert level_recent < level_all
+    for side in ("home", "away"):
+        assert r.pp_chances[side].mean == pytest.approx(plain.pp_chances[side].mean * level_recent / level_all)
+        assert "nivel" in r.pp_chances[side].note and plain.pp_chances[side].note == ""
+
+
+def test_the_level_window_needs_enough_recent_games(data, cfg, params):
+    """Con muy pocos partidos en la ventana (parón, comienzo de temporada) no se ajusta el nivel."""
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    short = predict(cfg, {**params, "pp_chances": {"level_window_days": 1}}, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    off = predict(cfg, {**params, "pp_chances": {"level_window_days": 0}}, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert short.pp_chances["home"].mean == pytest.approx(off.pp_chances["home"].mean) and short.pp_chances["home"].note == ""
 
 
 def test_only_games_before_as_of_are_used(data, cfg, params):

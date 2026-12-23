@@ -24,10 +24,6 @@ attempts = 0.0117            # intentos de tiro (a puerta + desviados + bloquead
 # Superioridades: salen más parejas que con Poisson (media 2,97 y varianza 2,08 por equipo y partido). Valor negativo
 # = binomial con 1/|d| ocasiones; 12 ocasiones fue lo mejor entre 8, 10, 12, 15 y Poisson: frente a Poisson, −0,0175
 # [−0,0345, −0,0003] de puntaje logarítmico en la selección y −0,0167 [−0,0311, −0,0015] en los no vistos.
-# Probado y fuera: llevar lo esperado al nivel de la liga de los últimos 30 días (la liga pita menos según avanza la
-# temporada: 3,29 superioridades por equipo en septiembre, 2,73 en diciembre, y por eso el motor espera unas 0,2 de
-# más). En la selección mejoró (−0,0048 [−0,0082, −0,0015]); en los no vistos la mejora fue del mismo tamaño pero no
-# llegó a la vara (−0,0058 [−0,0161, +0,0044]). Es lo primero que hay que volver a medir con más partidos.
 pp_chances = -0.0833
 sog_p1 = 0.0134              # tiros a puerta por periodo: más dispersos cuanto más avanza el partido
 sog_p2 = 0.0264
@@ -49,3 +45,14 @@ replaced_prior_games = 100.0
 replaced_ratio_prior = 0.5
 replaced_ratio_prior_games = 10.0
 replaced_dispersion = 0.25   # dispersión de las atajadas cuando lo cambian (momentos de los 72 casos: 0,27)
+
+[pp_chances]
+# La liga pita menos según avanza la temporada (3,29 superioridades por equipo en septiembre, 3,20 en octubre, 2,89 en
+# noviembre, 2,73 en diciembre) y el promedio de toda la temporada se queda alto: sin corregir, el motor esperaba 0,22
+# de más por equipo. Lo esperado se lleva al nivel de la liga de los últimos 30 días (con 14 días la mejora era
+# parecida pero menos segura; con 45, menor). Frente a no corregir, en las líneas 1,5 a 4,5: −0,0048 [−0,0082, −0,0015]
+# en la selección; en los no vistos la mejora fue del mismo tamaño pero no llega a la vara (−0,0058 [−0,0161,
+# +0,0044]). Se deja puesto porque quita el sesgo (en los no vistos, de +0,17 a −0,07) y con él lo que el motor dice
+# coincide con lo que pasa; no porque esté demostrado que predice mejor. En tiros a puerta e intentos el mismo ajuste
+# no cambió nada y no se usa. 0 = sin ajuste.
+level_window_days = 30
