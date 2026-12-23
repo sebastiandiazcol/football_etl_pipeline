@@ -1,16 +1,24 @@
 # tools/nhl_team_check.py
 """Motor de equipos de NHL (`sports/hockey/team_engine.py`) medido partido a partido con datos ya descargados.
 
-Uso:  python tools/nhl_team_check.py [--data DIR] [--part test] [--jobs 4] [--cache DIR] [--out predicciones.csv] [--bwin RUTA]
+Uso:  python tools/nhl_team_check.py [--data DIR] [--part selection|test|new|all] [--jobs 2] [--cache DIR]
+                                     [--out predicciones.csv] [--bwin RUTA]
 
 Cada partido se predice solo con lo jugado antes del inicio de su jornada (los dos equipos con 15 o más partidos
-previos) y sin llamar a ninguna API. Los primeros 60 % de esos partidos sirvieron para elegir (`--part selection`); el
-veredicto se lee en el último 40 % (`--part test`, por defecto). Imprime, por mercado, el error del motor contra la
-referencia (menos es mejor) con intervalo 90 % remuestreando partidos enteros, y cuánto acierta lo que dice.
+previos) y sin llamar a ninguna API. Partes, con fechas fijas para que los partidos nuevos no muevan la frontera:
+- `selection`: hasta el 2026-12-03 (hora UTC). Con estos se elige todo.
+- `test`: del 2026-12-04 al 2026-12-21. Ya se miraron varias veces: se enseñan, pero no son veredicto.
+- `new`: los que se jueguen después. El próximo veredicto honesto sale de aquí.
 
-Referencia: donde hoy la app no tiene modelo (tiros, atajadas, periodos) es el promedio de la liga con ventaja de
-local; en los goles del partido el motor ES el modelo de producción, y se compara con la liga y, si se pasa `--bwin`,
-con el precio sin margen de la casa.
+Imprime, por mercado, el error del motor contra la referencia (menos es mejor) con intervalo 90 % remuestreando
+partidos enteros, y cuánto acierta lo que dice.
+
+Referencia de los conteos (tiros, intentos, superioridades, tiros por periodo): el promedio de la liga con ventaja de
+local, con su propia dispersión ajustada en los mismos partidos que la del motor. Las líneas no dependen del motor:
+una escalera fija y tres líneas alrededor de la media de la liga. Los goles del partido son los del modelo publicado
+(referencia: la liga y, con `--bwin`, el precio sin margen de la casa). Los márgenes del partido (hándicap, «gana por
+uno exacto») se comparan con la tabla del modelo publicado y con la casa. Al final, el entorno que recibe el motor de
+patinadores: lo esperado contra lo habitual del equipo.
 """
 from __future__ import annotations
 
@@ -41,15 +49,23 @@ from sports.hockey.team_features import add_team_features, pbp_team_features  # 
 from sports.simple_model import market_prob  # noqa: E402
 
 MIN_PRIOR = 15                       # partidos previos de cada equipo para que el partido cuente
-SELECTION_SHARE = 0.6                # primera parte (en el tiempo) para elegir; el resto para el veredicto
+SELECTION_SHARE = 0.6                # sin fechas: primera parte (en el tiempo) para elegir
+SELECTION_UNTIL = "2026-12-04"       # temporada medida: antes de esta fecha (UTC) = para elegir
+SEEN_UNTIL = "2026-12-21 12:00"      # hasta aquí llegan los partidos ya mirados; de aquí en adelante = partidos nuevos
 RESAMPLES, SEED = 4000, 7
-# Dispersión de la referencia «liga» en cada conteo (máxima verosimilitud en la parte de selección, como la del motor).
-LEAGUE_DISPERSION = {"sog": 0.0102, "att": 0.0153, "pp_opps": 0.0, "sog_p1": 0.0231, "sog_p2": 0.0303, "sog_p3": 0.0397}
-PP_LINES = (1.5, 2.5, 3.5, 4.5)
-GOAL_TOTALS, TEAM_GOALS, HANDICAPS = (4.5, 5.5, 6.5, 7.5), (1.5, 2.5, 3.5, 4.5), (-2.5, -1.5, 1.5, 2.5)
+# Dispersión de la referencia «liga» en cada conteo: máxima verosimilitud alrededor de la media de la liga en los mismos
+# 362 partidos anteriores al 2026-12-04 con los que se ajustó la del motor (724 filas equipo-partido). Las superioridades
+# llevan la misma forma que el motor (binomial de 12 ocasiones): así solo se compara lo esperado.
+LEAGUE_DISPERSION = {"sog": 0.0118, "att": 0.0168, "pp_opps": -0.0833, "sog_p1": 0.0143, "sog_p2": 0.0355, "sog_p3": 0.0437}
+# Líneas que no dependen del motor: una escalera fija por conteo y tres alrededor de la media de la liga (± AROUND).
+LADDERS = {"sog": (24.5, 26.5, 28.5, 30.5, 32.5), "att": (48.5, 52.5, 56.5, 60.5, 64.5), "pp_opps": (1.5, 2.5, 3.5, 4.5),
+           "sog_p1": (6.5, 8.5, 10.5, 12.5), "sog_p2": (6.5, 8.5, 10.5, 12.5), "sog_p3": (6.5, 8.5, 10.5, 12.5)}
+AROUND = {"sog": 2, "att": 4, "sog_p1": 2, "sog_p2": 2, "sog_p3": 2}
+GOAL_TOTALS, TEAM_GOALS, HANDICAPS = (4.5, 5.5, 6.5, 7.5), (1.5, 2.5, 3.5, 4.5), (-1.5, -2.5)
 PERIOD_TOTALS, PERIOD_TEAM = (0.5, 1.5, 2.5), (0.5, 1.5)
 SIDES = (("home", "home_id", 1), ("away", "away_id", 0))
 BAND = (0.62, 0.77)                  # probabilidades de las cuotas 1.30 a 1.60, donde apuesta el usuario
+ENV_COLUMNS = {"sog": "sog", "attempts": "att", "goals": "goals_reg", "pp_chances": "pp_opps"}     # clave del entorno -> lo que pasó
 
 
 # ----------------------------------------------------------------------------- datos
@@ -89,9 +105,11 @@ def load_bwin(path: str, cfg) -> dict:
     return out
 
 
-def evaluable_games(tg: pd.DataFrame, min_prior: int = MIN_PRIOR, share: float = SELECTION_SHARE) -> pd.DataFrame:
+def evaluable_games(tg: pd.DataFrame, min_prior: int = MIN_PRIOR, share: float = SELECTION_SHARE, cut=None,
+                    seen_until=None) -> pd.DataFrame:
     """Un partido por fila con su jornada (`block` = primer inicio del día local), los partidos previos de cada equipo
-    y la parte: `train` (no se evalúa), `selection` (para elegir) o `test` (veredicto)."""
+    y la parte: `train` (no se evalúa), `selection` (para elegir), `test` (ya mirados) o `new` (de `seen_until` en
+    adelante). `cut`: fecha fija que separa selección de lo demás; sin ella, el primer `share` de los evaluables."""
     m = tg[pd.to_numeric(tg["in_model"], errors="coerce") == 1]
     g = m[m["is_home"] == 1][["game_id", "start_utc", "team_id", "opp_id"]].rename(columns={"team_id": "home_id", "opp_id": "away_id"})
     g["start_utc"] = pd.to_datetime(g["start_utc"])
@@ -105,8 +123,11 @@ def evaluable_games(tg: pd.DataFrame, min_prior: int = MIN_PRIOR, share: float =
     ev = g[g["evaluable"]]
     if ev.empty:
         return g.assign(part="train")
-    cut = ev["start_utc"].iloc[min(int(len(ev) * share), len(ev) - 1)]
-    g["part"] = np.where(~g["evaluable"], "train", np.where(g["start_utc"] < cut, "selection", "test"))
+    cut = pd.Timestamp(cut) if cut is not None else ev["start_utc"].iloc[min(int(len(ev) * share), len(ev) - 1)]
+    part = np.where(g["start_utc"] < cut, "selection", "test")
+    if seen_until is not None:
+        part = np.where(g["start_utc"] >= pd.Timestamp(seen_until), "new", part)
+    g["part"] = np.where(~g["evaluable"], "train", part)
     return g
 
 
@@ -124,50 +145,60 @@ def game_rows(cfg, params: dict, tg: pd.DataFrame, pg: pd.DataFrame, walk: pd.Da
     block = pd.Timestamp(game.block)
     mine = tg[tg["game_id"] == game.game_id].set_index("is_home")
     home, away = mine.loc[1], mine.loc[0]
-    starts = pg[(pg["game_id"] == game.game_id) & (pd.to_numeric(pg["started"], errors="coerce") == 1)].drop_duplicates("team_id").set_index("team_id")
-    starter = {s: int(starts.loc[getattr(game, col), "player_id"]) if getattr(game, col) in starts.index else None for s, col, _ in SIDES}
-    earlier = walk[pd.to_datetime(walk["start_utc"]) < block] if len(walk) else walk
-    res = te.predict(cfg, params, tg, pg, game.home_id, game.away_id, block, start=game.start_utc, walk=earlier,
-                     starters=(starter["home"], starter["away"]))
+    res = te.predict(cfg, params, tg, pg, game.home_id, game.away_id, block, start=game.start_utc, walk=walk)  # el motor lo corta en `block`
     if res.status != "ok":
         return []
-    played = tg[(pd.to_datetime(tg["start_utc"]) < block) & (pd.to_numeric(tg["in_model"], errors="coerce") == 1)]
+    played = te.counted(tg[pd.to_datetime(tg["start_utc"]) < block])
     rows: List[dict] = []
 
-    def add(market, family, stat, side, line, real, hit, p_new, mu_new, p_ref, mu_ref, period=None, player_id=None, scope="game",
-            p_bwin=None, ls_new=None, ls_ref=None):
-        if p_new is None or p_ref is None or pd.isna(real) or pd.isna(p_ref):
-            return
+    def put(market, family, stat, side, real, line=None, hit=np.nan, p_new=np.nan, mu_new=None, p_ref=np.nan, mu_ref=None, period=None,
+            scope="game", lines=None, p_prod=None, p_bwin=None, ls_new=None, ls_ref=None, mu_usual=None):
         team = game.home_id if side == "home" else game.away_id if side == "away" else None
         rows.append(dict(game_id=int(game.game_id), market=market, family=family, scope=scope, period=period, side=side, team_id=team,
-                         player_id=player_id, stat=stat, line=line, real=float(real), hit=float(hit), p_new=float(p_new),
-                         mu_new=mu_new, p_ref=float(p_ref), mu_ref=mu_ref, ref="liga", p_bwin=p_bwin, ls_new=ls_new, ls_ref=ls_ref))
+                         stat=stat, line=line, lines=lines, real=float(real), hit=float(hit), p_new=float(p_new), mu_new=mu_new,
+                         p_ref=float(p_ref), mu_ref=mu_ref, ref="liga", p_prod=p_prod, p_bwin=p_bwin, ls_new=ls_new, ls_ref=ls_ref,
+                         mu_usual=mu_usual))
 
-    def counts(market, stat, dist, real, league_mean, league_disp, offsets=None, lines=None, period=None, player_id=None, side=None,
-               over=None):
-        if dist is None or dist.mean is None or pd.isna(league_mean):
+    def add(market, family, stat, side, line, real, hit, p_new, p_ref, **more):
+        if p_new is None or p_ref is None or pd.isna(real) or pd.isna(p_ref):
             return
-        base = math.floor(dist.mean) + 0.5
-        mine = over or dist.over
-        theirs = lambda line: te.count_over(league_mean, league_disp, line)  # noqa: E731
+        put(market, family, stat, side, real, line=line, hit=hit, p_new=p_new, p_ref=p_ref, **more)
+
+    def counts(market, stat, dist, real, league_mean, side, period=None):
+        if dist is None or dist.mean is None or real is None or pd.isna(real) or pd.isna(league_mean):
+            return
+        theirs = lambda line: te.count_over(league_mean, LEAGUE_DISPERSION[stat], line)  # noqa: E731
         # puntaje de la curva entera: −log de la probabilidad que cada modelo daba a lo que pasó (no depende de las líneas)
         score = lambda f: -math.log(max(f(real - 0.5) - f(real + 0.5), 1e-12))  # noqa: E731
-        ls_new, ls_ref = (score(mine), score(theirs)) if pd.notna(real) else (None, None)
-        for line in (lines if lines is not None else [base + o for o in offsets]):
-            add(market, "over", stat, side, line, real, real > line, mine(line), dist.mean, theirs(line), league_mean, period=period,
-                player_id=player_id, ls_new=ls_new, ls_ref=ls_ref)
+        ls_new, ls_ref = score(dist.over), score(theirs)
+        kinds = [("fijas", LADDERS[stat])]
+        if stat in AROUND:
+            middle = math.floor(league_mean) + 0.5
+            kinds.append(("liga", (middle - AROUND[stat], middle, middle + AROUND[stat])))
+        for kind, ladder in kinds:
+            for line in ladder:
+                add(market, "over", stat, side, line, real, real > line, dist.over(line), theirs(line), mu_new=dist.mean,
+                    mu_ref=league_mean, period=period, lines=kind, ls_new=ls_new, ls_ref=ls_ref)
 
     for side, _, is_home in SIDES:
         me = home if is_home else away
         i = 0 if is_home else 1
-        counts("tiros a puerta", "sog", res.shots[side], me["sog"], _league(played, "sog")[i], LEAGUE_DISPERSION["sog"], (-2, 0, 2), side=side)
-        counts("intentos de tiro", "att", res.attempts[side], me.get("att"), _league(played, "att")[i], LEAGUE_DISPERSION["att"], (-4, 0, 4), side=side)
-        counts("superioridades", "pp_opps", res.pp_chances[side], me.get("pp_opps"), _league(played, "pp_opps")[i], LEAGUE_DISPERSION["pp_opps"],
-               lines=PP_LINES, side=side)
+        counts("tiros a puerta", "sog", res.shots[side], me["sog"], _league(played, "sog")[i], side)
+        counts("intentos de tiro", "att", res.attempts[side], me.get("att"), _league(played, "att")[i], side)
+        counts("superioridades", "pp_opps", res.pp_chances[side], me.get("pp_opps"), _league(played, "pp_opps")[i], side)
         for p in te.PERIODS:
-            dist = res.period_shots.get(p, {}).get(side)
-            counts("tiros por periodo", f"sog_p{p}", dist, me.get(f"sog_p{p}"), _league(played, f"sog_p{p}")[i], LEAGUE_DISPERSION[f"sog_p{p}"],
-                   (-2, 0, 2), period=p, side=side)
+            counts("tiros por periodo", f"sog_p{p}", res.period_shots.get(p, {}).get(side), me.get(f"sog_p{p}"),
+                   _league(played, f"sog_p{p}")[i], side, period=p)
+
+    # entorno para el motor de patinadores: lo esperado, lo habitual del equipo y lo que pasó
+    env = res.environment()
+    for side, col, is_home in SIDES:
+        me, ctx = (home if is_home else away), env[int(getattr(game, col))]
+        for key, expected in ctx["expected"].items():
+            real = me.get(ENV_COLUMNS[key])
+            if real is not None and pd.notna(real):
+                put("entorno", "mean", key, side, real, mu_new=expected, mu_ref=_league(played, ENV_COLUMNS[key])[0 if is_home else 1],
+                    mu_usual=ctx["usual"][key])
 
     # goles por periodo: reparto del gol esperado del partido contra el promedio de la liga en ese periodo
     league_periods = {p: (_league(played, f"p{p}")[0], _league(played, f"p{p}")[1]) for p in te.PERIODS}
@@ -180,21 +211,21 @@ def game_rows(cfg, params: dict, tg: pd.DataFrame, pg: pd.DataFrame, walk: pd.Da
         both = lambda family, side, line=None: (te.goal_prob(res, family, scope, side, line), te.goal_prob(ref, family, scope, side, line))  # noqa: E731
         for line in PERIOD_TOTALS:
             new, old = both("total", "over", line)
-            add("goles por periodo", "total", "goals", None, line, hp + ap, hp + ap > line, new, sum(res.period_goals[p]), old,
-                sum(league_periods[p]), period=p, scope=scope)
+            add("goles por periodo", "total", "goals", None, line, hp + ap, hp + ap > line, new, old, mu_new=sum(res.period_goals[p]),
+                mu_ref=sum(league_periods[p]), period=p, scope=scope)
         for side, family, real, k in (("home", "team_total_home", hp, 0), ("away", "team_total_away", ap, 1)):
             for line in PERIOD_TEAM:
                 new, old = both(family, "over", line)
-                add("goles por periodo", "team_total", "goals", side, line, real, real > line, new, res.period_goals[p][k], old,
-                    league_periods[p][k], period=p, scope=scope)
+                add("goles por periodo", "team_total", "goals", side, line, real, real > line, new, old, mu_new=res.period_goals[p][k],
+                    mu_ref=league_periods[p][k], period=p, scope=scope)
         for side, hit in (("home", hp > ap), ("draw", hp == ap), ("away", hp < ap)):
             new, old = both("match_3way", side)
-            add("goles por periodo", "match_3way", "goals", side, None, hp - ap, hit, new, None, old, None, period=p, scope=scope)
+            add("goles por periodo", "match_3way", "goals", side, None, hp - ap, hit, new, old, period=p, scope=scope)
 
-    # goles del partido: el motor devuelve el modelo de producción; referencia = liga; y la casa si hay precio
+    # goles del partido: los del modelo publicado; referencia = liga; y la casa si hay precio
     hr, ar, hf, af = (float(home[c]) for c in ("goals_reg", "opp_goals_reg", "goals_final", "opp_goals_final"))
     tie = hr == ar
-    margin_game = hr - ar if not tie else (1.0 if hf > af else -1.0)
+    margin_game = hr - ar if not tie else (1.0 if hf > af else -1.0)       # el desempate se gana por un gol
     lh, la = _league(played, "goals_reg")
     league = dataclasses.replace(res.goals, mu_h=lh, mu_a=la, tie_ratio=1.0, q_ot_home=0.5)
     offered = bwin.get(int(game.game_id)) if bwin else None
@@ -209,7 +240,7 @@ def game_rows(cfg, params: dict, tg: pd.DataFrame, pg: pd.DataFrame, walk: pd.Da
 
     def goal(family, scope, side, line, real, hit):
         add("goles del partido", family, "goals", side, line, real, hit, te.goal_prob(res, family, scope, side, line),
-            None, market_prob(league, family, scope, side, line), None, scope=scope,
+            market_prob(league, family, scope, side, line), scope=scope, p_prod=market_prob(res.goals, family, scope, side, line),
             p_bwin=house(family, side, line) if scope == "game" else None)
 
     goal("moneyline", "game", "home", None, hf - af, hf > af)
@@ -220,13 +251,32 @@ def game_rows(cfg, params: dict, tg: pd.DataFrame, pg: pd.DataFrame, walk: pd.Da
     for line in TEAM_GOALS:
         goal("team_total_home", "regulation", "over", line, hr, hr > line)
         goal("team_total_away", "regulation", "over", line, ar, ar > line)
-    for line in HANDICAPS:
-        goal("spread", "game", "home", line, margin_game, margin_game + line > 0)
     if offered is not None:                       # totales de la casa (con prórroga), solo las líneas x,5: sin devolución
         totals = offered[(offered["family"] == "total") & (offered["side"] == "over")]
         total_game = hr + ar + (1.0 if tie else 0.0)
         for line in sorted({float(x) for x in totals["line"] if abs(float(x) % 1 - 0.5) < 1e-9}):
             goal("total", "game", "over", line, total_game, total_game > line)
+
+    # márgenes del partido (prórroga y penaltis incluidos): motor contra la tabla del modelo publicado, la liga y la casa
+    if res.margins is not None:
+        before = played[played["is_home"] == 1]
+        reg = (before["goals_reg"] - before["opp_goals_reg"]).to_numpy(float)
+        final = np.where(reg != 0, reg, np.where(before["goals_final"].to_numpy(float) > before["opp_goals_final"].to_numpy(float), 1.0, -1.0))
+        seen = lambda mask: (float(mask.sum()) + 1.0) / (len(final) + 4.0)  # noqa: E731  (frecuencia en la liga, suavizada)
+        win_home = market_prob(res.goals, "moneyline", "game", "home", None)
+        published_one = {}
+        for side, sign, wins in (("home", 1.0, win_home), ("away", -1.0, 1.0 - win_home)):
+            other = "away" if side == "home" else "home"
+            for line in HANDICAPS:
+                direct, across = house("spread", side, line), house("spread", other, -line)
+                add("márgenes del partido", "spread", "goals", side, line, margin_game * sign, margin_game * sign + line > 0,
+                    res.margins.cover(side, line), seen(final * sign + line > 0), p_prod=market_prob(res.goals, "spread", "game", side, line),
+                    p_bwin=direct if direct is not None else (None if across is None else 1.0 - across))
+            published_one[side] = wins - market_prob(res.goals, "spread", "game", side, -1.5)
+            add("márgenes del partido", "by_one", "goals", side, None, margin_game * sign, margin_game * sign == 1,
+                res.margins.by_exactly(side), seen(final * sign == 1), p_prod=published_one[side])
+        add("márgenes del partido", "one_goal", "goals", None, None, abs(margin_game), abs(margin_game) == 1, res.margins.one_goal_game(),
+            seen(np.abs(final) == 1), p_prod=published_one["home"] + published_one["away"])
     return rows
 
 
@@ -299,18 +349,31 @@ def summary(rows: pd.DataFrame, by: str = "market", new: str = "p_new", ref: str
     return pd.DataFrame(out)
 
 
-def curve_summary(rows: pd.DataFrame, resamples: int = RESAMPLES) -> pd.DataFrame:
-    """Medidas que no dependen de las líneas, una vez por caso (equipo o portero y partido): error medio de lo esperado y
-    puntaje de la curva entera (−log de la probabilidad dada a lo que pasó); diferencia motor − referencia con intervalo."""
+def curve_summary(rows: pd.DataFrame, resamples: int = RESAMPLES, by: str = "market") -> pd.DataFrame:
+    """Medidas que no dependen de las líneas, una vez por caso (equipo y partido): error medio de lo esperado y puntaje
+    de la curva entera (−log de la probabilidad dada a lo que pasó); diferencia motor − referencia con intervalo."""
     d = rows[rows["ls_new"].notna()].drop_duplicates(["game_id", "market", "period", "side"])
     out = []
-    for name, x in d.groupby("market", sort=False):
+    for name, x in d.groupby(by, sort=False):
         err_new, err_ref = (x["real"] - x["mu_new"]).abs(), (x["real"] - x["mu_ref"]).abs()
         mae = boot(x["game_id"], err_new - err_ref, resamples)
         curve = boot(x["game_id"], x["ls_new"] - x["ls_ref"], resamples)
         out.append(dict(mercado=name, partidos=mae[3], casos=len(x), mae_ref=float(err_ref.mean()), mae_nuevo=float(err_new.mean()),
                         mae_dif=mae[0], mae_lo=mae[1], mae_hi=mae[2], curva_ref=float(x["ls_ref"].mean()), curva_nuevo=float(x["ls_new"].mean()),
                         curva_dif=curve[0], curva_lo=curve[1], curva_hi=curve[2]))
+    return pd.DataFrame(out)
+
+
+def environment_summary(rows: pd.DataFrame, resamples: int = RESAMPLES) -> pd.DataFrame:
+    """Entorno para el motor de patinadores, por clave: error medio de lo esperado por el motor, de lo habitual del
+    equipo (lo que ese motor usaría sin entorno) y de la media de la liga; diferencia esperado − habitual con intervalo."""
+    d = rows[rows["market"] == "entorno"]
+    out = []
+    for key, x in d.groupby("stat", sort=False):
+        e_new, e_usual, e_ref = ((x["real"] - x[c]).abs() for c in ("mu_new", "mu_usual", "mu_ref"))
+        gap = boot(x["game_id"], e_new - e_usual, resamples)
+        out.append(dict(clave=key, partidos=gap[3], casos=len(x), mae_esperado=float(e_new.mean()), mae_habitual=float(e_usual.mean()),
+                        mae_liga=float(e_ref.mean()), dif=gap[0], dif_lo=gap[1], dif_hi=gap[2]))
     return pd.DataFrame(out)
 
 
@@ -321,11 +384,12 @@ def calibration(rows: pd.DataFrame, col: str = "p_new", bins=(0, 0.2, 0.3, 0.4, 
             .groupby("tramo", observed=True).agg(n=("p", "size"), dice=("p", "mean"), pasa=("hit", "mean")).reset_index())
 
 
-def band(rows: pd.DataFrame, col: str = "p_new", lo: float = BAND[0], hi: float = BAND[1], resamples: int = RESAMPLES) -> pd.DataFrame:
+def band(rows: pd.DataFrame, col: str = "p_new", lo: float = BAND[0], hi: float = BAND[1], resamples: int = RESAMPLES,
+         by: str = "market") -> pd.DataFrame:
     """Selecciones del lado más probable de cada línea con probabilidad entre `lo` y `hi`: lo que dice el modelo, lo
     que pasa y la diferencia (pasa − dice) con su intervalo 90 % remuestreando partidos enteros."""
     p, hit = rows[col].to_numpy(float), rows["hit"].to_numpy(float)
-    d = pd.DataFrame({"game_id": rows["game_id"].to_numpy(), "mercado": rows["market"].to_numpy(),
+    d = pd.DataFrame({"game_id": rows["game_id"].to_numpy(), "mercado": rows[by].to_numpy(),
                       "dice": np.where(p >= 0.5, p, 1.0 - p), "pasa": np.where(p >= 0.5, hit, 1.0 - hit)})
     d = d[(d["dice"] >= lo) & (d["dice"] <= hi)]
     out = []
@@ -367,63 +431,103 @@ def cache_key(data_dir: str, bwin: Optional[str], code: Optional[List[Path]] = N
     return h.hexdigest()[:16]
 
 
+PARTS = {"selection": "selección (para elegir)", "test": "partidos ya vistos varias veces: no es veredicto",
+         "new": "partidos nuevos (veredicto)", "all": "todos los evaluables, vistos y nuevos"}
+
+
 def report(rows: pd.DataFrame, part: str, resamples: int = RESAMPLES) -> str:
     d = rows if part == "all" else rows[rows["part"] == part]
-    names = {"selection": "selección (para elegir)", "test": "veredicto (no vistos al elegir)", "all": "todos los evaluables"}
-    out = [f"Partidos: {d['game_id'].nunique()} · parte: {names[part]} · del {d['start_utc'].min():%Y-%m-%d} al {d['start_utc'].max():%Y-%m-%d}",
+    if d.empty:
+        return f"No hay partidos en la parte «{PARTS[part]}»."
+    out = [f"Partidos: {d['game_id'].nunique()} · parte: {PARTS[part]} · del {d['start_utc'].min():%Y-%m-%d} al {d['start_utc'].max():%Y-%m-%d}",
            "Referencia -> motor (diferencia motor − referencia [intervalo 90 %]); menos es mejor.", ""]
-    new = d[d["market"] != "goles del partido"]
-    out += ["MERCADOS SIN MODELO HOY (referencia: promedio de la liga con ventaja de local)", _fmt(summary(new, resamples=resamples)), ""]
+    counts = d[d["lines"].notna()]
+    case = counts["market"] + np.where(counts["period"].notna(), " P" + counts["period"].fillna(0).astype(int).astype(str), "")
+    counts = counts.assign(caso=case, detalle=case + " · líneas " + counts["lines"].map({"fijas": "fijas", "liga": "de la liga"}))
+    out += ["CONTEOS (referencia: promedio de la liga con ventaja de local; líneas fijas o alrededor de la media de la liga)",
+            _fmt(summary(counts, by="detalle", resamples=resamples)), ""]
     out.append("Sin líneas: error medio de lo esperado y puntaje de la curva entera")
-    for r in curve_summary(new, resamples).itertuples():
-        out.append(f"  {r.mercado:<20} casos {r.casos:>4} | error medio {r.mae_ref:.3f} -> {r.mae_nuevo:.3f} ({r.mae_dif:+.3f} [{r.mae_lo:+.3f}, "
+    for r in curve_summary(counts, resamples, by="caso").itertuples():
+        out.append(f"  {r.mercado:<22} casos {r.casos:>4} | error medio {r.mae_ref:.3f} -> {r.mae_nuevo:.3f} ({r.mae_dif:+.3f} [{r.mae_lo:+.3f}, "
                    f"{r.mae_hi:+.3f}]) | curva {r.curva_ref:.4f} -> {r.curva_nuevo:.4f} ({r.curva_dif:+.4f} [{r.curva_lo:+.4f}, {r.curva_hi:+.4f}])")
     out.append("")
-    per = new[new["market"].isin(["goles por periodo", "tiros por periodo"])]
-    per = per.assign(detalle=per["market"] + " · " + per["family"].replace({"over": "equipo"}) + " · P" + per["period"].astype(int).astype(str))
-    out += ["Por periodo y tipo", _fmt(summary(per, by="detalle", resamples=resamples)), ""]
-    pooled = per[per["market"] == "goles por periodo"]
-    pooled = pooled.assign(detalle=pooled["market"] + " · " + pooled["family"])
-    out += ["Goles por periodo, los tres periodos juntos", _fmt(summary(pooled, by="detalle", resamples=resamples)), ""]
+    per = d[d["market"] == "goles por periodo"]
+    if len(per):
+        by_period = per.assign(detalle=per["market"] + " · " + per["family"] + " · P" + per["period"].astype(int).astype(str))
+        out += ["Goles por periodo y tipo", _fmt(summary(by_period, by="detalle", resamples=resamples)), ""]
+        pooled = per.assign(detalle=per["market"] + " · " + per["family"])
+        out += ["Goles por periodo, los tres periodos juntos", _fmt(summary(pooled, by="detalle", resamples=resamples)), ""]
     goals = d[d["market"] == "goles del partido"]
     goals = goals.assign(detalle=goals["family"] + " · " + goals["scope"])
-    out += ["GOLES DEL PARTIDO (el motor devuelve el modelo de producción; referencia: liga)", _fmt(summary(goals, by="detalle", resamples=resamples)), ""]
+    out += ["GOLES DEL PARTIDO (son los del modelo publicado; referencia: liga)", _fmt(summary(goals, by="detalle", resamples=resamples)), ""]
     priced = goals[goals["p_bwin"].notna()]
     if len(priced):
-        out += ["Producción contra el precio sin margen de la casa de referencia (referencia = casa; positivo = la casa predice mejor)",
+        out += ["Modelo publicado contra el precio sin margen de la casa de referencia (referencia = casa; positivo = la casa predice mejor)",
                 _fmt(summary(priced, by="detalle", ref="p_bwin", resamples=resamples)), ""]
-    out.append("LO QUE DICE EL MOTOR CONTRA LO QUE PASA (tramo: filas, dice -> pasa)")
-    for name, x in new.groupby("market", sort=False):
+    m = d[d["market"] == "márgenes del partido"]
+    if len(m):
+        kind = np.where(m["family"] == "spread", "hándicap ±" + m["line"].abs().map("{:.1f}".format).str.replace(".", ","),
+                        np.where(m["family"] == "by_one", "gana por uno exacto", "partido de un gol"))
+        m = m.assign(detalle=kind)
+        out += ["MÁRGENES DEL PARTIDO, con prórroga y penaltis (referencia: tabla del modelo publicado; negativo = el motor predice mejor)",
+                _fmt(summary(m, by="detalle", ref="p_prod", resamples=resamples))]
+        for name, x in m.groupby("detalle", sort=False):
+            out.append(f"  {name:<34} pasa {x['hit'].mean():.3f} | motor dice {x['p_new'].mean():.3f} | publicado {x['p_prod'].mean():.3f} "
+                       f"| liga {x['p_ref'].mean():.3f}")
+        out.append("")
+        priced = m[m["p_bwin"].notna()]
+        if len(priced):
+            out += ["Hándicap contra el precio sin margen de la casa de referencia (referencia = casa; positivo = la casa predice mejor)",
+                    "  motor:", _fmt(summary(priced, by="detalle", ref="p_bwin", resamples=resamples)),
+                    "  modelo publicado:", _fmt(summary(priced, by="detalle", new="p_prod", ref="p_bwin", resamples=resamples)), ""]
+    out.append("LO QUE DICE EL MOTOR CONTRA LO QUE PASA (tramo: dice -> pasa, filas)")
+    for name, x in counts.groupby("caso", sort=False):
         c = calibration(x)
-        out.append(f"  {name:<20} " + "  ".join(f"[{r.dice:.2f} -> {r.pasa:.2f} n{r.n}]" for r in c.itertuples()))
+        out.append(f"  {name:<22} " + "  ".join(f"[{r.dice:.2f} -> {r.pasa:.2f} n{r.n}]" for r in c.itertuples()))
     out += ["", f"SELECCIONES ENTRE {BAND[0]:.0%} Y {BAND[1]:.0%} (cuotas 1.30 a 1.60), lado más probable de cada línea".replace("%", " %")]
+    line = lambda r, who: (f"  {r.mercado:<40} {who:<10} selecciones {r.selecciones:>5} en {r.partidos:>3} partidos | dice {r.dice:.3f} "  # noqa: E731
+                           f"pasa {r.pasa:.3f} | pasa − dice {r.dif:+.3f} [{r.dif_lo:+.3f}, {r.dif_hi:+.3f}]")
     for who, col in (("motor", "p_new"), ("liga", "p_ref")):
-        for r in band(new, col, resamples=resamples).itertuples():
-            out.append(f"  {r.mercado:<20} {who:<6} selecciones {r.selecciones:>5} en {r.partidos:>3} partidos | dice {r.dice:.3f} pasa {r.pasa:.3f} "
-                       f"| pasa − dice {r.dif:+.3f} [{r.dif_lo:+.3f}, {r.dif_hi:+.3f}]")
+        out += [line(r, who) for r in band(counts, col, resamples=resamples, by="detalle").itertuples()]
+    plus = m[m["family"] == "spread"] if len(m) else m             # el lado más probable de «−1,5» es el rival con +1,5
+    if len(plus):
+        plus = plus.assign(detalle="hándicap +" + plus["line"].abs().map("{:.1f}".format).str.replace(".", ","))
+        for who, col in (("motor", "p_new"), ("publicado", "p_prod")):
+            out += [line(r, who) for r in band(plus, col, resamples=resamples, by="detalle").itertuples()]
+    env = environment_summary(d, resamples)
+    if len(env):
+        out += ["", "ENTORNO PARA EL MOTOR DE PATINADORES: error medio de lo habitual del equipo -> de lo esperado por el motor "
+                    "(negativo = lo esperado se acerca más a lo que pasó)"]
+        for r in env.itertuples():
+            out.append(f"  {r.clave:<12} casos {r.casos:>4} | habitual {r.mae_habitual:.3f} -> esperado {r.mae_esperado:.3f} ({r.dif:+.3f} "
+                       f"[{r.dif_lo:+.3f}, {r.dif_hi:+.3f}]) | media de la liga {r.mae_liga:.3f}")
     return "\n".join(out)
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data", default=os.environ.get("FOOTBALL_DATA_DIR", "data"), help="carpeta de datos (contiene nhl/gold.db y nhl/silver.db)")
-    ap.add_argument("--part", default="test", choices=("selection", "test", "all"))
+    ap.add_argument("--part", default="selection", choices=tuple(PARTS))
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--cache", default=None, help="carpeta para guardar el recorrido y no repetirlo")
-    ap.add_argument("--out", default=None, help="CSV con todas las filas (las tres partes)")
-    ap.add_argument("--bwin", default=None, help="ruta a bwin_history.db para comparar los goles del partido con la casa")
+    ap.add_argument("--out", default=None, help="CSV con todas las filas (todas las partes)")
+    ap.add_argument("--bwin", default=None, help="ruta a bwin_history.db para comparar goles y hándicap con la casa")
     ap.add_argument("--resamples", type=int, default=RESAMPLES)
+    ap.add_argument("--cut", default=SELECTION_UNTIL, help="fecha UTC que separa los partidos para elegir de los demás")
+    ap.add_argument("--seen-until", default=SEEN_UNTIL, help="fecha UTC desde la que los partidos cuentan como nuevos")
     a = ap.parse_args(argv)
     cfg, params = load_sport("nhl"), te.load_params()
     tg, pg = load_tables(a.data)
-    games = evaluable_games(tg)
+    games = evaluable_games(tg, cut=a.cut, seen_until=a.seen_until)
     bwin = load_bwin(a.bwin, cfg) if a.bwin else None
     rows = run(cfg, params, tg, pg, games, jobs=a.jobs, cache=a.cache, key=cache_key(a.data, a.bwin) if a.cache else None, bwin=bwin)
     if rows.empty:
         print("No hay partidos evaluables (hacen falta 15 partidos previos de cada equipo).")
         return 1
+    n = games.loc[games["evaluable"], "part"].value_counts()
     print(f"Motor {params['model']['name']} · partidos en el modelo {int(games['evaluable'].count())} · evaluables "
-          f"{int(games['evaluable'].sum())} (selección {(games['part'] == 'selection').sum()}, veredicto {(games['part'] == 'test').sum()})")
+          f"{int(games['evaluable'].sum())} (para elegir {int(n.get('selection', 0))}, ya vistos {int(n.get('test', 0))}, "
+          f"nuevos {int(n.get('new', 0))})")
     print(report(rows, a.part, a.resamples))
     if a.out:
         with open(a.out, "w", encoding="utf-8", newline="") as fh:

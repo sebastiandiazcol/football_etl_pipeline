@@ -34,23 +34,147 @@ def test_evaluable_games_need_15_earlier_games_and_split_by_time(setup):
     assert set(ev["block"]) <= set(pd.to_datetime(first))                     # cada partido se predice desde el inicio de su jornada
 
 
+def test_fixed_dates_keep_the_selection_games_fixed_when_new_games_arrive(setup):
+    """Con fechas fijas, los partidos nuevos no mueven la frontera: lo ya mirado no vuelve a ser veredicto."""
+    chk, _, _, tg, _, by_share = setup
+    days = sorted(tg["start_utc"].dt.normalize().unique())
+    cut, seen = pd.Timestamp(days[19]), pd.Timestamp(days[23])
+    g = chk.evaluable_games(tg, cut=cut, seen_until=seen)
+    ev = g[g["evaluable"]]
+    assert set(g["part"]) == {"train", "selection", "test", "new"}
+    assert (ev.loc[ev["part"] == "selection", "start_utc"] < cut).all() and (ev.loc[ev["part"] == "new", "start_utc"] >= seen).all()
+    assert ev.loc[ev["part"] == "test", "start_utc"].between(cut, seen, inclusive="left").all()
+    assert (g["evaluable"] == by_share["evaluable"]).all()
+
+
 def test_game_rows_cover_every_market_with_probabilities_and_what_happened(setup):
     chk, cfg, params, tg, pg, games = setup
     game = games[games["evaluable"]].iloc[0]
     rows = pd.DataFrame(chk.game_rows(cfg, params, tg, pg, pd.DataFrame(), game))
-    assert set(rows["market"]) >= {"tiros a puerta", "intentos de tiro", "superioridades", "goles por periodo",
-                                   "tiros por periodo", "goles del partido"}
-    assert "atajadas" not in set(rows["market"])                             # segunda ronda: el motor ya no da atajadas
-    assert rows["p_new"].between(0, 1).all() and rows["p_ref"].between(0, 1).all() and set(rows["hit"]) <= {0.0, 1.0}
+    assert set(rows["market"]) == {"tiros a puerta", "intentos de tiro", "superioridades", "goles por periodo", "tiros por periodo",
+                                   "goles del partido", "márgenes del partido", "entorno"}       # sin atajadas (segunda ronda)
+    bets = rows[rows["market"] != "entorno"]
+    assert bets["p_new"].between(0, 1).all() and bets["p_ref"].between(0, 1).all() and set(bets["hit"]) <= {0.0, 1.0}
     shots = rows[rows["market"] == "tiros a puerta"]
-    assert len(shots) == 6 and (shots["hit"] == (shots["real"] > shots["line"]).astype(float)).all()
-    assert set(shots["team_id"]) == {game.home_id, game.away_id} and shots["player_id"].isna().all()
+    assert (shots["hit"] == (shots["real"] > shots["line"]).astype(float)).all()
+    assert set(shots["team_id"]) == {game.home_id, game.away_id}
     goals = rows[rows["market"] == "goles del partido"]
-    assert (goals["ref"] == "liga").all() and {"moneyline", "match_3way", "total", "spread"} <= set(goals["family"])
-    # puntaje de la curva entera en lo que pasó (no depende de las líneas): el mismo en las tres líneas de un equipo
+    assert (goals["ref"] == "liga").all() and {"moneyline", "match_3way", "total"} <= set(goals["family"])
+    assert np.allclose(goals["p_new"], goals["p_prod"])                      # los goles del partido son los del modelo publicado
+    # puntaje de la curva entera en lo que pasó (no depende de las líneas): el mismo en todas las líneas de un equipo
     one = shots[shots["side"] == "home"]
     assert one["ls_new"].nunique() == 1 and one["ls_new"].iloc[0] > 0 and one["ls_ref"].iloc[0] > 0
     assert goals["ls_new"].isna().all()
+
+
+def test_count_lines_are_a_fixed_ladder_and_lines_around_the_league_never_around_the_engine(setup):
+    """Líneas centradas en lo que espera el motor le daban ventaja al compararlo: salen de la liga o son fijas."""
+    chk, cfg, params, tg, pg, games = setup
+    game = games[games["evaluable"]].iloc[0]
+    rows = pd.DataFrame(chk.game_rows(cfg, params, tg, pg, pd.DataFrame(), game))
+    home = rows[(rows["market"] == "tiros a puerta") & (rows["side"] == "home")]
+    assert sorted(home.loc[home["lines"] == "fijas", "line"]) == list(chk.LADDERS["sog"])
+    centred = sorted(home.loc[home["lines"] == "liga", "line"])
+    middle = np.floor(home["mu_ref"].iloc[0]) + 0.5
+    assert centred == [middle - 2, middle, middle + 2] and home["mu_new"].iloc[0] != pytest.approx(home["mu_ref"].iloc[0])
+    other = {**params, "model": {**params["model"], "k": 1.0, "half_life_games": 5.0}}           # otro motor, mismas líneas
+    again = pd.DataFrame(chk.game_rows(cfg, other, tg, pg, pd.DataFrame(), game))
+    counts = lambda r: r[r["lines"].notna()].sort_values(["market", "period", "side", "lines", "line"], na_position="first")  # noqa: E731
+    assert counts(rows)["line"].tolist() == counts(again)["line"].tolist()
+    assert not np.allclose(counts(rows)["p_new"], counts(again)["p_new"]) and np.allclose(counts(rows)["p_ref"], counts(again)["p_ref"])
+    for market, stat in (("intentos de tiro", "att"), ("superioridades", "pp_opps"), ("tiros por periodo", "sog_p1")):
+        fixed = rows[(rows["market"] == market) & (rows["lines"] == "fijas") & (rows["side"] == "home") & (rows["stat"] == stat)]
+        assert sorted(fixed["line"]) == list(chk.LADDERS[stat])
+    assert "saves" not in chk.LEAGUE_DISPERSION and set(chk.LADDERS) == set(chk.LEAGUE_DISPERSION)
+
+
+def test_margin_rows_put_the_engine_next_to_the_published_table(setup):
+    from sports.compare import walk_simple
+    from sports.hockey import team_engine as te
+    from sports.simple_model import market_prob
+
+    chk, cfg, params, tg, pg, games = setup
+    game = games[games["evaluable"]].iloc[-1]
+    d = cfg.raw["dossier"]
+    walk = walk_simple(cfg, tg, float(d["half_life_games"]), float(d["k"]), features=tuple(d["features"]))
+    loose = {**params, "margins": {**params["margins"], "shift_min_games": 20}}                 # la temporada inventada es corta
+    rows = pd.DataFrame(chk.game_rows(cfg, loose, tg, pg, walk, game))
+    m = rows[rows["market"] == "márgenes del partido"]
+    assert set(m["family"]) == {"spread", "by_one", "one_goal"} and len(m) == 7
+    res = te.predict(cfg, loose, tg, pg, game.home_id, game.away_id, pd.Timestamp(game.block), start=game.start_utc,
+                     walk=walk[walk["start_utc"] < pd.Timestamp(game.block)])
+    assert res.margins.shift != 0.0
+    pick = lambda family, side, line=None: m[(m["family"] == family) & (m["side"].fillna("") == side) & (m["line"].isna() if line is None else m["line"] == line)].iloc[0]  # noqa: E731
+    for side in ("home", "away"):
+        for line in (-1.5, -2.5):
+            r = pick("spread", side, line)
+            assert r["p_new"] == pytest.approx(res.margins.cover(side, line)) and r["p_prod"] == pytest.approx(market_prob(res.goals, "spread", "game", side, line))
+            assert r["p_new"] != pytest.approx(r["p_prod"], abs=1e-6)
+        assert pick("by_one", side)["p_new"] == pytest.approx(res.margins.by_exactly(side))
+    one = pick("one_goal", "")
+    assert one["p_new"] == pytest.approx(res.margins.one_goal_game())
+    assert one["p_prod"] == pytest.approx(pick("by_one", "home")["p_prod"] + pick("by_one", "away")["p_prod"])
+    mine = tg[(tg["game_id"] == game.game_id) & (tg["is_home"] == 1)].iloc[0]
+    reg = mine["goals_reg"] - mine["opp_goals_reg"]
+    final = reg if reg != 0 else (1 if mine["goals_final"] > mine["opp_goals_final"] else -1)      # el desempate se gana por uno
+    assert pick("spread", "home", -1.5)["hit"] == float(final >= 2) and pick("spread", "away", -1.5)["hit"] == float(final <= -2)
+    assert one["hit"] == float(abs(final) == 1) and pick("by_one", "away")["hit"] == float(final == -1)
+    assert 0 < pick("spread", "home", -1.5)["p_ref"] < 1                     # referencia: cuántas veces pasó antes en la liga
+
+
+def test_margin_rows_settle_like_the_house_with_overtime_and_for_each_side(setup):
+    """El hándicap y «gana por uno» se pagan con el marcador final: un partido que se decide en la prórroga o en los
+    penaltis acaba por un gol, y cada lado se mira con su propio signo."""
+    chk, cfg, params, tg, pg, games = setup
+    homes = tg[tg["is_home"] == 1].set_index("game_id")
+    kinds = set()
+    for game in games[games["evaluable"]].itertuples():
+        mine = homes.loc[game.game_id]
+        reg = mine["goals_reg"] - mine["opp_goals_reg"]
+        kind = "empate a 60" if reg == 0 else ("local por 2+" if reg >= 2 else "visitante por 2+" if reg <= -2 else "por uno")
+        if kind in kinds:
+            continue
+        kinds.add(kind)
+        final = reg if reg != 0 else (1 if mine["goals_final"] > mine["opp_goals_final"] else -1)
+        m = pd.DataFrame(chk.game_rows(cfg, params, tg, pg, pd.DataFrame(), game))
+        m = m[m["market"] == "márgenes del partido"]
+        hit = lambda family, side, line=None: float(m[(m["family"] == family) & (m["side"].fillna("") == side)  # noqa: E731
+                                                      & (m["line"].isna() if line is None else m["line"] == line)]["hit"].iloc[0])
+        for side, mine_by in (("home", final), ("away", -final)):
+            assert hit("spread", side, -1.5) == float(mine_by >= 2) and hit("spread", side, -2.5) == float(mine_by >= 3), (kind, side)
+            assert hit("by_one", side) == float(mine_by == 1), (kind, side)
+        assert hit("one_goal", "") == float(abs(final) == 1), kind
+    assert kinds == {"empate a 60", "local por 2+", "visitante por 2+", "por uno"}
+
+
+def test_environment_rows_carry_expected_usual_and_what_happened(setup):
+    from sports.hockey import team_engine as te
+
+    chk, cfg, params, tg, pg, games = setup
+    game = games[games["evaluable"]].iloc[0]
+    rows = pd.DataFrame(chk.game_rows(cfg, params, tg, pg, pd.DataFrame(), game))
+    env = rows[rows["market"] == "entorno"]
+    assert set(env["stat"]) == {"sog", "attempts", "goals", "pp_chances"} and len(env) == 8
+    res = te.predict(cfg, params, tg, pg, game.home_id, game.away_id, pd.Timestamp(game.block), start=game.start_utc, walk=pd.DataFrame())
+    ctx = res.environment()[int(game.home_id)]
+    mine = tg[(tg["game_id"] == game.game_id) & (tg["is_home"] == 1)].iloc[0]
+    for key, col in (("sog", "sog"), ("attempts", "att"), ("goals", "goals_reg"), ("pp_chances", "pp_opps")):
+        r = env[(env["stat"] == key) & (env["side"] == "home")].iloc[0]
+        assert r["mu_new"] == pytest.approx(ctx["expected"][key]) and r["mu_usual"] == pytest.approx(ctx["usual"][key])
+        assert r["real"] == mine[col] and np.isnan(r["p_new"])
+
+
+def test_environment_summary_measures_expected_against_usual_and_league():
+    from tools import nhl_team_check as chk
+
+    rows = []
+    for game in range(30):
+        for side, real in (("home", 30.0), ("away", 24.0)):
+            rows.append(dict(game_id=game, market="entorno", stat="sog", side=side, real=real, mu_new=real - 1.0, mu_usual=real + 3.0, mu_ref=real - 5.0))
+    t = chk.environment_summary(pd.DataFrame(rows), resamples=300).set_index("clave").loc["sog"]
+    assert t["casos"] == 60 and t["partidos"] == 30
+    assert t["mae_esperado"] == pytest.approx(1.0) and t["mae_habitual"] == pytest.approx(3.0) and t["mae_liga"] == pytest.approx(5.0)
+    assert t["dif"] == pytest.approx(-2.0) and t["dif_lo"] <= -2.0 <= t["dif_hi"]
 
 
 def test_game_rows_do_not_look_at_the_game_being_predicted(setup):
@@ -61,8 +185,12 @@ def test_game_rows_do_not_look_at_the_game_being_predicted(setup):
     changed.loc[mine, ["sog", "opp_sog", "att", "opp_att", "pp_opps", "opp_pp_opps", "goals_reg", "opp_goals_reg"]] += 7
     a = pd.DataFrame(chk.game_rows(cfg, params, tg, pg, pd.DataFrame(), game))
     b = pd.DataFrame(chk.game_rows(cfg, params, changed, pg, pd.DataFrame(), game))
-    assert np.allclose(a["p_new"], b["p_new"]) and np.allclose(a["p_ref"], b["p_ref"]) and np.allclose(a["mu_new"], b["mu_new"], equal_nan=True)
+    assert len(a) == len(b) and a["line"].equals(b["line"])                 # ni las líneas dependen de lo que pasó ese día
+    for col in ("p_new", "p_ref", "mu_new", "mu_ref", "mu_usual", "p_prod"):  # el entorno no lleva probabilidad: vacío en los dos
+        assert np.allclose(a[col].astype(float), b[col].astype(float), equal_nan=True), col
     assert not np.allclose(a["real"], b["real"], equal_nan=True)
+    absent = pd.DataFrame(chk.game_rows(cfg, params, tg, pg[pg["game_id"] != game.game_id], pd.DataFrame(), game))
+    pd.testing.assert_frame_equal(a, absent)                               # tampoco quién fue el portero titular esa noche
 
 
 def _rows(n_games=60, seed=1):
@@ -172,8 +300,22 @@ def test_report_pools_the_periods_by_kind_of_bet_and_shows_the_band(setup):
     pooled = text.split("Goles por periodo, los tres periodos juntos")[1].split("\n\n")[0]
     assert all(f"goles por periodo · {family}" in pooled for family in ("total", "team_total", "match_3way"))
     assert "· P1" not in pooled
-    band = text.split("SELECCIONES ENTRE 62 % Y 77 %")[1]
-    assert "tiros a puerta" in band and "dice" in band and "pasa" in band
+    counts = text.split("CONTEOS")[1].split("\n\n")[0]
+    assert "tiros a puerta · líneas fijas" in counts and "tiros a puerta · líneas de la liga" in counts
+    assert "tiros por periodo P1 · líneas fijas" in counts
+    margins = text.split("MÁRGENES DEL PARTIDO")[1].split("\n\n")[0]
+    assert "hándicap ±1,5" in margins and "partido de un gol" in margins and "gana por uno exacto" in margins
+    band = text.split("SELECCIONES ENTRE 62 % Y 77 %")[1].split("\n\n")[0]
+    assert "tiros a puerta · líneas fijas" in band and "dice" in band and "pasa" in band and "hándicap +1,5" in band
+    assert "ENTORNO PARA EL MOTOR DE PATINADORES" in text and "habitual" in text.split("ENTORNO PARA EL MOTOR DE PATINADORES")[1]
+
+
+def test_report_says_plainly_that_seen_games_are_not_a_verdict(setup):
+    chk, cfg, params, tg, pg, games = setup
+    rows = chk.run(cfg, params, tg, pg, games[games["evaluable"]].tail(6))
+    assert "no es veredicto" in chk.report(rows, "test", resamples=100).splitlines()[0]
+    assert "no es veredicto" not in chk.report(rows.assign(part="new"), "new", resamples=100).splitlines()[0]
+    assert "No hay partidos" in chk.report(rows, "new", resamples=100)
 
 
 def test_cache_key_follows_the_data_and_every_piece_of_code_and_parameters_behind_the_numbers(tmp_path):
