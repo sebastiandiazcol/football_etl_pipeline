@@ -150,6 +150,21 @@ def _calc(tag: str, name: str, why: Optional[str]) -> dict:
     return dict(calc=tag, calc_name=name, calc_why=why)
 
 
+def _half_split() -> tuple:
+    """(qué cálculo, por qué) de los goles por mitad, según el reparto que usa hoy `analysis.models` (HALF_SPLIT)."""
+    from analysis import models as m
+
+    if m.HALF_SPLIT == "match":
+        share = m.first_half_goal_share()
+        return (f"los goles esperados del partido por la parte típica de cada mitad (1T {share * 100:.0f} %, 2T "
+                f"{(1 - share) * 100:.0f} %), la misma para los dos equipos",
+                "entre equipos esa parte no se distingue del azar")
+    if m.HALF_SPLIT == "team":
+        return ("los goles esperados del partido repartidos con la parte de cada mitad de cada equipo, acercada a la típica",
+                "no hay xG por mitad")
+    return "los goles esperados del partido repartidos por mitad según los goles de cada mitad", "no hay xG por mitad"
+
+
 def calculation(key: str, aux: dict, player: Optional[dict] = None) -> dict:
     """«Modelo usado y por qué» de una fila, con lo que el análisis ya sabe: `calc` (nombre corto para la tabla),
     `calc_name` (qué cálculo es) y `calc_why` (por qué fue ese y no otro). No calcula nada."""
@@ -176,8 +191,7 @@ def calculation(key: str, aux: dict, player: Optional[dict] = None) -> dict:
             return _calc("promedio (respaldo)", name, f"no se usó la regresión: {why}")
         return _calc("conteos", "conteo esperado con los últimos partidos de los dos equipos", None)
     if parts[0] in ("ht", "2h"):
-        return _calc("goles 1T" if parts[0] == "ht" else "goles 2T",
-                     "los goles esperados del partido repartidos por mitad según los goles de cada mitad", "no hay xG por mitad")
+        return _calc("goles 1T" if parts[0] == "ht" else "goles 2T", *_half_split())
     if parts[0] == "htft":
         return _calc("1T+2T", "combinación de los cálculos de las dos mitades", "único cálculo de descanso/final")
     full = (aux.get("lambdas") or {}).get("ft")

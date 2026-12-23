@@ -3862,41 +3862,41 @@
 "best_odds": 2.25,
 "ci90": [
 0.3343777847008296,
-0.5728156757372193
+0.5728156757372194
 ],
 "fair": 0.42160772597790597,
 "family": "spread",
 "line": -1.5,
 "market": "Hándicap",
-"mix": 0.42605371849968166,
-"model": 0.4512476761230775,
+"mix": 0.4260537184996817,
+"model": 0.4512476761230776,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
 "side": "home",
 "side_text": "Local FC",
-"value": -0.041379133375716304,
+"value": -0.04137913337571619,
 "w": 0.15
 },
 {
 "best_house": "BetPlay",
 "best_odds": 1.64,
 "ci90": [
-0.42718432426278075,
+0.42718432426278063,
 0.6656222152991704
 ],
 "fair": 0.5783922740220941,
 "family": "spread",
 "line": 1.5,
 "market": "Hándicap",
-"mix": 0.5739462815003185,
-"model": 0.5487523238769225,
+"mix": 0.5739462815003183,
+"model": 0.5487523238769224,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
 "side": "away",
 "side_text": "Visita FC",
-"value": -0.058728098339477786,
+"value": -0.05872809833947801,
 "w": 0.15
 },
 {
@@ -3911,7 +3911,7 @@
 "line": 6.5,
 "market": "Total",
 "mix": 0.4919799327383318,
-"model": 0.35046008798734657,
+"model": 0.3504600879873466,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
@@ -3932,7 +3932,7 @@
 "line": 6.5,
 "market": "Total",
 "mix": 0.5080200672616682,
-"model": 0.6495399120126535,
+"model": 0.6495399120126534,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
@@ -3952,14 +3952,14 @@
 "family": "team_total_home",
 "line": 3.5,
 "market": "Total Local FC",
-"mix": 0.5192484488875909,
-"model": 0.4536134304749139,
+"mix": 0.519248448887591,
+"model": 0.45361343047491404,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
 "side": "over",
 "side_text": "Más de",
-"value": -0.09131521444671586,
+"value": -0.09131521444671575,
 "w": 0.15
 },
 {
@@ -3995,7 +3995,7 @@
 "line": 2.5,
 "market": "Total Visita FC",
 "mix": 0.5204205850956766,
-"model": 0.37993156021231167,
+"model": 0.3799315602123118,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
@@ -4016,7 +4016,7 @@
 "line": 2.5,
 "market": "Total Visita FC",
 "mix": 0.47957941490432354,
-"model": 0.6200684397876883,
+"model": 0.6200684397876882,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
@@ -4093,49 +4093,49 @@
 "best_odds": 2.25,
 "ci90": [
 0.3343777847008296,
-0.5728156757372193
+0.5728156757372194
 ],
 "fair": 0.42160772597790597,
 "family": "spread",
 "line": -1.5,
 "market": "Hándicap",
-"mix": 0.42605371849968166,
-"model": 0.4512476761230775,
+"mix": 0.4260537184996817,
+"model": 0.4512476761230776,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
 "side": "home",
 "side_text": "Local FC",
-"value": -0.041379133375716304,
+"value": -0.04137913337571619,
 "w": 0.15
 },
 {
 "best_house": "BetPlay",
 "best_odds": 1.64,
 "ci90": [
-0.42718432426278075,
+0.42718432426278063,
 0.6656222152991704
 ],
 "fair": 0.5783922740220941,
 "family": "spread",
 "line": 1.5,
 "market": "Hándicap",
-"mix": 0.5739462815003185,
-"model": 0.5487523238769225,
+"mix": 0.5739462815003183,
+"model": 0.5487523238769224,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
 "side": "away",
 "side_text": "Visita FC",
-"value": -0.058728098339477786,
+"value": -0.05872809833947801,
 "w": 0.15
 },
 {
 "best_house": "BetPlay",
 "best_odds": 2.04,
 "ci90": [
-0.204443589250685,
-0.4256925112236286
+0.20444358925068504,
+0.42569251122362867
 ],
 "fair": 0.4601862783680965,
 "family": "total",
@@ -4155,7 +4155,7 @@
 "best_house": "BetPlay",
 "best_odds": 1.74,
 "ci90": [
-0.5743074887763714,
+0.5743074887763713,
 0.7955564107493149
 ],
 "fair": 0.5398137216319034,
@@ -4184,7 +4184,7 @@
 "line": 3.5,
 "market": "Total Local FC",
 "mix": 0.4901490210829256,
-"model": 0.43432680721950384,
+"model": 0.4343268072195039,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
@@ -4226,7 +4226,7 @@
 "line": 2.5,
 "market": "Total Visita FC",
 "mix": 0.49529420894627285,
-"model": 0.3546870408750635,
+"model": 0.3546870408750636,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
@@ -5251,11 +5251,11 @@
 {
 "ci90": [
 0.3343777847008296,
-0.5728156757372193
+0.5728156757372194
 ],
 "column": "CANDIDATA",
 "cost": 0.051382616549711546,
-"diff": 0.029639950145171512,
+"diff": 0.029639950145171623,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -5273,8 +5273,8 @@
 "kind": "team",
 "label": "Hándicap · Local FC -1.5 (Con prórroga y penaltis)",
 "line": -1.5,
-"mix": 0.42605371849968166,
-"model": 0.4512476761230775,
+"mix": 0.4260537184996817,
+"model": 0.4512476761230776,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.30714285714285716,
@@ -5286,7 +5286,7 @@
 "scope": "game",
 "shown": true,
 "side": "home",
-"value": -0.041379133375716304,
+"value": -0.04137913337571619,
 "value_simple": -0.07870158561494656,
 "w": 0.15,
 "w_estimated": false,
@@ -5300,7 +5300,7 @@
 ],
 "column": "CANDIDATA",
 "cost": 0.06999999999999995,
-"diff": 0.06567319278049616,
+"diff": 0.0656731927804961,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -5319,7 +5319,7 @@
 "label": "Total Local FC · Más de 3.5 (60 minutos (sin prórroga))",
 "line": 3.5,
 "mix": 0.4901490210829256,
-"model": 0.43432680721950384,
+"model": 0.4343268072195039,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.37857142857142856,
@@ -5341,11 +5341,11 @@
 {
 "ci90": [
 0.3343777847008296,
-0.5728156757372193
+0.5728156757372194
 ],
 "column": "CANDIDATA",
 "cost": 0.051382616549711546,
-"diff": 0.029639950145171512,
+"diff": 0.029639950145171623,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -5363,8 +5363,8 @@
 "kind": "team",
 "label": "Hándicap · Local FC -1.5 (60 minutos (sin prórroga))",
 "line": -1.5,
-"mix": 0.42605371849968166,
-"model": 0.4512476761230775,
+"mix": 0.4260537184996817,
+"model": 0.4512476761230776,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.30714285714285716,
@@ -5376,7 +5376,7 @@
 "scope": "regulation",
 "shown": false,
 "side": "home",
-"value": -0.041379133375716304,
+"value": -0.04137913337571619,
 "value_simple": -0.07870158561494656,
 "w": 0.15,
 "w_estimated": false,
@@ -5390,7 +5390,7 @@
 ],
 "column": "CANDIDATA",
 "cost": 0.07104557640750664,
-"diff": 0.07721766872079655,
+"diff": 0.07721766872079644,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -5408,20 +5408,20 @@
 "kind": "team",
 "label": "Total Local FC · Más de 3.5 (Con prórroga y penaltis)",
 "line": 3.5,
-"mix": 0.5192484488875909,
-"model": 0.4536134304749139,
+"mix": 0.519248448887591,
+"model": 0.45361343047491404,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.39285714285714285,
 "obs_venue": 0.375,
 "odds": 1.75,
-"p_simple": 0.418955209904336,
+"p_simple": 0.41895520990433605,
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "over",
-"value": -0.09131521444671586,
+"value": -0.09131521444671575,
 "value_simple": -0.10041299734649245,
 "w": 0.15,
 "w_estimated": false,
@@ -5435,7 +5435,7 @@
 ],
 "column": "CANDIDATA",
 "cost": 0.05914367816091959,
-"diff": 0.1664939350011591,
+"diff": 0.16649393500115905,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -5455,7 +5455,7 @@
 "label": "Total · Más de 6.5 (Con prórroga y penaltis)",
 "line": 6.5,
 "mix": 0.4919799327383318,
-"model": 0.35046008798734657,
+"model": 0.3504600879873466,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.45,
@@ -5476,8 +5476,8 @@
 },
 {
 "ci90": [
-0.204443589250685,
-0.4256925112236286
+0.20444358925068504,
+0.42569251122362867
 ],
 "column": "CANDIDATA",
 "cost": 0.061219992129083134,
@@ -5506,7 +5506,7 @@
 "obs_total": 0.35714285714285715,
 "obs_venue": 0.359375,
 "odds": 2.04,
-"p_simple": 0.37143930193685476,
+"p_simple": 0.3714393019368547,
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
@@ -5526,7 +5526,7 @@
 ],
 "column": "CANDIDATA",
 "cost": 0.0676861702127659,
-"diff": 0.16528120574513516,
+"diff": 0.16528120574513505,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -5546,7 +5546,7 @@
 "label": "Total Visita FC · Más de 2.5 (Con prórroga y penaltis)",
 "line": 2.5,
 "mix": 0.5204205850956766,
-"model": 0.37993156021231167,
+"model": 0.3799315602123118,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.5357142857142857,
@@ -5572,7 +5572,7 @@
 ],
 "column": "CANDIDATA",
 "cost": 0.06900804289544249,
-"diff": 0.16542019773083455,
+"diff": 0.16542019773083444,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -5592,7 +5592,7 @@
 "label": "Total Visita FC · Más de 2.5 (60 minutos (sin prórroga))",
 "line": 2.5,
 "mix": 0.49529420894627285,
-"model": 0.3546870408750635,
+"model": 0.3546870408750636,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.5071428571428571,
@@ -5618,7 +5618,7 @@
 ],
 "column": null,
 "cost": 0.05806034482758604,
-"diff": 0.16649393500115917,
+"diff": 0.16649393500115905,
 "failed_fun": [
 "MISMO SESGO"
 ],
@@ -5639,7 +5639,7 @@
 "label": "Total · Menos de 6.5 (Con prórroga y penaltis)",
 "line": 6.5,
 "mix": 0.5080200672616682,
-"model": 0.6495399120126535,
+"model": 0.6495399120126534,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.55,
@@ -5665,7 +5665,7 @@
 ],
 "column": null,
 "cost": 0.0676861702127659,
-"diff": 0.16528120574513505,
+"diff": 0.16528120574513494,
 "failed_fun": [
 "MISMO SESGO"
 ],
@@ -5687,7 +5687,7 @@
 "label": "Total Visita FC · Menos de 2.5 (Con prórroga y penaltis)",
 "line": 2.5,
 "mix": 0.47957941490432354,
-"model": 0.6200684397876883,
+"model": 0.6200684397876882,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.4642857142857143,
@@ -5756,7 +5756,7 @@
 },
 {
 "ci90": [
-0.5743074887763714,
+0.5743074887763713,
 0.7955564107493149
 ],
 "column": null,
@@ -5834,7 +5834,7 @@
 "obs_total": 0.6071428571428571,
 "obs_venue": 0.625,
 "odds": 1.98,
-"p_simple": 0.581044790095664,
+"p_simple": 0.5810447900956639,
 "same_bias": true,
 "sample": 70,
 "scope": "game",
@@ -5896,12 +5896,12 @@
 },
 {
 "ci90": [
-0.42718432426278075,
+0.42718432426278063,
 0.6656222152991704
 ],
 "column": null,
 "cost": 0.051436670603765666,
-"diff": 0.029639950145171623,
+"diff": 0.029639950145171734,
 "failed_fun": [
 "cuota fuera de rango"
 ],
@@ -5920,8 +5920,8 @@
 "kind": "team",
 "label": "Hándicap · Visita FC 1.5 (Con prórroga y penaltis)",
 "line": 1.5,
-"mix": 0.5739462815003185,
-"model": 0.5487523238769225,
+"mix": 0.5739462815003183,
+"model": 0.5487523238769224,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.6928571428571428,
@@ -5933,7 +5933,7 @@
 "scope": "game",
 "shown": true,
 "side": "away",
-"value": -0.058728098339477786,
+"value": -0.05872809833947801,
 "value_simple": -0.03152417759621673,
 "w": 0.15,
 "w_estimated": false,
@@ -5942,12 +5942,12 @@
 },
 {
 "ci90": [
-0.42718432426278075,
+0.42718432426278063,
 0.6656222152991704
 ],
 "column": null,
 "cost": 0.051436670603765666,
-"diff": 0.029639950145171623,
+"diff": 0.029639950145171734,
 "failed_fun": [
 "cuota fuera de rango"
 ],
@@ -5966,8 +5966,8 @@
 "kind": "team",
 "label": "Hándicap · Visita FC 1.5 (60 minutos (sin prórroga))",
 "line": 1.5,
-"mix": 0.5739462815003185,
-"model": 0.5487523238769225,
+"mix": 0.5739462815003183,
+"model": 0.5487523238769224,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.6928571428571428,
@@ -5979,7 +5979,7 @@
 "scope": "regulation",
 "shown": true,
 "side": "away",
-"value": -0.058728098339477786,
+"value": -0.05872809833947801,
 "value_simple": -0.03152417759621673,
 "w": 0.15,
 "w_estimated": false,
@@ -7135,7 +7135,7 @@
 "best_house": "BetPlay",
 "best_odds": 1.82,
 "ci90": [
-0.274990699661575,
+0.27499069966157497,
 0.5054443550834135
 ],
 "fair": 0.5169540229885057,
@@ -7219,7 +7219,7 @@
 "best_house": "Rushbet",
 "best_odds": 1.71,
 "ci90": [
-0.30515078071004664,
+0.3051507807100467,
 0.5653123697315591
 ],
 "fair": 0.5452127659574468,
@@ -7366,8 +7366,8 @@
 "best_house": "BetPlay",
 "best_odds": 2.04,
 "ci90": [
-0.23729804841855787,
-0.4624073486560671
+0.23729804841855784,
+0.4624073486560672
 ],
 "fair": 0.4601862783680965,
 "family": "total",
@@ -7409,14 +7409,14 @@
 "best_odds": 1.86,
 "ci90": [
 0.32066142485934934,
-0.5414113544343396
+0.5414113544343397
 ],
 "fair": 0.5,
 "family": "team_total_home",
 "line": 3.5,
 "market": "Total Local FC",
 "mix": 0.4901010477262263,
-"model": 0.43400698484150896,
+"model": 0.434006984841509,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
@@ -7429,21 +7429,21 @@
 "best_house": "Rushbet",
 "best_odds": 1.86,
 "ci90": [
-0.45858864556566037,
+0.45858864556566026,
 0.6793385751406507
 ],
 "fair": 0.5,
 "family": "team_total_home",
 "line": 3.5,
 "market": "Total Local FC",
-"mix": 0.5098989522737737,
-"model": 0.5659930151584911,
+"mix": 0.5098989522737736,
+"model": 0.565993015158491,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
 "side": "under",
 "side_text": "Menos de",
-"value": -0.05158794877078088,
+"value": -0.0515879487707811,
 "w": 0.15
 },
 {
@@ -7451,7 +7451,7 @@
 "best_odds": 1.79,
 "ci90": [
 0.2799834577679087,
-0.5433671566455963
+0.5433671566455964
 ],
 "fair": 0.520107238605898,
 "family": "team_total_away",
@@ -7471,7 +7471,7 @@
 "best_house": "Rushbet",
 "best_odds": 1.94,
 "ci90": [
-0.4566328433544037,
+0.4566328433544036,
 0.7200165422320912
 ],
 "fair": 0.4798927613941019,
@@ -8392,11 +8392,11 @@
 {
 "ci90": [
 0.32066142485934934,
-0.5414113544343396
+0.5414113544343397
 ],
 "column": null,
 "cost": 0.06999999999999995,
-"diff": 0.06599301515849104,
+"diff": 0.06599301515849099,
 "failed_fun": [
 "portero sin confirmar"
 ],
@@ -8418,7 +8418,7 @@
 "label": "Total Local FC · Más de 3.5 (60 minutos (sin prórroga))",
 "line": 3.5,
 "mix": 0.4901010477262263,
-"model": 0.43400698484150896,
+"model": 0.434006984841509,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.37857142857142856,
@@ -8520,7 +8520,7 @@
 "obs_total": 0.39285714285714285,
 "obs_venue": 0.375,
 "odds": 1.75,
-"p_simple": 0.418955209904336,
+"p_simple": 0.41895520990433605,
 "same_bias": false,
 "sample": 70,
 "scope": "game",
@@ -8535,7 +8535,7 @@
 },
 {
 "ci90": [
-0.274990699661575,
+0.27499069966157497,
 0.5054443550834135
 ],
 "column": null,
@@ -8583,7 +8583,7 @@
 },
 {
 "ci90": [
-0.30515078071004664,
+0.3051507807100467,
 0.5653123697315591
 ],
 "column": null,
@@ -8631,8 +8631,8 @@
 },
 {
 "ci90": [
-0.23729804841855787,
-0.4624073486560671
+0.23729804841855784,
+0.4624073486560672
 ],
 "column": null,
 "cost": 0.061219992129083134,
@@ -8664,7 +8664,7 @@
 "obs_total": 0.35714285714285715,
 "obs_venue": 0.359375,
 "odds": 2.04,
-"p_simple": 0.37143930193685476,
+"p_simple": 0.3714393019368547,
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
@@ -8680,7 +8680,7 @@
 {
 "ci90": [
 0.2799834577679087,
-0.5433671566455963
+0.5433671566455964
 ],
 "column": null,
 "cost": 0.06900804289544249,
@@ -8874,7 +8874,7 @@
 },
 {
 "ci90": [
-0.4566328433544037,
+0.4566328433544036,
 0.7200165422320912
 ],
 "column": null,
@@ -9007,7 +9007,7 @@
 "obs_total": 0.6071428571428571,
 "obs_venue": 0.625,
 "odds": 1.98,
-"p_simple": 0.581044790095664,
+"p_simple": 0.5810447900956639,
 "same_bias": true,
 "sample": 70,
 "scope": "game",
@@ -9167,12 +9167,12 @@
 },
 {
 "ci90": [
-0.45858864556566037,
+0.45858864556566026,
 0.6793385751406507
 ],
 "column": null,
 "cost": 0.06999999999999995,
-"diff": 0.0659930151584911,
+"diff": 0.06599301515849099,
 "failed_fun": [
 "portero sin confirmar",
 "MISMO SESGO"
@@ -9194,8 +9194,8 @@
 "kind": "team",
 "label": "Total Local FC · Menos de 3.5 (60 minutos (sin prórroga))",
 "line": 3.5,
-"mix": 0.5098989522737737,
-"model": 0.5659930151584911,
+"mix": 0.5098989522737736,
+"model": 0.565993015158491,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.6214285714285714,
@@ -9207,7 +9207,7 @@
 "scope": "regulation",
 "shown": false,
 "side": "under",
-"value": -0.05158794877078088,
+"value": -0.0515879487707811,
 "value_simple": -0.04110403519385608,
 "w": 0.15,
 "w_estimated": false,

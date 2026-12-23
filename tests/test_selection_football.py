@@ -199,6 +199,27 @@ def test_each_row_says_which_calculation_made_it_and_why():
     assert unknown["ft.ou.2.5.over"]["calc"] == "goles" and unknown["count.corners_total.9.5.over"]["calc"] == "conteos"
 
 
+def test_half_rows_say_how_this_version_splits_the_match(monkeypatch):
+    """futbol-v8: cada mitad es lo esperado del partido por su parte típica. La fila lo dice con la parte que usa hoy
+    el modelo, y si el reparto vuelve a ser otro, lo dice también (no afirma un cálculo que no se hizo)."""
+    from analysis import models as m
+
+    share = m.first_half_goal_share()
+    rows = _rows(["ht.away_totals.0.5.under", "2h.ou.1.5.over"])
+    first, second = rows["ht.away_totals.0.5.under"], rows["2h.ou.1.5.over"]
+    assert m.HALF_SPLIT == "match"
+    assert first["calc_name"] == second["calc_name"]                          # un solo renglón de leyenda para las dos mitades
+    assert f"1T {share * 100:.0f} %" in first["calc_name"] and f"2T {(1 - share) * 100:.0f} %" in first["calc_name"]
+    assert "goles esperados del partido" in first["calc_name"] and "los dos equipos" in first["calc_name"]
+    assert "azar" in first["calc_why"]
+    monkeypatch.setattr(m, "HALF_SPLIT", "model")
+    old = _rows(["ht.away_totals.0.5.under"])["ht.away_totals.0.5.under"]
+    assert "goles de cada mitad" in old["calc_name"] and "%" not in old["calc_name"]
+    monkeypatch.setattr(m, "HALF_SPLIT", "team")
+    own = _rows(["ht.away_totals.0.5.under"])["ht.away_totals.0.5.under"]
+    assert "de cada equipo" in own["calc_name"] and own["calc"] == "goles 1T"
+
+
 def test_player_row_names_its_calculation_and_who_it_is_about():
     players = pd.DataFrame([dict(player_name="Nueve", team_name="A", probable_starter=True, expected_minutes=82.0, apps=9,
                                  available=True, minutes_basis="titular (alineación oficial)")])

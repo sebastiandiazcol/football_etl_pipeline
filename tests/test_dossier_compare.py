@@ -5,7 +5,7 @@ import pytest
 
 from tools import dossier_compare as dc
 
-BEFORE = {"meta": {"template_version": "plantilla-6", "model_version": "futbol-v7"},
+BEFORE = {"meta": {"template_version": "plantilla-6", "model_version": "futbol-v8"},
           "selections": [{"label": "Más de 2.5", "model": 0.568, "mix": 0.544, "column": "CANDIDATA", "failed_fun": [],
                           "failed_value": ["valor < 3 %"], "ci90": [0.47, 0.66], "shown": True},
                          {"label": "Gana A", "model": 0.402, "mix": None, "column": None, "failed_fun": ["cuota fuera de rango"],

@@ -1,6 +1,7 @@
 """Sección 10, fase 1: cambia lo que el dossier imprime; no cambia ninguna probabilidad, filtro ni columna.
 
-`tests/fixtures/dossier_scope_golden.json` se escribió con el código publicado (commit 480b2b1), antes de tocar el dossier:
+`tests/fixtures/dossier_scope_golden.json` se escribió con el código publicado, sin los cambios de esta rama (commit ce890dd;
+con el de 480b2b1 daba lo mismo salvo el último decimal de 99 números de NHL, 2,2e-16 como mucho):
 las selecciones de fútbol y los `datos_completos.json` de NBA y NHL de los datos de prueba. Todo lo que hay ahí debe seguir
 igual; solo pueden aparecer campos nuevos. Para reescribirlo a propósito: DOSSIER_SCOPE_WRITE=1 (y explicar por qué cambió).
 """
