@@ -1,0 +1,159 @@
+# Parámetros del motor de jugadores NBA (sports/basketball/player_engine.py).
+# Lo que se ELIGE (fórmula de minutos, pesos k, ventana, reglas) se eligió SOLO con partidos anteriores al
+# 2026-12-11 00:30 UTC (345 partidos, 7.618 filas de jugador); los partidos posteriores se miraron dos veces, una por
+# vuelta de trabajo, para el veredicto. Con ellos a la vista el coordinador decidió dos cosas: apagar el ajuste por
+# rival y abstenerse igual que el modelo de hoy.
+# Lo que se MIDE (valores típicos: tasas por posición, acierto de triples de la liga y escenarios de minutos) está
+# vuelto a medir el 2026-12-23 con todos los partidos guardados (423 partidos, 9.310 filas; último partido del
+# 2026-12-21, ver `typical_cut`): el coordinador decidió publicar con ellos al día. Se rehacen a mano con
+#   tools/nba_player_check.py --data <carpeta> --typical --cut <fecha>
+# y pegando lo que imprime aquí (un commit normal; no hay tarea programada), cada 2 semanas mientras algún tramo de
+# minutos tenga menos de 300 filas y después una vez al mes; un tramo medido con menos de 100 filas no se reemplaza
+# (diseño, sección 7: docs/superpowers/specs/2026-12-23-nba-jugadores-design.md).
+# La medición del informe (docs/superpowers/reports/2026-12-23-nba-jugadores-medicion.md) se hizo con los valores
+# típicos cortados el 2026-12-11 (1.633 filas de minutos). Para repetirla hace falta este archivo con aquellos valores:
+#   tools/nba_player_check.py --data <carpeta> --typical --cut "2026-12-11 00:30"    # los imprime; se pegan en una copia
+#   tools/nba_player_check.py --data <carpeta> --params <la copia>
+# (o el archivo de antes de la actualización: `git log --oneline -- config/sports/nba_players.toml` y `git show`).
+
+model = "nba-jugadores-v1"
+max_games = 40          # tope de partidos del equipo hacia atrás. Los equipos llevan 30 como mucho: 20 contra 40 se midió y empatan
+min_games = 15          # regla del proyecto: con menos partidos con minutos no hay probabilidad
+candidate_games = 5     # se proyecta a quien jugó alguno de los últimos 5 partidos de su equipo (igual que el modelo de hoy)
+# Columna de `player_game` de donde el motor lee la posición si no se le pasa aparte. Valores que entiende: PG, SG, SF,
+# PF, C (los de `formation` en Silver, que la rama de datos copia a Gold como `position_role`). Cualquier otro valor o
+# la columna ausente: "posición desconocida" y se usa la media de la liga. `position_group` (Base, Atacante, Pivot)
+# NO sirve aquí: las tasas de abajo están medidas por PG a C.
+position_column = "position_role"
+# Día (UTC) del último partido con que se midieron los valores típicos de este archivo (tasas por posición, acierto de
+# triples de la liga y escenarios de minutos). Lo imprime `--typical`. El dossier lo muestra en «De dónde sale cada
+# dato» y avisa cuando pasan más de 28 días.
+typical_cut = "2026-12-21"
+
+[ladder]
+# Escalones «N o más» que vende la casa (Kambi: "N+ ... By The Player - Including Overtime", solo el «Sí»), por mercado.
+# «N o más» es «más de N − 0.5»: `StatProjection.at_least(N)`. Unión de los escalones vistos en las tres respuestas
+# guardadas el 2026-12-23 (dos partidos; Rushbet y BetPlay), resumidas en la nota del coordinador
+# `kambi-oferta-2026-12-23.md`. El escalón más alto cambia con los jugadores del partido (puntos llegó a 34 en uno y a
+# 38 en el otro). Solo los usa `tools/nba_player_check.py` para medir; el motor responde cualquier N.
+pts = [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38]
+reb = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+ast = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+fg3m = [1, 2, 3, 4, 5, 6]
+pra = [15, 20, 25, 30, 35, 40, 45]
+pr = [10, 15, 20, 25, 30, 35, 40]
+pa = [10, 15, 20, 25, 30, 35, 40]
+ra = [5, 10, 15, 20]
+
+[abstention]
+# Sin probabilidad con menos de 15 partidos desde que el jugador volvió de una ausencia larga o cambió de rol. Es la
+# regla del modelo de hoy (`sports/dossier.py::_since_change`) con sus mismos cuatro valores; no se probaron otros.
+# Regla puesta por el coordinador el 2026-12-23: en los 266 jugador-partido no vistos donde el modelo de hoy se
+# abstenía, el motor prometía 4.7 puntos de más en la zona de apuesta (de 1.7 a 7.9).
+absence_games = 3       # el equipo jugó 3 partidos o más sin él entre dos apariciones
+role_games = 10         # con menos de 10 partidos no se mira el cambio de rol
+role_recent = 5         # titularidades de sus últimos 5 partidos contra las de todos los anteriores
+role_shift = 0.6        # diferencia que cuenta como cambio de rol (por ejemplo, de 0 de 12 a 3 de 5)
+
+[minutes]
+# Media reciente con vida media de 2 partidos (peso 0.7) más media de la ventana (peso 0.3), en escala de 48 minutos.
+# Error medio 4.14 minutos contra 4.30 de la media de los últimos 5 (113 partidos de selección, 1.571 filas);
+# 22 variantes probadas, entre ellas regresiones con descanso, local y titularidad: ninguna mejor.
+half_life = 2.0
+recent_weight = 0.7
+# Minutos que casi nadie pasa. Si el contexto trae bajas o la lista de quién juega, los minutos se reparten según
+# minutos x (techo - minutos). Sabiendo exactamente quién juega, el error de minutos baja de 4.42 a 4.18 (selección) y de
+# 4.48 a 4.21 (partidos no vistos); con solo la lista de bajas guardada no mejora. Único valor probado.
+ceiling = 42.0
+# Escenarios de minutos: por tramo de minutos esperados, 20 cuantiles de (minutos reales / esperados), con media 1.
+# Medidos en 2.952 filas con 15 partidos o más (por tramo: 153, 509, 630, 767, 626 y 267). Cuanto menos juega alguien,
+# más abiertos.
+edges = [12.0, 18.0, 24.0, 30.0, 34.0]
+nodes = [
+    [0.094, 0.178, 0.287, 0.358, 0.434, 0.475, 0.631, 0.756, 0.798, 0.854, 0.924, 1.000, 1.136, 1.235, 1.352, 1.444, 1.627, 1.828, 2.124, 2.466],
+    [0.220, 0.397, 0.512, 0.644, 0.717, 0.778, 0.832, 0.906, 0.944, 0.975, 1.011, 1.055, 1.101, 1.153, 1.228, 1.281, 1.362, 1.473, 1.579, 1.832],
+    [0.393, 0.596, 0.696, 0.760, 0.786, 0.828, 0.865, 0.899, 0.943, 0.982, 1.019, 1.053, 1.096, 1.124, 1.168, 1.200, 1.264, 1.321, 1.417, 1.589],
+    [0.566, 0.721, 0.789, 0.834, 0.873, 0.903, 0.927, 0.948, 0.978, 0.999, 1.026, 1.049, 1.073, 1.094, 1.118, 1.141, 1.170, 1.199, 1.254, 1.338],
+    [0.613, 0.800, 0.837, 0.883, 0.913, 0.942, 0.964, 0.976, 0.994, 1.008, 1.027, 1.040, 1.055, 1.074, 1.086, 1.107, 1.124, 1.149, 1.181, 1.225],
+    [0.755, 0.841, 0.878, 0.906, 0.928, 0.956, 0.976, 0.992, 1.003, 1.014, 1.022, 1.029, 1.041, 1.056, 1.066, 1.071, 1.081, 1.102, 1.120, 1.162],
+]
+
+[rates]
+# Acierto de triples: se encoge hacia el de la liga con el peso de 200 intentos (rejilla 50-800; el acierto no depende
+# del volumen: 34.3 % a 35.8 % por quintil de intentos).
+fg3_pct_k = 200.0
+
+[rates.k]
+# Minutos de peso de la posición en cada tasa por minuto, elegidos por desviación de Poisson con los minutos reales
+# (rejilla 15-480 minutos, con y sin peso a lo reciente; lo reciente no mejora ninguna, así que no se usa).
+reb = 120.0
+ast = 60.0
+fg3a = 30.0
+fg2m = 60.0
+ftm = 60.0
+
+[rival]
+# APAGADO. Decisión del coordinador del 2026-12-23, tomada DESPUÉS de ver los partidos no vistos: en los partidos de
+# selección el ajuste mejoraba (triples -0.0017 de log loss, de -0.0030 a -0.0003; puntos -0.0025, de -0.0044 a -0.0006),
+# pero en los 78 no vistos no: triples +0.0014 (de +0.0001 a +0.0029: peor) y puntos -0.0003 (de -0.0024 a +0.0019:
+# empate). No pasó la regla del propio motor. Costo si es un error: como mucho 0.003 de log loss en puntos.
+# El código queda: con enabled = true vuelve a ajustar triples con los triples intentados que concede el rival, y dobles
+# y tiros libres con los puntos que concede. Rebotes y asistencias nunca tuvieron ajuste (empate en la selección).
+enabled = false
+ridge = 300.0          # freno de la regresión de lo que concede el rival (rejilla 100-3000)
+
+[rival.columns]
+fg3m = "fg3a"
+fg2m = "pts"
+ftm = "pts"
+
+# Tasas por minuto de cada posición (suma de la estadística / suma de minutos) y acierto de triples. Hacia aquí se
+# encoge la tasa del jugador. "all" se usa cuando no se conoce la posición. El acierto de triples es el de la liga en todas:
+# encoger hacia el de la posición se midió y predice peor.
+[prior.all]     # 9.310 filas de 423 partidos
+reb = 0.1801
+ast = 0.1092
+fg3a = 0.1557
+fg2m = 0.1120
+ftm = 0.0776
+fg3_pct = 0.3557
+
+[prior.PG]      # 1.868 filas
+reb = 0.1214
+ast = 0.1647
+fg3a = 0.1915
+fg2m = 0.1144
+ftm = 0.0918
+fg3_pct = 0.3557
+
+[prior.SG]      # 2.277 filas
+reb = 0.1330
+ast = 0.1085
+fg3a = 0.1860
+fg2m = 0.0884
+ftm = 0.0710
+fg3_pct = 0.3557
+
+[prior.SF]      # 2.013 filas
+reb = 0.1699
+ast = 0.0907
+fg3a = 0.1610
+fg2m = 0.1097
+ftm = 0.0736
+fg3_pct = 0.3557
+
+[prior.PF]      # 1.710 filas
+reb = 0.2277
+ast = 0.0843
+fg3a = 0.1299
+fg2m = 0.1169
+ftm = 0.0717
+fg3_pct = 0.3557
+
+[prior.C]       # 1.442 filas
+reb = 0.3088
+ast = 0.0889
+fg3a = 0.0717
+fg2m = 0.1478
+ftm = 0.0822
+fg3_pct = 0.3557
