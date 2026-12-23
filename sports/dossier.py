@@ -6,6 +6,7 @@ los promedios; cada mercado dice si incluye prórroga; sin IA dentro de la app (
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 import math
 import re
@@ -581,6 +582,19 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     quality, sels = Q.review(_checks(cfg, view, odds, proj, matched, freshness, goalies, sample_reasons), sels, now)
     sels = annotate(cfg, sels)
     facts = _facts(view, odds, goalies)
+
+    def team_rows(gs: dict) -> tuple:
+        """Proyección y filas de equipo ya revisadas con esos porteros: el mismo camino de arriba, sin jugadores."""
+        p = project(cfg, tg, h, a, view["start_utc"], hl, k, walk=cal.get("walk"), features=feats,
+                    min_games=int(d["min_games_publish"]), goalies=(gs["home"]["factor"], gs["away"]["factor"]),
+                    b2b_h=proj.b2b_h, b2b_a=proj.b2b_a)
+        rows = selections(cfg, tg, p, market_rows(cfg, p, odds, home, away, weights), [], h, a, weights, goalies=gs,
+                          priced_at=odds.fetched_at if odds is not None and odds.status == "ok" else None)
+        return p, Q.review(_checks(cfg, view, odds, p, matched, freshness, gs, sample_reasons), rows, now)[1]
+
+    scen = goalie_scenarios(cfg, view, pg, h, a, goalies, sels, team_rows)
+    if scen:
+        facts.goalie_scenarios = tuple(r["ref"] for r in scen["rows"])
     ref = _consensus_rows(odds, home, away)
     from sports.odds_store import price_label
 
@@ -594,11 +608,11 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     last = {"home": last_games(cfg, tg, h, names, outs), "away": last_games(cfg, tg, a, names, outs)}
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
                    include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                   quality=quality, matched=matched, weights=weights, facts=facts)
+                   quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
                        include_all=False, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                       quality=quality, matched=matched, weights=weights, facts=facts)
+                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
@@ -615,6 +629,7 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
         "props": [{k2: _clean(v) for k2, v in r.items()} for r in props],
         "selections": [{k2: (v if isinstance(v, list) else _clean(v)) for k2, v in r.items()} for r in sels],
         "confirm": confirm_items(cfg, sels, facts),
+        "scenarios": {"goalies": scen} if cfg.key == "nhl" else {},
         "calibration": {k2: ([{k3: _clean(v3) for k3, v3 in b.items()} for b in v] if k2 == "bins" else _clean(v))
                         for k2, v in cal.items() if k2 != "walk"},
         "odds_by_house": ([] if odds is None or odds.status != "ok" else
@@ -671,6 +686,86 @@ def _goalies(cfg, view: dict, pg, h: int, a: int) -> Optional[dict]:
             r["factor"] = G.factor(pg, team, r["player_id"], view["start_utc"], float(cfg.raw["dossier"]["goalie_k_shots"]))
         out[side] = r
     return out
+
+
+SCENARIO_GOALIES = 2          # porteros por equipo en «Escenarios por portero»: el de hoy y el de más titularidades
+
+
+def _may_start(g: dict) -> List[dict]:
+    """Porteros de un equipo que pueden salir: el elegido hoy (si lo hay) y después los de más titularidades."""
+    roster = [r for r in g.get("roster") or [] if r.get("starts")]
+    today = [r for r in roster if r["player_id"] == g.get("player_id")]
+    return (today + [r for r in roster if r not in today])[:SCENARIO_GOALIES]
+
+
+def goalie_scenarios(cfg, view: dict, pg, h: int, a: int, goalies: Optional[dict], sels: List[dict], team_rows) -> Optional[dict]:
+    """NHL, «cada portero» (sección 10): las filas de equipo impresas, calculadas otra vez con cada pareja de porteros que
+    puede salir. `team_rows(porteros) -> (proyección, filas de equipo revisadas)` es el camino del archivo con esos dos
+    confirmados: cada columna dice lo que diría el archivo exportado con esa pareja. Con los dos de hoy confirmados se dan
+    las filas que se pueden elegir (CON VALOR y candidatas); si falta uno, las que solo bloquea el portero, y el archivo
+    sigue sin selecciones. None si no hay historial de porteros de los dos equipos."""
+    from sports.hockey.goalies import CONFIRMED, REASON
+
+    if not goalies:
+        return None
+    options = {side: _may_start(goalies[side]) for side in ("home", "away")}
+    if not options["home"] or not options["away"]:
+        return None
+    tables = shown_tables(cfg, sels)
+    ready = all(g["status"] == CONFIRMED for g in goalies.values())
+    rows = [r for r in (tables["V"] + tables["C"] if ready else tables["F"])
+            if r.get("kind") == "team" and (ready or r["failed_fun"] == [REASON])]
+    key = lambda r: (r["family"], r["scope"], r["side"], r["line"])  # noqa: E731
+    pairs, cells = [], {r["ref"]: {} for r in rows}
+    for i, (gh, ga) in enumerate(itertools.product(options["home"], options["away"]), 1):
+        chosen = {"home": {"player_id": gh["player_id"], "status": CONFIRMED}, "away": {"player_id": ga["player_id"], "status": CONFIRMED}}
+        gs = _goalies(cfg, {**view, "goalies": chosen}, pg, h, a)
+        proj, found = team_rows(gs)
+        by = {key(r): r for r in annotate(cfg, found)}
+        pairs.append(dict(id=f"P{i}", today=ready and all(goalies[s]["player_id"] == chosen[s]["player_id"] for s in chosen),
+                          **{s: dict(player_id=gs[s]["player_id"], name=gs[s]["name"], factor=gs[s]["factor"]) for s in chosen},
+                          mu_home=_clean(proj.mu_h), mu_away=_clean(proj.mu_a)))
+        for r in rows:
+            s = by.get(key(r))
+            cells[r["ref"]][f"P{i}"] = None if s is None else dict(
+                model=_clean(s["model"]), mix=_clean(s["mix"]), value=_clean(s["value"]), column=s["column"],
+                failed_value=list(s["failed_value"]), failed_fun=list(s["failed_fun"]),
+                min_odds=s["min_odds_value"] if s["column"] == CON_VALOR else s["min_odds_even"])
+    return dict(pairs=pairs, rows=[dict(ref=r["ref"], label=r["label"], odds=r["odds"], house=r["house"], by_pair=cells[r["ref"]])
+                                   for r in rows])
+
+
+def _scenario_cell(c: Optional[dict]) -> str:
+    if not c or c.get("model") is None or c.get("mix") is None:
+        return SIN
+    column = c["column"] or "ninguna (" + ", ".join(c["failed_fun"]) + ")"
+    return f"{pct(c['model'])} → {pct(c['mix'])} · {f(c['min_odds'], 2)} · {column}"
+
+
+def _goalie_scenario_lines(scen: Optional[dict], home: str, away: str) -> List[str]:
+    """Tabla «Escenarios por portero» de la sección 5; vacío si no hay escenarios o no hay filas de equipo impresas."""
+    if not scen or not scen["rows"]:
+        return []
+    today = any(p["today"] for p in scen["pairs"])
+    name = lambda p: p["id"] + (" (hoy)" if p["today"] else "")  # noqa: E731
+    L = ["### Escenarios por portero", "",
+         ("Las filas de equipo de arriba, calculadas otra vez con cada pareja de porteros que puede salir (el de hoy y el de más "
+          "titularidades de cada equipo): mismo cálculo y mismos filtros, solo cambia el portero. Si el titular cambia, vale la "
+          "columna de esa pareja; si la pareja no está, la fila se descarta. Las filas de jugadores no cambian: su cálculo no usa "
+          "el portero." if today else
+          "Sin portero confirmado no hay selecciones. Esto es lo que quedaría de cada fila de equipo de la sección 6 que solo "
+          "bloquea el portero, con cada pareja que puede salir (los de más titularidades de cada equipo): mismo cálculo y mismos "
+          "filtros. Cuando se confirme, vuelve a exportar."), "",
+         _table(["Escenario", f"Portero de {home} (factor de goles en contra)", f"Portero de {away} (factor)",
+                 f"Goles esperados de {home}", f"Goles esperados de {away}"],
+                [[name(p), f"{p['home']['name']} ({f(p['home']['factor'], 3)})", f"{p['away']['name']} ({f(p['away']['factor'], 3)})",
+                  f(p["mu_home"], 2), f(p["mu_away"], 2)] for p in scen["pairs"]]), "",
+         "Celda: modelo → mezcla · cuota mínima · columna que tendría la fila con esa pareja. Cuota mínima: en CON VALOR, la más "
+         "baja con la que el valor llega a su umbral; en las demás, 1 ÷ mezcla. «ninguna» = no pasaría, con el filtro que falla.", "",
+         _table(["N.º", "Selección", "Cuota", *[name(p) for p in scen["pairs"]]],
+                [[r["ref"], str(r["label"]).replace("|", "/"), f(r["odds"], 2), *[_scenario_cell(r["by_pair"].get(p["id"])) for p in scen["pairs"]]]
+                 for r in scen["rows"]])]
+    return L
 
 
 def _goalie_source(g: dict) -> str:
@@ -868,9 +963,9 @@ def confirm_items(cfg, sels: List[dict], facts: confirm.Facts) -> List[dict]:
 
 def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que PASAN",
                     fail_title: str = "### Fallan un solo filtro", weights: Optional[dict] = None,
-                    facts: Optional[confirm.Facts] = None) -> List[str]:
+                    facts: Optional[confirm.Facts] = None, after_confirm: Optional[List[str]] = None) -> List[str]:
     """Bloque común (fútbol, NBA, NHL): reglas de las columnas, selecciones que pasan, «Qué confirmar» (si se pasan los
-    hechos del partido, `facts`) y las que fallan un filtro."""
+    hechos del partido, `facts`), los escenarios del deporte (`after_confirm`) y las que fallan un filtro."""
     sc = cfg.raw["selection"]
     L: List[str] = []
     sels = annotate(cfg, sels)
@@ -911,6 +1006,8 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
         L += ["", "### Candidatas (sin ventaja: a la larga se pierde lo que dice «Resultado medio»)", "", _candidate_rows(fun_rows, dv, tz)]
     if facts is not None:
         L += ["", *confirm.lines(confirm.items(cfg, tables, facts), tables)]
+    if after_confirm:
+        L += ["", *after_confirm]
     if passing and getattr(cfg, "key", None) == "football":
         L += ["", "### Antecedentes por tramo de cuota (fútbol)", "",
               f"Apostar siempre lo mismo a todo lo que pagaba esa cuota ({odds_history.MATCHES} partidos desde 2010, 1X2 y 2.5 goles):", "",
@@ -974,7 +1071,8 @@ def _source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref) -> Li
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
               include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None,
               goalies: Optional[dict] = None, ref: Optional[List[dict]] = None, quality: Optional[Q.Quality] = None,
-              matched: Optional[dict] = None, weights: Optional[dict] = None, facts: Optional[confirm.Facts] = None) -> str:
+              matched: Optional[dict] = None, weights: Optional[dict] = None, facts: Optional[confirm.Facts] = None,
+              scenarios: Optional[dict] = None) -> str:
     d = cfg.raw["dossier"]
     home, away = view["home"]["name"], view["away"]["name"]
     start = (view.get("start_local") or "")[:16].replace("T", " ")
@@ -1029,7 +1127,8 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     if ref:
         L += ["", *_consensus_block(ref)]
     # 5-6. selecciones
-    L += ["", *selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro", weights, facts)]
+    L += ["", *selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro", weights, facts,
+                               after_confirm=_goalie_scenario_lines(scenarios, home, away))]
     # 7. comparación
     L += ["", "## 7. Comparación de equipos", ""]
     if proj.status == "ok":

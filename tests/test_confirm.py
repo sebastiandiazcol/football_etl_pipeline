@@ -64,6 +64,28 @@ def test_confirmed_goalies_are_still_something_to_check_on_the_rows_that_pass():
     assert "vuelve a exportar" in item.otherwise
 
 
+def test_goalie_change_sends_team_rows_to_their_scenario_when_the_file_has_it():
+    """Segunda parte: un hecho cambia de escenario si el archivo lo trae; si no, descarta."""
+    goalies = {"home": dict(team="Flyers", name="Dan Vladar", status="confirmado"),
+               "away": dict(team="Red Wings", name="John Gibson", status="confirmado")}
+    player = _row("C3", "Ana Ruiz (Flyers) · tiros a puerta más de 1.5", kind="player", player="Ana Ruiz", team="Flyers")
+    tables = _tables(C=[_row("C1"), _row("C2"), player])
+    item = _by_start(confirm.items(CFG, tables, confirm.Facts(goalies=goalies, goalie_scenarios=("C1", "C2"))), "Que sigan de titulares")
+    assert item.affects == ("C1", "C2", "C3")
+    assert item.otherwise == ("si cambia un portero: C1 y C2 pasan a la columna de esa pareja en «Escenarios por portero» (si la "
+                              "pareja no está en la tabla, se descartan); el resto no cambia: el cálculo de jugadores no usa el portero")
+    one = _by_start(confirm.items(CFG, _tables(C=[_row("C1")]), confirm.Facts(goalies=goalies, goalie_scenarios=("C1",))),
+                    "Que sigan de titulares")
+    assert one.otherwise == ("si cambia un portero: C1 pasa a la columna de esa pareja en «Escenarios por portero» (si la pareja "
+                             "no está en la tabla, se descartan)")
+    waiting = {"home": dict(team="Flyers", name=None, status="sin dato"), "away": goalies["away"]}
+    blocked = [_row(f"F{i}", column=None, failed_fun=["portero sin confirmar"]) for i in (1, 2, 3)]
+    item = confirm.items(CFG, _tables(F=blocked), confirm.Facts(goalies=waiting, goalie_scenarios=("F1", "F3")))[0]
+    assert item.affects == ("F1", "F2", "F3")
+    assert item.otherwise.endswith("«Escenarios por portero» dice cómo quedaría F1 y F3 con cada pareja; cuando se confirme, vuelve a exportar")
+    assert item.otherwise.startswith("sin portero confirmado no hay selección")
+
+
 def test_lineup_not_official_and_players_must_start():
     player = _row("C2", "Ana Ruiz (Norte) · puntos más de 17.5", kind="player", player="Ana Ruiz", team="Norte", exp_minutes=33.2)
     tables = _tables(C=[_row("C1"), player])

@@ -27,6 +27,7 @@ NAMED_UP_TO = 3                       # hasta tantas filas, además de la refere
 APPROX = "liquidación aproximada"     # marca de `analysis.selection_football` en las tarjetas
 GOALIE = "portero sin confirmar"      # motivo de `sports.hockey.goalies`
 CONFIRMED = "confirmado"
+GOALIE_TABLE = "«Escenarios por portero»"   # tabla de `sports.dossier` con cada pareja que puede salir
 
 
 @dataclass(frozen=True)
@@ -46,7 +47,8 @@ class Facts:
     goalies: Optional[Dict[str, dict]] = None               # NHL: por lado, {"team", "name", "status"}
     providers: int = 2                                      # proveedores de cuotas distintos
     saved_odds: bool = False                                # la consulta de ahora falló: son las últimas guardadas
-    extra: List[Item] = field(default_factory=list)         # puntos propios del deporte (escenarios)
+    goalie_scenarios: Tuple[str, ...] = ()                  # filas impresas con su cálculo por pareja de porteros (NHL)
+    extra: List[Item] = field(default_factory=list)         # puntos propios del deporte
 
 
 def _refs(rows) -> Tuple[str, ...]:
@@ -104,13 +106,23 @@ def items(cfg, tables: Dict[str, List[dict]], facts: Facts) -> List[Item]:
         open_ = [g for g in facts.goalies.values() if g.get("status") != CONFIRMED]
         blocked = [r for r in near if r.get("failed_fun") == [GOALIE]]
         if open_ and blocked:
+            known = [r for r in blocked if r.get("ref") in facts.goalie_scenarios]
             out.append(Item("Que se confirme el portero titular de " + " y de ".join(str(g.get("team")) for g in open_),
                             "Daily Faceoff o la alineación de 365Scores, el día del partido; después vuelve a exportar", _refs(blocked),
-                            "sin portero confirmado no hay selección; confirmado, estas filas se evalúan con su efecto"))
+                            "sin portero confirmado no hay selección; confirmado, estas filas se evalúan con su efecto"
+                            + (f". {GOALIE_TABLE} dice cómo quedaría {refs_text(_refs(known))} con cada pareja; cuando se "
+                               "confirme, vuelve a exportar" if known else "")))
         elif not open_ and bet:
             names = " y ".join(f"{g.get('name')} ({g.get('team')})" for g in facts.goalies.values())
+            known = [r for r in bet if r.get("ref") in facts.goalie_scenarios]
+            rest = [r for r in bet if r.get("ref") not in facts.goalie_scenarios]
+            change = "si cambia un portero, estas filas ya no valen: vuelve a exportar"
+            if known:
+                change = (f"si cambia un portero: {refs_text(_refs(known))} pasa{'n' if len(known) > 1 else ''} a la columna de esa "
+                          f"pareja en {GOALIE_TABLE} (si la pareja no está en la tabla, se descartan)"
+                          + ("; el resto no cambia: el cálculo de jugadores no usa el portero" if rest else ""))
             out.append(Item(f"Que sigan de titulares {names}", "alineación oficial o calentamiento, poco antes del inicio",
-                            _refs(bet), "si cambia un portero, estas filas ya no valen: vuelve a exportar"))
+                            _refs(bet), change))
     if facts.lineup != "oficial" and bet:
         known = ", ".join(f"{n} de {team}" for team, n in facts.missing.items() if n)
         out.append(Item(f"Que la alineación oficial no deje fuera a un titular habitual (hoy: {facts.lineup or 'sin publicar'}"

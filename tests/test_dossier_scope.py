@@ -9,6 +9,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -132,8 +133,9 @@ def _goalie_rows(tg: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def sport_dossier(sport_json, sport: str, goalies: bool = False) -> dict:
-    """Dossier de NBA o NHL con los datos de prueba; `goalies`: NHL con los dos porteros confirmados."""
+def sport_dossier(sport_json, sport: str, goalies: bool = False, confirmed: Optional[tuple] = (1007, 107)) -> dict:
+    """Dossier de NBA o NHL con los datos de prueba; `goalies`: NHL con historial de porteros y, de titulares confirmados,
+    `confirmed` (local, visitante); con `confirmed=None` hay historial pero nadie confirmado."""
     from sports.config import load_sport
     from sports.dossier import build_dossier
     from tests.test_sports_compare import nhl_synthetic
@@ -149,8 +151,9 @@ def sport_dossier(sport_json, sport: str, goalies: bool = False) -> dict:
     pg, view = _players(tg, stats, minutes, 60), _view(10, 1)
     if goalies:
         pg = pd.concat([pg, _goalie_rows(tg)], ignore_index=True)
-        view["goalies"] = {"home": {"player_id": 1007, "status": "confirmado"},
-                           "away": {"player_id": 107, "status": "confirmado"}}
+        if confirmed:
+            view["goalies"] = {"home": {"player_id": confirmed[0], "status": "confirmado"},
+                               "away": {"player_id": confirmed[1], "status": "confirmado"}}
     return build_dossier(load_sport(sport), view, tg, pg, _odds(sport_json, sport), now=NOW)
 
 
