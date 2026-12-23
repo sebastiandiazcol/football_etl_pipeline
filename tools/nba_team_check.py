@@ -95,6 +95,7 @@ FAMILIES = {                                   # familia -> (alcances, variables
     "1.ª mitad (todo)": (("h1",), TE.VARIABLES),
     "1.er cuarto (todo)": (("q1",), TE.VARIABLES), "1.ª mitad y 1.er cuarto (todo)": (("h1", "q1"), TE.VARIABLES),
     "mitades y cuartos (todo)": (PERIODS, TE.VARIABLES)}
+SOLD = tuple(name for name in FAMILIES if name.startswith(("1.ª mitad: ", "1.er cuarto: ")))     # por periodo, mercado a mercado
 STRENGTH = ("pace_tau", "pace_phi", "eff_edge", "eff_tau_attack", "eff_tau_defence", "eff_phi")
 NEUTRAL_OVERTIME = dict(ot_points=22.0, ot_points_sd=8.0, ot_margin_sd=6.0)   # mientras no haya 5 empates anteriores
 UNIT_MIN_GAMES = 15                            # partido evaluable: los dos equipos con 15 partidos anteriores
@@ -705,7 +706,7 @@ def _bets(lines: pd.DataFrame, periods: pd.DataFrame) -> list:
            "los partidos anteriores)"]
     for label, scopes, variables in (("1.ª mitad", ("h1",), TE.VARIABLES), ("1.er cuarto", ("q1",), TE.VARIABLES),
                                      ("1.ª mitad y 1.er cuarto", ("h1", "q1"), TE.VARIABLES),
-                                     ("partido: total por equipo", ("game",), TEAMS)):
+                                     ("partido: total por equipo", ("game",), TEAMS), *((name, *FAMILIES[name]) for name in SOLD)):
         out += [_bet_line(label, model, user_bets(lines, model, scopes, variables)) for model in ("paso1", "hoy", "motor", "liga")]
     out += [_bet_line("ganador de 1.ª mitad o 1.er cuarto", model, period_bets(periods, model, ("h1", "q1")))
             for model in ("paso1", "motor")]

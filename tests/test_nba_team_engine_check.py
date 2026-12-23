@@ -288,6 +288,28 @@ def test_where_the_user_bets_is_what_each_model_gives_70_or_more():
     assert check.user_bets(lines, "paso1", ("q1",), ("home",))["n"] == 0
 
 
+def test_where_the_user_bets_is_also_told_market_by_market():
+    """Juntos, un mercado que se queda corto tapa a otro que se pasa: la 1.ª mitad y el 1.er cuarto salen también por
+    mercado (total, margen y total por equipo), que es como los vende la casa."""
+    lines = pd.DataFrame([
+        dict(game_id=1, ladder="apuestas", scope="h1", variable="total", p_paso1=0.80, hit=True),      # acierta
+        dict(game_id=1, ladder="apuestas", scope="h1", variable="margin", p_paso1=0.10, hit=True),     # 90 % a «menos de»: falla
+        dict(game_id=1, ladder="apuestas", scope="q1", variable="away", p_paso1=0.75, hit=True),
+        dict(game_id=1, ladder="apuestas", scope="q1", variable="home", p_paso1=0.25, hit=True),
+        dict(game_id=1, ladder="apuestas", scope="q2", variable="total", p_paso1=0.99, hit=False)])    # el 2.º cuarto no se vende
+    lines = lines.assign(p_hoy=0.5, p_motor=0.5, p_liga=0.5)
+    periods = pd.DataFrame(columns=["game_id", "scope", "outcome", "p_home_paso1", "p_away_paso1", "p_home_motor", "p_away_motor"])
+    text = check._bets(lines, periods)
+    row = lambda label: next(line for line in text if line.startswith(f"    {label:36s}paso 1"))  # noqa: E731
+    assert "n     1 en   1 partidos   dice 0.800   pasa 1.000" in row("1.ª mitad: total")
+    assert "n     1 en   1 partidos   dice 0.900   pasa 0.000" in row("1.ª mitad: margen")
+    assert "nunca llega" in row("1.ª mitad: total por equipo") and "nunca llega" in row("1.er cuarto: total")
+    assert "nunca llega" in row("1.er cuarto: margen")
+    assert "n     2 en   1 partidos   dice 0.750   pasa 0.500" in row("1.er cuarto: total por equipo")
+    assert "n     2 en   1 partidos   dice 0.850   pasa 0.500" in row("1.ª mitad")                  # juntos: uno tapa al otro
+    assert sum(line.startswith("    1.") and "hoy" in line and "nunca llega" in line for line in text) == 9      # 3 juntas + 6 mercados
+
+
 def test_report_gives_every_family_with_its_interval(result, monkeypatch):
     monkeypatch.setattr(check, "RESAMPLES", 200)
     text = check.report(result, pd.Timestamp("2026-11-12"))
@@ -306,6 +328,23 @@ def test_report_gives_every_family_with_its_interval(result, monkeypatch):
     numbers = r"\s+\d\.\d{4}\s+\d\.\d{4}\s+"                             # liga y hoy; después viene el paso 1
     assert re.search(r"1\.ª mitad: total" + numbers + re.escape(f"{own['logloss_paso1'].mean():.4f}"), text)
     assert "hoy repartido" not in text and "ya mirados" in text           # todo lo de la tabla son partidos ya vistos
+
+
+def test_games_played_after_the_last_look_get_their_own_part(result, monkeypatch):
+    """Los partidos que nadie había mirado se informan aparte y salen de la prueba, que queda con los ya mirados."""
+    monkeypatch.setattr(check, "RESAMPLES", 200)
+    heads = lambda text: [line for line in text.splitlines() if line.startswith("===")]  # noqa: E731
+    cut = pd.Timestamp("2026-11-09")
+    split = heads(check.report(result, cut, pd.Timestamp("2026-11-12")))
+    assert len(split) == 4
+    assert "selección" in split[0] and ": 20 partidos, del 2026-11-04 al 2026-11-08 " in split[0]
+    assert "prueba" in split[1] and "ya mirados" in split[1] and ": 12 partidos, del 2026-11-09 al 2026-11-11 " in split[1]
+    assert "nuevos" in split[2] and "veredicto nuevo" in split[2] and ": 4 partidos, del 2026-11-12 al 2026-11-12 " in split[2]
+    assert "todo" in split[3] and ": 36 partidos, del 2026-11-04 al 2026-11-12 " in split[3]
+    whole = heads(check.report(result, cut))                              # sin esa fecha, la prueba llega hasta el final
+    assert len(whole) == 3 and ": 16 partidos, del 2026-11-09 al 2026-11-12 " in whole[1] and "nuevos" not in " ".join(whole)
+    nothing_new = heads(check.report(result, cut, pd.Timestamp("2026-11-13")))     # todavía no se ha jugado nada después
+    assert nothing_new == whole
 
 
 def test_the_slow_parts_are_kept_between_runs(season, result, kept, monkeypatch):
