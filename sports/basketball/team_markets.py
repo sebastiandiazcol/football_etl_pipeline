@@ -26,6 +26,7 @@ se enseñan. `PeriodMarkets` es lo mismo en el idioma del dossier: filas, texto 
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 import tomllib
 from dataclasses import dataclass
@@ -35,6 +36,8 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 from sports.basketball import team_engine as TE
+
+log = logging.getLogger(__name__)
 
 SHOWN_FAMILIES = ("spread", "total", "team_total_home", "team_total_away")       # lo que se publica de cada alcance de la lista
 GAME_SCOPES = ("game", "regulation")                                   # el partido entero es del modelo publicado
@@ -210,7 +213,7 @@ class PeriodMarkets:
     """El paso 1 de un partido tal como lo pide el dossier: lo que pone en una fila de mercado, las líneas del resumen y el
     bloque de `datos_completos.json`."""
     projection: TE.TeamProjection
-    settings: Published
+    settings: Optional[Published]        # None solo si el cálculo falló antes de leerlos (`period_markets`)
 
     def _scopes(self) -> List[str]:
         return [s for s in self.settings.shown_scopes if s not in GAME_SCOPES and s in TE.SCOPES]
@@ -218,6 +221,8 @@ class PeriodMarkets:
     def row(self, family: str, scope: str, side: str, line: Optional[float]) -> Optional[dict]:
         """Probabilidad, intervalo del 90 %, nombre del modelo, de dónde sale el número y la nota de lo medido. None si el
         mercado no es del paso 1 o no hay probabilidad: esa fila se queda como estaba."""
+        if not self.projection.ok:
+            return None
         model = market_prob(self.projection, family, scope, side, line, self.settings)
         if model is None:
             return None
@@ -253,8 +258,8 @@ class PeriodMarkets:
         """Lo mismo en datos: modelo, estado, motivo y, por alcance publicado, media y desviación de total, margen (local
         menos visitante) y cada equipo."""
         p, s = self.projection, self.settings
-        out = dict(model=p.model, status=p.status, reason=p.reason, families=list(SHOWN_FAMILIES), games=s.games, scopes={},
-                   notes=[])
+        out = dict(model=p.model, status=p.status, reason=p.reason, families=list(SHOWN_FAMILIES),
+                   games=None if s is None else s.games, scopes={}, notes=[])
         if not p.ok:
             return out
         for scope in self._scopes():
@@ -270,6 +275,14 @@ class PeriodMarkets:
 
 def period_markets(published, team_game, home_id: int, away_id: int, as_of, version: str,
                    settings: Optional[Published] = None) -> PeriodMarkets:
-    """El paso 1 alrededor de la proyección que ya tiene el dossier (`published`, de la versión `version`)."""
-    s = settings or load_published()
-    return PeriodMarkets(around(published, team_game, home_id, away_id, as_of, s, version=version), s)
+    """El paso 1 alrededor de la proyección que ya tiene el dossier (`published`, de la versión `version`).
+
+    Es un bloque que solo informa: si su cálculo falla, no tumba el dossier. Queda escrito en el registro del programa y
+    devuelve «sin probabilidad» con el motivo. Quien mide llama a `around`, que sí deja ver el error."""
+    s = None
+    try:
+        s = settings or load_published()
+        return PeriodMarkets(around(published, team_game, home_id, away_id, as_of, s, version=version), s)
+    except Exception as exc:  # noqa: BLE001 - mitad y cuarto nunca impiden sacar el dossier
+        log.exception("Paso 1 de NBA (mitad y cuarto) sin calcular")
+        return PeriodMarkets(TE.TeamProjection("sin_modelo", f"el cálculo falló ({type(exc).__name__}: {exc})"), s)

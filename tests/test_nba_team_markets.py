@@ -306,6 +306,26 @@ def test_the_dossier_gets_step_one_around_its_own_projection_with_the_values_of_
     assert TM.period_markets(found, t, 1, 2, AS_OF, "otra-version").row("total", "h1", "over", 110.5) is None
 
 
+def test_for_the_dossier_a_failure_of_the_step_is_said_never_raised(monkeypatch):
+    """`period_markets` es la puerta del dossier: si el cálculo revienta, devuelve «sin probabilidad» con el motivo. Quien
+    mide llama a `around`, que sí deja ver el error."""
+    t = league(rng=np.random.default_rng(11))
+    found, version = TM.published_projection(t, 1, 2, AS_OF)
+
+    def broken(*a, **k):
+        raise KeyError("poss")
+
+    monkeypatch.setattr(TM, "around", broken)
+    m = TM.period_markets(found, t, 1, 2, AS_OF, version)
+    assert not m.projection.ok and m.projection.status == "sin_modelo"
+    assert m.row("total", "h1", "over", 110.5) is None
+    assert m.text("Local", "Visita") == ["- Mitad y cuarto: sin probabilidad: el cálculo falló (KeyError: 'poss')."]
+    s = m.summary()
+    assert (s["status"], s["scopes"], s["notes"]) == ("sin_modelo", {}, []) and "KeyError" in s["reason"]
+    with pytest.raises(KeyError):
+        TM.around(found, t, 1, 2, AS_OF)
+
+
 def test_file_has_the_block_measured_around_the_published_means():
     s = TM.load_published()
     assert s.shown_scopes == ("h1", "q1") and s.games > 200
