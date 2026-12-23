@@ -10,6 +10,10 @@ Qué hace, en palabras llanas:
   nivel de la liga de los últimos 30 días, porque se pitan menos según avanza la temporada.
 - Atajadas del portero: no las da. El modelo propio perdía contra el método directo y nada lo usa (segunda ronda).
 - Periodos: lo esperado del partido repartido con la parte que le toca a cada periodo en la liga.
+- Entorno para el motor de patinadores (`TeamEngineResult.environment`): por equipo, lo que suele hacer y lo que se
+  espera hoy, con las claves que ese motor entiende.
+- Si falta la jugada a jugada reciente, los intentos pasan a «tiros a puerta esperados × intentos por tiro de la
+  liga» y la nota lo dice. Las partes y niveles de la liga salen solo de la temporada actual, como en producción.
 
 Solo usa partidos anteriores a `as_of`. Con menos de 15 partidos de alguno de los dos equipos no da probabilidades.
 Los parámetros viven en `config/sports/nhl_team.toml`; la medición, en
@@ -105,17 +109,40 @@ class TeamEngineResult:
     pp_chances: Dict[str, CountDist] = field(default_factory=dict)
     period_goals: Dict[int, Tuple[float, float]] = field(default_factory=dict)       # periodo -> (local, visitante)
     period_shots: Dict[int, Dict[str, CountDist]] = field(default_factory=dict)
-    rest: Dict[str, Optional[bool]] = field(default_factory=dict)        # ¿jugó ayer? None = sin partidos previos
     margins: Optional[MarginDist] = None        # por cuántos goles se gana (hándicap, «gana por uno exacto»)
+    rest: Dict[str, Optional[bool]] = field(default_factory=dict)        # ¿jugó ayer? None = sin partidos previos
+    rest_days: Dict[str, Optional[float]] = field(default_factory=dict)  # días desde su partido anterior
+    usual: Dict[str, Dict[str, float]] = field(default_factory=dict)     # lado -> lo que el equipo suele hacer por partido
+    notes: Tuple[str, ...] = ()                 # avisos del partido que no son de un conteo concreto
 
-    def environment(self) -> dict:
-        """Lo que necesita el motor de jugadores, en un solo objeto."""
-        ok = self.status == "ok"
-        block = lambda d: {s: d[s].summary() for s in ("home", "away")} if ok and d else None  # noqa: E731
-        return dict(status=self.status, reason=self.reason, model=self.model, home_id=self.home_id, away_id=self.away_id,
-                    shots=block(self.shots), attempts=block(self.attempts), pp_chances=block(self.pp_chances),
-                    goals=dict(home=self.goals.mu_h, away=self.goals.mu_a) if ok else None,
-                    rest=dict(home_b2b=self.rest.get("home"), away_b2b=self.rest.get("away")))
+    def environment(self) -> Dict[int, dict]:
+        """Lo que consume el motor de patinadores: {id del equipo: los campos de su `GameContext`}.
+
+        Campos de cada equipo: `team_id`, `opponent_id`, `is_home`, `team_games`, `opponent_games` (partidos que
+        cuentan de cada uno), `usual` y `expected` con las mismas claves, `rest_days`, `back_to_back`,
+        `absent_player_ids` (vacío: el motor de equipos no sabe de bajas) y `source` (el modelo y sus avisos).
+        Claves de `usual` / `expected`: `sog` (tiros a puerta), `attempts` (intentos), `goals` (goles a 60 minutos en
+        los dos) y `pp_chances` (superioridades). `usual` es la media simple de los últimos partidos del equipo
+        (ventana del TOML, la misma que usa ese motor) y `expected` lo que este motor espera hoy. Una clave que no se
+        puede dar no viaja (allí no cambia nada). Sin muestra suficiente van solo los partidos de cada equipo."""
+        counts = {"home": int(self.goals.n_h), "away": int(self.goals.n_a)}
+        notes = list(dict.fromkeys([*self.notes, *(d.note for d in self.attempts.values() if d.note)]))
+        out = {}
+        for side, other, team, rival in (("home", "away", self.home_id, self.away_id), ("away", "home", self.away_id, self.home_id)):
+            usual: Dict[str, float] = {}
+            expected: Dict[str, float] = {}
+            if self.status == "ok":
+                today = {"sog": self.shots.get(side), "attempts": self.attempts.get(side),
+                         "goals": self.goals.mu_h if side == "home" else self.goals.mu_a, "pp_chances": self.pp_chances.get(side)}
+                for key, value in today.items():
+                    value = value.mean if isinstance(value, CountDist) else value
+                    base = self.usual.get(side, {}).get(key)
+                    if value is not None and base is not None and math.isfinite(value) and math.isfinite(base):
+                        usual[key], expected[key] = float(base), float(value)
+            out[team] = dict(team_id=team, opponent_id=rival, is_home=side == "home", team_games=counts[side],
+                             opponent_games=counts[other], usual=usual, expected=expected, rest_days=self.rest_days.get(side),
+                             back_to_back=self.rest.get(side), absent_player_ids=(), source="; ".join([self.model, *notes]))
+        return out
 
 
 # ----------------------------------------------------------------------------- piezas
@@ -134,6 +161,51 @@ def rest_flag(cfg, tg: pd.DataFrame, team_id: int, start) -> Optional[bool]:
         return None
     day = lambda x: x.tz_localize("UTC").tz_convert(cfg.timezone).date()  # noqa: E731
     return (day(ts) - day(prev.max())).days == 1
+
+
+def rest_days(tg: pd.DataFrame, team_id: int, start) -> Optional[float]:
+    """Días desde el partido anterior del equipo. None si no tiene partidos previos."""
+    st = pd.to_datetime(tg.loc[tg["team_id"].astype(int) == int(team_id), "start_utc"])
+    prev = st[st < _naive(start)]
+    return None if prev.empty else float((_naive(start) - prev.max()).total_seconds() / 86400.0)
+
+
+def counted(before: pd.DataFrame) -> pd.DataFrame:
+    """Filas que cuentan: sin pretemporada (`in_model` = 1) y solo de la temporada más reciente, la misma regla de
+    producción (`sports.compare.season_games`)."""
+    t = before[pd.to_numeric(before["in_model"], errors="coerce") == 1]
+    if "season_num" in t.columns and t["season_num"].notna().any():
+        t = t[t["season_num"] == t["season_num"].max()]
+    return t
+
+
+def _with_rival(table: pd.DataFrame, col: str) -> pd.DataFrame:
+    """Añade `opp_<col>` (lo del rival en el mismo partido) si falta y se puede sacar de la propia tabla."""
+    name = f"opp_{col}"
+    if name in table.columns or any(c not in table.columns for c in (col, "opp_id", "game_id", "team_id")):
+        return table
+    rival = table[["game_id", "team_id", col]].rename(columns={"team_id": "opp_id", col: name})
+    return table.merge(rival, on=["game_id", "opp_id"], how="left")
+
+
+def _last_games(played: pd.DataFrame, team_id: int, window: int) -> pd.DataFrame:
+    mine = played[pd.to_numeric(played["team_id"], errors="coerce") == int(team_id)]
+    return mine.sort_values("start_utc").tail(int(window))
+
+
+def _missing_recent(played: pd.DataFrame, teams: Tuple[int, int], col: str, window: int) -> int:
+    """En cuántos de sus últimos `window` partidos le falta `col` al equipo que peor está de los dos."""
+    return max(int(pd.to_numeric(_last_games(played, t, window)[col], errors="coerce").isna().sum()) for t in teams)
+
+
+def _usual(played: pd.DataFrame, team_id: int, window: int, columns: Dict[str, str]) -> Dict[str, float]:
+    """Media simple de cada columna en los últimos `window` partidos del equipo (los que tienen el dato)."""
+    last, out = _last_games(played, team_id, window), {}
+    for key, col in columns.items():
+        values = pd.to_numeric(last[col], errors="coerce").dropna() if col in last.columns else []
+        if len(values):
+            out[key] = float(values.mean())
+    return out
 
 
 def _stat_cfg(cfg, own: str, rival: str):
@@ -205,20 +277,35 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
         walk = walk_simple(cfg, before, float(d["half_life_games"]), float(d["k"]), features=tuple(d["features"]))
     elif len(walk) and "start_utc" in walk.columns:
         walk = walk[pd.to_datetime(walk["start_utc"]) < as_of]                      # nunca partidos de `as_of` en adelante
-    rest = {"home": rest_flag(cfg, before, home_id, start if start is not None else as_of),
-            "away": rest_flag(cfg, before, away_id, start if start is not None else as_of)}
+    when = start if start is not None else as_of
+    rest = {"home": rest_flag(cfg, before, home_id, when), "away": rest_flag(cfg, before, away_id, when)}
+    days = {"home": rest_days(before, home_id, when), "away": rest_days(before, away_id, when)}
     min_games = max(int(m["min_games"]), int(d.get("min_games_publish", 0) or 0))
-    factors = tuple(1.0 if gid is None else G.factor(pg, team, int(gid), as_of, float(d["goalie_k_shots"]))
-                    for team, gid in ((home_id, starters[0]), (away_id, starters[1])))
+    factors, notes = [], []
+    seen = G._before(pg, as_of)                 # porteros con partidos antes de hoy (los que conoce producción)
+    for team, gid in ((home_id, starters[0]), (away_id, starters[1])):
+        factors.append(1.0 if gid is None else G.factor(pg, team, int(gid), as_of, float(d["goalie_k_shots"])))
+        if gid is None:
+            continue
+        his = seen[seen["player_id"] == int(gid)]
+        if his.empty:
+            notes.append(f"portero {int(gid)} sin partidos esta temporada: los goles van sin ajuste de portero")
+        elif not (his["team_id"].astype(float) == float(team)).any():
+            notes.append(f"portero {int(gid)} sin partidos con el equipo {team}: su ajuste usa lo que hizo con otro equipo; "
+                         "confirma que es el titular")
     goals = project(cfg, before, home_id, away_id, as_of, float(d["half_life_games"]), float(d["k"]), walk=walk,
-                    features=tuple(d["features"]), b2b_h=rest["home"], b2b_a=rest["away"], min_games=min_games, goalies=factors)
-    base = dict(model=m["name"], home_id=home_id, away_id=away_id, as_of=as_of, goals=goals, rest=rest)
+                    features=tuple(d["features"]), b2b_h=rest["home"], b2b_a=rest["away"], min_games=min_games,
+                    goalies=tuple(factors))
+    base = dict(model=m["name"], home_id=home_id, away_id=away_id, as_of=as_of, goals=goals, rest=rest, rest_days=days,
+                notes=tuple(notes))
     if goals.status != "ok":
         reason = (f"menos de {min_games} partidos de alguno de los dos equipos: sin probabilidad" if goals.status == "muestra_insuficiente"
                   else "no hay partidos anteriores")
         return TeamEngineResult(status=goals.status, reason=reason, **base)
 
-    played = before[pd.to_numeric(before["in_model"], errors="coerce") == 1]
+    before = _with_rival(before, "pp_opps")     # las superioridades del rival no necesitan la jugada a jugada
+    played = counted(before)                    # sin pretemporada y solo la temporada actual, como producción
+    teams, name = (home_id, away_id), m["name"]
     rival_sog = "opp_sog" if "opp_sog" in played.columns else "shots_against"
     no_pbp = "sin jugada a jugada: falta este dato"
     count = lambda own, rival, dsp, why, se=True: _count_pair(cfg, params, before, home_id, away_id, as_of, own, rival, float(dsp), rest, why, se)  # noqa: E731
@@ -227,20 +314,52 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
     pp = _recent_level(count("pp_opps", "opp_pp_opps", disp["pp_chances"], "faltan las superioridades en los datos", False), played,
                        "pp_opps", as_of, int(params.get("pp_chances", {}).get("level_window_days", 0)))
 
+    # jugada a jugada que falta: el siguiente modelo más simple, y la nota lo dice
+    window, allowed = int(params["play_by_play"]["recent_games"]), int(params["play_by_play"]["max_missing"])
+    gap = lambda col: (f"faltan los datos jugada a jugada de {_missing_recent(played, teams, col, window)} de los últimos {window} "  # noqa: E731
+                       "partidos de uno de los equipos") if col in played.columns and _missing_recent(played, teams, col, window) else ""
+    ratio = None                                # intentos por tiro a puerta de la liga, si hace falta el respaldo
+    if "att" in played.columns and shots["home"].mean is not None:
+        short, late = attempts["home"].mean is None, _missing_recent(played, teams, "att", window)
+        if short or late > allowed:
+            known = played.dropna(subset=["att", "sog"])
+            if len(known) >= MIN_LEVEL_ROWS and float(known["sog"].sum()) > 0:
+                ratio = float(known["att"].sum()) / float(known["sog"].sum())
+                why = f"menos de {int(m['min_games'])} partidos con jugada a jugada de uno de los equipos" if short else gap("att")
+                note = f"{why}: se usan los tiros a puerta esperados × los intentos por tiro a puerta de la liga ({ratio:.2f})"
+                attempts = {s: CountDist(shots[s].mean * ratio, float(disp["attempts"]), shots[s].n,
+                                         f"{name}: tiros a puerta × relación de la liga", note, mean_se=shots[s].mean_se * ratio)
+                            for s in ("home", "away")}
+        elif late:
+            note = f"{gap('att')}: la media sale de los partidos que sí los tienen"
+            attempts = {s: dataclasses.replace(x, note=note) for s, x in attempts.items()}
+
     goal_share = _shares(played, [f"p{p}" for p in PERIODS], "goals_reg")
     period_goals = {p: (goals.mu_h * goal_share[i], goals.mu_a * goal_share[i]) for i, p in enumerate(PERIODS)} if goal_share else {}
     shot_share = _shares(played, [f"sog_p{p}" for p in PERIODS], "sog")
     period_shots = {}
     if shot_share and shots["home"].mean is not None:
+        old = gap("sog_p1")
+        note = f"{old}: el reparto por periodo es el de la liga en los partidos que sí los tienen" if old else ""
         for i, p in enumerate(PERIODS):
-            period_shots[p] = {s: CountDist(shots[s].mean * shot_share[i], float(disp[f"sog_p{p}"]), shots[s].n, m["name"],
+            period_shots[p] = {s: CountDist(shots[s].mean * shot_share[i], float(disp[f"sog_p{p}"]), shots[s].n, name, note,
                                             mean_se=shots[s].mean_se * shot_share[i])
                                for s in ("home", "away")}
 
-    margins = (margin_dist(goals, walk, params["margins"], m["name"])
+    # lo habitual de cada equipo para el motor de patinadores (media simple de sus últimos partidos)
+    columns = {"sog": "sog", "attempts": "att", "goals": cfg.raw["compare"]["score_reg"][0], "pp_chances": "pp_opps"}
+    usual = {s: _usual(played, team, int(params["environment"]["usual_window_games"]), columns)
+             for s, team in (("home", home_id), ("away", away_id))}
+    if ratio is not None:                       # con el respaldo, lo habitual se hace igual que lo esperado
+        for values in usual.values():
+            values.pop("attempts", None)
+            if "sog" in values:
+                values["attempts"] = values["sog"] * ratio
+
+    margins = (margin_dist(goals, walk, params["margins"], name)
                if cfg.raw["compare"].get("evaluate_totals_on") == "regulation" else None)
     return TeamEngineResult(status="ok", reason="", shots=shots, attempts=attempts, pp_chances=pp, period_goals=period_goals,
-                            period_shots=period_shots, margins=margins, **base)
+                            period_shots=period_shots, margins=margins, usual=usual, **base)
 
 
 def goal_prob(res: TeamEngineResult, family: str, scope: str, side: str, line: Optional[float] = None) -> Optional[float]:

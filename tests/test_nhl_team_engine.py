@@ -1,4 +1,7 @@
 """Motor de equipos de NHL: tiros a puerta, márgenes del partido, periodos y entorno para el motor de jugadores."""
+import dataclasses
+from typing import Mapping, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -120,7 +123,9 @@ def test_the_predictive_spread_adds_the_uncertainty_of_the_mean_to_the_game_to_g
 
 
 def test_params_come_from_the_toml_with_every_block(params):
-    assert params["model"]["name"] == "nhl-equipos-v1" and params["model"]["min_games"] == 15
+    assert params["model"]["name"] == "nhl-equipos-v2" and params["model"]["min_games"] == 15
+    assert params["environment"]["usual_window_games"] == 40 and params["play_by_play"]["recent_games"] >= 5
+    assert 0 <= params["play_by_play"]["max_missing"] < params["play_by_play"]["recent_games"]
     assert set(params["dispersion"]) >= {"sog", "attempts", "pp_chances", "sog_p1", "sog_p2", "sog_p3"}
     assert all(v >= 0 for k, v in params["dispersion"].items() if k != "pp_chances") and params["dispersion"]["pp_chances"] < 0
     assert params["pp_chances"]["level_window_days"] == 30
@@ -205,6 +210,17 @@ def test_with_few_earlier_games_the_margins_are_the_published_ones_and_the_note_
     assert result.margins.cover("away", -1.5) == pytest.approx(market_prob(result.goals, "spread", "game", "away", -1.5))
 
 
+def test_rest_days_count_from_the_previous_game_never_from_the_one_being_played(data):
+    from sports.hockey.team_engine import rest_days
+
+    tg, _ = data
+    mine = tg[tg["team_id"] == 10].sort_values("start_utc")["start_utc"]
+    today, before = pd.Timestamp(mine.iloc[-1]), pd.Timestamp(mine.iloc[-2])
+    gap = (today - before).total_seconds() / 86400.0
+    assert gap > 0 and rest_days(tg, 10, today) == pytest.approx(gap)
+    assert rest_days(tg, 10, pd.Timestamp(mine.iloc[0])) is None and rest_days(tg, 999, today) is None
+
+
 def test_rest_flag_follows_the_production_rule(data, cfg):
     from sports.dossier import _b2b
     from sports.hockey.team_engine import rest_flag
@@ -226,7 +242,7 @@ def test_shots_follow_team_strength_and_carry_model_and_sample(result, params):
     for side in ("home", "away"):                                       # cada mercado, su propia forma de abrirse
         assert result.attempts[side].dispersion == params["dispersion"]["attempts"]
         assert result.pp_chances[side].dispersion == params["dispersion"]["pp_chances"]
-    assert home.model == "nhl-equipos-v1" and 0 < home.over(27.5) < 1
+    assert home.model == "nhl-equipos-v2" and 0 < home.over(27.5) < 1
     assert result.attempts["home"].mean > home.mean and result.pp_chances["home"].mean == pytest.approx(3.0, abs=0.5)
 
 
@@ -320,11 +336,13 @@ def test_fewer_than_15_games_means_no_probability(data, cfg, params):
     r = predict(cfg, params, tg, pg, 10, 1, early, walk=pd.DataFrame())
     assert r.status == "muestra_insuficiente" and "15" in r.reason
     assert r.shots == {} and r.margins is None and goal_prob(r, "total", "p1", "over", 1.5) is None
-    assert r.environment()["status"] == "muestra_insuficiente" and r.environment()["shots"] is None
+    env = r.environment()                                               # los partidos de cada uno sí viajan: el otro motor
+    assert set(env) == {10, 1} and env[10]["team_games"] == 9 == env[1]["opponent_games"]     # aplica su propia regla
+    assert env[10]["usual"] == {} and env[10]["expected"] == {} and env[1]["expected"] == {}
 
 
 def test_each_statistic_needs_its_own_15_games(data, cfg, params):
-    """Un equipo puede tener 40 partidos y solo 10 con jugada a jugada: los intentos no salen de 10 partidos."""
+    """Un equipo puede tener 40 partidos y solo 10 con jugada a jugada: los intentos no salen de esos 10 partidos."""
     from sports.hockey.team_engine import predict
 
     tg, pg = data
@@ -332,10 +350,52 @@ def test_each_statistic_needs_its_own_15_games(data, cfg, params):
     old = thin["start_utc"] < _as_of(tg) - pd.Timedelta(days=11)
     thin.loc[old, ["att", "opp_att"]] = np.nan                           # solo quedan intentos en los últimos 10 partidos
     r = predict(cfg, params, thin, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
-    assert r.status == "ok" and r.shots["home"].mean > 0 and r.shots["home"].n >= 15
+    full = predict(cfg, params, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert r.status == "ok" and r.shots["home"].mean == pytest.approx(full.shots["home"].mean) and r.shots["home"].n >= 15
+    known = thin.dropna(subset=["att"])
+    ratio = known["att"].sum() / known["sog"].sum()                      # intentos por tiro a puerta en la liga
     for side in ("home", "away"):
-        assert r.attempts[side].mean is None and r.attempts[side].n == 10
-        assert "menos de 15 partidos" in r.attempts[side].note
+        x = r.attempts[side]                                             # el siguiente modelo más simple, y lo dice
+        assert x.mean == pytest.approx(r.shots[side].mean * ratio) and x.mean != pytest.approx(full.attempts[side].mean, abs=0.05)
+        assert "menos de 15 partidos" in x.note and "tiros a puerta" in x.note and x.model != full.attempts[side].model
+
+
+def test_recent_play_by_play_missing_means_the_simpler_model_and_a_note(data, cfg, params):
+    """La nube no tiene la jugada a jugada reciente: no se usa a escondidas la media de hace semanas."""
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    window, allowed = params["play_by_play"]["recent_games"], params["play_by_play"]["max_missing"]
+    full = predict(cfg, params, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    pbp = ["att", "opp_att", "sog_p1", "sog_p2", "sog_p3", "opp_sog_p1", "opp_sog_p2", "opp_sog_p3"]
+
+    def without_last(days):
+        t = tg.copy()
+        t.loc[t["start_utc"] >= _as_of(tg) - pd.Timedelta(days=days + 1), pbp] = np.nan
+        return t
+
+    few = predict(cfg, params, without_last(allowed), pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert few.attempts["home"].model == full.attempts["home"].model                 # faltan pocos: sigue el modelo de intentos…
+    assert str(allowed) in few.attempts["home"].note and "jugada a jugada" in few.attempts["home"].note     # …y aun así lo dice
+    stale = without_last(allowed + 1)
+    r = predict(cfg, params, stale, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    known = stale.dropna(subset=["att"])
+    ratio = known["att"].sum() / known["sog"].sum()
+    for side in ("home", "away"):
+        x = r.attempts[side]
+        assert x.mean == pytest.approx(r.shots[side].mean * ratio) and x.mean_se == pytest.approx(r.shots[side].mean_se * ratio)
+        assert x.model != full.attempts[side].model and "tiros a puerta" in x.model
+        assert f"{allowed + 1} de los últimos {window}" in x.note and "jugada a jugada" in x.note
+        assert "jugada a jugada" in r.period_shots[1][side].note                     # el reparto por periodo es de partidos viejos
+        assert full.attempts[side].note == "" and full.period_shots[1][side].note == ""
+    env = r.environment()
+    stub = GameContextStub(**env[10])
+    assert stub.multiplier("attempts") == pytest.approx(stub.multiplier("sog"))     # mismo respaldo en lo habitual y lo esperado
+    assert "jugada a jugada" in stub.source
+    one = tg.copy()                                                     # basta con que le falte a UNO de los dos equipos
+    one.loc[(one["start_utc"] >= _as_of(tg) - pd.Timedelta(days=allowed + 2)) & (one["team_id"] == 1), ["att", "opp_att"]] = np.nan
+    only_away = predict(cfg, params, one, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert "tiros a puerta" in only_away.attempts["home"].model and f"{allowed + 1} de los últimos" in only_away.attempts["away"].note
 
 
 def test_missing_play_by_play_leaves_attempts_empty_and_says_so(data, cfg, params):
@@ -349,14 +409,166 @@ def test_missing_play_by_play_leaves_attempts_empty_and_says_so(data, cfg, param
     assert r.period_shots == {}
 
 
-def test_environment_is_one_object_for_the_skater_engine(result):
+@dataclasses.dataclass(frozen=True)
+class GameContextStub:
+    """Copia del contrato que consume el motor de patinadores (`sports/hockey/skater_engine.py::GameContext`, rama
+    nhl-jugadores): mismos campos, mismos valores por defecto y la misma cuenta. Si `environment()` da una clave de más
+    o de menos, construirlo falla."""
+    team_id: int
+    opponent_id: int
+    is_home: bool
+    team_games: int
+    opponent_games: int
+    usual: Mapping[str, float]
+    expected: Mapping[str, float]
+    rest_days: Optional[float] = None
+    back_to_back: Optional[bool] = None
+    absent_player_ids: Tuple[int, ...] = ()
+    source: str = "a mano"
+
+    def multiplier(self, driver: str) -> float:
+        usual, expected = self.usual.get(driver), self.expected.get(driver)
+        if usual is None or expected is None or not (np.isfinite(usual) and np.isfinite(expected)) or usual <= 0:
+            return 1.0
+        return float(expected) / float(usual)
+
+
+SKATER_KEYS = {"sog", "attempts", "goals", "blocks", "hits", "pp_chances"}        # las claves que entiende ese motor
+
+
+def test_without_enough_games_the_environment_carries_no_values_even_if_the_result_has_them(result):
+    """La regla de los 15 partidos también vale para el entorno: sin muestra solo viajan los partidos de cada equipo."""
+    thin = dataclasses.replace(result, status="muestra_insuficiente", reason="menos de 15 partidos")
+    env = thin.environment()
+    assert thin.usual["home"] and thin.shots["home"].mean is not None        # los números están, pero no deben salir
+    assert env[10]["usual"] == {} and env[10]["expected"] == {} and env[1]["usual"] == {} and env[1]["expected"] == {}
+    assert env[10]["team_games"] == result.environment()[10]["team_games"]
+
+
+def test_the_fallback_ratio_of_the_league_uses_only_games_before_as_of(data, cfg, params):
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    cut = pd.Timestamp(tg["start_utc"].min()) + pd.Timedelta(days=25)
+    stale = tg.copy()
+    recent = (stale["start_utc"] < cut) & (stale["start_utc"] >= cut - pd.Timedelta(days=params["play_by_play"]["max_missing"] + 2))
+    stale.loc[recent, ["att", "opp_att"]] = np.nan                      # falta lo reciente: entra el respaldo
+    later = stale.copy()
+    later.loc[later["start_utc"] >= cut, ["att", "opp_att"]] = 500.0      # el futuro trae otra relación intentos / tiros
+    a = predict(cfg, params, stale, pg, 10, 1, cut, walk=pd.DataFrame())
+    b = predict(cfg, params, later, pg, 10, 1, cut, walk=pd.DataFrame())
+    assert "tiros a puerta" in a.attempts["home"].model
+    for side in ("home", "away"):
+        assert a.attempts[side].mean == pytest.approx(b.attempts[side].mean) and a.attempts[side].note == b.attempts[side].note
+        assert a.usual[side] == pytest.approx(b.usual[side])
+
+
+def test_the_fallback_needs_enough_league_rows_with_play_by_play(data, cfg, params):
+    """Con muy pocas filas con jugada a jugada en la liga no hay relación de la que fiarse: los intentos quedan vacíos."""
+    from sports.hockey.team_engine import MIN_LEVEL_ROWS, predict
+
+    tg, pg = data
+    few = tg.copy()
+    keep = few.sort_values("start_utc").index[: MIN_LEVEL_ROWS - 2]         # solo las primeras filas conservan los intentos
+    few.loc[~few.index.isin(keep), ["att", "opp_att"]] = np.nan
+    r = predict(cfg, params, few, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert r.shots["home"].mean is not None
+    for side in ("home", "away"):
+        assert r.attempts[side].mean is None and "partidos con este dato" in r.attempts[side].note
+    env = r.environment()
+    assert "attempts" not in env[10]["expected"] and "attempts" not in env[10]["usual"] and "sog" in env[10]["expected"]
+
+
+def test_environment_is_what_the_skater_engine_consumes(data, cfg, params):
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    first_week = tg["start_utc"] < pd.Timestamp(tg["start_utc"].min()) + pd.Timedelta(days=7)
+    tg = tg[~(first_week & ((tg["team_id"] == 1) | (tg["opp_id"] == 1)))]            # al equipo 1 le faltan sus 7 primeros partidos
+    params = {**params, "environment": {"usual_window_games": 25}}       # ventana más corta que la temporada inventada
+    result = predict(cfg, params, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
     env = result.environment()
-    assert env["status"] == "ok" and env["model"] == "nhl-equipos-v1"
-    for block in ("shots", "attempts", "pp_chances"):
-        for side in ("home", "away"):
-            item = env[block][side]
-            assert item["mean"] > 0 and item["sd"] > 0 and item["n"] >= 15
-    assert set(env["rest"]) == {"home_b2b", "away_b2b"} and env["goals"]["home"] == pytest.approx(result.goals.mu_h)
+    assert set(env) == {10, 1}                                          # un entorno por equipo, con el id del equipo
+    home, away = GameContextStub(**env[10]), GameContextStub(**env[1])
+    assert (home.team_id, home.opponent_id, home.is_home) == (10, 1, True) and (away.team_id, away.opponent_id, away.is_home) == (1, 10, False)
+    assert home.team_games == away.opponent_games == int((tg["team_id"] == 10).sum()) >= 15
+    assert home.opponent_games == away.team_games == int((tg["team_id"] == 1).sum()) == 33 < home.team_games
+    assert set(home.usual) == set(home.expected) == {"sog", "attempts", "goals", "pp_chances"} <= SKATER_KEYS
+    last = tg[tg["team_id"] == 10].sort_values("start_utc").tail(25)
+    assert len(last) == 25 < home.team_games and last["sog"].mean() != pytest.approx(tg.loc[tg["team_id"] == 10, "sog"].mean())
+    for key, col in (("sog", "sog"), ("attempts", "att"), ("goals", "goals_reg"), ("pp_chances", "pp_opps")):
+        assert home.usual[key] == pytest.approx(last[col].mean())
+    wanted = {"sog": result.shots, "attempts": result.attempts, "pp_chances": result.pp_chances}
+    for key, block in wanted.items():
+        assert home.expected[key] == pytest.approx(block["home"].mean) and away.expected[key] == pytest.approx(block["away"].mean)
+        assert home.multiplier(key) == pytest.approx(block["home"].mean / last[{"sog": "sog", "attempts": "att", "pp_chances": "pp_opps"}[key]].mean())
+    assert home.expected["goals"] == pytest.approx(result.goals.mu_h) and away.expected["goals"] == pytest.approx(result.goals.mu_a)
+    assert home.multiplier("blocks") == 1.0 and home.multiplier("hits") == 1.0       # lo que el motor no da no cambia nada
+    since = (_as_of(tg) - last["start_utc"].max()).total_seconds() / 86400.0
+    assert home.back_to_back is result.rest["home"] and home.rest_days == pytest.approx(since) and home.absent_player_ids == ()
+    assert 1.0 <= since < 1.5
+    assert home.source == params["model"]["name"]
+
+
+def test_environment_leaves_out_what_the_engine_does_not_have(data, cfg, params):
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    bare = tg.drop(columns=[c for c in tg.columns if c.startswith("opp_") and c not in ("opp_id", "opp_goals_reg", "opp_goals_final")]
+                   + ["att", "sog_p1", "sog_p2", "sog_p3", "en_for", "miss", "blk_own"]).assign(shots_against=tg["opp_sog"])
+    r = predict(cfg, params, bare, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    home = GameContextStub(**r.environment()[10])
+    assert set(home.usual) == set(home.expected) == {"sog", "goals", "pp_chances"}           # sin intentos: la clave no viaja
+    assert home.multiplier("attempts") == 1.0 and home.multiplier("sog") != 1.0
+
+
+def test_power_play_chances_need_no_play_by_play(data, cfg, params, result):
+    """Las superioridades del rival salen de la propia tabla de partidos (la fila del otro equipo)."""
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    r = predict(cfg, params, tg.drop(columns=["opp_pp_opps"]), pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    for side in ("home", "away"):
+        assert r.pp_chances[side].mean == pytest.approx(result.pp_chances[side].mean)
+
+
+def test_league_shares_and_levels_use_only_the_current_season(data, cfg, params, result):
+    """Como producción (`sports.compare.season_games`): una temporada anterior guardada no mueve nada."""
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    past = tg.copy()
+    past["game_id"] += 500000
+    past["season_num"] = 117
+    past["start_utc"] = past["start_utc"] - pd.Timedelta(days=365)
+    past[["p1", "opp_p1", "sog_p1", "opp_sog_p1"]] *= 3.0
+    past[["pp_opps", "opp_pp_opps", "att", "opp_att"]] *= 2.0
+    r = predict(cfg, params, pd.concat([past, tg], ignore_index=True), pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert all(r.period_goals[p] == pytest.approx(result.period_goals[p]) for p in (1, 2, 3))
+    env, base = r.environment(), result.environment()
+    for side, team in (("home", 10), ("away", 1)):
+        assert r.pp_chances[side].mean == pytest.approx(result.pp_chances[side].mean)
+        assert r.attempts[side].mean == pytest.approx(result.attempts[side].mean)
+        assert r.period_shots[1][side].mean == pytest.approx(result.period_shots[1][side].mean)
+        assert env[team]["usual"] == pytest.approx(base[team]["usual"]) and env[team]["team_games"] == base[team]["team_games"]
+
+
+def test_a_confirmed_goalie_moves_the_goals_like_production_and_an_odd_one_gets_a_note(data, cfg, params, result):
+    from sports.hockey import goalies as G
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    k = float(cfg.raw["dossier"]["goalie_k_shots"])
+    go = lambda gid: predict(cfg, params, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame(), starters=(gid, None))  # noqa: E731
+    own = go(1002)
+    assert G.factor(pg, 10, 1002, _as_of(tg), k) != 1.0 and own.notes == ()
+    assert own.goals.mu_a == pytest.approx(result.goals.mu_a * G.factor(pg, 10, 1002, _as_of(tg), k))
+    other = go(101)                                                     # portero del equipo 1 puesto en el equipo 10
+    assert other.goals.mu_a == pytest.approx(result.goals.mu_a * G.factor(pg, 10, 101, _as_of(tg), k))        # como producción…
+    assert len(other.notes) == 1 and "101" in other.notes[0] and "otro equipo" in other.notes[0]              # …pero avisando
+    assert "101" in other.environment()[10]["source"]
+    unknown = go(777)
+    assert unknown.goals.mu_a == pytest.approx(result.goals.mu_a) and "777" in unknown.notes[0] and "sin ajuste" in unknown.notes[0]
 
 
 # ----------------------------------------------------------------------------- atajadas: fuera del motor

@@ -4,7 +4,7 @@
 # Informe: docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md. Se reproduce con tools/nhl_team_check.py.
 
 [model]
-name = "nhl-equipos-v1"      # se guarda con cada número del motor
+name = "nhl-equipos-v2"      # se guarda con cada número del motor
 min_games = 15               # regla del usuario: con menos de 15 partidos no hay probabilidad
 # Lo esperado de cada conteo sale del mismo método de producción (sports/simple_model.project): promedio reciente del
 # equipo, corregido por el rival y acercado a la liga. No se reajustaron: son los de config/sports/nhl.toml [dossier].
@@ -58,3 +58,19 @@ shift_min_games = 60         # partidos decididos en 60 min para corregir; con m
 # coincide con lo que pasa; no porque esté demostrado que predice mejor. En tiros a puerta e intentos el mismo ajuste
 # no cambió nada y no se usa. 0 = sin ajuste.
 level_window_days = 30
+
+[environment]
+# Lo que recibe el motor de patinadores (TeamEngineResult.environment). «Habitual» = media simple de los últimos
+# partidos del equipo, con la misma ventana que usa ese motor para sus jugadores (config/sports/nhl_players.toml,
+# [window] max_games = 40): el cociente esperado / habitual compara lo de hoy con el tramo del que salen sus medias.
+usual_window_games = 40
+
+[play_by_play]
+# Intentos y tiros por periodo salen de la jugada a jugada, que a veces llega tarde o no llega (la nube no la tiene).
+# Si a alguno de los dos equipos le falta en más de max_missing de sus últimos recent_games partidos, o tiene menos de
+# 15 partidos con ella, los intentos pasan al modelo más simple (tiros a puerta esperados × intentos por tiro a puerta
+# de la liga) y la nota lo dice. Medido con los 362 partidos anteriores al 2026-12-04: ese respaldo falla 7,98
+# intentos de media contra 7,93 del modelo de intentos (+0,045 [−0,032, +0,123]) y 8,29 de la media de la liga.
+# Los dos umbrales no se midieron: son la regla de sentido común «si faltan más de 2 de los últimos 10, no te fíes».
+recent_games = 10
+max_missing = 2
