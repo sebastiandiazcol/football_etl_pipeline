@@ -6,6 +6,10 @@ Reglas de etiqueta, en este orden: sin cuota no hay fila; el modelo contradice m
 no aproximada → Valor firme; sin intervalo del modelo y `ev_blend > 0.02` → Sin intervalo; `ev_blend > 0.02` y
 nivel ≠ Baja → Valor posible; si no, Sin valor.
 
+Las dos etiquetas de valor obedecen a la misma puerta que CON VALOR: la familia del mercado tiene que haber pasado la
+prueba contra el mercado (`core.mixing.Weight.beats_market`, que sale de `core.validation.gate`). Si no la ha pasado,
+la fila que sería Valor firme o Valor posible queda en «Sin prueba» y ninguna fila de esa familia lleva monto.
+
 "Firme" solo dice que el EV sigue positivo en el extremo bajo del intervalo del 90%, y ese intervalo mide el ruido de
 la muestra de partidos, no el error del modelo ni de sus ajustes: no es una garantía.
 
@@ -43,7 +47,8 @@ VALUE_COLUMNS = ["market_key", "label", "family", "period", "prob", "p05", "p95"
                  "obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n", "obs_rate", "agreement", "agreement_of",
                  "obs_venue_hits", "obs_venue_n", "obs_venue_rate", "opta", "w", "w_n", "w_matches", "w_estimated", "family_ok"]
 FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR = "Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor"
-FLAGS = (FIRME, POSIBLE, SIN_INTERVALO, REVISAR, SIN_VALOR)
+SIN_PRUEBA = "Sin prueba"       # el cálculo da valor, pero la familia no ha pasado la prueba contra el mercado
+FLAGS = (FIRME, POSIBLE, SIN_PRUEBA, SIN_INTERVALO, REVISAR, SIN_VALOR)
 VALUE_FLAGS = (FIRME, POSIBLE)
 CONTRADICTION = 0.15
 CONTRADICTION_LOGIT = 0.75
@@ -294,6 +299,14 @@ def _apply_guard(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _apply_gate(df: pd.DataFrame) -> pd.DataFrame:
+    """Sin la prueba de la familia superada (`family_ok`) no hay etiqueta de valor ni monto sugerido."""
+    closed = ~df["family_ok"].astype(bool)
+    df.loc[closed & df["flag"].isin(VALUE_FLAGS), "flag"] = SIN_PRUEBA
+    df.loc[closed, "kelly_quarter"] = 0.0
+    return df
+
+
 def margin_group(market_key: str) -> str:
     """Familia de mercado para estimar el margen: `ft.ou`, `ht.ah`, `count.corners_total`, `player.goal`..."""
     return ".".join(str(market_key).split(".")[:2])
@@ -437,7 +450,7 @@ def value_table(markets: pd.DataFrame, odds: Optional[pd.DataFrame], home_name: 
     df["opinion"] = [opinion_of(k, lab, home, away) for k, lab in zip(df["market_key"], df["label"])]
     df["flag"] = [_flag(r.prob, r.fair_market, r.p05, r.ev_low, r.ev_blend, r.tier, r.approx or r.fair_estimated)
                   for r in df.itertuples()]
-    df = _stakes(_apply_guard(df), max_stake)
+    df = _stakes(_apply_gate(_apply_guard(df)), max_stake)
     for col in ("obs_home_hits", "obs_home_n", "obs_away_hits", "obs_away_n"):
         df[col] = 0
     df["obs_rate"] = np.nan

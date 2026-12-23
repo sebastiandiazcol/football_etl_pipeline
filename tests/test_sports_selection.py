@@ -28,7 +28,7 @@ def test_formulas_and_con_valor_pass_nba():
     (dict(model=0.56, fair=0.52, odds=1.88), "valor < 3 %"),
     (dict(w=0.15, odds=1.90), "valor < 3 %"),            # con el peso por defecto la misma ventaja ya no alcanza
     (dict(ci90=None), "sin intervalo"),
-    (dict(family_ok=False), "familia sin error ≤ mercado en 200+ selecciones"),
+    (dict(family_ok=False), "familia sin prueba superada frente al mercado"),
     (dict(ci90=(0.53, 0.63)), "mínimo del intervalo ≤ mercado"),
 ])
 def test_single_failure_is_named(kw, flag):
@@ -38,6 +38,35 @@ def test_single_failure_is_named(kw, flag):
     r = classify(load_sport("nba"), _sel(**kw))
     assert flag in r["failed_value"]
     assert r["column"] in ("CANDIDATA", None)
+
+
+def test_con_valor_needs_a_family_that_passed_the_test_not_just_a_lower_error():
+    from core.mixing import Weight
+    from core.selection import classify
+    from sports import dossier as D
+    from sports.config import load_sport
+
+    cfg = load_sport("nba")
+    lower_error = {"total": Weight(0.5, 400, 60, True, 0.20, 0.25)}                    # menos error en la tabla, sin prueba
+    passed = {"total": Weight(0.5, 400, 60, True, 0.20, 0.25, proven=True)}
+    assert D._weight_fields(cfg, lower_error, "total")["family_ok"] is False
+    r = classify(cfg, _sel(**D._weight_fields(cfg, lower_error, "total")))
+    assert r["column"] != "CON VALOR" and "familia sin prueba superada frente al mercado" in r["failed_value"]
+    assert classify(cfg, _sel(**D._weight_fields(cfg, passed, "total")))["column"] == "CON VALOR"
+
+
+def test_dossier_block_says_what_a_family_must_show_and_who_meets_it_today():
+    from core.mixing import Weight
+    from sports.config import load_sport
+    from sports.dossier import selection_block
+
+    cfg = load_sport("nba")
+    none = "\n".join(selection_block(cfg, [], weights={"total": Weight(0.2, 400, 60, True, 0.24, 0.25)}))
+    assert "Qué debe demostrar una familia" in none and "día 1 de cada mes" in none and "Hoy no la cumple ninguna familia" in none
+    assert "familia con la prueba frente al mercado superada" in none and "igual o menor que el mercado" not in none
+    some = "\n".join(selection_block(cfg, [], weights={"total": Weight(0.2, 400, 60, True, 0.24, 0.25, proven=True)}))
+    assert "Hoy la cumple: total." in some
+    assert "Qué debe demostrar una familia" in "\n".join(selection_block(cfg, []))            # sin evidencia también se dice la regla
 
 
 def test_same_bias_blocks_both_columns():

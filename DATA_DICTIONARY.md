@@ -142,7 +142,7 @@ reemplazan. Lo escribe `analysis/tracking.py` al analizar; el registro se liquid
 | `odd` | REAL, NULL | Mejor cuota decimal entre casas al analizar (NULL si el mercado no tenía cuota) |
 | `house` | TEXT, NULL | Casa de esa cuota (Rushbet o BetPlay) |
 | `fair_market` | REAL, NULL | Probabilidad de mercado sin margen (NULL si la oferta es de un solo lado) |
-| `flag` | TEXT, NULL | Valor firme, Valor posible, Sin intervalo, Revisar o Sin valor |
+| `flag` | TEXT, NULL | Valor firme, Valor posible, Sin prueba, Sin intervalo, Revisar o Sin valor |
 | `created_at` | TEXT | Momento del análisis (ISO) |
 | `home_name`, `away_name` | TEXT | Nombres de los equipos (para leer el registro sin joins) |
 | `fixture_date` | TEXT, NULL | Fecha del partido |

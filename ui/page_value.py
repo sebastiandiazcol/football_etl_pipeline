@@ -21,7 +21,7 @@ VALUE_HELP = (
     "casa sin margen. EV = probabilidad × cuota − 1. EV pesimista usa el límite inferior del intervalo del 90%. "
     "Valor firme: EV pesimista > 0 y nivel distinto de Baja. Valor posible: EV con la probabilidad mezclada (modelo + "
     "mercado) > 2%. Sin intervalo: ventaja aparente, sin intervalo para confirmarla. Revisar: el modelo contradice mucho "
-    "al mercado. " + components.FIRM_NOTE + " Opinión: la idea de fondo de la fila; " + components.STAKE_NOTE
+    "al mercado. " + components.SIN_PRUEBA_NOTE + " " + components.FIRM_NOTE + " Opinión: la idea de fondo de la fila; " + components.STAKE_NOTE
 )
 CHART_HELP = (
     "Punto azul: probabilidad del modelo con su intervalo del 90%. Rombo naranja: probabilidad de la casa sin margen. "
@@ -145,7 +145,7 @@ def _agreement(r: dict) -> str:
 # ventaja, EV pesimista, apuesta) va primero; opinión, EV, intervalo, casa y nivel quedan a la derecha.
 VALUE_CONFIG = {
     "Mercado": components.text_col("Mercado", width=240, help="Los mercados de una mitad llevan delante 1T: o 2T:.", pinned=True),
-    "Bandera": components.text_col("Bandera", width=104, help="Firme, Posible, Sin intervalo, Revisar o Sin valor. " + components.FIRM_NOTE),
+    "Bandera": components.text_col("Bandera", width=104, help="Firme, Posible, Sin prueba, Sin intervalo, Revisar o Sin valor. " + components.FIRM_NOTE),
     "Cuota": components.odd_col("Cuota", help="Mejor cuota entre Rushbet y BetPlay."),
     "Modelo": components.pct_col("Modelo", help="Probabilidad del modelo."),
     "Casa sin margen": components.pct_col("Prob. casa", help="Probabilidad de la casa quitando su margen. Vacío si la oferta es de un solo lado."),
@@ -245,6 +245,8 @@ def render_value(result, on_refresh: Optional[Callable[[], None]] = None) -> Non
             notes = [components.STAKE_NOTE]
             if view["flag"].isin(["Valor firme", "Valor posible"]).any():
                 notes.append(components.FIRM_NOTE)
+            if (view["flag"] == "Sin prueba").any():
+                notes.append(components.SIN_PRUEBA_NOTE)
             if (view["flag"] == "Sin intervalo").any():
                 notes.append(components.SIN_INTERVALO_NOTE)
             if view["approx"].astype(bool).any():

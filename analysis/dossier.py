@@ -28,6 +28,7 @@ from analysis import tracking
 from analysis import value as value_mod
 from analysis.confidence import SIGNAL_WINDOW
 from analysis.text import plural
+from core import mixing
 from core.template import PROMPT
 
 log = logging.getLogger(__name__)
@@ -638,6 +639,7 @@ GLOSSARY = (
     "- **EV**: valor esperado por unidad apostada = probabilidad del modelo × cuota − 1.\n"
     "- **EV pesimista**: el EV usando el extremo inferior (P05) del intervalo del modelo. Si sigue siendo positivo, la ventaja resiste el ruido de la muestra, no el error del modelo.\n"
     "- **Valor firme**: EV pesimista > 0 con nivel distinto de Baja. El intervalo del 90% mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes; «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía.\n"
+    "- **Sin prueba**: el cálculo daría valor, pero la familia de ese mercado aún no ha demostrado que acierta más que la casa; no se trata como valor y no lleva monto.\n"
     "- **Sin intervalo**: ventaja aparente en una fila sin intervalo del modelo (hándicap de línea entera, descanso/final, jugadores); no hay con qué confirmarla y no se trata como valor.\n"
     "- **Opinión**: la idea de fondo de una fila (por ejemplo «A favor de Elche», «Más córners»). Filas con la misma opinión son una sola apuesta.\n"
     "- **Cuarto de Kelly (una por opinión)**: fracción de la banca que maximiza el crecimiento, dividida entre 4 y calculada sobre la media entre modelo y mercado; solo la mejor fila de cada opinión lleva monto, con tope de 2% por apuesta y 10% en total.\n"
@@ -692,7 +694,7 @@ def _odds_summary_line(result) -> str:
     counts = v["flag"].value_counts()
     leads = int(v["opinion_lead"].astype(bool).sum()) if "opinion_lead" in v.columns else 0
     return (f"{plural(len(v), 'mercado con cuota', 'mercados con cuota')}: {int(counts.get('Valor firme', 0))} valor firme, "
-            f"{int(counts.get('Valor posible', 0))} valor posible, {int(counts.get('Sin intervalo', 0))} sin intervalo, "
+            f"{int(counts.get('Valor posible', 0))} valor posible, {int(counts.get('Sin prueba', 0))} sin prueba, {int(counts.get('Sin intervalo', 0))} sin intervalo, "
             f"{int(counts.get('Revisar', 0))} para revisar; {plural(leads, 'opinión distinta', 'opiniones distintas')} con valor "
             "(ver «Cuotas y valor»).")
 
@@ -842,12 +844,14 @@ def _odds_section(result) -> str:
         f"no se suman; cada monto ya está limitado al {value_mod.MAX_STAKE_PER_BET:.0%} de la banca por apuesta y el total al {value_mod.MAX_TOTAL_STAKE:.0%}. "
         "**Valor firme** = EV pesimista > 0, nivel ≠ Baja, comparación no aproximada. El intervalo del 90% mide solo el ruido de la muestra de partidos, "
         "no los errores del modelo ni de sus ajustes: «firme» significa que la apuesta mantiene EV positivo en el extremo bajo de ese intervalo, no es una garantía. "
-        "**Valor posible** = EV de la media modelo-mercado > 2%; **Sin intervalo** = ventaja aparente, sin intervalo para confirmarla (no se trata como valor); "
+        "**Valor posible** = EV de la media modelo-mercado > 2%; **Sin prueba** = la fila sería Valor firme o Valor posible, pero la familia de ese mercado no ha "
+        "pasado la prueba frente al mercado: no se trata como valor y no lleva monto; **Sin intervalo** = ventaja aparente, sin intervalo para confirmarla (no se trata como valor); "
         "**Revisar** = modelo y mercado difieren en más de 15 puntos o mucho en proporción (probable falta de información del modelo, no se trata como valor); "
         "**Sin valor** = el resto. Si el modelo se separa más de 8 puntos del mercado en el 1X2 o en el más/menos 2.5, todas las filas que dependen de esa "
         "opinión quedan como mucho en Valor posible. Normalmente el mercado es más preciso que el modelo: una ventaja grande suele ser un error del modelo. "
         "Las filas sin intervalo del modelo (Nivel «sin intervalo») no tienen EV pesimista y por eso nunca pueden ser Valor firme. "
-        "Ordenada por bandera y EV pesimista.\n"
+        "Ordenada por bandera y EV pesimista.\n\n"
+        + mixing.rule_text((getattr(result, "aux", None) or {}).get("weights")) + "\n"
     )
     return "\n".join(head) + guide + "\n" + _md_table(
         ["Mercado", "Período", "Prob. modelo", "Intervalo 90%", "Nivel", "Cuota", "Casa", "Prob. que exige la cuota", "Prob. mercado sin margen", "Prob. modelo + mercado",
@@ -1108,7 +1112,8 @@ def _methodology_extra(result) -> str:
         f"que mide solo el ruido de la muestra (no el error del modelo ni de sus ajustes); 'Valor firme' exige EV pesimista > 0 y nivel ≠ Baja y no es una garantía; "
         f"'Revisar' marca diferencias de más de 15 puntos o de logit > 0.75 entre modelo y mercado; sin intervalo no hay valor confirmable ('Sin intervalo'). "
         f"Las filas se agrupan por opinión y solo la mejor de cada una lleva monto (cuarto de Kelly sobre la media entre modelo y mercado, total acotado al "
-        f"{value_mod.MAX_TOTAL_STAKE:.0%}); si el 1X2 o el más/menos 2.5 del modelo se separan más de 8 puntos del mercado, esas filas quedan como mucho en Valor posible.\n"
+        f"{value_mod.MAX_TOTAL_STAKE:.0%}); si el 1X2 o el más/menos 2.5 del modelo se separan más de 8 puntos del mercado, esas filas quedan como mucho en Valor posible. "
+        f"Valor firme, Valor posible y el monto solo se dan en familias de mercado que han pasado la prueba frente al mercado; en las demás la fila queda en 'Sin prueba'.\n"
         f"- Honestidad: el mercado suele ser más preciso que este modelo, que usa pocos partidos; una ventaja grande es más probable error del modelo que dinero fácil. "
         f"Mira la calibración histórica al final.\n"
         f"- Límites de mercados: hándicap de 1T y 2T solo hasta ±1.5; las escaleras de líneas se cortan donde la probabilidad de superar la línea sale del rango 3% a 97%; "

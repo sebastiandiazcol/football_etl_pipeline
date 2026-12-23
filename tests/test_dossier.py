@@ -310,6 +310,24 @@ def _value_row(res, key, flag, **kw):
     return base
 
 
+def test_value_section_explains_sin_prueba_and_prints_the_rule(fixture_json, fresh_dbs):
+    import pandas as pd
+
+    from analysis.value import VALUE_COLUMNS
+
+    res = _result_odds(fixture_json, fresh_dbs)
+    res.value = pd.DataFrame([_value_row(res, "ft.btts.no", "Sin valor", ev_low=0.9),
+                              _value_row(res, "ft.1x2.2", "Revisar", ev_low=0.8),
+                              _value_row(res, "ft.1x2.1", "Sin prueba", ev_low=0.10, kelly_quarter=0.0)], columns=VALUE_COLUMNS)
+    md = build_md(res)
+    sec = md[md.find("## Cuotas y valor"):md.find("## Océanos azules")]
+    table = [l for l in sec.splitlines() if l.startswith("| ") and "Prob. modelo" not in l]
+    assert [l.split(" | ")[-2] for l in table] == ["Sin prueba", "Revisar", "Sin valor"]   # tras las de valor, antes del resto
+    assert table[0].split(" | ")[17] == "—"                                               # sin monto
+    assert "**Sin prueba** = " in sec and "Qué debe demostrar una familia" in sec and "día 1 de cada mes" in sec
+    assert "0 valor firme, 0 valor posible, 1 sin prueba" in md
+
+
 def test_value_table_order_and_formats(fixture_json, fresh_dbs):
     import pandas as pd
 

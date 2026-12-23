@@ -24,14 +24,17 @@ FAMILY_LABEL = {
 }
 PERIOD_LABEL = {"FT": "Completo", "1T": "1T", "2T": "2T"}
 FLAGS = list(value_mod.FLAGS)
-FLAG_SHORT = {"Valor firme": "Firme", "Valor posible": "Posible", "Sin intervalo": "Sin intervalo", "Revisar": "Revisar",
-              "Sin valor": "Sin valor"}
+FLAG_SHORT = {"Valor firme": "Firme", "Valor posible": "Posible", "Sin prueba": "Sin prueba", "Sin intervalo": "Sin intervalo",
+              "Revisar": "Revisar", "Sin valor": "Sin valor"}
 REVISAR_NOTE = ("Revisar: el modelo contradice al mercado (más de 15 puntos, o una diferencia grande en proporción cuando la "
                 "probabilidad es muy baja o muy alta). Lo más probable es que al modelo le falte información (bajas, rotaciones, "
                 "motivación); no se trata como valor.")
 FIRM_NOTE = ("El intervalo del 90% mide solo el ruido de la muestra de partidos, no los errores del modelo ni de sus ajustes "
              "(fuerza del rival, liga, árbitro). «Valor firme» significa que la apuesta mantiene EV positivo en el extremo bajo "
              "de ese intervalo: no es una garantía.")
+SIN_PRUEBA_NOTE = ("Sin prueba: el cálculo daría valor, pero la familia de ese mercado aún no ha demostrado que acierta más que la "
+                   "casa (200+ selecciones, 30+ partidos y una prueba que se revisa el día 1 de cada mes). No se trata como valor y "
+                   "no lleva monto.")
 SIN_INTERVALO_NOTE = ("Sin intervalo: ventaja aparente, sin intervalo para confirmarla (hándicap de línea entera, descanso/final, "
                       "jugadores…). No se trata como valor.")
 STAKE_LABEL = "Cuarto de Kelly (una por opinión)"

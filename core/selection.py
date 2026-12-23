@@ -16,12 +16,12 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from core.mixing import DEFAULT_W, MIN_SELECTIONS, mix as blend
+from core.mixing import DEFAULT_W, mix as blend
 from sports.compare import season_games
 
 CON_VALOR, CANDIDATE, OLD_FUN = "CON VALOR", "CANDIDATA", "DIVERSIÓN"        # OLD_FUN: filas ya guardadas en el registro
 RANK = {CON_VALOR: 0, CANDIDATE: 1, None: 2}
-FAMILY_NOTE = f"familia sin error ≤ mercado en {MIN_SELECTIONS}+ selecciones"
+FAMILY_NOTE = "familia sin prueba superada frente al mercado"       # la regla: `core.validation.gate` y `rule_text`
 
 
 def _num(x) -> Optional[float]:

@@ -204,6 +204,13 @@ def test_select_log_rows_one_side_per_market():
     }
 
 
+def test_select_log_rows_keeps_the_side_the_calculation_points_at_when_the_family_has_not_passed():
+    """«Sin prueba» = el cálculo da valor pero la familia no ha pasado la prueba: se registra el mismo lado que antes,
+    para poder medir después qué devolvieron esas filas."""
+    unproven = _side_value().replace({"flag": {"Valor posible": "Sin prueba", "Valor firme": "Sin prueba"}})
+    assert set(T.select_log_rows(_side_markets(), unproven)["market_key"]) == set(T.select_log_rows(_side_markets(), _side_value())["market_key"])
+
+
 def test_log_predictions_logs_one_side(fresh_dbs):
     n = T.log_predictions(20, "2026-12-20", "A", "B", _side_markets(), _side_value(), True)
     log = T.load_log()

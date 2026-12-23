@@ -152,7 +152,7 @@ def line_table(result, prefix: str, side_a: str = "over", side_b: str = "under",
 def _flag_help() -> str:
     return ("Bandera del lado con más valor. Valor firme: EV pesimista > 0. Valor posible: EV mezclando modelo y "
             "mercado > 2%. Sin intervalo: ventaja aparente, sin intervalo para confirmarla. Revisar: el modelo contradice "
-            "mucho al mercado (le falta información). " + components.FIRM_NOTE)
+            "mucho al mercado (le falta información). " + components.SIN_PRUEBA_NOTE + " " + components.FIRM_NOTE)
 
 
 def _odds_config(odds: bool) -> dict:

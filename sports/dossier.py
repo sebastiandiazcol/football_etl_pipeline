@@ -981,15 +981,15 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
                    "de hoy) · valor prom. simple = valor usando promedios simples de la temporada en vez del modelo."),
           f"w = peso del modelo por familia de mercado, calculado solo con selecciones liquidadas con cuota antes de este "
           f"partido; con menos de {mixing.MIN_SELECTIONS} selecciones o {mixing.MIN_MATCHES} partidos, w = {mixing.DEFAULT_W:.2f}.",
-          f"CON VALOR: valor ≥ {cv['min_value'] * 100:g} %, mínimo del intervalo del 90 % mayor que el mercado, familia con error "
-          f"(Brier) igual o menor que el mercado en {mixing.MIN_SELECTIONS}+ selecciones con cuota, costo ≤ {cv['max_cost'] * 100:g} %, diferencia "
+          f"CON VALOR: valor ≥ {cv['min_value'] * 100:g} %, mínimo del intervalo del 90 % mayor que el mercado, familia con la "
+          f"prueba frente al mercado superada, costo ≤ {cv['max_cost'] * 100:g} %, diferencia "
           f"modelo-mercado ≤ {cv['max_diff'] * 100:g} puntos, ambos observados > 1/cuota, valor prom. simple ≥ 0, sin "
           f"MISMO SESGO, cuota {cv['min_odds']:.2f}–{cv['max_odds']:.2f} (hasta {cv['max_odds_main']:.2f} en ganador, "
           f"empate, hándicap y total con valor ≥ {cv['min_value_main'] * 100:g} %); jugadores titulares y con historial.",
           f"CANDIDATA (solo diversión, sin ventaja demostrada): cuota {ranges_text(dv)}, costo ≤ {dv['max_cost'] * 100:g} %, "
           f"diferencia ≤ {dv['max_diff'] * 100:g} puntos, sin MISMO SESGO; jugadores titulares "
           f"con {sc['player_min_minutes']:g}+ minutos esperados. Hasta {dv['max_per_range']} por tramo de cuota, las de mejor resultado medio (mezcla × cuota − 1), una por mercado y por jugador.",
-          *_legend(cfg, tables), ""]
+          mixing.rule_text(weights), *_legend(cfg, tables), ""]
     if not sc.get("value_enabled", True):
         L += [f"**CON VALOR desactivado en {cfg.label}: {sc.get('disabled_note')}.** Solo CANDIDATA.", ""]
     elif not sc.get("player_value_enabled", True):

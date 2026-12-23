@@ -204,6 +204,7 @@ def outcome(market_key: str, home_row: pd.Series) -> Optional[int]:
 # ----------------------------------------------------------------------------- registro
 
 VALUE_FLAGS = ("Valor firme", "Valor posible")
+SIDE_FLAGS = VALUE_FLAGS + ("Sin prueba",)      # el lado al que apunta el cálculo, haya pasado o no la familia su prueba
 
 
 def _log_group(market_key: str) -> tuple:
@@ -237,16 +238,17 @@ def _log_group(market_key: str) -> tuple:
 def select_log_rows(markets: pd.DataFrame, value: Optional[pd.DataFrame]) -> pd.DataFrame:
     """Filas mezcla a registrar: un lado por mercado (I-5).
 
-    Entra todo mercado con algún lado rankeado o con cuota. Mercado de dos lados: el lado con valor (firme o posible)
-    si lo hay; si no, el más probable (prob >= 0.5). Mercado de varias salidas: la más probable más cualquier salida
-    con valor. Así n cuenta opiniones, no los dos lados complementarios de cada línea.
+    Entra todo mercado con algún lado rankeado o con cuota. Mercado de dos lados: el lado con valor (firme, posible o
+    «Sin prueba», que es el mismo cálculo en una familia que aún no ha pasado su prueba) si lo hay; si no, el más
+    probable (prob >= 0.5). Mercado de varias salidas: la más probable más cualquier salida con valor. Así n cuenta
+    opiniones, no los dos lados complementarios de cada línea.
     """
     if markets is None or markets.empty:
         return pd.DataFrame(columns=getattr(markets, "columns", []))
     mez = markets[markets["variant"] == "mezcla"].drop_duplicates("market_key").copy()
     has_value = value is not None and not value.empty
     priced = set(value["market_key"]) if has_value else set()
-    flagged = set(value.loc[value["flag"].isin(VALUE_FLAGS), "market_key"]) if has_value and "flag" in value.columns else set()
+    flagged = set(value.loc[value["flag"].isin(SIDE_FLAGS), "market_key"]) if has_value and "flag" in value.columns else set()
     ranked = mez["ranked"].eq(True) if "ranked" in mez.columns else pd.Series(False, index=mez.index)
     mez["_cand"] = ranked | mez["market_key"].isin(priced)
     groups = mez["market_key"].map(_log_group)
@@ -597,7 +599,7 @@ def _roi(outcome_s: pd.Series, odd: pd.Series) -> float:
     return float((outcome_s[ok] * odd[ok] - 1.0).mean()) if ok.any() else float("nan")
 
 
-FLAG_ORDER = ("Valor firme", "Valor posible", "Sin intervalo", "Revisar", "Sin valor", "Sin cuota")  # = value.FLAGS + sin cuota
+FLAG_ORDER = ("Valor firme", "Valor posible", "Sin prueba", "Sin intervalo", "Revisar", "Sin valor", "Sin cuota")  # = value.FLAGS + sin cuota
 
 
 def _order_flags(df: pd.DataFrame) -> pd.DataFrame:
