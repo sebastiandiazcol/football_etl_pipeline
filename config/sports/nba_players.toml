@@ -15,8 +15,9 @@ candidate_games = 5     # se proyecta a quien jugó alguno de los últimos 5 par
 # 22 variantes probadas, entre ellas regresiones con descanso, local y titularidad: ninguna mejor.
 half_life = 2.0
 recent_weight = 0.7
-# Minutos que casi nadie pasa. Al confirmar ausencias, sus minutos se reparten según minutos x (techo - minutos).
-# Con el reparto, el error de minutos baja de 4.14 a 3.94 cuando se sabe quién juega.
+# Minutos que casi nadie pasa. Si el contexto trae bajas o la lista de quién juega, los minutos se reparten según
+# minutos x (techo - minutos). Sabiendo exactamente quién juega, el error de minutos baja de 4.42 a 4.18 (selección) y de
+# 4.48 a 4.21 (partidos no vistos); con solo la lista de bajas guardada no mejora. Único valor probado.
 ceiling = 42.0
 # Escenarios de minutos: por tramo de minutos esperados, 20 cuantiles de (minutos reales / esperados), con media 1.
 # Medidos en 1.633 filas con 15 partidos o más. Cuanto menos juega alguien, más abiertos.
