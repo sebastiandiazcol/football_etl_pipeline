@@ -26,8 +26,10 @@ import numpy as np
 import pandas as pd
 from scipy.stats import binom, nbinom, poisson
 
+from sports.compare import walk_simple
 from sports.config import CONFIG_DIR
 from sports.hockey import goalies as G
+from sports.hockey.team_margins import MarginDist, margin_dist
 from sports.simple_model import Projection, market_prob, project
 
 PARAMS_FILE = CONFIG_DIR / "nhl_team.toml"
@@ -120,6 +122,7 @@ class TeamEngineResult:
     rest: Dict[str, Optional[bool]] = field(default_factory=dict)        # ¿jugó ayer? None = sin partidos previos
     league_save_pct: Optional[float] = None
     empty_net_rate: float = 0.0                 # goles a portería vacía que recibe un equipo por partido (liga)
+    margins: Optional[MarginDist] = None        # por cuántos goles se gana (hándicap, «gana por uno exacto»)
 
     def environment(self) -> dict:
         """Lo que necesita el motor de jugadores, en un solo objeto."""
@@ -276,6 +279,10 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
     home_id, away_id = int(home_id), int(away_id)
     before = tg.assign(start_utc=pd.to_datetime(tg["start_utc"]))
     before = before[before["start_utc"] < as_of]
+    if walk is None:                            # el mismo recorrido que haría producción, una sola vez
+        walk = walk_simple(cfg, before, float(d["half_life_games"]), float(d["k"]), features=tuple(d["features"]))
+    elif len(walk) and "start_utc" in walk.columns:
+        walk = walk[pd.to_datetime(walk["start_utc"]) < as_of]                      # nunca partidos de `as_of` en adelante
     rest = {"home": rest_flag(cfg, before, home_id, start if start is not None else as_of),
             "away": rest_flag(cfg, before, away_id, start if start is not None else as_of)}
     min_games = max(int(m["min_games"]), int(d.get("min_games_publish", 0) or 0))
@@ -317,16 +324,22 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
         profile = replacement_profile(g, params["saves"])
         saves = {"home": _saves(params, g, home_id, shots["away"], starters[0], league_sv, empty_net, profile),
                  "away": _saves(params, g, away_id, shots["home"], starters[1], league_sv, empty_net, profile)}
+    margins = (margin_dist(goals, walk, params["margins"], m["name"])
+               if cfg.raw["compare"].get("evaluate_totals_on") == "regulation" else None)
     return TeamEngineResult(status="ok", reason="", shots=shots, attempts=attempts, pp_chances=pp, period_goals=period_goals,
-                            period_shots=period_shots, saves=saves, league_save_pct=league_sv, empty_net_rate=empty_net or 0.0, **base)
+                            period_shots=period_shots, saves=saves, league_save_pct=league_sv, empty_net_rate=empty_net or 0.0,
+                            margins=margins, **base)
 
 
 def goal_prob(res: TeamEngineResult, family: str, scope: str, side: str, line: Optional[float] = None) -> Optional[float]:
-    """Probabilidad de un mercado de goles. Partido y 60 minutos: la de producción. Periodos (`p1`, `p2`, `p3`): Poisson
-    independiente con lo esperado del periodo. None si no hay modelo o muestra."""
+    """Probabilidad de un mercado de goles. Partido y 60 minutos: la de producción, salvo el hándicap, que sale de los
+    márgenes corregidos (`res.margins`). Periodos (`p1`, `p2`, `p3`): Poisson independiente con lo esperado del
+    periodo. None si no hay modelo o muestra."""
     if res.status != "ok":
         return None
     if scope not in PERIOD_SCOPES:
+        if family == "spread" and line is not None and res.margins is not None and side in ("home", "away"):
+            return res.margins.cover(side, line, scope)
         return market_prob(res.goals, family, scope, side, line)
     means = res.period_goals.get(PERIOD_SCOPES[scope])
     if means is None:

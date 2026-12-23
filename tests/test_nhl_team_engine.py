@@ -113,6 +113,7 @@ def test_params_come_from_the_toml_with_every_block(params):
     assert all(v >= 0 for k, v in params["dispersion"].items() if k != "pp_chances") and params["dispersion"]["pp_chances"] < 0
     assert params["saves"]["k_shots"] > 0 and 0 < params["saves"]["replaced_rate_prior"] < 0.5
     assert params["pp_chances"]["level_window_days"] == 30
+    assert params["margins"]["shift_prior_sd"] > 0 and params["margins"]["shift_min_games"] >= 30
 
 
 # ----------------------------------------------------------------------------- goles: los de producción, sin cambios
@@ -129,6 +130,68 @@ def test_goals_are_the_production_projection_untouched(data, cfg, params, result
     for family, scope, side, line in (("moneyline", "game", "home", None), ("match_3way", "regulation", "draw", None),
                                       ("total", "game", "over", 5.5), ("spread", "game", "home", -1.5)):
         assert goal_prob(result, family, scope, side, line) == pytest.approx(market_prob(expected, family, scope, side, line))
+
+
+# ----------------------------------------------------------------------------- por cuántos goles se gana
+
+@pytest.fixture(scope="module")
+def season_walk(data, cfg):
+    from sports.compare import walk_simple
+
+    d = cfg.raw["dossier"]
+    return walk_simple(cfg, data[0], float(d["half_life_games"]), float(d["k"]), features=tuple(d["features"]))
+
+
+def test_margins_keep_the_published_winner_and_learn_by_how_many_from_earlier_games(data, cfg, params, season_walk):
+    from sports.hockey.team_engine import goal_prob, predict
+    from sports.hockey.team_margins import learn_shift
+    from sports.simple_model import market_prob
+
+    tg, pg = data
+    cut = pd.Timestamp(tg["start_utc"].min()) + pd.Timedelta(days=34)
+    earlier = season_walk[season_walk["start_utc"] < cut]
+    r = predict(cfg, params, tg, pg, 10, 1, cut, walk=earlier)
+    shift, games = learn_shift(earlier, params["margins"]["shift_prior_sd"])
+    assert games >= params["margins"]["shift_min_games"] and shift != 0.0
+    assert (r.margins.shift, r.margins.games) == (pytest.approx(shift), games) and r.margins.model == params["model"]["name"]
+    assert r.margins.cover("home", -0.5) == pytest.approx(market_prob(r.goals, "moneyline", "game", "home", None))
+    assert r.margins.cover("home", -1.5) != pytest.approx(market_prob(r.goals, "spread", "game", "home", -1.5), abs=1e-6)
+    for side, line, scope in (("home", -1.5, "game"), ("away", -1.5, "game"), ("home", 1.5, "game"), ("home", -1.5, "regulation")):
+        assert goal_prob(r, "spread", scope, side, line) == pytest.approx(r.margins.cover(side, line, scope))
+
+
+def test_margins_never_learn_from_games_of_the_walk_played_from_as_of_on(data, cfg, params, season_walk):
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    cut = pd.Timestamp(tg["start_utc"].min()) + pd.Timedelta(days=34)
+    assert (season_walk["start_utc"] >= cut).sum() > 10
+    whole = predict(cfg, params, tg, pg, 10, 1, cut, walk=season_walk)                   # recorrido entero: el motor lo corta
+    earlier = predict(cfg, params, tg, pg, 10, 1, cut, walk=season_walk[season_walk["start_utc"] < cut])
+    assert whole.margins.games == earlier.margins.games and whole.margins.shift == pytest.approx(earlier.margins.shift)
+    assert whole.goals.tie_ratio == pytest.approx(earlier.goals.tie_ratio)
+
+
+def test_without_a_walk_the_engine_makes_the_same_one_as_production(data, cfg, params, season_walk):
+    from sports.hockey.team_engine import predict
+    from sports.simple_model import project
+
+    tg, pg = data
+    cut = pd.Timestamp(tg["start_utc"].min()) + pd.Timedelta(days=34)
+    d = cfg.raw["dossier"]
+    alone = predict(cfg, params, tg, pg, 10, 1, cut)
+    given = predict(cfg, params, tg, pg, 10, 1, cut, walk=season_walk)
+    published = project(cfg, tg, 10, 1, cut, float(d["half_life_games"]), float(d["k"]), features=tuple(d["features"]),
+                        b2b_h=alone.rest["home"], b2b_a=alone.rest["away"], min_games=15)
+    assert alone.goals.tie_ratio == pytest.approx(published.tie_ratio) and alone.goals.mu_h == pytest.approx(published.mu_h)
+    assert alone.margins.shift == pytest.approx(given.margins.shift) and alone.margins.games == given.margins.games
+
+
+def test_with_few_earlier_games_the_margins_are_the_published_ones_and_the_note_says_so(result):
+    from sports.simple_model import market_prob
+
+    assert result.margins.shift == 0.0 and "modelo publicado" in result.margins.note      # `result` usa un recorrido vacío
+    assert result.margins.cover("away", -1.5) == pytest.approx(market_prob(result.goals, "spread", "game", "away", -1.5))
 
 
 def test_rest_flag_follows_the_production_rule(data, cfg):

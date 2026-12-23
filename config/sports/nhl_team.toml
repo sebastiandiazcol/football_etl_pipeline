@@ -46,6 +46,19 @@ replaced_ratio_prior = 0.5
 replaced_ratio_prior_games = 10.0
 replaced_dispersion = 0.25   # dispersión de las atajadas cuando lo cambian (momentos de los 72 casos: 0,27)
 
+[margins]
+# Por cuántos goles se gana (hándicap ±1,5 y «gana por uno exacto»). La tabla del modelo publicado dice que demasiados
+# partidos acaban por un gol (48,7 % contra 43,4 % en los 362 partidos anteriores al 2026-12-04): no cuenta los goles
+# a portería vacía. No se toca quién gana ni el empate a 60 minutos; de las victorias en 60 minutos, la parte «por dos
+# o más» se mueve lo que se equivocó el propio modelo en los partidos ya jugados de la temporada (un número para toda
+# la liga; al final de la selección valía +0,375 en logit: de 65 % a 73 % de las victorias).
+# Medido en los 196 partidos de selección frente a la tabla publicada: hándicap ±1,5 −0,0012 [−0,0067, +0,0043]
+# (empate); «partido de un gol» dice 41,7 % y pasa 43,4 % (la tabla publicada decía 48,8 %). Entra por lo segundo.
+# También se probaron y no entraron: pendiente además del desplazamiento (igual), parte fija de la liga (igual),
+# corregir también «por tres o más» (peor en ±2,5) y la capa de portería vacía por marcador (se pasa: dice 37,8 %).
+shift_prior_sd = 1.0         # cuánto se deja mover la corrección con pocos partidos (desviación del punto de partida 0)
+shift_min_games = 60         # partidos decididos en 60 min para corregir; con menos, tabla publicada y se dice
+
 [pp_chances]
 # La liga pita menos según avanza la temporada (3,29 superioridades por equipo en septiembre, 3,20 en octubre, 2,89 en
 # noviembre, 2,73 en diciembre) y el promedio de toda la temporada se queda alto: sin corregir, el motor esperaba 0,22
