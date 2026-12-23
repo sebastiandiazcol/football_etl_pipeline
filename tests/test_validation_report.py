@@ -68,6 +68,54 @@ def test_market_sides_reads_every_side_with_price_opening_and_probability_withou
     assert s.groupby("market")["fair"].sum().tolist() == pytest.approx([1.0, 1.0, 1.0])
 
 
+def _line(market, over, over_open):
+    return [dict(market=market, side_key=market + ".over", odds=1.9, opening=1.9, fair=over, fair_open=over_open),
+            dict(market=market, side_key=market + ".under", odds=1.9, opening=1.9, fair=1 - over, fair_open=1 - over_open)]
+
+
+def test_openings_that_move_against_the_last_price_are_dropped():
+    """Entre líneas del mismo mercado la probabilidad de un lado solo puede bajar (o solo subir) al subir la línea. Si la
+    apertura va al revés que la última cuota, alguna está pegada al lado contrario: ese mercado se queda sin apertura."""
+    sides = pd.DataFrame(_line("total.5.5", 0.62, 0.60) + _line("total.6.5", 0.52, 0.54) + _line("total.7.5", 0.38, 0.47)   # 7.5: baja de 6.5 a 7.5… y la apertura no
+                         + _line("total.8.5", 0.30, 0.49)                                                                # al revés que la última
+                         + _line("spread.-1.5", 0.40, 0.42) + _line("spread.1.5", 0.70, 0.66)                            # coherente
+                         + _line("team_total.2.5", 0.55, 0.58)                                                           # una sola línea, mismo favorito
+                         + [dict(market="moneyline.None", side_key="moneyline.None.home", odds=1.5, opening=2.9, fair=0.63, fair_open=0.33)])
+    clean, bad = R.coherent_openings(sides)
+    assert bad == ["total"] and list(clean.columns) == list(sides.columns) and len(clean) == len(sides)
+    gone = clean["market"].str.startswith("total.")
+    assert clean.loc[gone, ["opening", "fair_open"]].isna().all().all() and clean.loc[~gone, ["opening", "fair_open"]].notna().all().all()
+    assert clean["fair"].equals(sides["fair"]) and clean["odds"].equals(sides["odds"])       # la última cuota no se toca
+    assert R.coherent_openings(sides[~sides["market"].eq("total.8.5")])[1] == []
+
+
+def test_an_opening_that_names_the_other_favourite_is_dropped_in_markets_with_a_line():
+    """Con una sola línea no hay curva que comprobar. Lo que queda: si la apertura da por favorito al lado contrario que la
+    última cuota, no se sabe si el mercado se movió o si la apertura está pegada al otro lado, y no se usa. En el ganador
+    (sin línea) no se toca: ahí no se ha visto el defecto."""
+    sides = pd.DataFrame(_line("total.5.5", 0.56, 0.42)                                # favorito cambiado: fuera
+                         + _line("total.6.5", 0.44, 0.40)                              # mismo favorito y curva coherente con 5.5: se queda
+                         + _line("team_total.2.5", 0.50, 0.45)                         # última cuota igualada: no hay favorito que contradecir
+                         + [dict(market="moneyline.None", side_key="moneyline.None.home", odds=1.5, opening=2.9, fair=0.63, fair_open=0.33),
+                            dict(market="moneyline.None", side_key="moneyline.None.away", odds=2.6, opening=1.4, fair=0.37, fair_open=0.67)])
+    clean, bad = R.coherent_openings(sides)
+    kept = clean.set_index("side_key")["fair_open"]
+    assert bad == ["total"] and kept[["total.5.5.over", "total.5.5.under"]].isna().all()
+    assert kept.drop(["total.5.5.over", "total.5.5.under"]).notna().all()
+
+
+def test_market_sides_drop_the_openings_stored_on_the_wrong_side():
+    payload = _football_payload()
+    payload["lines"][2]["options"] = [_option(1, "Más de", 3.0, 1.36), _option(2, "Menos de", 1.36, 3.0)]   # apertura del 3.5 cambiada de lado
+    found = []
+    s = R.market_sides("football", payload, defects=found).set_index("side_key")
+    assert found == ["ft.ou"] and s.loc[["ft.ou.2.5.over", "ft.ou.3.5.under"], "fair_open"].isna().all()
+    assert s.loc["ft.1x2.1", "fair_open"] > 0 and s.loc["ft.ou.3.5.over", "odds"] == 3.0
+    rows = R.load_rows_frame("football", _football_rows(1)).assign(match_id=1)
+    kept = R.without_bad_openings(rows, s.reset_index().assign(match_id=1)).set_index("side_key")
+    assert np.isnan(kept.loc["ft.ou.2.5.over", "fair_open"]) and kept.loc["ft.1x2.1", "fair_open"] == pytest.approx(0.46)
+
+
 def test_market_sides_of_nba_use_the_same_market_names_as_the_stored_rows():
     s = R.market_sides("nba", _nba_payload()).set_index("side_key")
     assert set(s.index) == {"moneyline.None.home", "moneyline.None.away", "spread.-5.5.home", "spread.-5.5.away"}
@@ -163,11 +211,22 @@ def test_best_weight_is_the_share_of_the_model_that_would_have_made_the_blend_er
     assert np.isnan(same["w"])                                                # modelo igual al mercado: no hay peso que medir
 
 
-def test_matches_needed_grow_with_the_square_of_how_small_the_edge_is():
-    """Desviación por partido 0,08; ventaja 0,01; al 5 % con 80 % de potencia: ((1,645 + 0,842) × 0,08 / 0,01)² = 396."""
-    assert R.matches_needed(0.08, 0.01, 0.05) == 396
-    assert R.matches_needed(0.08, 0.005, 0.05) == pytest.approx(4 * 396, abs=2)
-    assert R.matches_needed(0.08, 0.01, 0.05 / 6) > R.matches_needed(0.08, 0.01, 0.05)
+def test_gate_rows_judge_each_sport_as_its_own_app_does():
+    """Evidencia = filas de la prueba histórica + registro del deporte; dos revisiones: la vigente y la siguiente."""
+    rng = np.random.default_rng(4)
+    lean = np.clip(rng.normal(0, 0.2, 240), -0.45, 0.45)
+    won = (rng.uniform(size=240) < 0.5 + 0.9 * lean).astype(float)                    # el desvío del modelo acierta casi entero
+    start = pd.Timestamp("2026-09-01", tz="UTC")
+    rows = pd.DataFrame(dict(sport="nba", family="ganador", match_id=np.arange(240), model=0.5 + lean, fair=0.5, y=won,
+                             known_at=start + pd.to_timedelta(np.arange(240) // 4, unit="D")))
+    t = R.gate_rows({"nba": rows}, {}, "2026-10-20", n_boot=400).set_index("family").loc["ganador"]
+    assert (t["sport"], t["in_force"], t["next"]) == ("nba", "2026-10-01", "2026-11-01")
+    assert (t["n_in_force"], bool(t["proven_in_force"])) == (120, False)                # el 1/10 solo había 120 selecciones
+    assert (t["matches"], t["n"], bool(t["examined"])) == (240, 240, True) and t["diff"] < 0 and bool(t["proven"])
+    assert t["needed"] < 0 and t["diff"] <= t["needed"]                                # lo que hacía falta, y lo tiene
+    record = {"nba": {"rows": rows.iloc[:8].assign(model=0.5, source="registro")}}     # 8 partidos también en el registro: ganan y cuentan una vez
+    again = R.gate_rows({"nba": rows}, record, "2026-10-20", n_boot=400).set_index("family").loc["ganador"]
+    assert (again["matches"], again["n"]) == (240, 240) and again["diff"] != t["diff"]
 
 
 def test_curse_table_shows_the_stated_value_of_the_pick_growing_with_the_sides_examined():
@@ -216,6 +275,18 @@ def test_report_runs_on_a_data_folder_and_writes_every_section(tmp_path):
         assert title in text
     assert "| ganador | 12 | 24 |" in text and "| total | 12 | 12 |" in text                # fútbol: 1X2 da dos filas por partido
     assert "faltan 176 selecciones y 18 partidos" in text and "sin registro" in text
-    saved = pd.read_csv(tmp_path / "tablas" / "familias.csv")
-    assert set(saved["sport"]) == {"football", "nba"} and not saved["passes"].any()
+    assert "Revisión vigente: 01/10/2026" in text and "siguiente: 01/11/2026" in text       # último dato: 12/10/2026
+    assert "Aperturas descartadas" in text and "archivo de evidencia de la app" not in text
+    saved = pd.read_csv(tmp_path / "tablas" / "puerta.csv")
+    assert set(saved["sport"]) == {"football", "nba"} and not saved["proven"].any() and not saved["examined"].any()
+    alone = pd.read_csv(tmp_path / "tablas" / "familias.csv")
+    assert set(alone["sport"]) == {"football", "nba"} and not alone["passes"].any()
     assert R.report(data, n_boot=300) == text                                               # mismas semillas, mismo informe
+    file = tmp_path / "evidencia.csv"                                                       # el archivo que lee la app, si se da
+    pd.DataFrame(dict(sport="nba", family="ganador", day=[f"2026-09-{d:02d}" for d in range(1, 31)], source="x", match_id=range(30), n=8, matches=1,
+                      sxy=[0.01, -0.01] * 15, sxx=0.02, se_model=1.9, se_market=2.0)).to_csv(file, index=False)   # el desvío acierta un día sí y otro no
+    with_file = R.report(data, n_boot=300, evidence_file=file, tables=tmp_path / "tablas2")
+    assert "archivo de evidencia de la app" in with_file
+    app = pd.read_csv(tmp_path / "tablas2" / "puerta_app.csv").set_index(["sport", "family"])
+    assert app.loc[("nba", "ganador"), "n"] == 240 and bool(app.loc[("nba", "ganador"), "examined"])        # el archivo (el registro está vacío)
+    assert app.loc[("nba", "ganador"), "n_in_force"] == 240 and not app["proven"].any()

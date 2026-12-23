@@ -9,9 +9,11 @@ histórica (`market_backtest/*.csv`, o las que se regeneren con `--rebuild`) y, 
 NHL para liquidarlo.
 
 Uso:
-  python -m tools.validation_report DATOS [--rows CARPETA] [--record ARCHIVO] [--out informe.md] [--tables CARPETA]
+  python -m tools.validation_report DATOS [--rows CARPETA] [--record ARCHIVO] [--evidence config/w_evidence.csv]
+                                          [--today AAAA-MM-DD] [--out informe.md] [--tables CARPETA]
   python -m tools.validation_report DATOS --rebuild CARPETA    regenera antes las filas con el modelo de hoy (fútbol: ~5 min)
-Los estudios con datos inventados que sostienen el diseño están en `tools/validation_study.py`.
+`--evidence`: añade el veredicto con el archivo que lee la app. Los estudios con datos inventados están en
+`tools/validation_study.py` (una sola mirada) y `tools/validation_season.py` (un año de revisiones: riesgo y potencia).
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
+from scipy.stats import t as student
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -44,7 +47,6 @@ BET_COLUMNS = ["sport", "family", "match_id", "side_key", "odds", "y", "close_fa
 MONEY = ["bets", "ret", "ret_low", "ret_high", "clv_n", "clv", "clv_low", "clv_high"]
 Z90 = float(norm.ppf(0.95))
 LAST_SHARE = 0.4                    # parte final de los partidos, en el tiempo, que se mira aparte
-EDGES = (0.005, 0.010)              # ventajas de Brier para «cuántos partidos harían falta»
 CURSE_KS = (1, 2, 5, 10, None)      # lados mirados por partido; None = todos
 
 
@@ -88,9 +90,48 @@ def read_lines(data: Path, sport: str) -> Dict[int, dict]:
 
 # ----------------------------------------------------------------------------- los dos lados de cada mercado
 
-def market_sides(sport: str, payload: Optional[dict]) -> pd.DataFrame:
+def coherent_openings(sides: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
+    """Fuera las aperturas de las que no hay cómo fiarse (los lados de UN partido), en los mercados con línea (total
+    5.5, 6.5…; hándicap −1.5, +1.5…), que es donde 365Scores guarda a veces la apertura pegada al lado contrario:
+    1. Entre las líneas de un mismo mercado la probabilidad de un lado solo puede moverse en un sentido al subir la
+       línea, y ese sentido lo da la última cuota. Si la apertura va al revés entre dos líneas vecinas, alguna está
+       mal y no se sabe cuál: el mercado entero (todas sus líneas) se queda sin apertura.
+    2. Si la apertura de una línea da por favorito al lado contrario que su última cuota, no se puede distinguir un
+       movimiento real de una apertura cambiada de lado: esa línea se queda sin apertura.
+    Sin apertura = `opening` y `fair_open` vacíos; la última cuota no se toca, y el ganador (sin línea) tampoco.
+    Devuelve la tabla limpia y los mercados a los que se les quitó alguna apertura (su nombre sin la línea)."""
+    market = sides["market"].astype(str)
+    parts = market.str.extract(r"^(?P<stem>.*?)\.(?P<line>-?\d+(?:\.\d+)?)$")
+    d = pd.DataFrame({"stem": parts["stem"], "line": pd.to_numeric(parts["line"], errors="coerce"),
+                      "side": [k[len(m) + 1:] for k, m in zip(sides["side_key"].astype(str), market)],
+                      "fair": pd.to_numeric(sides["fair"], errors="coerce"), "fair_open": pd.to_numeric(sides["fair_open"], errors="coerce")},
+                     index=sides.index)
+    known = d.dropna()
+    bad = set()
+    for (stem, _), g in known.groupby(["stem", "side"], sort=False):
+        g = g.sort_values("line")
+        if (np.diff(g["fair"].to_numpy()) * np.diff(g["fair_open"].to_numpy()) < 0).any():
+            bad.add(stem)
+    other = known.index[(known["fair_open"] - 0.5) * (known["fair"] - 0.5) < 0]
+    drop = d["stem"].isin(bad) | market.isin(set(market[other]))
+    clean = sides.copy()
+    clean.loc[drop, ["opening", "fair_open"]] = np.nan
+    return clean, sorted(set(d.loc[drop, "stem"]))
+
+
+def without_bad_openings(rows: pd.DataFrame, sides: pd.DataFrame) -> pd.DataFrame:
+    """Las filas guardadas sin la apertura de los lados que `coherent_openings` descartó en `sides`."""
+    if rows.empty or sides.empty:
+        return rows
+    gone = sides[sides["fair_open"].isna()]
+    drop = pd.MultiIndex.from_frame(rows[["match_id", "side_key"]]).isin(pd.MultiIndex.from_frame(gone[["match_id", "side_key"]]))
+    return rows.assign(fair_open=rows["fair_open"].where(~drop))
+
+
+def market_sides(sport: str, payload: Optional[dict], defects: Optional[list] = None) -> pd.DataFrame:
     """Todos los lados que cotizó bwin en un partido: mercado, lado, última cuota, apertura y probabilidad sin margen con
-    cada una. Usa los mismos lectores que la app y nombra los mercados como las filas guardadas."""
+    cada una. Usa los mismos lectores que la app y nombra los mercados como las filas guardadas. Las aperturas que no
+    pueden ser ciertas se quitan (`coherent_openings`); `defects` recibe los mercados a los que les pasó."""
     if sport == "football":
         from analysis.reference_football import parse
 
@@ -110,6 +151,9 @@ def market_sides(sport: str, payload: Optional[dict]) -> pd.DataFrame:
     d = d.drop_duplicates("side_key").reset_index(drop=True)
     inv = 1.0 / d["opening"].astype(float)
     d["fair_open"] = inv / inv.groupby(d["market"]).transform(lambda s: s.sum(skipna=False))
+    d, bad = coherent_openings(d)
+    if defects is not None:
+        defects.extend(bad)
     return d
 
 
@@ -132,8 +176,15 @@ def complete(rows: pd.DataFrame, sides: pd.DataFrame) -> pd.DataFrame:
     return d[SIDE_COLUMNS].reset_index(drop=True)
 
 
-def history_sides(sport: str, rows: pd.DataFrame, lines: Dict[int, dict]) -> pd.DataFrame:
-    parts = [market_sides(sport, lines[int(m)]).assign(match_id=int(m)) for m in rows["match_id"].unique() if int(m) in lines]
+def history_sides(sport: str, rows: pd.DataFrame, lines: Dict[int, dict], defects: Optional[list] = None) -> pd.DataFrame:
+    """Los lados de todos los partidos con filas. `defects` recibe (partido, mercado) de cada apertura descartada."""
+    parts = []
+    for m in rows["match_id"].unique():
+        if int(m) in lines:
+            bad: list = []
+            parts.append(market_sides(sport, lines[int(m)], bad).assign(match_id=int(m)))
+            if defects is not None:
+                defects.extend((int(m), stem) for stem in bad)
     return complete(rows, pd.concat(parts, ignore_index=True)) if parts else pd.DataFrame(columns=SIDE_COLUMNS)
 
 
@@ -289,10 +340,38 @@ def best_weight(rows: pd.DataFrame, n_boot: int = V.N_BOOT, seed: int = V.SEED) 
     return pd.DataFrame(out, columns=["family", "matches", "w", "w_low", "w_high"])
 
 
-def matches_needed(sd_match: float, edge: float, alpha: float, power: float = 0.8) -> int:
-    """Partidos para que una ventaja de Brier `edge` pase la prueba al nivel `alpha` el `power` de las veces, si la
-    diferencia por partido tiene desviación `sd_match`."""
-    return int(np.ceil(((norm.ppf(1.0 - alpha) + norm.ppf(power)) * sd_match / edge) ** 2))
+GATE_ROWS = ["sport", "family", "in_force", "next", "matches_in_force", "n_in_force", "examined_in_force", "proven_in_force",
+             "matches", "n", "groups", "brier_mix", "brier_market", "diff", "low", "high", "se", "p", "examined", "counted", "p_holm", "level",
+             "needed", "proven"]
+
+
+def gate_rows(history: Dict[str, pd.DataFrame], rec: Dict[str, dict], today, n_boot: int = V.N_BOOT,
+              file: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """La regla conectada (`core.validation.gate`), deporte a deporte, como la calcula la app de cada uno: evidencia =
+    prueba histórica (`history`: filas por deporte; o `file`: el archivo de sumas que lee la app) + el registro del
+    deporte (`rec`), cada partido una vez. Dos revisiones: la vigente para un partido de `today` (columnas
+    `*_in_force`) y la siguiente (`next`), con todo lo guardado. `counted` = familias examinadas en su deporte;
+    `needed` = la diferencia que la familia necesitaría para pasar siendo la mejor de su deporte."""
+    in_force = V.checkpoint(today)
+    following = (pd.Period(in_force[:7], "M") + 1).start_time.strftime("%Y-%m-%d")
+    if file is None:
+        sums = [mixing.daily_sums(s, d, f"{SOURCE_H} bwin") for s, d in history.items() if d is not None and not d.empty]
+        file = pd.concat(sums, ignore_index=True) if sums else pd.DataFrame(columns=mixing.SUM_COLUMNS)
+    out = []
+    for s in SPORTS:
+        live = rec.get(s, {}).get("rows")
+        known = mixing.evidence(s, None if live is None or live.empty else live[mixing.ROW_COLUMNS], history=file)
+        now, nxt = (g[g["sport"] == s] for g in (V.gate(known, today, n_boot=n_boot), V.gate(known, following, n_boot=n_boot)))
+        if nxt.empty:
+            continue
+        old = now.set_index("family").reindex(nxt["family"])
+        counted = int(nxt["examined"].sum())
+        bar = student.ppf(nxt["level"] / max(counted, 1), (nxt["groups"] - 1).clip(lower=1)) * nxt["se"]
+        out.append(nxt.assign(in_force=in_force, next=following, matches_in_force=old["matches"].fillna(0).astype(int).to_numpy(),
+                              n_in_force=old["n"].fillna(0).astype(int).to_numpy(), examined_in_force=old["examined"].fillna(False).astype(bool).to_numpy(),
+                              proven_in_force=old["proven"].fillna(False).astype(bool).to_numpy(), counted=counted,
+                              needed=np.where(nxt["examined"], bar, np.nan)))
+    return pd.concat(out, ignore_index=True)[GATE_ROWS] if out else pd.DataFrame(columns=GATE_ROWS)
 
 
 def curse_table(sides: pd.DataFrame, ks: Sequence[Optional[int]] = CURSE_KS, w: float = 1.0, draws: int = 20,
@@ -365,6 +444,36 @@ def _missing(r) -> str:
     return "llega" if not parts else "faltan " + " y ".join(parts)
 
 
+def _short(r) -> str:
+    """Qué le falta a una familia para que la regla la examine (suelos de `core.mixing` y 30 grupos independientes)."""
+    parts = [f"{mixing.MIN_SELECTIONS - int(r['n'])} selecciones"] if r["n"] < mixing.MIN_SELECTIONS else []
+    if r["matches"] < mixing.MIN_MATCHES:
+        parts.append(f"{mixing.MIN_MATCHES - int(r['matches'])} partidos")
+    elif r["groups"] < mixing.MIN_MATCHES:
+        parts.append(f"{mixing.MIN_MATCHES - int(r['groups'])} días con partidos (evidencia guardada por día)")
+    return "llega" if not parts else "faltan " + " y ".join(parts)
+
+
+def _verdict(examined, proven) -> str:
+    return "PASA" if proven else "no pasa" if examined else "no se examina"
+
+
+def _day(text: str) -> str:
+    return pd.Timestamp(text).strftime("%d/%m/%Y")
+
+
+def _gate_table(t: pd.DataFrame) -> List[str]:
+    if t.empty:
+        return ["Sin evidencia.", ""]
+    first = t.iloc[0]
+    return _md(["Deporte", "Familia", f"Vigente ({_day(first['in_force'])}): selecciones, veredicto", "Partidos", "Selecciones", "Muestra", "Brier mezcla",
+                "Brier mercado", "Diferencia [90 %]", "p", "p corregido (Holm en su deporte)", f"Siguiente ({_day(first['next'])}), con lo guardado"],
+               [[SPORT_LABELS[r["sport"]], _family(r["family"]), f"{int(r['n_in_force'])}, {_verdict(r['examined_in_force'], r['proven_in_force'])}",
+                 int(r["matches"]), int(r["n"]), _short(r), _num(r["brier_mix"]), _num(r["brier_market"]),
+                 f"{_num(r['diff'], 5, True)} {_ci(r['low'], r['high'], digits=5, sign=True)}", _p(r["p"]), _p(r["p_holm"]),
+                 _verdict(r["examined"], r["proven"])] for _, r in t.iterrows()])
+
+
 def _error_rows(t: pd.DataFrame) -> List[list]:
     return [[_family(r["family"]), int(r["matches"]), int(r["n"]), _num(r["brier_model"]), _num(r["brier_market"]),
              f"{_num(r['brier_diff'], sign=True)} {_ci(r['brier_low'], r['brier_high'], sign=True)}",
@@ -383,13 +492,17 @@ def _money(n, value, low, high) -> str:
 
 
 def report(data: Path, rows_dir: Optional[Path] = None, record: Optional[Path] = None, n_boot: int = V.N_BOOT,
-           tables: Optional[Path] = None) -> str:
-    """El informe completo en markdown. `tables`: carpeta donde dejar las tablas en CSV (con todos los decimales)."""
+           tables: Optional[Path] = None, evidence_file: Optional[Path] = None, today=None) -> str:
+    """El informe completo en markdown. `tables`: carpeta donde dejar las tablas en CSV (con todos los decimales).
+    `evidence_file`: el archivo de sumas que lee la app (`config/w_evidence.csv`), para dar también su veredicto.
+    `today`: día para el que se pregunta qué revisión está vigente (por defecto, el siguiente al último dato)."""
     data = Path(data)
     rows_dir = Path(rows_dir) if rows_dir is not None else data / "market_backtest"
     record = Path(record) if record is not None else data / "historial.db"
     hist = {s: load_rows(rows_dir, s) for s in SPORTS}
-    sides = {s: history_sides(s, hist[s], read_lines(data, s)) for s in SPORTS if not hist[s].empty}
+    defects: Dict[str, list] = {s: [] for s in SPORTS}
+    sides = {s: history_sides(s, hist[s], read_lines(data, s), defects[s]) for s in SPORTS if not hist[s].empty}
+    hist = {s: without_bad_openings(d, sides[s]) if s in sides else d for s, d in hist.items()}
     rec = read_record(data, record)
     saved: Dict[str, pd.DataFrame] = {}
     L = ["# Validación por familia de mercado", "",
@@ -401,6 +514,19 @@ def report(data: Path, rows_dir: Optional[Path] = None, record: Optional[Path] =
     L += ["## 1. Prueba histórica contra bwin", "",
           "Cada partido ya jugado se calculó solo con lo anterior a su inicio y se comparó con la última cuota de bwin sin margen. "
           "Una selección por mercado (un solo lado).", ""]
+    dropped = []
+    for s in sides:
+        by_market = pd.Series([m for _, m in defects[s]], dtype=object).value_counts()
+        dropped.append(f"{SPORT_LABELS[s]}: " + (", ".join(f"{m} en {int(k)}" for m, k in by_market.items()) if len(by_market) else "ninguna")
+                       + f" (de {hist[s]['match_id'].nunique()} partidos)")
+    L += ["Aperturas descartadas. Defecto conocido de las aperturas que guarda 365Scores: en mercados con línea (sobre todo el total de NHL) a "
+          "veces la apertura queda pegada al lado contrario, y el modelo «apuesta» justo a esos precios imposibles. Por eso, en los mercados con "
+          "línea, no se usa la apertura (1) de un mercado cuyas aperturas van al revés que las últimas cuotas entre dos líneas del mismo partido, "
+          "ni (2) de una línea cuya apertura da por favorito al lado contrario que su última cuota. Partidos a los que se les quitó alguna, por "
+          "mercado (nombre interno): "
+          + ("; ".join(dropped) if dropped else "no hay filas") + ". Coste: (2) también quita movimientos reales que cruzan el 50 %; en las "
+          "familias sin el defecto «apertura contra el cierre» se mueve unas décimas. Aun así, la apertura de un total de NHL sigue siendo el "
+          "dato menos fiable de este informe.", ""]
     history = []
     for s, d in sides.items():
         t = money_table(hist[s], value_bets(d, "odds"), value_bets(d, "opening"), n_boot)
@@ -429,19 +555,45 @@ def report(data: Path, rows_dir: Optional[Path] = None, record: Optional[Path] =
     verdict = V.family_tests(V.family_table(evidence, n_boot=n_boot))
     saved["familias"] = verdict
     examined = int(verdict["examined"].max()) if len(verdict) else 0
+    if today is None:
+        last = pd.to_datetime(evidence["known_at"], utc=True).max() if len(evidence) else pd.Timestamp.now(tz="UTC")
+        today = (last + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    gate = gate_rows(hist, rec, today, n_boot)
+    saved["puerta"] = gate
+    level = V.ALPHA / (V.LOOKS * len(V.SPORTS))
     L += ["## 2. Qué familias pasan", "",
-          f"Evidencia = prueba histórica + registro de la app, cada partido una sola vez. Regla de hoy: {mixing.MIN_SELECTIONS}+ selecciones, "
-          f"{mixing.MIN_MATCHES}+ partidos y Brier del modelo igual o menor que el del mercado. Regla propuesta: además, que esa diferencia no "
-          f"se explique por azar al {V.ALPHA * 100:g} %, repartido entre las familias examinadas (Holm). Familias examinadas hoy: {examined}.", ""]
-    L += _md(["Deporte", "Familia", "Partidos", "Selecciones", "Muestra", "Diferencia de Brier [90 %]", "Regla de hoy", "p", "p corregido (Holm)",
-              "Benjamini-Hochberg", "Contracción: P(ventaja > 0)", "Regla propuesta"],
+          f"Regla conectada (`core.validation.gate`). Una familia puede llevar etiqueta de valor si tiene {mixing.MIN_SELECTIONS}+ selecciones "
+          f"liquidadas con cuota, de {mixing.MIN_MATCHES}+ partidos, y en ellas la mezcla de modelo y mercado, con el peso que la app tenía cada "
+          "día, se equivocó menos que el mercado solo por más de lo que explica la suerte: prueba de un lado que remuestrea partidos enteros "
+          "(varias líneas de un partido cuentan como un solo resultado). El veredicto se fija el día 1 de cada mes con lo jugado hasta entonces. "
+          f"Cada revisión gasta {V.ALPHA * 100:g} %/{V.LOOKS} del riesgo y cada deporte un tercio ({level * 100:.3f} %), repartido entre sus familias "
+          f"examinadas (Holm). Revisión vigente: {_day(V.checkpoint(today))}; siguiente: {_day(gate['next'].iloc[0]) if len(gate) else '—'} "
+          "(sus columnas usan todo lo guardado hasta hoy: son información, el veredicto no cambia antes de ese día). Diferencia = mezcla − mercado.", "",
+          "### Con las filas de esta carpeta y el registro", ""]
+    L += _gate_table(gate)
+    if evidence_file is not None:
+        app = gate_rows({}, rec, today, n_boot, file=pd.read_csv(evidence_file).reindex(columns=mixing.SUM_COLUMNS))
+        saved["puerta_app"] = app
+        L += [f"### Con el archivo de evidencia de la app (`{Path(evidence_file).name}`) y el registro", "",
+              "Esto es lo que la app calcula de verdad: sus sumas guardadas más su registro.", ""]
+        L += _gate_table(app)
+    shown = saved.get("puerta_app", gate)
+    L += [f"Pasan la regla en la revisión vigente: {int(shown['proven_in_force'].sum()) if len(shown) else 0} familias. Con lo guardado hasta hoy "
+          f"pasarían la siguiente: {int(shown['proven'].sum()) if len(shown) else 0}.", "",
+          "### El modelo solo contra el mercado (información: no decide)", "",
+          f"Evidencia = prueba histórica + registro de la app, cada partido una sola vez. «Regla anterior» = la que había antes de conectar esta: "
+          f"{mixing.MIN_SELECTIONS}+ selecciones, {mixing.MIN_MATCHES}+ partidos y Brier del modelo igual o menor que el del mercado, por poco que sea. "
+          f"«Modelo solo con Holm» = pedir que el modelo, sin mezclar, gane al mercado más allá del azar al {V.ALPHA * 100:g} % repartido entre las "
+          f"{examined} familias examinadas (una sola mirada).", ""]
+    L += _md(["Deporte", "Familia", "Partidos", "Selecciones", "Muestra", "Diferencia de Brier [90 %]", "Regla anterior", "p", "p corregido (Holm)",
+              "Benjamini-Hochberg", "Contracción: P(ventaja > 0)", "Modelo solo con Holm"],
              [[SPORT_LABELS[r["sport"]], _family(r["family"]), int(r["matches"]), int(r["n"]), _missing(r),
                f"{_num(r['brier_diff'], sign=True)} {_ci(r['brier_low'], r['brier_high'], sign=True)}",
                "pasa" if r["today"] else "no pasa", _p(r["p_brier"]), _p(r["p_holm"]), _p(r["p_bh"]),
                _pct(r["edge_prob"], 0, sign=False), "PASA" if r["passes"] else "no pasa"] for _, r in verdict.iterrows()])
     L += ["p = probabilidad de ver una diferencia así o mejor si el modelo no fuera mejor que el mercado. Se muestra también en las familias "
           "que no llegan a la muestra, solo como información: esas no se examinan ni cuentan para la corrección.", "",
-          f"Con la regla de hoy pasan {int(verdict['today'].sum()) if len(verdict) else 0} familias; con la propuesta, "
+          f"Con la regla anterior pasarían {int(verdict['today'].sum()) if len(verdict) else 0} familias; con el modelo solo y Holm, "
           f"{int(verdict['passes'].sum()) if len(verdict) else 0}; con Benjamini-Hochberg, {int(verdict['passes_bh'].sum()) if len(verdict) else 0}; "
           f"con la contracción, {int(verdict['passes_shrink'].sum()) if len(verdict) else 0}.", ""]
 
@@ -506,22 +658,13 @@ def report(data: Path, rows_dir: Optional[Path] = None, record: Optional[Path] =
               "Peso del modelo que habría acertado más [90 %]"], other)
 
     # 6. cuánto falta
-    level = V.ALPHA / max(examined, 1)
     L += ["## 6. Cuánto falta", "",
-          f"Cuántos partidos harían falta para que una ventaja real de Brier de {EDGES[0]:g} o de {EDGES[1]:g} pasara la prueba 8 de cada 10 veces, "
-          f"sola (al {V.ALPHA * 100:g} %) y como primera de las {max(examined, 1)} familias examinadas (al {level * 100:.2g} %), con la variación "
-          "por partido medida en cada familia. «Mínima hoy» = la ventaja más pequeña que la muestra de hoy detectaría con la corrección.", ""]
-    need = []
-    for _, r in verdict.iterrows():
-        if pd.isna(r["brier_se"]):
-            need.append([SPORT_LABELS[r["sport"]], _family(r["family"]), int(r["matches"]), "—", "—"] + ["—"] * (2 * len(EDGES)))
-            continue
-        sd = float(r["brier_se"]) * np.sqrt(r["matches"])
-        need.append([SPORT_LABELS[r["sport"]], _family(r["family"]), int(r["matches"]), _num(sd, 3),
-                     _num((norm.ppf(1 - level) + norm.ppf(0.8)) * r["brier_se"])]
-                    + [matches_needed(sd, e, a) for e in EDGES for a in (V.ALPHA, level)])
-    L += _md(["Deporte", "Familia", "Partidos hoy", "Desviación por partido", "Mínima hoy"]
-             + [f"Ventaja {e:g}, {how}" for e in EDGES for how in ("sola", "con corrección")], need)
+          "Con lo guardado hasta hoy, por familia: lo que le falta para que la regla la examine y, si ya se examina, la diferencia entre mezcla y "
+          "mercado que mide y la que necesitaría para pasar siendo la mejor de su deporte («haría falta»; las dos negativas = a favor de la mezcla). "
+          "Cuántas veces y cuándo pasaría una familia con ventaja de verdad, a lo largo de un año: `python -m tools.validation_season now power`.", ""]
+    L += _md(["Deporte", "Familia", "Partidos", "Selecciones", "Muestra", "Familias examinadas en su deporte", "Diferencia medida", "Error típico", "Haría falta"],
+             [[SPORT_LABELS[r["sport"]], _family(r["family"]), int(r["matches"]), int(r["n"]), _short(r), int(r["counted"]), _num(r["diff"], 5, True),
+               _num(r["se"], 5), _num(r["needed"], 5, True)] for _, r in shown.iterrows()])
 
     # 7. el mejor de N mercados
     L += ["## 7. El mejor de N mercados", "",
@@ -582,13 +725,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--rows", type=Path, help="carpeta con las filas de la prueba histórica (por defecto DATOS/market_backtest)")
     parser.add_argument("--record", type=Path, help="archivo SQLite con el registro de la app (por defecto DATOS/historial.db)")
     parser.add_argument("--rebuild", type=Path, help="regenera antes las filas con el modelo de hoy en esta carpeta, y las usa")
+    parser.add_argument("--evidence", type=Path, help="archivo de sumas que lee la app (config/w_evidence.csv): añade su veredicto")
+    parser.add_argument("--today", help="día (AAAA-MM-DD) para el que se pregunta la revisión vigente; por defecto, el siguiente al último dato")
     parser.add_argument("--boot", type=int, default=V.N_BOOT, help="remuestreos")
     parser.add_argument("--out", type=Path, help="archivo markdown de salida (por defecto, la pantalla)")
     parser.add_argument("--tables", type=Path, help="carpeta donde dejar las tablas en CSV")
     args = parser.parse_args(argv)
     if args.rebuild is not None:
         rebuild(args.data, args.rebuild)
-    text = report(args.data, args.rebuild or args.rows, args.record, args.boot, args.tables)
+    text = report(args.data, args.rebuild or args.rows, args.record, args.boot, args.tables, args.evidence, args.today)
     if args.out is not None:
         with open(args.out, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
