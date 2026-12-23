@@ -69,15 +69,24 @@ class SkaterParams:
     context: Mapping[str, Tuple[str, ...]]
     dispersion: Mapping[str, Mapping[str, float]]
     lines: Mapping[str, Tuple[float, ...]]
+    display: Tuple[str, ...]                # mercados validados para mostrarse
+    held_back: Tuple[str, ...]              # mercados que se calculan pero todavía no se muestran
     variant: str = "joint"
 
 
 def load_params(path=None) -> SkaterParams:
-    """Lee `config/sports/nhl_players.toml` (u otro archivo con la misma forma)."""
+    """Lee `config/sports/nhl_players.toml` (u otro archivo con la misma forma). ValueError si las dos listas de
+    mercados (`display` y `held_back`) no reparten las seis estadísticas, cada una en una sola lista."""
     with open(path or CONFIG_DIR / "nhl_players.toml", "rb") as fh:
         d = tomllib.load(fh)
     j, c = d["joint"], d["context"]
+    display, held_back = tuple(d["markets"]["display"]), tuple(d["markets"]["held_back"])
+    wrong = sorted(s for s in set(STATS) | set(display) | set(held_back) if (display + held_back).count(s) != 1 or s not in STATS)
+    if wrong:
+        raise ValueError(f"[markets] de {path or 'nhl_players.toml'}: cada mercado va en una sola lista y solo los de {STATS}; "
+                         f"revisar {wrong}")
     return SkaterParams(
+        display=display, held_back=held_back,
         name=str(d["name"]), max_games=int(d["window"]["max_games"]), min_games=int(d["window"]["min_games"]),
         minutes_half_life=float(d["minutes"]["half_life_games"]),
         components_pbp=tuple(j["components_pbp"]), components_box=tuple(j["components_box"]),
@@ -201,6 +210,7 @@ class Projection:
     model: str
     why: str
     publishable: bool
+    display: bool = False                            # el mercado está validado para mostrarse (`[markets] display`)
 
     def _dist(self):
         if self.alpha > 0:
@@ -400,7 +410,7 @@ class SkaterEngine:
         p, pid = self.params, int(player_id)
         if pid not in self._pos:
             return {s: Projection(pid, None, None, s, None, None, 0.0, None, 1.0, 0, f"{p.name}/sin-datos",
-                                  "sin partidos anteriores: sin proyección", False) for s in stats}
+                                  "sin partidos anteriores: sin proyección", False, s in p.display) for s in stats}
         pos, minutes = self._pos[pid], float(self._minutes[pid])
         minutes_rel = self._minutes_var.get(pos, 0.0) * float(self._minutes_share[pid]) / minutes ** 2
         joint = self._joint(pid, pos)
@@ -420,7 +430,8 @@ class SkaterEngine:
                 simple = self._simple(pid, pos, stat)
                 if simple is None:
                     out[stat] = Projection(pid, self._name.get(pid), pos, stat, None, None, 0.0, minutes, 1.0, 0,
-                                           f"{p.name}/sin-datos", "sin datos de esta estadística: sin proyección", False)
+                                           f"{p.name}/sin-datos", "sin datos de esta estadística: sin proyección", False,
+                                           stat in p.display)
                     continue
                 rate, var, used = simple
                 model = f"{p.name}/simple"
@@ -439,13 +450,15 @@ class SkaterEngine:
             elif not teams_ok:
                 why += f"; un equipo con menos de {p.min_games} partidos: sin probabilidad"
             out[stat] = Projection(pid, self._name.get(pid), pos, stat, mean, (mean * max(1.0 - spread, 0.0), mean * (1.0 + spread)),
-                                   float(p.dispersion.get(stat, {}).get(pos, 0.0)), minutes, mult, used, model, why, publishable)
+                                   float(p.dispersion.get(stat, {}).get(pos, 0.0)), minutes, mult, used, model, why, publishable,
+                                   stat in p.display)
         return out
 
     def frame(self, player_ids: Iterable[int], context: Optional[GameContext] = None, stats: Sequence[str] = STATS) -> pd.DataFrame:
         """Las proyecciones de varios jugadores en una tabla (una fila por jugador y estadística)."""
         rows = [dict(player_id=x.player_id, stat=x.stat, mean=x.mean, alpha=x.alpha, expected_minutes=x.expected_minutes,
-                     multiplier=x.multiplier, games_used=x.games_used, model=x.model, publishable=x.publishable)
+                     multiplier=x.multiplier, games_used=x.games_used, model=x.model, publishable=x.publishable,
+                     display=x.display)
                 for pid in player_ids for x in self.project(pid, context, stats).values()]
         return pd.DataFrame(rows, columns=["player_id", "stat", "mean", "alpha", "expected_minutes", "multiplier",
-                                           "games_used", "model", "publishable"])
+                                           "games_used", "model", "publishable", "display"])

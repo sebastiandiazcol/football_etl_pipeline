@@ -320,6 +320,29 @@ def test_params_come_from_the_toml_and_cover_every_market():
     assert set(P.context) >= {"sog", "goals", "blocks", "hits"}
 
 
+def test_markets_validated_for_display_are_listed_and_the_engine_still_computes_all_six(table):
+    assert P.display == ("sog", "points", "assists") and P.held_back == ("blocks", "hits", "goals")
+    e = SE.SkaterEngine(table, P)
+    pr = e.project(5)
+    assert set(pr) == set(SE.STATS) and all(x.mean > 0 and x.publishable for x in pr.values())    # los seis se calculan
+    assert {stat for stat, x in pr.items() if x.display} == set(P.display)                         # y cada uno dice si se muestra
+    f = e.frame([5, 4])
+    assert len(f) == 12 and set(f.loc[f["display"], "stat"]) == set(P.display)
+
+
+def test_a_market_list_that_does_not_cover_the_six_exactly_once_is_refused(tmp_path):
+    text = (SE.CONFIG_DIR / "nhl_players.toml").read_text(encoding="utf-8")
+    assert text.count("display = [") == 1
+    twice = tmp_path / "twice.toml"
+    twice.write_text(text.replace("display = [", 'display = [\n    "hits",'), encoding="utf-8")      # golpes en las dos listas
+    with pytest.raises(ValueError, match="hits"):
+        SE.load_params(twice)
+    missing = tmp_path / "missing.toml"
+    missing.write_text(text.replace('"assists",', ""), encoding="utf-8")                              # asistencias en ninguna
+    with pytest.raises(ValueError, match="assists"):
+        SE.load_params(missing)
+
+
 def test_dispersion_is_fitted_with_the_whole_sample():
     rng = np.random.default_rng(5)
     mu = rng.uniform(0.5, 4.0, 6000)
