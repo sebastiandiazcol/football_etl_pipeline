@@ -159,3 +159,76 @@ def test_pipeline_records_selections_for_scheduled_match(fixture_json, fresh_dbs
     assert len(calls) == 1
     args = calls[0][0]
     assert args[0] == 4732607 and args[6] == football_cfg().raw["dossier"]["model_version"]
+
+
+# ----------------------------------------------------------------------------- sección 10: lo que dice cada fila
+
+def _rows(keys, aux=None, players=None, odds=None, **row):
+    from analysis.selection_football import selection_rows
+
+    v = _value([dict({"market_key": k, "prob": 0.55, "p05": 0.50, "p95": 0.60, "fair_market": 0.54, "odd": 1.75, "label": k,
+                      "opinion": k}, **row) for k in keys])
+    res = SimpleNamespace(value=v, aux={"simple_prob": {}, "player_obs": {}, **(aux or {})},
+                          players=pd.DataFrame() if players is None else players, home=_block("A"), away=_block("B"), odds=odds)
+    return {r["market_key"]: r for r in selection_rows(res)}
+
+
+def test_each_row_says_which_calculation_made_it_and_why():
+    """«Modelo usado y por qué» en cada fila, con lo que el análisis ya sabe: si hubo xG, si los conteos salieron de la
+    regresión o del promedio y por qué, y qué mitad es."""
+    from analysis.count_engine import CountEngine
+
+    keys = ["ft.ou.2.5.over", "ht.away_totals.0.5.under", "2h.ou.1.5.over", "htft.ht_ft.1/1", "count.corners_total.9.5.over",
+            "count.corners_home_ht.2.5.over", "count.shots_total.24.5.over", "count.cards_total.3.5.over", "count.red_card.yes"]
+    aux = {"lambdas": {"ft": {"goles": {}, "xg": {}, "mezcla": {}}},
+           "counts": {"ft": {"corners": {"source": "regresión"}, "shots": {"source": "promedio"}, "cards": {"source": "promedio"}},
+                      "ht": {"corners": {"source": "regresión"}}},
+           "count_engine": CountEngine(log_means={"corners": np.zeros(2)}, skipped={"shots": "menos de 8 partidos con el dato"})}
+    rows = _rows(keys, aux)
+    assert {k: r["calc"] for k, r in rows.items()} == {
+        "ft.ou.2.5.over": "goles+xG", "ht.away_totals.0.5.under": "goles 1T", "2h.ou.1.5.over": "goles 2T", "htft.ht_ft.1/1": "1T+2T",
+        "count.corners_total.9.5.over": "regresión", "count.corners_home_ht.2.5.over": "regresión",
+        "count.shots_total.24.5.over": "promedio (respaldo)", "count.cards_total.3.5.over": "promedio", "count.red_card.yes": "expulsión"}
+    assert all(r["calc_name"] and r["calc_why"] for r in rows.values())
+    assert "xG" in rows["ft.ou.2.5.over"]["calc_name"] and "mitad" in rows["ht.away_totals.0.5.under"]["calc_name"]
+    assert "menos de 8 partidos con el dato" in rows["count.shots_total.24.5.over"]["calc_why"]
+    assert "único cálculo" in rows["count.cards_total.3.5.over"]["calc_why"]
+    no_xg = _rows(["ft.ou.2.5.over"], {**aux, "lambdas": {"ft": {"goles": {}, "mezcla": {}}}})["ft.ou.2.5.over"]
+    assert no_xg["calc"] == "solo goles" and "no hay xG suficiente" in no_xg["calc_why"]      # el cálculo más sencillo lo dice
+    unknown = _rows(["ft.ou.2.5.over", "count.corners_total.9.5.over"])                       # análisis sin ese detalle
+    assert unknown["ft.ou.2.5.over"]["calc"] == "goles" and unknown["count.corners_total.9.5.over"]["calc"] == "conteos"
+
+
+def test_player_row_names_its_calculation_and_who_it_is_about():
+    players = pd.DataFrame([dict(player_name="Nueve", team_name="A", probable_starter=True, expected_minutes=82.0, apps=9,
+                                 available=True, minutes_basis="titular (alineación oficial)")])
+    r = _rows(["player.sot.nueve.1"], players=players, family="jugadores")["player.sot.nueve.1"]
+    assert r["calc"] == "jugador" and "minutos" in r["calc_name"] and "titular (alineación oficial)" in r["calc_why"]
+    assert (r["player"], r["team"]) == ("Nueve", "A")
+    team = _rows(["ft.1x2.1"])["ft.1x2.1"]
+    assert team["player"] is None and team["team"] is None
+
+
+def test_each_row_carries_the_time_of_its_own_price():
+    """Con cuotas guardadas cada precio tiene su hora; en una consulta de ahora, todas la de la consulta."""
+    from datetime import datetime, timezone
+
+    fetched = datetime(2026, 12, 6, 14, 30, tzinfo=timezone.utc)
+    saved = SimpleNamespace(status="ok", fetched_at=fetched,
+                            times={("BetPlay", "ft.ou.2.5.over"): datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)})
+    rows = _rows(["ft.ou.2.5.over", "ft.1x2.1"], odds=saved, house="BetPlay")
+    assert rows["ft.ou.2.5.over"]["odds_at"] == "2026-12-06T09:00:00+00:00"
+    assert rows["ft.1x2.1"]["odds_at"] == "2026-12-06T14:30:00+00:00"                          # sin hora propia: la del archivo
+    assert _rows(["ft.1x2.1"])["ft.1x2.1"]["odds_at"] is None
+
+
+def test_each_row_names_its_market_family_and_how_it_has_done():
+    from core.mixing import Weight
+
+    aux = {"weights": {"total": Weight(0.11, 546, 155, True, 0.2080, 0.2029), "corners": Weight(0.15, 32, 30, False, 0.2235, 0.2423)}}
+    rows = _rows(["ht.away_totals.0.5.under", "ft.ou.2.5.over", "ht.ou.0.5.over", "count.corners_home.4.5.over"], aux)
+    assert rows["ht.away_totals.0.5.under"]["w_family"] == "total por equipo"
+    assert (rows["ht.away_totals.0.5.under"]["w_brier_model"], rows["ht.away_totals.0.5.under"]["w_brier_market"]) == (None, None)
+    for key in ("ft.ou.2.5.over", "ht.ou.0.5.over"):                                           # la familia no separa periodos
+        assert (rows[key]["w_family"], rows[key]["w_brier_model"], rows[key]["w_brier_market"]) == ("total", 0.2080, 0.2029)
+    assert rows["count.corners_home.4.5.over"]["w_family"] == "córners"

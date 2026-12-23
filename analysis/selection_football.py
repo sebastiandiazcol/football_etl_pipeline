@@ -17,10 +17,11 @@ import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 
+from analysis import count_engine as ce
 from analysis import value as V
 from analysis.odds import normalize_player
-from core import quality
-from core.selection import CANDIDATE, RANK, classify, limit_candidates
+from core import mixing, quality
+from core.selection import CANDIDATE, RANK, classify, limit_candidates, utc_text
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "sports" / "football.toml"
 MINOR_TIER = 4
@@ -145,8 +146,51 @@ def _opta(x) -> Optional[bool]:
     return bool(x)
 
 
+def _calc(tag: str, name: str, why: Optional[str]) -> dict:
+    return dict(calc=tag, calc_name=name, calc_why=why)
+
+
+def calculation(key: str, aux: dict, player: Optional[dict] = None) -> dict:
+    """«Modelo usado y por qué» de una fila, con lo que el análisis ya sabe: `calc` (nombre corto para la tabla),
+    `calc_name` (qué cálculo es) y `calc_why` (por qué fue ese y no otro). No calcula nada."""
+    parts = str(key).split(".")
+    if parts[0] == "player":
+        basis = str((player or {}).get("minutes_basis") or "").strip()
+        return _calc("jugador", "tasa del jugador por 90 minutos × sus minutos esperados hoy",
+                     f"minutos: {basis}" if basis else "único cálculo de jugadores")
+    if parts[0] == "count" and len(parts) > 1:
+        fam = parts[1]
+        period = "ht" if fam.endswith("_ht") else "2h" if fam.endswith("_2h") else "ft"
+        base = fam.split("_")[0]
+        if base == "red":
+            return _calc("expulsión", "parte de los últimos partidos de los dos equipos con alguna roja", "único cálculo de expulsión")
+        source = (((aux.get("counts") or {}).get(period) or {}).get(base) or {}).get("source")
+        if source == "regresión":
+            return _calc("regresión", "regresión con los partidos de los dos equipos", "partido de liga con datos suficientes")
+        if source == "promedio":
+            name = "promedio ponderado de lo que hace un equipo y lo que recibe el otro"
+            if base not in ce.FAMILIES:
+                return _calc("promedio", name, "único cálculo de faltas y tarjetas")
+            engine = aux.get("count_engine")
+            why = (engine.skipped.get(base) if engine is not None else None) or "el cálculo nuevo no se pidió en este análisis"
+            return _calc("promedio (respaldo)", name, f"no se usó la regresión: {why}")
+        return _calc("conteos", "conteo esperado con los últimos partidos de los dos equipos", None)
+    if parts[0] in ("ht", "2h"):
+        return _calc("goles 1T" if parts[0] == "ht" else "goles 2T",
+                     "los goles esperados del partido repartidos por mitad según los goles de cada mitad", "no hay xG por mitad")
+    if parts[0] == "htft":
+        return _calc("1T+2T", "combinación de los cálculos de las dos mitades", "único cálculo de descanso/final")
+    full = (aux.get("lambdas") or {}).get("ft")
+    if full is None:
+        return _calc("goles", "goles esperados de cada equipo con sus últimos partidos", None)
+    if "xg" in full:
+        return _calc("goles+xG", "goles esperados de cada equipo con sus goles y su xG recientes", "hay xG suficiente")
+    return _calc("solo goles", "goles esperados de cada equipo con sus goles recientes, sin xG", "no hay xG suficiente en la muestra")
+
+
 def selection_rows(result) -> List[dict]:
-    """Una fila por selección con cuota y probabilidad: columnas de B3 y los filtros que falla."""
+    """Una fila por selección con cuota y probabilidad: columnas de B3 y los filtros que falla. Cada fila dice además
+    con qué se calculó y por qué, de cuándo es su cuota y cómo le ha ido a su familia de mercado (sección 10)."""
     value = getattr(result, "value", None)
     if value is None or value.empty:
         return []
@@ -158,6 +202,9 @@ def selection_rows(result) -> List[dict]:
     home, away = V.team_names(value, result.home.name, result.away.name)
     over = _over_opinions(value, home, away, float(c["same_bias"]))
     pinfo = _player_info(getattr(result, "players", None))
+    odds = getattr(result, "odds", None)
+    times, fetched = getattr(odds, "times", None) or {}, getattr(odds, "fetched_at", None)
+    weights = aux.get("weights") or {}
     out = []
     for r in value.drop_duplicates("market_key").to_dict("records"):
         key = str(r["market_key"])
@@ -175,9 +222,15 @@ def selection_rows(result) -> List[dict]:
                    w=r.get("w"), w_n=r.get("w_n"), w_matches=r.get("w_matches"), w_estimated=r.get("w_estimated"),
                    family_ok=r.get("family_ok"), same_bias=r.get("opinion") in over, opinion=r.get("opinion"), tier=r.get("tier"),
                    opta_settled=_opta(r.get("opta")), ideas=ideas_of(key, home, away))
+        group = mixing.group("football", r.get("family"), key)
+        record = weights.get(group)
+        sel.update(odds_at=utc_text(times.get((r.get("house"), key), fetched)), w_family=mixing.LABELS.get(group, group),
+                   w_brier_model=record.brier_model if record else None, w_brier_market=record.brier_market if record else None,
+                   player=None, team=None)
         if key.startswith("player."):
             norm = key.split(".")[2] if key.count(".") >= 3 else ""
             info = pinfo.get(norm, {})
+            sel.update(calculation(key, aux, info), player=info.get("player_name"), team=info.get("team_name") or None)
             ob = pobs.get(key, {})
             apps = pd.to_numeric(info.get("apps"), errors="coerce")
             sel.update(kind="player", sample=int(apps) if pd.notna(apps) else 0, starter=bool(info.get("probable_starter", False)),
@@ -186,6 +239,7 @@ def selection_rows(result) -> List[dict]:
                        obs_total=ob.get("obs_total"), n_total=ob.get("n_total", 0),
                        obs_venue=ob.get("obs_venue"), n_venue=ob.get("n_venue", 0))
         else:
+            sel.update(calculation(key, aux))
             n_tot = int((r.get("obs_home_n") or 0) + (r.get("obs_away_n") or 0))
             sel.update(kind="team", sample=min(len(result.home.sample), len(result.away.sample)), obs_total=r.get("obs_rate") if n_tot else None, n_total=n_tot,
                        obs_venue=r.get("obs_venue_rate") if r.get("obs_venue_n") else None,

@@ -16,7 +16,7 @@ from analysis import shot_profile as SP
 from analysis.selection_football import football_cfg
 from core import absences, template
 from core.quality import Quality
-from sports.dossier import selection_block
+from sports.dossier import annotate, selection_block
 
 MAX_BYTES = 60_000
 PLAYER_CAPS = (40, 25, 15, 8)
@@ -299,7 +299,7 @@ def _consensus_section(result) -> str:
 
 def build_json(result) -> dict:
     data = D.build_json(result)
-    data["selections"] = D._jsonable(getattr(result, "selections", None) or [])
+    data["selections"] = D._jsonable(annotate(football_cfg(), getattr(result, "selections", None) or []))
     data["shot_profile"] = shot_profiles(result)
     data["match_context"] = D._jsonable(match_context_of(result))
     data["consensus"] = D._records(_consensus_table(result))

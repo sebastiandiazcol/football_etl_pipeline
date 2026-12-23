@@ -76,6 +76,7 @@ class OddsResult:
     raw: dict = field(default_factory=dict)               # {"event": evento Kambi, "responses": {casa: JSON completo}}
     missing: dict = field(default_factory=dict)           # {casa: motivo} de las casas que no dieron cuotas
     saved: bool = False                                   # True: última cuota guardada, no una consulta de ahora
+    times: dict = field(default_factory=dict)             # {(casa, market_key): cuándo se guardó ese precio}; vacío = todos a `fetched_at`
 
 
 def _empty_odds() -> pd.DataFrame:
@@ -791,4 +792,5 @@ def odds_from_snapshot(snapshot: pd.DataFrame, kickoff_utc) -> OddsResult:
     df = devig(rows[ODDS_COLUMNS].reset_index(drop=True))
     size = df.groupby(["house", "offer_id"])["market_key"].transform("size")
     df.loc[size != df["offer_id"].map(_offer_size), ["fair_market", "overround"]] = float("nan")
-    return OddsResult(STATUS_OK, None, "cuotas guardadas", 1.0, [], df, s["fetched_at"].max().to_pydatetime())
+    times = {(h, k): t for h, k, t in zip(s["house"], s["market_key"], s["fetched_at"])}
+    return OddsResult(STATUS_OK, None, "cuotas guardadas", 1.0, [], df, s["fetched_at"].max().to_pydatetime(), times=times)

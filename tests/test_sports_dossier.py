@@ -288,3 +288,42 @@ def test_prop_names_are_clear_spanish_not_internal(sport_json):
     assert prop_label(load_sport("nhl"), "player_points_1plus") == "puntos (gol o asistencia)"
     for _, d in (_nhl(sport_json), _nba(sport_json)):
         assert not re.search(r"\bplayer_[a-z0-9_]+", d["md"])
+
+
+# ----------------------------------------------------------------------------- sección 10: lo que dice cada fila
+
+def test_each_selection_says_its_calculation_price_time_and_family(sport_json):
+    """«Modelo usado y por qué», hora de la cuota y familia de mercado en cada fila, también en el JSON."""
+    for (_, d), tag in ((_nba(sport_json), "equipo"), (_nhl(sport_json), "equipo (sin portero)")):
+        sels = d["json"]["selections"]
+        assert sels and all(s["calc"] == tag and s["calc_name"] and s["calc_why"] for s in sels if s["kind"] == "team")
+        assert all(s["odds_at"] == "2027-01-20T15:00:00+00:00" for s in sels)
+        assert {s["w_family"] for s in sels} <= {"ganador", "hándicap", "total", "total por equipo", "jugadores"}
+        assert all(s["player"] is None and s["team"] is None for s in sels if s["kind"] == "team")
+        assert all({"ref", "min_odds_value", "min_odds_even"} <= set(s) for s in sels)
+        printed = [s for s in sels if s["ref"]]
+        assert all(f"| {s['ref']} |" in d["md"] and "| 20/01 10:00 |" in d["md"] for s in printed)
+    assert "portero" in _nhl(sport_json)[1]["json"]["selections"][0]["calc_why"]
+
+
+def test_nhl_rows_say_when_the_goalie_effect_is_in(sport_json):
+    from tests.test_dossier_scope import sport_dossier
+
+    d = sport_dossier(sport_json, "nhl", goalies=True)
+    rows = [s for s in d["json"]["selections"] if s["kind"] == "team"]
+    assert rows and all(s["calc"] == "equipo+portero" and "confirmados" in s["calc_why"] for s in rows)
+    assert "**equipo+portero** = " in d["md"]
+
+
+def test_player_selection_names_the_player_his_team_and_the_calculation():
+    from sports.config import load_sport
+    from sports.dossier import selections
+    from sports.simple_model import Projection
+
+    prop = dict(team="Local FC", name="Ana Ruiz", family="player_points", line=17.5, model=0.60, fair=0.50, best_odds=1.90,
+                best_house="Rushbet", hits_season=12, n_season_lines=20, hits_venue=6, n_venue=10, ci90=(0.50, 0.70), n=20,
+                p_simple=0.58, starter=True, has_history=True, exp_minutes=33.0)
+    row = selections(load_sport("nba"), pd.DataFrame(), Projection("sin_datos"), [], [prop], 10, 1, priced_at=NOW)[0]
+    assert (row["player"], row["team"], row["calc"], row["w_family"]) == ("Ana Ruiz", "Local FC", "jugador", "jugadores")
+    assert "minuto" in row["calc_name"] and row["calc_why"] and row["odds_at"] == "2027-01-20T15:00:00+00:00"
+    assert row["w_brier_model"] is None and row["label"] == "Ana Ruiz (Local FC) · puntos más de 17.5"

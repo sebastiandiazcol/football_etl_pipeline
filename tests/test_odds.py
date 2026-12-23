@@ -391,6 +391,10 @@ def test_odds_from_snapshot_uses_last_price_before_kickoff_and_devigs_offers():
     assert abs(d.loc[("BetPlay", "ft.1x2.1"), "fair_market"] - 0.5 / s) < 1e-9
     assert pd.isna(d.loc[("BetPlay", "player.sot.nueve.1"), "fair_market"])   # un solo lado: sin margen conocido
     assert O.odds_from_snapshot(snap.iloc[:0], kick).status == O.STATUS_NO_MATCH
+    # cada precio conserva la hora en que se guardó (la fila del archivo dice de cuándo es su cuota)
+    assert res.times[("Rushbet", "ft.ou.2.5.over")] == pd.Timestamp("2026-12-18T19:15:00", tz="UTC")
+    assert res.times[("BetPlay", "ft.1x2.1")] == pd.Timestamp("2026-12-18T19:00:00", tz="UTC") and len(res.times) == 7
+    assert O.OddsResult(O.STATUS_OK).times == {}
 
 
 def test_opta_settled_flag_from_kambi_text(parsed):

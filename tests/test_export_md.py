@@ -39,6 +39,16 @@ def test_selection_table_has_opta_column(fixture_json, fresh_dbs):
     assert "## 5. Selecciones que PASAN" in build_export(res)["md"]
 
 
+def test_json_selections_carry_what_the_tables_print(fixture_json, fresh_dbs):
+    """Sección 10: el JSON lleva por selección lo mismo que la fila del resumen (referencia, cuotas mínimas, cálculo, hora)."""
+    from analysis.export_md import build_export
+
+    sels = build_export(_result_odds(fixture_json, fresh_dbs))["json"]["selections"]
+    assert sels and all({"ref", "min_odds_value", "min_odds_even", "calc", "calc_name", "calc_why", "odds_at", "w_family"} <= set(s)
+                        for s in sels)
+    assert all(s["odds_at"] for s in sels)
+
+
 def test_compare_has_informative_shot_profile(fixture_json, fresh_dbs):
     """B2 paso 1: xG sin penaltis, xG por remate, xG por mitad, % en el área y ocasiones claras, con n; informativo."""
     from analysis.export_md import build_export

@@ -9,6 +9,8 @@ lado sobreestimado queda fuera de ambas columnas. Umbrales en `[selection]` del 
 """
 from __future__ import annotations
 
+import math
+import re
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -116,6 +118,56 @@ def classify(cfg, s: dict) -> dict:
             ff.append("minutos bajos")
     out.update(failed_value=fv, failed_fun=ff, column=CON_VALOR if not fv else CANDIDATE if not ff else None)
     return out
+
+
+# ----------------------------------------------------------------------------- lo que se imprime de cada fila
+
+def min_prices(cfg, s: dict) -> dict:
+    """Cuotas mínimas de una fila ya clasificada (`mix` y `odds`); None si no tiene mezcla.
+
+    `min_odds_value`: la más baja con la que el valor llega a su umbral de CON VALOR (`min_value`; `min_value_main` cuando
+    paga más de `max_odds`, que solo se admite en mercados principales), redondeada hacia arriba al céntimo para que la
+    cuota impresa lo cumpla. No mira los otros filtros que dependen de la cuota (costo, observado, promedio simple).
+    `min_odds_even`: 1 ÷ mezcla, la cuota desde la que deja de perderse de media."""
+    mix, odds = _num(s.get("mix")), _num(s.get("odds"))
+    if mix is None or mix <= 0:
+        return dict(min_odds_value=None, min_odds_even=None)
+    c = cfg.raw["selection"]
+    cv = c["con_valor"]
+    main = bool(s["main"]) if "main" in s else s.get("family") in c["main_families"]      # igual que en `classify`
+    low, high = (1 + cv["min_value"]) / mix, (1 + cv["min_value_main"]) / mix
+    above = low > cv["max_odds"] or (odds is not None and odds > cv["max_odds"])
+    floor = high if main and above and high > cv["max_odds"] else low
+    return dict(min_odds_value=math.ceil(floor * 100 - 1e-9) / 100, min_odds_even=round(1 / mix, 2))
+
+
+def utc_text(when) -> Optional[str]:
+    """Una hora como texto en UTC (así va la hora de cada cuota en la fila y en el JSON); None si no hay."""
+    if when is None:
+        return None
+    t = pd.Timestamp(when)
+    return None if pd.isna(t) else (t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")).isoformat()
+
+
+def refs_text(refs) -> str:
+    """Referencias de filas en corto: «C1–C3, F1 y F4». Tres o más seguidas de la misma tabla se escriben como tramo."""
+    runs: List[list] = []
+    for ref in refs:
+        m = re.fullmatch(r"([A-Z]+)(\d+)", str(ref))
+        last = runs[-1] if runs else None
+        if m and last and last[0] == m.group(1) and last[2] + 1 == int(m.group(2)):
+            last[2] = int(m.group(2))
+        else:
+            runs.append([m.group(1), int(m.group(2)), int(m.group(2))] if m else [str(ref), None, None])
+    parts: List[str] = []
+    for letter, first, last in runs:
+        if first is None:
+            parts.append(letter)
+        elif last - first >= 2:
+            parts.append(f"{letter}{first}–{letter}{last}")
+        else:
+            parts += [f"{letter}{i}" for i in range(first, last + 1)]
+    return " y ".join([", ".join(parts[:-1]), parts[-1]]) if len(parts) > 1 else "".join(parts)
 
 
 # ----------------------------------------------------------------------------- MISMO SESGO
