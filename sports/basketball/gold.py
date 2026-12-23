@@ -18,12 +18,13 @@ import numpy as np
 import pandas as pd
 
 from sports.config import SportConfig
-from sports.gold_common import add_rest, read_silver, team_rows, wide_stats, write_gold
+from sports.gold_common import add_rest, null_empty_sheets, read_silver, team_rows, wide_stats, write_gold
 from sports.storage import get_engines
 
 RATIO = ("fg", "fg3", "ft")
 TEAM_KEYS = ("fg", "fg3", "ft", "oreb", "dreb", "ast", "stl", "blk", "tov", "pf")
 PLAYER_KEYS = ("min", "pts", "reb", "oreb", "dreb", "ast", "stl", "blk", "tov", "pf", "fg", "fg3", "ft", "plus_minus")
+SHEET_COLS = ("fgm", "fga", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb", "ast", "stl", "blk", "tov", "pf")
 
 
 def _div(a, b):
@@ -49,7 +50,7 @@ def build_nba_gold(cfg: SportConfig) -> Dict[str, int]:
         for col in ([f"{k}m", f"{k}a"] if k in RATIO else [k]):
             if col not in wide:
                 wide[col] = np.nan
-    tg = tg.merge(wide, on=["game_id", "team_id"], how="left")
+    tg = null_empty_sheets(tg.merge(wide, on=["game_id", "team_id"], how="left"), SHEET_COLS)
     tg["poss"] = tg["fga"] - tg["oreb"] + tg["tov"] + 0.44 * tg["fta"]
     opp = tg[["game_id", "team_id", "poss", "dreb"]].rename(columns={"team_id": "opp_id", "poss": "opp_poss", "dreb": "opp_dreb"})
     tg = tg.merge(opp, on=["game_id", "opp_id"], how="left")
@@ -74,7 +75,7 @@ def build_nba_gold(cfg: SportConfig) -> Dict[str, int]:
     pnames = {k: cfg.stat_names[k] for k in PLAYER_KEYS}
     if len(pstats):
         pg = wide_stats(pstats, ["game_id", "team_id", "player_id"], pnames, RATIO)
-        status = pstats.drop_duplicates(["game_id", "player_id"])[["game_id", "player_id", "status_text"]]
+        status = pstats.drop_duplicates(["game_id", "player_id"])[["game_id", "player_id", "status_text", "position", "formation"]]
         pg = pg.merge(status, on=["game_id", "player_id"], how="left")
         pg["started"] = pg["status_text"] == "Starting"
         pg = pg.merge(players[["player_id", "name"]], on="player_id", how="left")
@@ -85,6 +86,7 @@ def build_nba_gold(cfg: SportConfig) -> Dict[str, int]:
         den = (pg["seconds"] / 60) * (pg["team_fga"] + 0.44 * pg["team_fta"] + pg["team_tov"])
         pg["usage"] = 100 * _div(num, den)
         pg = pg.drop(columns=["status_text", "team_fga", "team_fta", "team_tov", "minutes"])
+        pg = pg[[c for c in pg.columns if c not in ("position", "formation")] + ["position", "formation"]]
     else:
-        pg = pd.DataFrame(columns=["game_id", "team_id", "player_id", "name", "started", "seconds", "usage"])
+        pg = pd.DataFrame(columns=["game_id", "team_id", "player_id", "name", "started", "seconds", "usage", "position", "formation"])
     return write_gold(eng.gold, {"team_game": tg, "player_game": pg})

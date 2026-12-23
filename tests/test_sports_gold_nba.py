@@ -50,6 +50,27 @@ def test_minutes_follow_the_overtimes_really_played(sport_dbs, sport_json):
     assert tg[tg.team_id == 1311].iloc[0].pace == pytest.approx(93.80, abs=0.01)
 
 
+def test_player_position_and_role(sport_dbs, sport_json):
+    """Posición (Base, Atacante, Pivot) y puesto (PG..C) del jugador: hacen falta para comparar con los de su posición."""
+    _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json")
+    pg = _gold(sport_dbs, "player_game")
+    miller = pg[pg.player_id == 67210274].iloc[0]
+    assert (miller.position, miller.formation) == ("Atacante", "SF")
+    assert set(pg.position.dropna()) <= {"Base", "Atacante", "Pivot"} and pg.position.notna().all()
+
+
+def test_empty_stat_sheet_is_null_not_zero(sport_dbs, sport_json):
+    """Una hoja de equipo entera en 0 es una hoja vacía de la fuente: nulo, y con ella posesiones y ritmo."""
+    def zero(g, st):
+        for s in st["statistics"]:
+            s["value"] = "0"
+
+    _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json", mutate=zero)
+    tg = _gold(sport_dbs)
+    assert tg[["fgm", "fga", "oreb", "ast", "tov", "poss", "pace", "off_rtg"]].isna().all().all()
+    assert tg.set_index("team_id").pts.to_dict() == {1311: 109, 1326: 86}
+
+
 def _synthetic(sport_dbs, days, team=1, opp=2, base_id=100, stage=2):
     from sports.models import Game
 

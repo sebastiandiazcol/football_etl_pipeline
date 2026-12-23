@@ -46,6 +46,20 @@ def wide_stats(stats: pd.DataFrame, id_cols: list, names: Dict[str, str], ratio_
     return out
 
 
+def null_empty_sheets(df: pd.DataFrame, cols: Iterable[str]) -> pd.DataFrame:
+    """Una hoja de estadísticas de equipo que llega entera en 0 es una hoja vacía de la fuente, no un partido sin
+    tiros (NHL 4862916, pretemporada: todo 0 con marcador 4-2). Se deja en nulo: dato faltante, nunca 0."""
+    present = [c for c in cols if c in df.columns]
+    if not present or df.empty:
+        return df
+    values = df[present].apply(pd.to_numeric, errors="coerce")
+    empty = values.fillna(0).eq(0).all(axis=1) & values.notna().any(axis=1)
+    if empty.any():
+        df = df.copy()
+        df.loc[empty, present] = np.nan
+    return df
+
+
 def _team_calendar(df: pd.DataFrame, schedule: Optional[pd.DataFrame]) -> Dict[int, pd.DataFrame]:
     """Partidos conocidos de cada equipo: los de Gold más los del calendario listado (sin repetir partido)."""
     parts = [df[["team_id", "game_id", "start_utc", "start_local"]]]
