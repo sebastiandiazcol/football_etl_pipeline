@@ -154,7 +154,12 @@ lleva también la regla de los 15 partidos de cada equipo, que se pierde si se l
      mercado (binomial negativa en tiros a puerta de delanteros), no Poisson a secas. El intervalo siempre contiene la
      probabilidad, como exige `core/quality.py: row_problem`;
    - `discarded` (línea 344): el motivo de línea incoherente sigue igual; si `x.publishable` es falso, el motivo de
-     muestra de hoy (`SAMPLE_REASON`), y `x.why` dice si faltan partidos al jugador o a un equipo;
+     muestra de hoy (`SAMPLE_REASON`), y `x.why` dice si faltan partidos al jugador o a un equipo. Ojo: la regla de
+     hoy es más estricta (15 partidos válidos DESDE un cambio de rol o una vuelta tras 3 partidos del equipo sin
+     jugar; el motor cuenta todos los de la temporada). Si solo se mira `x.publishable`, pasan a llevar probabilidad
+     cerca del 18 % de los jugadores-partido (días de prueba; tres de cada cuatro, porque volvían de una ausencia), y
+     en ellos la mejora no está demostrada (informe). Para publicar a los mismos que hoy: descartar también cuando el
+     `n` de `players()` es menor de 15. Decisión pendiente (6.8);
    - dos claves nuevas en la fila: `model_name = x.model` y `why = x.why`. Van solas al JSON del dossier (línea 589).
    Lo demás de la fila (aciertos contra la línea, `p_simple`, cuota, mercado sin margen) no cambia. Para los porteros
    y para las familias que no están en `display` no cambia nada.
@@ -162,6 +167,7 @@ lleva también la regla de los 15 partidos de cada equipo, que se pierde si se l
    cuando no sea el caso normal, el porqué. La tabla de jugadores de la sección 9 (línea 949) imprime la proyección y
    los minutos de `players()`: para que no haya dos proyecciones distintas del mismo jugador hay que poner ahí
    `x.mean` y `x.expected_minutes`, y cambiar el párrafo que explica el método (hoy describe el de `players()`).
+   Lo mismo en la lista `players` del JSON (línea 586), que es lo que lee la IA.
 5. **`config/sports/nhl.toml`**: asistencias no tiene familia. Hace falta su etiqueta de Kambi en `[kambi_markets]`
    (líneas 54-56; no se conoce: hay que verla en una respuesta real un día de partido) y sus entradas en `prop_stats`
    y `prop_labels` (líneas 108-109). `hidden_props = ["player_goal"]` se queda. `min_games_publish` (línea 97) y
@@ -243,8 +249,8 @@ los conteos del jugada a jugada (el PC con Silver): no es la variante de la nube
   (1,5 %). Leer las filas por jugador no lo arregla (los ceros callados solo se deducen con las filas de todo su
   equipo en ese partido). Arreglarlo del todo sería leer, solo para el motor, las filas completas de sus equipos
   anteriores: no se hizo.
-- **Sin referencia** el modelo de reserva rinde como el de hoy (validación: tiros a puerta −0,0014 [−0,0030; +0,0001],
-  puntos −0,0024 [−0,0042; −0,0005] contra hoy), no peor, pero sin la mejora del conjunto.
+- **Sin referencia** el modelo de reserva rinde como el de hoy o un poco mejor (validación: tiros a puerta −0,0014
+  [−0,0030; +0,0001], puntos −0,0024 [−0,0042; −0,0005] contra hoy), pero sin la mejora del conjunto.
 - **La variante de la nube y la del PC no dan el mismo número** aunque puntúen casi igual: en tiros a puerta su
   probabilidad difiere 2,6 puntos de media. Lo que se muestre tiene que salir siempre de la misma variante (solo Gold).
 - **Calibración de la variante de solo Gold**: medida en validación (cuadra). En la prueba se midió su error, no su
@@ -260,6 +266,9 @@ los conteos del jugada a jugada (el PC con Silver): no es la variante de la nube
 ### 6.8 Decisiones que faltan
 
 - Cada cuántos días se refresca la referencia, y si en el trabajo diario o en el PC (6.4).
+- A quién se le publica probabilidad: solo a quien hoy la lleva (15 partidos válidos desde un cambio de rol o una
+  vuelta) o a todo el que el motor da por publicable (15 partidos en la temporada). Lo primero es donde la mejora
+  está medida; lo segundo añade cerca de un 18 % de jugadores-partido donde no está demostrada (6.3, punto 3).
 - Columna «Goles» de la tabla de jugadores del dossier: si la proyección sale del motor (así puntos = goles +
   asistencias en la tabla, y el mercado «anotará» sigue oculto) o se queda la de hoy (y entonces no cuadran).
 - La etiqueta de Kambi para asistencias, cuando se vea una respuesta real.

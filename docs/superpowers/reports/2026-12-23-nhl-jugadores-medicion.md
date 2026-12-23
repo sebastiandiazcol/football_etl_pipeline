@@ -275,10 +275,42 @@ partidos los delanteros de dos equipos bastaban para pasar el mínimo de 30 juga
 
 - La probabilidad de la línea principal se aparta de la medida 2,7 puntos de media en tiros a puerta (máximo 15,0),
   3,6 en puntos (19,0) y 3,4 en asistencias (16,9).
-- En validación ese modelo de reserva queda como el de hoy, no peor: tiros a puerta −0,0014 [−0,0030; +0,0001],
+- En validación ese modelo de reserva queda como el de hoy o un poco mejor: tiros a puerta −0,0014 [−0,0030; +0,0001],
   puntos −0,0024 [−0,0042; −0,0005], asistencias −0,0006 [−0,0024; +0,0012]. Pero pierde la mejora: contra el
   conjunto de solo Gold, puntos +0,0062 [+0,0033; +0,0091] y asistencias +0,0062 [+0,0030; +0,0092] (tiros a puerta
   +0,0011 [−0,0006; +0,0029]).
+
+### A quién le daría probabilidad el motor y hoy no
+
+El dossier de hoy cuenta los partidos del jugador DESDE su última vuelta (el equipo jugó 3 o más partidos sin él) o
+desde un «cambio de rol», y con menos de 15 no publica probabilidad. El motor cuenta todos sus partidos de la
+temporada (hasta 40), así que a esos jugadores sí se la daría.
+
+Cuántos son, sin mirar resultados: en los 18 días de prueba, 792 de 4.186 unidades de tiros a puerta (18,9 %; 200 de
+586 jugadores). En validación, 487 de 5.461 (8,9 %): al principio de la temporada casi nadie había faltado todavía.
+De cada 100 de esas unidades de prueba:
+
+- 77 volvían de una ausencia (mediana: 8 partidos desde la vuelta, 22 con el equipo en la temporada);
+- 11 tenían la marca de «cambio de rol» (en NHL se dispara con quién sale en la alineación inicial; la cuenta vuelve
+  a empezar en 5 partidos);
+- 7 tenían un dato vacío en uno de sus últimos 15 partidos (un cero que la API calló y no se pudo deducir);
+- 5 llevaban menos de 15 partidos con su equipo de ahora (en la app tampoco tendrían probabilidad con el motor: es el
+  caso de los que cambiaron de equipo, más arriba).
+
+Solo en validación, en esas unidades (variante de solo Gold, líneas cercanas):
+
+| Mercado | Filas | Motor contra hoy | Motor contra lo sencillo | Lo que dice menos lo que pasa |
+|---|---|---|---|---|
+| Tiros a puerta | 794 | −0,0029 [−0,0112; +0,0052] | +0,0007 [−0,0053; +0,0067] | −3,2 puntos [−6,6; +0,1] |
+| Puntos | 383 | −0,0076 [−0,0222; +0,0072] | −0,0049 [−0,0173; +0,0080] | −3,3 puntos [−7,0; +0,5] |
+| Asistencias | 312 | +0,0050 [−0,0102; +0,0212] | −0,0025 [−0,0145; +0,0111] | −1,5 puntos [−5,4; +2,4] |
+
+Con tan pocas filas no se distingue de cero: ahí la mejora **no está demostrada**, y tampoco se ve que prometa de más.
+En las unidades que hoy sí se publican la mejora se mantiene (validación: tiros a puerta −0,0026 [−0,0047; −0,0004],
+puntos −0,0087 [−0,0122; −0,0050], asistencias −0,0078 [−0,0117; −0,0039]; prueba, con el jugada a jugada, en «Otros
+cortes»). Al conectar hay dos caminos: mantener además la regla de hoy (se publica a los mismos jugadores que hoy,
+con mejor número) o aceptar la del motor (casi una quinta parte más de jugadores-partido con probabilidad, sin mejora
+demostrada en ellos). Es una decisión pendiente.
 
 ## Lo que se probó y no entró (todo en validación)
 
@@ -330,6 +362,8 @@ cerca de la probabilidad de la casa que el de hoy.
 - Una sola temporada, de octubre a diciembre. No se sabe cómo se porta al empezar una temporada (los primeros 15
   partidos de cada equipo quedan fuera; con la temporada nueva nadie tendrá probabilidad hasta los 15).
 - Jugadores que cambian de equipo: con las filas de los dos equipos solo cuentan sus partidos con el equipo de ahora.
+- Jugadores que vuelven de una ausencia o cambian de rol: hoy no llevan probabilidad; con el motor la llevarían, y ahí
+  la mejora no está demostrada (pocas filas).
 - La ventana de 40 partidos no se pudo medir: nadie tiene más de 36 partidos guardados.
 - Las líneas «cercanas al nivel del jugador» son una regla propia; las de la casa solo están para 2 partidos.
 - Bajas y lesiones: la tabla guardada se descargó después de los partidos, así que no se puede comprobar qué se sabía
