@@ -254,6 +254,25 @@ def test_todays_rule_lets_luck_through_and_the_test_stops_it():
     assert 6 <= t["today"].sum() <= 14 and t["passes"].sum() == 0
 
 
+def test_evidence_kept_as_sums_per_match_gives_the_same_numbers_as_the_rows():
+    """La app no guarda filas sino sumas: con una fila por partido (selecciones y los dos errores sumados) sale lo mismo."""
+    rows = pd.concat([_noisy(family="a", seed=1), _noisy(sport="nhl", family="b", share=1.0, seed=2, matches=90), _rows(5, 2, family="c")])
+    sums = (rows.assign(se_model=V.brier(rows["model"], rows["y"]), se_market=V.brier(rows["fair"], rows["y"]))
+            .groupby(["sport", "family", "match_id"], as_index=False).agg(n=("y", "size"), se_model=("se_model", "sum"), se_market=("se_market", "sum")))
+    full, short = V.family_table(rows, n_boot=BOOT), V.evidence_table(sums, n_boot=BOOT)
+    cols = ["sport", "family", "matches", "n", "brier_model", "brier_market", "brier_diff", "brier_low", "brier_high", "brier_se", "p_brier"]
+    pd.testing.assert_frame_equal(full[cols], short[cols])
+    assert list(short.columns) == V.TABLE_COLUMNS and short["logloss_model"].isna().all()
+    verdict = ["eligible", "today", "p_holm", "passes"]
+    pd.testing.assert_frame_equal(V.family_tests(full)[verdict], V.family_tests(short)[verdict])
+
+
+def test_evidence_table_counts_a_match_once_even_if_it_comes_in_two_rows():
+    sums = pd.DataFrame([dict(sport="nba", family="total", match_id=i % 5, n=2, se_model=0.5, se_market=0.4) for i in range(10)])
+    r = V.evidence_table(sums, n_boot=BOOT).iloc[0]
+    assert (r["matches"], r["n"]) == (5, 20) and (r["brier_model"], r["brier_market"]) == pytest.approx((0.25, 0.2))
+
+
 # ----------------------------------------------------------------------------- dentro de un dossier
 
 @pytest.mark.parametrize("n,expected", [(1, 0.0), (2, 0.56419), (3, 0.84628), (5, 1.16296), (10, 1.53875), (100, 2.50759), (1000, 3.24144)])

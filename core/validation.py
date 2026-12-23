@@ -16,7 +16,7 @@ No toca ningún modelo. Tres piezas:
 
 Filas de entrada (`rows`): sport, family, match_id, model (probabilidad del modelo), fair (mercado sin margen) e y (1/0),
 un lado por mercado, como las de `core.mixing`. Apuestas (`bets`): sport, family, match_id, odds (cuota tomada), y,
-close_fair (probabilidad de cierre sin margen del mismo lado; opcional).
+close_fair (probabilidad de cierre sin margen del mismo lado; opcional). Si solo hay sumas por partido: `evidence_table`.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ MIN_INTERVAL_MATCHES = 10       # con menos partidos el remuestreo no dice nada:
 BINS = (0.5, 0.6, 0.7, 0.85, 1.0)
 KEYS = ["sport", "family"]
 TABLE_COLUMNS = KEYS + ["matches", "n", "brier_model", "brier_market", "brier_diff", "brier_low", "brier_high", "brier_se", "p_brier",
-                        "logloss_model", "logloss_market", "logloss_diff", "logloss_low", "logloss_high", "p_logloss",
+                        "logloss_model", "logloss_market", "logloss_diff", "logloss_low", "logloss_high", "logloss_se", "p_logloss",
                         "cal_says", "cal_happens", "cal_gap", "cal_low", "cal_high",
                         "bets", "ret", "ret_low", "ret_high", "clv_n", "clv", "clv_low", "clv_high"]
 _CELLS = 4_000_000              # pesos por tanda del remuestreo (acota la memoria)
@@ -104,6 +104,13 @@ def _standard_error(draws: np.ndarray, matches: int) -> float:
     return float(d.std() * np.sqrt(matches / (matches - 1.0))) if len(d) and matches > 1 else float("nan")
 
 
+def _difference(name: str, value: float, draws: np.ndarray, matches: int, level: float) -> dict:
+    """Intervalo, error típico y p de una diferencia de error (modelo − mercado) a partir de sus remuestreos."""
+    low, high = interval(draws, level)
+    se = _standard_error(draws, matches)
+    return {f"{name}_low": low, f"{name}_high": high, f"{name}_se": se, f"p_{name}": p_not_better(value, se, matches)}
+
+
 # ----------------------------------------------------------------------------- tabla por familia
 
 def _clean(df: Optional[pd.DataFrame], numeric: Sequence[str], required: Sequence[str]) -> pd.DataFrame:
@@ -150,11 +157,9 @@ def family_table(rows: pd.DataFrame, bets: Optional[pd.DataFrame] = None, n_boot
                  cal_says=mean["says"], cal_happens=mean["happens"], cal_gap=mean["gap"])
         if matches >= MIN_INTERVAL_MATCHES:
             draws = resample(*_by_match(g, ["db", "dl", "gap"]), n_boot=n_boot, seed=seed)
-            for i, name in enumerate(("brier", "logloss", "cal")):
-                r[f"{name}_low"], r[f"{name}_high"] = interval(draws[:, i], level)
-            r["brier_se"] = _standard_error(draws[:, 0], matches)
-            r["p_brier"] = p_not_better(mean["db"], r["brier_se"], matches)
-            r["p_logloss"] = p_not_better(mean["dl"], _standard_error(draws[:, 1], matches), matches)
+            r.update(_difference("brier", mean["db"], draws[:, 0], matches, level))
+            r.update(_difference("logloss", mean["dl"], draws[:, 1], matches, level))
+            r["cal_low"], r["cal_high"] = interval(draws[:, 2], level)
         own = b[(b["sport"] == key[0]) & (b["family"] == key[1])]
         r.update(bets=int(own["ret"].notna().sum()), clv_n=int(own["clv"].notna().sum()))
         if len(own):
@@ -164,6 +169,24 @@ def family_table(rows: pd.DataFrame, bets: Optional[pd.DataFrame] = None, n_boot
                     r[name] = float(own[name].mean())
                 if own.loc[own[name].notna(), "match_id"].nunique() >= MIN_INTERVAL_MATCHES:
                     r[f"{name}_low"], r[f"{name}_high"] = interval(draws[:, i], level)
+        out.append(r)
+    return pd.DataFrame(out, columns=TABLE_COLUMNS)
+
+
+def evidence_table(sums: pd.DataFrame, n_boot: int = N_BOOT, seed: int = SEED, level: float = LEVEL) -> pd.DataFrame:
+    """Lo que necesita `family_tests` cuando no hay filas sino sumas por partido, que es como la app puede guardar su
+    evidencia: una fila por deporte, familia y partido con `n` (selecciones), `se_model` y `se_market` (errores
+    cuadráticos sumados). Da las mismas columnas de Brier que `family_table`; las demás quedan vacías."""
+    d = _clean(sums, ["n", "se_model", "se_market"], ["n", "se_model", "se_market"])
+    out = []
+    for key, g in d.groupby(KEYS, sort=True):
+        m = g.groupby("match_id", sort=True)[["n", "se_model", "se_market"]].sum()
+        n, matches = float(m["n"].sum()), len(m)
+        r = dict(zip(KEYS, key), matches=matches, n=int(n), brier_model=float(m["se_model"].sum() / n), brier_market=float(m["se_market"].sum() / n))
+        r["brier_diff"] = r["brier_model"] - r["brier_market"]
+        if matches >= MIN_INTERVAL_MATCHES:
+            draws = resample((m["se_model"] - m["se_market"]).to_numpy(float), m["n"].to_numpy(float), n_boot=n_boot, seed=seed)[:, 0]
+            r.update(_difference("brier", r["brier_diff"], draws, matches, level))
         out.append(r)
     return pd.DataFrame(out, columns=TABLE_COLUMNS)
 
