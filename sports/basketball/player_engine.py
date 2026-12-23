@@ -5,7 +5,7 @@ Entrada: los últimos partidos (hasta 40) de los dos equipos que juegan y de sus
 estadística: media, distribución (probabilidad de cada conteo), probabilidad de pasar cualquier línea, modelo usado y por
 qué, partidos usados e intervalos.
 
-Cómo se arma cada número (cada pieza se quedó solo si predijo mejor partidos no vistos; ver el informe de medición):
+Cómo se arma cada número (lo que se midió de cada pieza está en el informe de medición):
 
 1. Minutos esperados: 0.7 × media reciente (vida media de 2 partidos) + 0.3 × media de la ventana, en escala de 48 minutos.
    Si se confirman bajas, lo que venían jugando se reparte entre los presentes según el margen de cada uno; si se da la
@@ -13,7 +13,9 @@ Cómo se arma cada número (cada pieza se quedó solo si predijo mejor partidos 
 2. Los minutos no se saben: se usan 20 escenarios (nodos) medidos de la historia, más abiertos cuanto menos juega el jugador.
 3. Tasa por minuto de cada pieza (rebotes, asistencias, triples intentados, dobles, libres) encogida hacia la tasa de su
    posición. Triples = intentos × acierto, con el acierto encogido hacia el de la liga.
-4. Rival: lo que concede (triples intentados y puntos), por una regresión de conteos con los partidos de los dos equipos.
+4. Rival: APAGADO en el archivo de parámetros desde el 2026-12-23 (mejoraba en los partidos de selección y no en los no
+   vistos). Encendido, ajusta por lo que concede el rival (triples intentados y puntos) con una regresión de conteos
+   sobre los partidos de los dos equipos.
 5. Sabidos los minutos, cada pieza es Poisson. Puntos = 3 × triples + 2 × dobles + libres, y las combinadas se suman
    DENTRO de cada escenario de minutos: así comparten los minutos, que es lo que las mueve juntas.
 
@@ -43,6 +45,9 @@ RECIPES: Dict[str, Dict[str, int]] = {                          # cada mercado c
     "pa": {"fg3m": 3, "fg2m": 2, "ftm": 1, "ast": 1},
     "ra": {"reb": 1, "ast": 1},
 }
+# cómo se le dice al usuario cada pieza y cada posición
+PIECE_NAMES = {"reb": "rebotes", "ast": "asistencias", "fg3m": "triples", "fg2m": "dobles", "ftm": "tiros libres"}
+POSITION_NAMES = {"PG": "base", "SG": "escolta", "SF": "alero", "PF": "ala-pívot", "C": "pívot"}
 NO_PROBABILITY = "sin_probabilidad"
 LOCAL_OFFSET_HOURS = 5                                           # día de juego = hora UTC − 5 h, como el resto del proyecto
 Z90 = 1.645
@@ -77,7 +82,8 @@ def load_params(path: Optional[Path] = None) -> PlayerParams:
         recent_weight=float(minutes["recent_weight"]), ceiling=float(minutes["ceiling"]),
         edges=tuple(float(x) for x in minutes["edges"]), nodes=tuple(tuple(float(x) for x in row) for row in minutes["nodes"]),
         k={key: float(value) for key, value in raw["rates"]["k"].items()}, fg3_pct_k=float(raw["rates"]["fg3_pct_k"]),
-        rival_ridge=float(rival.get("ridge", 0.0)), rival_columns=dict(rival.get("columns", {})),
+        rival_ridge=float(rival.get("ridge", 0.0)),
+        rival_columns=dict(rival.get("columns", {})) if rival.get("enabled", False) else {},
         priors={pos: {key: float(value) for key, value in row.items()} for pos, row in raw["prior"].items()})
 
 
@@ -243,7 +249,8 @@ def _project_player(player_id: int, info: dict, minutes: float, par: PlayerParam
                     factors: Dict[str, Tuple[float, str]], team_notes: List[str]) -> PlayerProjection:
     rows, games = info["rows"], int(len(info["rows"]))
     prior = par.priors.get(position) if position else None
-    where = f"tasa encogida hacia la posición {position}" if prior else "posición desconocida: tasa encogida hacia la media de la liga"
+    where = (f"tasa encogida hacia la de su posición ({POSITION_NAMES.get(position, position)})" if prior
+             else "posición desconocida: tasa encogida hacia la media de la liga")
     prior = prior or par.priors["all"]
     rates = _piece_rates(rows, prior, par)
     nodes = _bucket_nodes(minutes, par)
@@ -261,8 +268,9 @@ def _project_player(player_id: int, info: dict, minutes: float, par: PlayerParam
     for stat, recipe in RECIPES.items():
         lacking = [piece for piece in recipe if piece not in means]
         if lacking:
-            stats[stat] = StatProjection(stat, None, None, NO_PROBABILITY, f"falta el dato de {', '.join(lacking)} en algún "
-                                         f"partido: sin número (no se rellena con 0)", games)
+            named = ", ".join(PIECE_NAMES[piece] for piece in lacking)
+            stats[stat] = StatProjection(stat, None, None, NO_PROBABILITY, f"falta el dato de {named} en algún partido: sin "
+                                         f"número (no se rellena con 0)", games)
             continue
         mean = float(sum(weight * means[piece] for piece, weight in recipe.items()))
         error = float(np.sqrt(sum((weight * means[piece] * relative[piece]) ** 2 for piece, weight in recipe.items())))
@@ -332,7 +340,7 @@ def _project_team(pg, tg, ctx: GameContext, par: PlayerParams, positions: Mappin
     for piece in PIECES:
         if (team_id, piece) in ctx.team_factors:
             value = float(ctx.team_factors[(team_id, piece)])
-            factors[piece] = (value, f"ajuste del motor de equipos x{value:.2f} en {piece}")
+            factors[piece] = (value, f"ajuste del motor de equipos x{value:.2f} en {PIECE_NAMES[piece]}")
         elif piece in par.rival_columns and (team_id, par.rival_columns[piece]) in rivals:
             found = rivals[(team_id, par.rival_columns[piece])]
             factors[piece] = (found.value, found.note)

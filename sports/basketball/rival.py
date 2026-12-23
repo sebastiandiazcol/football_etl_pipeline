@@ -57,6 +57,12 @@ def _defence_effects(rows: pd.DataFrame, column: str, ridge: float) -> Dict[int,
     return {team: float(fit.theta[2 + k + place[team]]) for team in teams}
 
 
+# cómo se le dice al usuario cada columna de `team_game`
+COLUMN_NAMES = {"fg3a": "triples intentados", "fg3m": "triples", "pts": "puntos", "reb": "rebotes",
+                "oreb": "rebotes ofensivos", "dreb": "rebotes defensivos", "ast": "asistencias", "fga": "tiros intentados",
+                "fgm": "tiros anotados", "fta": "tiros libres intentados", "ftm": "tiros libres", "tov": "balones perdidos"}
+
+
 def rival_factors(tg: pd.DataFrame, home_id: int, away_id: int, start_utc, columns: Iterable[str], ridge: float,
                   max_games: int = 40, min_games: int = 15) -> Dict[Tuple[int, str], RivalFactor]:
     """Multiplicador por (equipo, columna de `team_game`) para los JUGADORES de ese equipo: lo que concede su rival.
@@ -83,6 +89,6 @@ def rival_factors(tg: pd.DataFrame, home_id: int, away_id: int, start_utc, colum
                 out[(team, column)] = RivalFactor(1.0, games, failure)
             else:
                 value = float(np.exp(effects[rival]))
-                out[(team, column)] = RivalFactor(value, games, f"rival x{value:.2f} en {column} concedido "
-                                                                 f"({games} partidos del rival)")
+                out[(team, column)] = RivalFactor(value, games, f"rival x{value:.2f} por los {COLUMN_NAMES.get(column, column)} "
+                                                                 f"que concede ({games} partidos del rival)")
     return out

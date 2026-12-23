@@ -46,10 +46,14 @@ fg2m = 60.0
 ftm = 60.0
 
 [rival]
-# Freno de la regresión de lo que concede el rival (rejilla 100-3000). Qué se ajusta y con qué: solo donde el intervalo
-# de la mejora excluyó el cero. Triples con los triples intentados que concede (-0.0017 de log loss, de -0.0030 a
-# -0.0003); dobles y libres con los puntos que concede (puntos -0.0025, de -0.0044 a -0.0006). Rebotes y asistencias: empate, sin ajuste.
-ridge = 300.0
+# APAGADO. Decisión del coordinador del 2026-12-23, tomada DESPUÉS de ver los partidos no vistos: en los partidos de
+# selección el ajuste mejoraba (triples -0.0017 de log loss, de -0.0030 a -0.0003; puntos -0.0025, de -0.0044 a -0.0006),
+# pero en los 78 no vistos no: triples +0.0014 (de +0.0001 a +0.0029: peor) y puntos -0.0003 (de -0.0024 a +0.0019:
+# empate). No pasó la regla del propio motor. Costo si es un error: como mucho 0.003 de log loss en puntos.
+# El código queda: con enabled = true vuelve a ajustar triples con los triples intentados que concede el rival, y dobles
+# y tiros libres con los puntos que concede. Rebotes y asistencias nunca tuvieron ajuste (empate en la selección).
+enabled = false
+ridge = 300.0          # freno de la regresión de lo que concede el rival (rejilla 100-3000)
 
 [rival.columns]
 fg3m = "fg3a"

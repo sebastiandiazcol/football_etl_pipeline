@@ -70,3 +70,9 @@ def test_missing_values_are_not_zero():
     out = factors(tg)
     assert out[(1, "fg3a")].value == 1.0 and "menos de 15" in out[(1, "fg3a")].note
     assert out[(1, "pts")].games == 20
+
+
+def test_notes_name_the_statistic_in_plain_spanish():
+    out = factors(team_games())
+    assert "triples intentados" in out[(1, "fg3a")].note and "fg3a" not in out[(1, "fg3a")].note
+    assert "puntos" in out[(1, "pts")].note and "pts" not in out[(1, "pts")].note

@@ -5,7 +5,8 @@ import pandas as pd
 import pytest
 
 from sports.basketball import player_math as pm
-from sports.basketball.player_engine import (GameContext, PlayerParams, default_context, load_params, project_game)
+from sports.basketball.player_engine import (PARAMS_PATH, GameContext, PlayerParams, default_context, load_params,
+                                             project_game)
 
 START = pd.Timestamp("2026-12-20 00:00:00")
 # jugador: (minutos, rebotes, asistencias, triples intentados, triples, dobles, libres); los minutos suman 240
@@ -65,7 +66,7 @@ def test_mean_is_shrunk_rate_times_expected_minutes():
     assert reb.pmf.sum() == pytest.approx(1.0, abs=1e-8)
     assert (reb.pmf * np.arange(len(reb.pmf))).sum() == pytest.approx(reb.mean, abs=1e-6)
     assert reb.model == "prueba" and reb.games == 20
-    assert "PG" in reb.why and "20 partidos" in reb.why
+    assert "base" in reb.why and "20 partidos" in reb.why
 
 
 def test_probability_interval_and_error_margin_come_from_the_distribution():
@@ -305,3 +306,31 @@ def test_games_outside_the_model_are_ignored():
     after = project(pd.concat([pg, friendly_p]), pd.concat([tg, friendly_t]))[101]
     assert after.games == 20 and after.minutes == pytest.approx(before.minutes)
     assert after.stats["reb"].mean == pytest.approx(before.stats["reb"].mean)
+
+
+# ----------------------------------------------------------------------------- segunda ronda: lo que pidió la revisión
+
+def test_rival_adjustment_is_switched_off_in_the_repository_parameters(tmp_path):
+    assert load_params().rival_columns == {}
+    pg, tg = league(conceded_by_away=45.0)
+    stats = {p.player_id: p for p in project_game(pg, tg, context())}[101].stats
+    assert "rival" not in stats["fg3m"].why and "rival" not in stats["pts"].why
+    text = PARAMS_PATH.read_text(encoding="utf-8")
+    assert text.count("enabled = false") == 1
+    switched = tmp_path / "on.toml"
+    switched.write_text(text.replace("enabled = false", "enabled = true"), encoding="utf-8")
+    assert load_params(switched).rival_columns == {"fg3m": "fg3a", "fg2m": "pts", "ftm": "pts"}     # el código sigue ahí
+
+
+def test_explanations_use_plain_names_not_column_names():
+    pg, tg = league(conceded_by_away=45.0)
+    pg.loc[(pg["player_id"] == 102) & (pg["game_id"] == 105), "ftm"] = np.nan
+    ctx = context(team_factors={(1, "fg2m"): 1.10})
+    out = project(pg, tg, ctx=ctx, par=params(rival_columns={"fg3m": "fg3a"}), positions={101: "PG"})
+    texts = [s.why for p in (out[101], out[102]) for s in p.stats.values()]
+    for raw in ("fg3a", "fg3m", "fg2m", "ftm", "pts", "PG"):
+        assert not any(raw in text for text in texts), raw
+    assert "en dobles" in out[101].stats["pts"].why                              # ajuste del motor de equipos
+    assert "triples intentados" in out[101].stats["fg3m"].why                    # ajuste por rival
+    assert "tiros libres" in out[102].stats["pts"].why                           # dato que falta
+    assert "base" in out[101].stats["reb"].why
