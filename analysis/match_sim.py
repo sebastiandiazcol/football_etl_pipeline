@@ -253,3 +253,12 @@ def _simulate_goals(inputs: MatchInputs, n: int) -> np.ndarray:
 def simulate(inputs: MatchInputs, runs: int = RUNS) -> Runs:
     """Las vueltas del partido. Mismas entradas y misma semilla = mismas vueltas."""
     return Runs(goals=_simulate_goals(inputs, int(runs)), seed=int(inputs.seed))
+
+
+# ----------------------------------------------------------------------------- entradas desde el análisis de hoy
+
+def inputs_from_analysis(aux: dict, seed: int) -> MatchInputs:
+    """Las entradas de la simulación tomadas de `aux` de `confidence.compute_all_markets` (lo que hoy ya se publica)."""
+    full, first = aux["lambdas"]["ft"]["mezcla"], aux["lambdas"]["ht"]["mezcla"]
+    share = tuple(float(first[k] / full[k]) if full[k] > 0 else 0.5 for k in ("lam_home", "lam_away"))
+    return MatchInputs(goal_table=np.asarray(aux["mats"]["ft"], dtype=np.float64), goal_first_half=share, seed=int(seed))

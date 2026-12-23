@@ -181,3 +181,19 @@ def test_several_legs_are_read_together_from_the_same_runs():
     assert runs.joint(["ft.1x2.1", "ft.ou.2.5.over"]) == 0.25                    # solo el 3-1
     assert runs.joint(["ft.1x2.1", "ht.1x2.1", "ft.btts.no"]) == 0.25            # solo el 1-0
     assert runs.joint(["ft.1x2.1", "ft.nada.x"]) is None
+
+
+# ----------------------------------------------------------------------------- entradas desde el análisis de hoy
+
+def test_inputs_come_from_what_the_live_analysis_already_computes():
+    """Para cablear: la simulación toma la tabla de goles publicada y la parte del 1T que usó el análisis; no recalcula nada."""
+    from analysis import confidence as c
+    from tests.test_confidence import _synthetic_team, _weights
+    home, away = _synthetic_team(1), _synthetic_team(2)
+    _table, aux = c.compute_all_markets(home, away, _weights(len(home)), _weights(len(away)), c.MarketSettings(), home_name="L", away_name="V")
+    inputs = S.inputs_from_analysis(aux, seed=4732585)
+    assert inputs.seed == 4732585 and np.array_equal(inputs.goal_table, aux["mats"]["ft"])
+    assert inputs.goal_first_half == pytest.approx((m.first_half_goal_share(),) * 2)
+    uneven, aux = c.compute_all_markets(home, away, _weights(len(home)), _weights(len(away)), c.MarketSettings(first_half_share=(0.40, 0.48)),
+                                        home_name="L", away_name="V")
+    assert S.inputs_from_analysis(aux, seed=1).goal_first_half == pytest.approx((0.40, 0.48))
