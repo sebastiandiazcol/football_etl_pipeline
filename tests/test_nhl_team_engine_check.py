@@ -38,20 +38,19 @@ def test_game_rows_cover_every_market_with_probabilities_and_what_happened(setup
     chk, cfg, params, tg, pg, games = setup
     game = games[games["evaluable"]].iloc[0]
     rows = pd.DataFrame(chk.game_rows(cfg, params, tg, pg, pd.DataFrame(), game))
-    assert set(rows["market"]) >= {"tiros a puerta", "atajadas", "intentos de tiro", "superioridades", "goles por periodo",
+    assert set(rows["market"]) >= {"tiros a puerta", "intentos de tiro", "superioridades", "goles por periodo",
                                    "tiros por periodo", "goles del partido"}
+    assert "atajadas" not in set(rows["market"])                             # segunda ronda: el motor ya no da atajadas
     assert rows["p_new"].between(0, 1).all() and rows["p_ref"].between(0, 1).all() and set(rows["hit"]) <= {0.0, 1.0}
     shots = rows[rows["market"] == "tiros a puerta"]
     assert len(shots) == 6 and (shots["hit"] == (shots["real"] > shots["line"]).astype(float)).all()
     assert set(shots["team_id"]) == {game.home_id, game.away_id} and shots["player_id"].isna().all()
-    saves = rows[rows["market"] == "atajadas"]
-    assert saves["player_id"].notna().all() and len(saves) == 6
     goals = rows[rows["market"] == "goles del partido"]
     assert (goals["ref"] == "liga").all() and {"moneyline", "match_3way", "total", "spread"} <= set(goals["family"])
     # puntaje de la curva entera en lo que pasó (no depende de las líneas): el mismo en las tres líneas de un equipo
     one = shots[shots["side"] == "home"]
     assert one["ls_new"].nunique() == 1 and one["ls_new"].iloc[0] > 0 and one["ls_ref"].iloc[0] > 0
-    assert saves["ls_new"].notna().all() and goals["ls_new"].isna().all()
+    assert goals["ls_new"].isna().all()
 
 
 def test_game_rows_do_not_look_at_the_game_being_predicted(setup):
@@ -159,12 +158,12 @@ def test_band_compares_what_the_likelier_side_says_with_what_happens():
         # dice 30 % al «más»: el lado probable es «menos» con 70 %, y acierta 3 de cada 4 veces
         rows.append(dict(game_id=game, market="tiros a puerta", p_new=0.30, hit=1.0 if game % 4 == 0 else 0.0))
         rows.append(dict(game_id=game, market="tiros a puerta", p_new=0.55, hit=1.0))            # fuera de la banda
-        rows.append(dict(game_id=game, market="atajadas", p_new=0.65, hit=1.0 if game % 2 == 0 else 0.0))
+        rows.append(dict(game_id=game, market="intentos de tiro", p_new=0.65, hit=1.0 if game % 2 == 0 else 0.0))
     t = chk.band(pd.DataFrame(rows), resamples=300).set_index("mercado")
     assert t.loc["tiros a puerta", "selecciones"] == 40 and t.loc["tiros a puerta", "partidos"] == 40
     assert t.loc["tiros a puerta", "dice"] == pytest.approx(0.70) and t.loc["tiros a puerta", "pasa"] == pytest.approx(0.75)
-    assert t.loc["atajadas", "dice"] == pytest.approx(0.65) and t.loc["atajadas", "pasa"] == pytest.approx(0.50)
-    assert t.loc["atajadas", "dif"] == pytest.approx(-0.15) and t.loc["atajadas", "dif_lo"] <= -0.15 <= t.loc["atajadas", "dif_hi"] < 0
+    assert t.loc["intentos de tiro", "dice"] == pytest.approx(0.65) and t.loc["intentos de tiro", "pasa"] == pytest.approx(0.50)
+    assert t.loc["intentos de tiro", "dif"] == pytest.approx(-0.15) and t.loc["intentos de tiro", "dif_lo"] <= -0.15 <= t.loc["intentos de tiro", "dif_hi"] < 0
 
 
 def test_report_pools_the_periods_by_kind_of_bet_and_shows_the_band(setup):

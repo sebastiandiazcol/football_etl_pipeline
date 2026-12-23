@@ -35,23 +35,6 @@ sog_p1 = 0.0038              # tiros a puerta por periodo: más dispersos cuanto
 sog_p2 = 0.0279
 sog_p3 = 0.0391
 
-[saves]
-# % de atajadas del portero acercado a la liga con k_shots tiros. Se midió prediciendo las atajadas de cada titular
-# dadas las que le tiraron: 2000 mejora a «todos como la liga» en −0,0032 [−0,0063, −0,0002] (392 titulares de
-# selección) y en −0,0043 [−0,0096, +0,0010] (274 no vistos); 800 da −0,0050 [−0,0112, +0,0014] en selección. Se usa
-# 2000: el único con intervalo sin el cero al elegir. Mueve poco: el % usado va de 0,883 a 0,899 (unas ±0,2 atajadas).
-k_shots = 2000.0
-goalie_window_games = 10     # porteros posibles: los que fueron titulares en los últimos 10 partidos del equipo
-# El titular no termina el partido en el 6,2 % de los casos (72 de 1.168) y entonces ataja la mitad (12,2 contra
-# 24,4). La mezcla de los dos casos describe mejor lo que pasa que una sola curva: −0,062 [−0,107, −0,021] en el
-# puntaje logarítmico de selección y −0,100 [−0,183, −0,027] en los no vistos. Los dos valores se calculan con los
-# partidos anteriores; estos son el punto de partida cuando hay pocos.
-replaced_rate_prior = 0.06
-replaced_prior_games = 100.0
-replaced_ratio_prior = 0.5
-replaced_ratio_prior_games = 10.0
-replaced_dispersion = 0.25   # dispersión de las atajadas cuando lo cambian (momentos de los 72 casos: 0,27)
-
 [margins]
 # Por cuántos goles se gana (hándicap ±1,5 y «gana por uno exacto»). La tabla del modelo publicado dice que demasiados
 # partidos acaban por un gol (48,7 % contra 43,4 % en los 362 partidos anteriores al 2026-12-04): no cuenta los goles

@@ -1,13 +1,14 @@
-"""Motor de equipos de NHL: tiros a puerta, atajadas por portero, periodos y el entorno para el motor de jugadores.
+"""Motor de equipos de NHL: tiros a puerta, márgenes del partido, periodos y el entorno para el motor de jugadores.
 
 Qué hace, en palabras llanas:
 - Goles del partido: son los de producción (`sports.simple_model.project`), sin tocar. Nada de lo probado los mejoró.
+- Por cuántos goles se gana (hándicap, «gana por uno exacto»): quién gana es lo de producción; «por cuántos» se corrige
+  con lo que se equivocó su propia tabla en los partidos anteriores (`sports/hockey/team_margins.py`).
 - Tiros a puerta, intentos de tiro y superioridades de cada equipo: el mismo método de producción (promedio reciente
   del equipo, corregido por el rival y acercado a la liga) aplicado a esas columnas, más la forma de la curva medida
   para cada mercado (cuánto se abren los resultados alrededor de lo esperado). Las superioridades se llevan además al
   nivel de la liga de los últimos 30 días, porque se pitan menos según avanza la temporada.
-- Atajadas del portero: tiros esperados del rival × su % de atajadas acercado a la liga, un escenario por cada portero
-  que puede salir, con el riesgo de que lo cambien a mitad de partido.
+- Atajadas del portero: no las da. El modelo propio perdía contra el método directo y nada lo usa (segunda ronda).
 - Periodos: lo esperado del partido repartido con la parte que le toca a cada periodo en la liga.
 
 Solo usa partidos anteriores a `as_of`. Con menos de 15 partidos de alguno de los dos equipos no da probabilidades.
@@ -91,30 +92,6 @@ class CountDist:
 
 
 @dataclass(frozen=True)
-class SaveScenario:
-    """Atajadas de un portero si sale de titular."""
-    goalie_id: int
-    name: str
-    confirmed: bool                             # True si quien llama dijo que este es el titular
-    recent_starts: int                          # titularidades en los últimos partidos del equipo (ventana del TOML)
-    shots_before: int                           # tiros que le han hecho esta temporada
-    save_pct: float                             # su % de atajadas acercado a la liga
-    mean_full: float                            # atajadas esperadas si juega el partido entero
-    p_replaced: float                           # probabilidad de que lo cambien
-    replaced_ratio: float                       # qué parte de sus atajadas hace cuando lo cambian
-    mean: float                                 # atajadas esperadas contando ese riesgo
-    dispersion: float
-    replaced_dispersion: float
-    model: str
-    note: str = ""
-
-    def over(self, line: float) -> float:
-        full = count_over(self.mean_full, self.dispersion, line)
-        short = count_over(self.mean_full * self.replaced_ratio, self.replaced_dispersion, line)
-        return (1.0 - self.p_replaced) * full + self.p_replaced * short
-
-
-@dataclass(frozen=True)
 class TeamEngineResult:
     status: str                                 # ok | muestra_insuficiente | sin_datos
     reason: str
@@ -128,10 +105,7 @@ class TeamEngineResult:
     pp_chances: Dict[str, CountDist] = field(default_factory=dict)
     period_goals: Dict[int, Tuple[float, float]] = field(default_factory=dict)       # periodo -> (local, visitante)
     period_shots: Dict[int, Dict[str, CountDist]] = field(default_factory=dict)
-    saves: Dict[str, List[SaveScenario]] = field(default_factory=dict)
     rest: Dict[str, Optional[bool]] = field(default_factory=dict)        # ¿jugó ayer? None = sin partidos previos
-    league_save_pct: Optional[float] = None
-    empty_net_rate: float = 0.0                 # goles a portería vacía que recibe un equipo por partido (liga)
     margins: Optional[MarginDist] = None        # por cuántos goles se gana (hándicap, «gana por uno exacto»)
 
     def environment(self) -> dict:
@@ -211,81 +185,17 @@ def _shares(before: pd.DataFrame, parts: List[str], whole: str) -> Optional[List
     return [float(d[c].sum()) / total for c in parts] if len(d) and total > 0 else None
 
 
-def _goalie_rows(pg: Optional[pd.DataFrame], as_of) -> pd.DataFrame:
-    cols = ["game_id", "team_id", "player_id", "name", "start_utc", "started", "saves", "shots_against"]
-    if pg is None or pg.empty or any(c not in pg.columns for c in [*cols, "is_goalie"]):
-        return pd.DataFrame(columns=cols)
-    g = pg[pd.to_numeric(pg["is_goalie"], errors="coerce") == 1]
-    if "in_model" in g.columns:
-        g = g[pd.to_numeric(g["in_model"], errors="coerce") == 1]
-    g = g.assign(start_utc=pd.to_datetime(g["start_utc"]), saves=pd.to_numeric(g["saves"], errors="coerce"),
-                 shots_against=pd.to_numeric(g["shots_against"], errors="coerce"),
-                 started=pd.to_numeric(g["started"], errors="coerce").fillna(0))
-    return g[g["start_utc"] < _naive(as_of)].dropna(subset=["saves", "shots_against"])[cols]
-
-
-def replacement_profile(g: pd.DataFrame, s: dict) -> Tuple[float, float]:
-    """(probabilidad de que cambien al titular, parte de sus atajadas que hace entonces), con los partidos de `g`.
-
-    Cambiado = otro portero del equipo recibió algún tiro en ese partido. Con pocos partidos pesan los valores de
-    partida del TOML."""
-    starts = g[g["started"] == 1].drop_duplicates(["game_id", "team_id"])
-    others = g[g["started"] != 1].groupby(["game_id", "team_id"])["shots_against"].sum()
-    faced_by_others = others.reindex(pd.MultiIndex.from_frame(starts[["game_id", "team_id"]])).fillna(0.0).to_numpy()
-    replaced = faced_by_others >= 1
-    n, n_rep = len(starts), int(replaced.sum())
-    rate = (n_rep + float(s["replaced_prior_games"]) * float(s["replaced_rate_prior"])) / (n + float(s["replaced_prior_games"]))
-    saves = starts["saves"].to_numpy(float)
-    full = saves[~replaced].mean() if (~replaced).any() else float("nan")
-    seen = saves[replaced].mean() / full if n_rep and full and full > 0 else float(s["replaced_ratio_prior"])
-    w = float(s["replaced_ratio_prior_games"])
-    ratio = (n_rep * seen + w * float(s["replaced_ratio_prior"])) / (n_rep + w)
-    return float(rate), float(ratio)
-
-
-def _saves(params: dict, g: pd.DataFrame, team_id: int, rival_shots: CountDist, starter: Optional[int],
-           league_sv: float, empty_net: Optional[float], profile: Tuple[float, float]) -> List[SaveScenario]:
-    """Un escenario por portero que puede salir (o solo el confirmado)."""
-    if rival_shots.mean is None:
-        return []
-    s, name = params["saves"], params["model"]["name"]
-    mine = g[g["team_id"].astype(float) == float(team_id)].sort_values("start_utc")
-    last_games = mine.drop_duplicates("game_id", keep="last")["game_id"].tail(int(s["goalie_window_games"]))
-    recent = mine[mine["game_id"].isin(last_games) & (mine["started"] == 1)].groupby("player_id").size()
-    ids = [int(starter)] if starter is not None else [int(i) for i in recent.sort_values(ascending=False).index]
-    totals = g.groupby("player_id")[["saves", "shots_against"]].sum()
-    names = g.drop_duplicates("player_id", keep="last").set_index("player_id")["name"]
-    rate, ratio = profile
-    k = float(s["k_shots"])
-    faced = max(rival_shots.mean - (empty_net or 0.0), 0.1)
-    out = []
-    for gid in ids:
-        stopped, shots = (float(totals.loc[gid, "saves"]), float(totals.loc[gid, "shots_against"])) if gid in totals.index else (0.0, 0.0)
-        sv = (stopped + k * league_sv) / (shots + k)
-        notes = []
-        if shots <= 0:
-            notes.append("portero sin historial esta temporada: se usa el % de atajadas de la liga")
-        if empty_net is None:
-            notes.append("sin jugada a jugada: no se descuentan los goles a portería vacía")
-        full = faced * sv
-        out.append(SaveScenario(goalie_id=gid, name=str(names.get(gid, "")), confirmed=starter is not None,
-                                recent_starts=int(recent.get(gid, 0)), shots_before=int(shots), save_pct=float(sv), mean_full=float(full),
-                                p_replaced=rate, replaced_ratio=ratio, mean=float(full * (1.0 - rate + rate * ratio)),
-                                dispersion=rival_shots.dispersion, replaced_dispersion=float(s["replaced_dispersion"]),
-                                model=name, note="; ".join(notes)))
-    return out
-
-
 # ----------------------------------------------------------------------------- el motor
 
 def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], home_id: int, away_id: int, as_of, start=None,
             walk: Optional[pd.DataFrame] = None, starters: Tuple[Optional[int], Optional[int]] = (None, None)) -> TeamEngineResult:
     """Todo lo del partido local-visitante con lo jugado antes de `as_of`.
 
-    `tg`: `team_game` de Gold, mejor si pasó por `team_features.add_team_features` (sin eso no hay intentos, tiros por
-    periodo ni descuento de portería vacía, y el resultado lo dice). `pg`: `player_game` (filas de porteros).
+    `tg`: `team_game` de Gold, mejor si pasó por `team_features.add_team_features` (sin eso no hay intentos ni tiros
+    por periodo, y el resultado lo dice). `pg`: `player_game` (filas de porteros) y `starters`: portero titular
+    confirmado de cada equipo; solo sirven para el ajuste de portero que producción aplica a los goles.
     `start`: hora del partido para saber si alguno jugó ayer (por defecto `as_of`). `walk`: recorrido de producción ya
-    hecho (`sports.compare.walk_simple`); None = se calcula. `starters`: portero titular confirmado de cada equipo."""
+    hecho (`sports.compare.walk_simple`); None = se calcula."""
     as_of = _naive(as_of)
     m, disp, d = params["model"], params["dispersion"], cfg.raw["dossier"]
     home_id, away_id = int(home_id), int(away_id)
@@ -327,21 +237,10 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
                                             mean_se=shots[s].mean_se * shot_share[i])
                                for s in ("home", "away")}
 
-    g = _goalie_rows(pg, as_of)
-    faced_total = float(g["shots_against"].sum()) if len(g) else 0.0
-    league_sv = float(g["saves"].sum()) / faced_total if faced_total > 0 else None
-    en = played["opp_en_for"].dropna() if "opp_en_for" in played.columns else pd.Series(dtype=float)
-    empty_net = float(en.mean()) if len(en) else None
-    saves = {}
-    if league_sv is not None:
-        profile = replacement_profile(g, params["saves"])
-        saves = {"home": _saves(params, g, home_id, shots["away"], starters[0], league_sv, empty_net, profile),
-                 "away": _saves(params, g, away_id, shots["home"], starters[1], league_sv, empty_net, profile)}
     margins = (margin_dist(goals, walk, params["margins"], m["name"])
                if cfg.raw["compare"].get("evaluate_totals_on") == "regulation" else None)
     return TeamEngineResult(status="ok", reason="", shots=shots, attempts=attempts, pp_chances=pp, period_goals=period_goals,
-                            period_shots=period_shots, saves=saves, league_save_pct=league_sv, empty_net_rate=empty_net or 0.0,
-                            margins=margins, **base)
+                            period_shots=period_shots, margins=margins, **base)
 
 
 def goal_prob(res: TeamEngineResult, family: str, scope: str, side: str, line: Optional[float] = None) -> Optional[float]:

@@ -44,7 +44,7 @@ MIN_PRIOR = 15                       # partidos previos de cada equipo para que 
 SELECTION_SHARE = 0.6                # primera parte (en el tiempo) para elegir; el resto para el veredicto
 RESAMPLES, SEED = 4000, 7
 # Dispersión de la referencia «liga» en cada conteo (máxima verosimilitud en la parte de selección, como la del motor).
-LEAGUE_DISPERSION = {"sog": 0.0102, "att": 0.0153, "saves": 0.0347, "pp_opps": 0.0, "sog_p1": 0.0231, "sog_p2": 0.0303, "sog_p3": 0.0397}
+LEAGUE_DISPERSION = {"sog": 0.0102, "att": 0.0153, "pp_opps": 0.0, "sog_p1": 0.0231, "sog_p2": 0.0303, "sog_p3": 0.0397}
 PP_LINES = (1.5, 2.5, 3.5, 4.5)
 GOAL_TOTALS, TEAM_GOALS, HANDICAPS = (4.5, 5.5, 6.5, 7.5), (1.5, 2.5, 3.5, 4.5), (-2.5, -1.5, 1.5, 2.5)
 PERIOD_TOTALS, PERIOD_TEAM = (0.5, 1.5, 2.5), (0.5, 1.5)
@@ -132,11 +132,6 @@ def game_rows(cfg, params: dict, tg: pd.DataFrame, pg: pd.DataFrame, walk: pd.Da
     if res.status != "ok":
         return []
     played = tg[(pd.to_datetime(tg["start_utc"]) < block) & (pd.to_numeric(tg["in_model"], errors="coerce") == 1)]
-    # atajadas del titular en la liga (local, visitante) con los partidos anteriores
-    past = pg[(pd.to_datetime(pg["start_utc"]) < block) & (pd.to_numeric(pg["started"], errors="coerce") == 1)]
-    at_home = played.set_index(["game_id", "team_id"])["is_home"].reindex(pd.MultiIndex.from_frame(past[["game_id", "team_id"]])).to_numpy()
-    stopped_before = pd.to_numeric(past["saves"], errors="coerce").to_numpy(float)
-    league_saves = tuple(float(np.nanmean(stopped_before[at_home == flag])) if (at_home == flag).any() else float("nan") for flag in (1, 0))
     rows: List[dict] = []
 
     def add(market, family, stat, side, line, real, hit, p_new, mu_new, p_ref, mu_ref, period=None, player_id=None, scope="game",
@@ -173,11 +168,6 @@ def game_rows(cfg, params: dict, tg: pd.DataFrame, pg: pd.DataFrame, walk: pd.Da
             dist = res.period_shots.get(p, {}).get(side)
             counts("tiros por periodo", f"sog_p{p}", dist, me.get(f"sog_p{p}"), _league(played, f"sog_p{p}")[i], LEAGUE_DISPERSION[f"sog_p{p}"],
                    (-2, 0, 2), period=p, side=side)
-        scenario = (res.saves.get(side) or [None])[0]
-        if scenario is not None and starter[side] is not None:
-            stopped = float(pd.to_numeric(starts.loc[getattr(game, f"{side}_id"), "saves"], errors="coerce"))
-            counts("atajadas", "saves", te.CountDist(scenario.mean, scenario.dispersion, 0, scenario.model), stopped,
-                   league_saves[i], LEAGUE_DISPERSION["saves"], (-2, 0, 2), player_id=starter[side], side=side, over=scenario.over)
 
     # goles por periodo: reparto del gol esperado del partido contra el promedio de la liga en ese periodo
     league_periods = {p: (_league(played, f"p{p}")[0], _league(played, f"p{p}")[1]) for p in te.PERIODS}

@@ -1,4 +1,4 @@
-"""Motor de equipos de NHL: tiros a puerta, atajadas por portero, periodos y entorno para el motor de jugadores."""
+"""Motor de equipos de NHL: tiros a puerta, márgenes del partido, periodos y entorno para el motor de jugadores."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -123,7 +123,6 @@ def test_params_come_from_the_toml_with_every_block(params):
     assert params["model"]["name"] == "nhl-equipos-v1" and params["model"]["min_games"] == 15
     assert set(params["dispersion"]) >= {"sog", "attempts", "pp_chances", "sog_p1", "sog_p2", "sog_p3"}
     assert all(v >= 0 for k, v in params["dispersion"].items() if k != "pp_chances") and params["dispersion"]["pp_chances"] < 0
-    assert params["saves"]["k_shots"] > 0 and 0 < params["saves"]["replaced_rate_prior"] < 0.5
     assert params["pp_chances"]["level_window_days"] == 30
     assert params["margins"]["shift_prior_sd"] > 0 and params["margins"]["shift_min_games"] >= 30
 
@@ -296,13 +295,10 @@ def test_only_games_before_as_of_are_used(data, cfg, params):
     later = tg.copy()
     after = later["start_utc"] >= cut
     later.loc[after, ["sog", "opp_sog", "goals_reg", "opp_goals_reg", "att", "opp_att", "p1", "opp_p1"]] = 99.0
-    pg2 = pg.copy()
-    pg2.loc[pd.to_datetime(pg2["start_utc"]) >= cut, ["saves", "shots_against"]] = 0.0
     a = predict(cfg, params, tg, pg, 10, 1, cut, walk=pd.DataFrame())
-    b = predict(cfg, params, later, pg2, 10, 1, cut, walk=pd.DataFrame())
+    b = predict(cfg, params, later, pg, 10, 1, cut, walk=pd.DataFrame())
     assert a.shots["home"].mean == pytest.approx(b.shots["home"].mean) and a.goals.mu_a == pytest.approx(b.goals.mu_a)
     assert a.attempts["away"].mean == pytest.approx(b.attempts["away"].mean)
-    assert a.saves["home"][0].mean == pytest.approx(b.saves["home"][0].mean)
     assert a.period_goals[1] == pytest.approx(b.period_goals[1])
 
 
@@ -313,7 +309,7 @@ def test_fewer_than_15_games_means_no_probability(data, cfg, params):
     early = pd.Timestamp(tg["start_utc"].min()) + pd.Timedelta(days=9)
     r = predict(cfg, params, tg, pg, 10, 1, early, walk=pd.DataFrame())
     assert r.status == "muestra_insuficiente" and "15" in r.reason
-    assert r.shots == {} and r.saves == {} and goal_prob(r, "total", "p1", "over", 1.5) is None
+    assert r.shots == {} and r.margins is None and goal_prob(r, "total", "p1", "over", 1.5) is None
     assert r.environment()["status"] == "muestra_insuficiente" and r.environment()["shots"] is None
 
 
@@ -325,7 +321,7 @@ def test_missing_play_by_play_leaves_attempts_empty_and_says_so(data, cfg, param
     r = predict(cfg, params, bare, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
     assert r.status == "ok" and r.shots["home"].mean > 0
     assert r.attempts["home"].mean is None and "jugada a jugada" in r.attempts["home"].note
-    assert r.period_shots == {} and r.saves["home"][0].mean > 0 and "portería vacía" in r.saves["home"][0].note
+    assert r.period_shots == {}
 
 
 def test_environment_is_one_object_for_the_skater_engine(result):
@@ -338,54 +334,17 @@ def test_environment_is_one_object_for_the_skater_engine(result):
     assert set(env["rest"]) == {"home_b2b", "away_b2b"} and env["goals"]["home"] == pytest.approx(result.goals.mu_h)
 
 
-# ----------------------------------------------------------------------------- atajadas
+# ----------------------------------------------------------------------------- atajadas: fuera del motor
 
-def test_one_saves_scenario_per_goalie_who_may_start(result):
-    scenarios = result.saves["home"]
-    assert {s.goalie_id for s in scenarios} == {1001, 1002}
-    assert scenarios[0].recent_starts >= scenarios[1].recent_starts and sum(s.recent_starts for s in scenarios) == 10
-    assert not any(s.confirmed for s in scenarios)
+def test_the_engine_gives_no_saves(result, params):
+    """Segunda ronda: el modelo propio de atajadas perdía contra el método directo y nada lo usa. Se quitó entero."""
+    import dataclasses
 
+    import sports.hockey.team_engine as te
 
-def test_saves_are_rival_shots_times_shrunk_save_rate(result, params):
-    s = result.saves["home"][0]
-    rival = result.shots["away"].mean
-    assert 0.85 < s.save_pct < 0.95 and 0.02 < s.p_replaced < 0.2 and 0.3 < s.replaced_ratio < 0.8
-    assert s.mean_full == pytest.approx((rival - result.empty_net_rate) * s.save_pct)
-    assert s.mean == pytest.approx(s.mean_full * (1 - s.p_replaced + s.p_replaced * s.replaced_ratio))
-    assert s.over(15.5) > s.over(22.5) > s.over(29.5) and 0 < s.over(40.5) < 0.05
-
-
-def test_saves_probability_mixes_full_game_and_replaced_goalie(result, params):
-    from sports.hockey.team_engine import count_over
-
-    s = result.saves["away"][0]
-    full = count_over(s.mean_full, params["dispersion"]["sog"], 20.5)
-    short = count_over(s.mean_full * s.replaced_ratio, params["saves"]["replaced_dispersion"], 20.5)
-    assert s.over(20.5) == pytest.approx((1 - s.p_replaced) * full + s.p_replaced * short)
-
-
-def test_confirmed_starter_gives_a_single_scenario_and_unknown_goalie_gets_league_rate(data, cfg, params):
-    from sports.hockey.team_engine import predict
-
-    tg, pg = data
-    r = predict(cfg, params, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame(), starters=(1002, 777))
-    assert [s.goalie_id for s in r.saves["home"]] == [1002] and r.saves["home"][0].confirmed
-    debut = r.saves["away"][0]
-    assert debut.goalie_id == 777 and debut.shots_before == 0 and debut.save_pct == pytest.approx(r.league_save_pct)
-    assert "sin historial" in debut.note
-
-
-def test_save_rate_shrinks_toward_the_league_with_k_shots(data, cfg, params):
-    from sports.hockey.team_engine import predict
-
-    tg, pg = data
-    loose = {**params, "saves": {**params["saves"], "k_shots": 1.0}}
-    tight = {**params, "saves": {**params["saves"], "k_shots": 1e9}}
-    a = predict(cfg, loose, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame()).saves["home"]
-    b = predict(cfg, tight, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
-    assert all(s.save_pct == pytest.approx(b.league_save_pct, abs=1e-6) for s in b.saves["home"])
-    assert abs(a[0].save_pct - b.league_save_pct) > 1e-4
+    fields = {f.name for f in dataclasses.fields(result)}
+    assert not fields & {"saves", "league_save_pct", "empty_net_rate"} and "saves" not in params
+    assert not hasattr(te, "SaveScenario") and not hasattr(te, "replacement_profile")
 
 
 # ----------------------------------------------------------------------------- periodos
