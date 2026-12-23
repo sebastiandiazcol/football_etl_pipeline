@@ -3,8 +3,8 @@
 
 Tres ideas, medidas con `tools/discipline_check.py` en partidos que el cálculo no había visto:
 - La tasa del jugador por 90 minutos se acerca a la de su posición tanto más cuanto menos ha jugado (`prior_strength`: cuántos
-  partidos completos pesa la posición). Un minuto de suplente cuenta más que uno de titular, porque el que entra comete y
-  recibe más por minuto.
+  partidos completos pesa la posición). Una entrada de suplente cuenta sus minutos más unos fijos (`substitute_minutes`):
+  el que entra juega el final del partido, descuento incluido, que es donde más faltas y tarjetas hay.
 - El partido de hoy mueve la tasa: lo que se espera de su equipo hoy (rival y árbitro incluidos, de
   `analysis.discipline_engine`) contra lo que su equipo viene haciendo.
 - Los minutos de hoy no se saben: se usan los que jugó en ese papel (titular o suplente) mezclados con los típicos de su
@@ -12,8 +12,10 @@ Tres ideas, medidas con `tools/discipline_check.py` en partidos que el cálculo 
 La tarjeta sale de un riesgo por 90 minutos: el de su posición, movido por sus faltas, por sus tarjetas y por las amarillas
 que se esperan de su equipo hoy.
 
-Con menos de `min_matches` partidos jugados en la muestra no hay probabilidad. Un dato nulo no es 0: ese partido no entra en
-la tasa de esa estadística. Los parámetros están en `[players]` de `config/sports/football_discipline.toml`.
+Aquí no hay mínimo de partidos: a quién se le da probabilidad lo decide `analysis.players.gets_probability`, el mismo sitio
+de las demás probabilidades de jugador. Con pocos partidos jugados el número se acerca al de su posición. Un dato nulo no es
+0: ese partido no entra en la tasa de esa estadística. Los parámetros están en `[players]` de
+`config/sports/football_discipline.toml`.
 Todas las probabilidades son «si juega» en el papel indicado (titular, suplente, o mezcla si no hay alineación).
 
 RESULTADO (2026-12-23, 108 partidos no vistos, jugadores con 15 o más partidos): la tarjeta mejora a producción (Brier
@@ -31,6 +33,7 @@ import pandas as pd
 from scipy.stats import nbinom, poisson
 
 from analysis import discipline_engine
+from analysis import players as plr
 from analysis.players import position_label
 
 STATS = ("fouls", "fouled", "card")
@@ -40,7 +43,15 @@ ROLES = {True: "titular", False: "suplente", None: "sin alineación"}
 PMF_SUPPORT = 15
 TABLE_COLUMNS = ["player_id", "team_id", "position", "role", "played", "starts", "expected_minutes", "foul_rate_p90", "fouls_mean",
                  "p_foul_1", "p_foul_2", "fouled_rate_p90", "fouled_mean", "p_fouled_1", "p_fouled_2", "card_risk_p90", "p_card",
-                 "foul_ratio", "card_ratio", "team_cards_ratio", "model"]
+                 "foul_ratio", "card_ratio", "team_cards_ratio", "card_model", "fouled_model", "model",
+                 "p_card_lo", "p_card_hi", "p_fouled_1_lo", "p_fouled_1_hi", "p_fouled_2_lo", "p_fouled_2_hi"]
+# Lo que `for_match` pone en la tabla de jugadores del análisis: (columna allí, columna de `TABLE_COLUMNS`)
+ANALYSIS_COLUMNS = (("p_card", "p_card"), ("p_card_lo", "p_card_lo"), ("p_card_hi", "p_card_hi"),
+                    ("p_fouled_1", "p_fouled_1"), ("p_fouled_1_lo", "p_fouled_1_lo"), ("p_fouled_1_hi", "p_fouled_1_hi"),
+                    ("p_fouled_2", "p_fouled_2"), ("p_fouled_2_lo", "p_fouled_2_lo"), ("p_fouled_2_hi", "p_fouled_2_hi"),
+                    ("fouled_rate_p90", "fouled_rate_p90"), ("discipline_played", "played"),
+                    ("card_model", "card_model"), ("fouled_model", "fouled_model"))
+MATCH_MODEL, PLAYER_MODEL, NO_POSITION = "jugador + partido", "jugador", " (sin posición)"
 
 
 def config() -> dict:
@@ -124,6 +135,12 @@ def _scenarios(g: pd.DataFrame, pos: str, role: Optional[bool], c: dict) -> Tupl
     return weights, minutes, sub, (start_share if role is None else float(role))
 
 
+def _exposure(minutes: np.ndarray, substitute: np.ndarray, stat_cfg: dict) -> np.ndarray:
+    """Partidos completos «de titular» que vale cada tramo jugado. El de un suplente cuenta sus minutos más unos fijos
+    (`substitute_minutes`: el reloj no le cuenta el descuento del final, que es donde más pasa)."""
+    return (minutes + np.where(substitute, float(stat_cfg["substitute_minutes"]), 0.0)) / 90.0
+
+
 def _ratio(ctx: dict, top: str, bottom, clip) -> Optional[float]:
     """ctx[top] / bottom (otro dato del contexto o un número), dentro del tope; None si falta algo."""
     a, b = ctx.get(top), (ctx.get(bottom) if isinstance(bottom, str) else bottom)
@@ -161,46 +178,86 @@ def build(history: Optional[pd.DataFrame], today: Optional[pd.DataFrame] = None,
         pos = label if label in c["fouls"]["rate"] else "other"
         ctx = (context or {}).get(team) or {}
         w, minutes, started = g["w"].to_numpy(float), g["minutes"].to_numpy(float), g["starter"].to_numpy(bool)
-        plain, rate, adjusted = {}, {}, False
+        plain, rate, support, moved = {}, {}, {}, {stat: False for stat in STATS}
         for stat in STATS:
             s, y = c[stat], g[stat].to_numpy(float)
             ok = np.isfinite(y)
             events = float(w[ok] @ y[ok])
-            exposure = float(w[ok] @ (minutes[ok] / 90.0 * np.where(started[ok], 1.0, float(s["substitute"]))))
+            exposure = float(w[ok] @ _exposure(minutes[ok], ~started[ok], s))
             prior, strength = float(s["rate"][pos]), float(s["prior_strength"])
-            plain[stat] = (events + strength * prior) / (exposure + strength)
+            plain[stat], support[stat] = (events + strength * prior) / (exposure + strength), exposure + strength
             rate[stat] = plain[stat]
             if stat in CONTEXT:                                     # nivel de su equipo y lo que cambia el partido de hoy
                 level = _ratio(ctx, CONTEXT[stat][1], float(c["typical_team_fouls"]), clip)
                 move = _ratio(ctx, *CONTEXT[stat], clip)
                 if level is not None and move is not None:
                     rate[stat] = (events + strength * prior * level) / (exposure + strength) * move
-                    adjusted = adjusted or stat == "fouls"
+                    moved[stat] = True
         card = c["card"]
         foul_ratio, card_ratio = plain["fouls"] / float(c["fouls"]["rate"][pos]), plain["card"] / float(card["rate"][pos])
-        team_ratio = _ratio(ctx, "yellow_today", float(c["typical_team_yellow"]), (1e-3, 1e3)) or 1.0
+        team_ratio = _ratio(ctx, "yellow_today", float(c["typical_team_yellow"]), (1e-3, 1e3))
+        moved["card"], team_ratio = team_ratio is not None, team_ratio or 1.0
         rate["card"] = float(np.exp(card["base"][pos]) * foul_ratio ** card["foul_power"] * card_ratio ** card["card_power"]
                              * team_ratio ** card["team_power"])
         weights, mins, sub, start_share = _scenarios(g, pos, role, c)
-        means = {stat: rate[stat] * np.where(sub, float(c[stat]["substitute"]), 1.0) * mins / 90.0 for stat in STATS}
+        means = {stat: rate[stat] * _exposure(mins, sub, c[stat]) for stat in STATS}
         played = int(len(g))
         row = {"player_id": player, "team_id": team, "position": label, "role": ROLES[role], "played": played,
                "starts": int(started.sum()), "expected_minutes": float(weights @ mins),
                "foul_rate_p90": rate["fouls"], "fouls_mean": float(weights @ means["fouls"]),
                "fouled_rate_p90": rate["fouled"], "fouled_mean": float(weights @ means["fouled"]), "card_risk_p90": rate["card"],
                "foul_ratio": foul_ratio, "card_ratio": card_ratio, "team_cards_ratio": team_ratio}
-        if played < c["min_matches"]:
-            row.update({k: float("nan") for k in ("p_foul_1", "p_foul_2", "p_fouled_1", "p_fouled_2", "p_card")})
-            row["model"] = f"Sin probabilidad: {played} partidos jugados en la muestra (mínimo {c['min_matches']})"
-        else:
-            for stat, name in PREFIX.items():
-                for k in (1, 2):
-                    row[f"p_{name}_{k}"] = float(weights @ _tail(means[stat], k, float(c[stat].get("shape", 0.0))))
-            row["p_card"] = float(weights @ _tail(means["card"], 1, 0.0))
-            mixes[(team, player)] = {stat: (weights, means[stat]) for stat in STATS}
-            today_text = ("ajustada a lo que se espera de su equipo hoy" if adjusted
-                          else "sin ajuste por el partido de hoy (falta el cálculo del equipo)")
-            role_text = ROLES[role] if role is not None else f"sin alineación: mezcla de titular ({start_share:.0%}) y suplente"
-            row["model"] = (f"Tasa propia de {played} partidos acercada a la de su posición ({label}), {today_text}; {role_text}")
+        for stat, name in PREFIX.items():
+            for k in (1, 2):
+                row[f"p_{name}_{k}"] = float(weights @ _tail(means[stat], k, float(c[stat].get("shape", 0.0))))
+        row["p_card"] = float(weights @ _tail(means["card"], 1, 0.0))
+        # Banda del 90 %: lo segura que es su propia tasa, por los partidos que la sostienen (los que pesa su posición incluidos)
+        for side, edge in zip(("lo", "hi"), plr._rate_interval(rate["fouled"], support["fouled"])):
+            for k in (1, 2):
+                row[f"p_fouled_{k}_{side}"] = float(weights @ _tail(means["fouled"] * edge / rate["fouled"], k, float(c["fouled"].get("shape", 0.0))))
+        for side, edge in zip(("lo", "hi"), plr._rate_interval(plain["card"], support["card"])):
+            row[f"p_card_{side}"] = float(weights @ _tail(means["card"] * (edge / plain["card"]) ** card["card_power"], 1, 0.0))
+        mixes[(team, player)] = {stat: (weights, means[stat]) for stat in STATS}
+        unknown = "" if label in c["fouls"]["rate"] else NO_POSITION           # sin posición: el promedio de todos, y se dice
+        row["card_model"] = (MATCH_MODEL if moved["card"] else PLAYER_MODEL) + unknown
+        row["fouled_model"] = (MATCH_MODEL if moved["fouled"] else PLAYER_MODEL) + unknown
+        names = {"fouls": "faltas", "fouled": "recibidas", "card": "tarjeta"}
+        today_text = ("ajustada a lo que se espera de su equipo hoy (" + ", ".join(names[k] for k in STATS if moved[k]) + ")"
+                      if any(moved.values()) else "sin ajuste por el partido de hoy (falta el cálculo del equipo)")
+        role_text = ROLES[role] if role is not None else f"sin alineación: mezcla de titular ({start_share:.0%}) y suplente"
+        towards = f"la de su posición ({label})" if not unknown else "el promedio de todos los jugadores (posición desconocida)"
+        head = f"Tasa propia de {played} partidos acercada a {towards}" if played else f"Sin partidos jugados en la muestra: vale {towards}"
+        row["model"] = f"{head}, {today_text}; {role_text}"
         rows.append(row)
     return PlayerDiscipline(table=pd.DataFrame(rows, columns=TABLE_COLUMNS), mixes=mixes, typical=c)
+
+
+def for_match(players: pd.DataFrame, players_raw: Optional[pd.DataFrame], context: Optional[Dict[int, dict]] = None,
+              settings: Optional[dict] = None) -> pd.DataFrame:
+    """La tabla de jugadores del análisis (`players.player_rates`) con la tarjeta y las faltas recibidas de este modelo.
+
+    Las filas son las mismas y reciben número las mismas que ya lo tenían (`players.gets_probability`): por este cálculo no
+    aparece ni desaparece nadie. `p_card` y su banda pasan a ser las de este modelo; la fórmula anterior queda en
+    `p_card_simple`. Se añaden `p_fouled_1`, `p_fouled_2` con su banda, `fouled_rate_p90`, el modelo usado en cada una
+    (`card_model`, `fouled_model`) y los partidos con minutos que lo sostienen (`discipline_played`). Las faltas cometidas no
+    se tocan. Papel de hoy: si su equipo tiene alineación, titular o suplente («si entra»); si no, mezcla de los dos.
+    `players_raw`: las filas de `loaders.load_players` de la muestra; `context`: `DisciplineEngine.player_context()`."""
+    out = players.copy()
+    out["p_card_simple"] = out["p_card"] if "p_card" in out.columns else np.nan
+    for name, _ in ANALYSIS_COLUMNS:
+        if name not in out.columns:
+            out[name] = None if name.endswith("_model") else np.nan
+    if out.empty:
+        return out
+    eligible = np.array([plr.gets_probability(a, m) for a, m in zip(out["apps"], out["expected_minutes"])], bool)
+    if not eligible.any():
+        return out
+    who = out[eligible]
+    with_lineup = set(out.loc[out["probable_starter"].astype(bool), "team_id"].astype(int))
+    today = pd.DataFrame({"player_id": who["player_id"].astype(int).to_numpy(), "team_id": who["team_id"].astype(int).to_numpy(),
+                          "starter": [bool(s) if int(t) in with_lineup else None for s, t in zip(who["probable_starter"], who["team_id"])]})
+    table = build(players_raw, today, context, settings).table
+    for name, source in ANALYSIS_COLUMNS:                              # `build` devuelve las filas en el orden pedido
+        out[name] = out[name].astype(object) if name.endswith("_model") else out[name].astype(float)
+        out.loc[eligible, name] = table[source].to_numpy()
+    return out

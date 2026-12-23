@@ -40,35 +40,54 @@ def test_regular_starter_keeps_his_rate_pulled_to_his_position():
 def test_few_minutes_stay_near_the_position_average():
     """Diez minutos por partido con una falta en cada uno: la tasa bruta es enorme y casi no se le cree."""
     r = row(PD.build(games(7, n=16, minutes=10, fouls=1.0, starter=0), today(7, starter=False)), 7)
-    raw, prior = 9.0 / PD.config()["fouls"]["substitute"], PD.config()["fouls"]["rate"]["MED"]
+    raw, prior = 90.0 / (10.0 + PD.config()["fouls"]["substitute_minutes"]), PD.config()["fouls"]["rate"]["MED"]
     assert abs(r["foul_rate_p90"] - prior) < abs(r["foul_rate_p90"] - raw)
 
 
 def test_history_minutes_as_substitute_count_more():
-    """El que entra comete más por minuto: sus minutos de suplente pesan más al calcular su tasa «de titular»."""
+    """Cada entrada de suplente cuenta sus minutos más unos fijos al calcular su tasa «de titular»."""
     c = PD.config()
     r = row(PD.build(games(7, n=20, minutes=30, fouls=1.0, starter=0), today(7, starter=False)), 7)
     w, f = 0.5 ** (np.arange(20) / c["half_life"]), c["fouls"]
-    expected = (w.sum() + f["prior_strength"] * f["rate"]["MED"]) / (w.sum() * 30 / 90 * f["substitute"] + f["prior_strength"])
+    expected = (w.sum() + f["prior_strength"] * f["rate"]["MED"]) / (w.sum() * (30 + f["substitute_minutes"]) / 90 + f["prior_strength"])
     assert r["foul_rate_p90"] == pytest.approx(expected)
 
 
-def test_fewer_than_fifteen_matches_gives_no_probability():
-    result = PD.build(games(7, n=14), today(7))
-    r = row(result, 7)
-    assert np.isnan(r["p_foul_1"]) and np.isnan(r["p_foul_2"]) and np.isnan(r["p_card"]) and np.isnan(r["p_fouled_1"])
-    assert np.isfinite(r["foul_rate_p90"]) and "mínimo 15" in r["model"]
-    assert result.pmf(7, "fouls") is None and result.prob_at_least(7, "fouls", 1) is None
-    assert np.isfinite(row(PD.build(games(7, n=14), today(7), settings={"min_matches": 5}), 7)["p_foul_1"])
-    assert np.isfinite(row(PD.build(games(7, n=15), today(7)), 7)["p_foul_1"])                     # con 15 justos ya hay
+def test_few_matches_still_give_a_number_closer_to_the_position():
+    """Aquí no hay mínimo de partidos: a quién se le da número lo decide un solo sitio (`players.gets_probability`). Con pocos
+    partidos el número se acerca al de su posición, y sin ninguno es el de su posición."""
+    prior = PD.config()["fouls"]["rate"]["MED"]
+    few, many, none = (row(PD.build(games(7, n=n, fouls=3.0), today(7)), 7) for n in (3, 20, 0))
+    assert prior < few["foul_rate_p90"] < many["foul_rate_p90"] < 3.0
+    assert np.isfinite(few["p_foul_1"]) and np.isfinite(few["p_card"]) and np.isfinite(few["p_fouled_2"]) and few["played"] == 3
+    assert none["played"] == 0 and np.isfinite(none["p_card"]) and "Sin partidos jugados" in none["model"]
+    assert none["position"] == "—" and none["foul_rate_p90"] == pytest.approx(PD.config()["fouls"]["rate"]["other"])   # ni posición
+    assert none["foul_ratio"] == pytest.approx(1.0) and none["card_ratio"] == pytest.approx(1.0)
+    known = row(PD.build(games(7, n=0), today(7).assign(position_name=MID)), 7)                   # la posición viene con el de hoy
+    assert known["position"] == "MED" and known["foul_rate_p90"] == pytest.approx(prior)
+
+
+def test_each_row_says_which_model_it_used():
+    """Por estadística: «jugador + partido» si llegó lo que se espera de su equipo hoy; si falta, «jugador» (el siguiente más
+    simple). Sin posición conocida se acerca al promedio de todos los jugadores y también se dice."""
+    full = {TEAM: {"fouls_today": 13.0, "fouls_usual": 11.0, "fouls_drawn_today": 12.0, "fouls_drawn_usual": 11.0, "yellow_today": 2.4}}
+    r = row(PD.build(games(7), today(7), full), 7)
+    assert r["card_model"] == "jugador + partido" and r["fouled_model"] == "jugador + partido"
+    cards_only = row(PD.build(games(7), today(7), {TEAM: {"yellow_today": 2.4}}), 7)
+    assert cards_only["card_model"] == "jugador + partido" and cards_only["fouled_model"] == "jugador"
+    alone = row(PD.build(games(7), today(7)), 7)
+    assert alone["card_model"] == "jugador" and alone["fouled_model"] == "jugador" and "sin ajuste" in alone["model"]
+    nameless = row(PD.build(games(7, position=None), today(7), full), 7)
+    assert nameless["card_model"] == "jugador + partido (sin posición)" and nameless["position"] == "—"
+    assert "promedio de todos" in nameless["model"]
 
 
 def test_only_matches_with_minutes_count_as_played():
-    """Estar en la lista sin pisar la cancha no es un partido jugado: 14 jugados y 6 en el banco no llegan al mínimo."""
+    """Estar en la lista sin pisar la cancha no es un partido jugado: la muestra que se informa son los 14 con minutos."""
     bench = games(7, n=6, minutes=0, starter=0, fouls=np.nan, match_id=np.arange(6) + 700, rank_recent=np.arange(6) + 14)
     unknown = games(7, n=3, minutes=np.nan, starter=0, match_id=np.arange(3) + 800, rank_recent=np.arange(3) + 20)
     r = row(PD.build(pd.concat([games(7, n=14), bench, unknown]), today(7)), 7)
-    assert r["played"] == 14 and np.isnan(r["p_foul_1"]) and np.isnan(r["p_card"])
+    assert r["played"] == 14 and np.isfinite(r["p_foul_1"]) and np.isfinite(r["p_card"])
     assert r["foul_rate_p90"] == pytest.approx(row(PD.build(games(7, n=14), today(7)), 7)["foul_rate_p90"])
 
 
@@ -82,8 +101,9 @@ def test_substitute_plays_less_and_fouls_more_per_minute():
     start, bench = (row(PD.build(history, today(7, starter=s)), 7) for s in (True, False))
     assert bench["expected_minutes"] < 35.0 < 80.0 < start["expected_minutes"]
     assert bench["p_foul_1"] < start["p_foul_1"] and bench["role"] == "suplente"
-    per_minute = lambda r: r["fouls_mean"] / r["expected_minutes"]  # noqa: E731
-    assert per_minute(bench) == pytest.approx(per_minute(start) * PD.config()["fouls"]["substitute"])
+    extra = PD.config()["fouls"]["substitute_minutes"]
+    assert start["fouls_mean"] == pytest.approx(start["foul_rate_p90"] * start["expected_minutes"] / 90.0)
+    assert bench["fouls_mean"] == pytest.approx(bench["foul_rate_p90"] * (bench["expected_minutes"] + extra) / 90.0)
 
 
 def test_without_lineup_mixes_starter_and_substitute():
@@ -209,9 +229,10 @@ def test_rank_comes_from_dates_when_missing():
 
 def test_config_has_every_parameter():
     c = PD.config()
-    assert c["min_matches"] == 15 and c["minutes_prior"] > 0
+    assert "min_matches" not in c and c["minutes_prior"] > 0       # el mínimo de partidos vive en `players.gets_probability`
     for stat in PD.STATS:
-        assert set(c[stat]["rate"]) == {"POR", "DEF", "MED", "DEL", "other"} and c[stat]["substitute"] > 1 and c[stat]["prior_strength"] > 0
+        assert set(c[stat]["rate"]) == {"POR", "DEF", "MED", "DEL", "other"} and c[stat]["prior_strength"] > 0
+        assert c[stat]["substitute_minutes"] > 0 and "substitute" not in c[stat]
     for role in ("starter", "substitute"):
         assert all(len(v) == 10 and min(v) > 0 and max(v) <= 90 for v in c["minutes"][role].values())
     assert set(c["card"]["base"]) == set(c["card"]["rate"])
@@ -222,11 +243,11 @@ def gold(**changes):
     """Parámetros fijos y redondos, para hacer la cuenta a mano: lo que se comprueba con ellos no depende del archivo de
     configuración. La cuenta de cada número esperado está en el comentario de su prueba."""
     same = lambda v: {"POR": v, "DEF": v, "MED": v, "DEL": v, "other": v}  # noqa: E731
-    c = {"min_matches": 15, "half_life": 1e9, "minutes_prior": 5.0, "typical_team_fouls": 12.0, "typical_team_yellow": 2.0,
+    c = {"half_life": 1e9, "minutes_prior": 5.0, "typical_team_fouls": 12.0, "typical_team_yellow": 2.0,
          "context_clip": [0.6, 1.6],
-         "fouls": {"prior_strength": 8.0, "substitute": 1.5, "rate": same(1.2), "shape": 0.0},
-         "fouled": {"prior_strength": 4.0, "substitute": 1.4, "rate": same(1.0), "shape": 6.0},
-         "card": {"prior_strength": 20.0, "substitute": 2.0, "rate": same(0.2), "base": same(float(np.log(0.25))),
+         "fouls": {"prior_strength": 8.0, "substitute_minutes": 9.0, "rate": same(1.2), "shape": 0.0},
+         "fouled": {"prior_strength": 4.0, "substitute_minutes": 6.0, "rate": same(1.0), "shape": 6.0},
+         "card": {"prior_strength": 20.0, "substitute_minutes": 15.0, "rate": same(0.2), "base": same(float(np.log(0.25))),
                   "foul_power": 0.5, "card_power": 0.5, "team_power": 1.0},
          "minutes": {"starter": same([45.0] * 5 + [90.0] * 5), "substitute": same([30.0] * 10)}}
     return {**c, **changes}
@@ -255,12 +276,12 @@ def test_known_history_gives_known_card_probability_as_starter():
 
 
 def test_known_history_gives_known_card_probability_as_substitute():
-    """Mismo riesgo (0,4833 por 90 de titular). Nunca entró de suplente, así que sus minutos son los típicos: 30. El suplente
-    es amonestado 2 veces por minuto lo que un titular: 0,4833 x 2 x 30 / 90 = 0,3222 y P = 1 - e^-0,3222 = 0,2754.
-    (Sin el multiplicador de suplente saldría 0,1488.)"""
+    """Mismo riesgo (0,4833 por 90 de titular). Nunca entró de suplente, así que sus minutos son los típicos: 30. Para la
+    tarjeta la entrada de un suplente cuenta 15 minutos más: 0,4833 x (30 + 15) / 90 = 0,2416 y P = 1 - e^-0,2416 = 0,2147.
+    (Sin los minutos añadidos saldría 0,1488.)"""
     r = row(PD.build(gold_history(), today(7, starter=False), GOLD_MATCH, settings=gold()), 7)
     assert r["expected_minutes"] == pytest.approx(30.0) and r["card_risk_p90"] == pytest.approx(0.4833, abs=5e-5)
-    assert r["p_card"] == pytest.approx(0.2754, abs=5e-4)
+    assert r["p_card"] == pytest.approx(0.2147, abs=5e-4)
 
 
 def test_known_history_gives_known_fouls_received_probabilities():
@@ -286,14 +307,6 @@ def test_fouls_received_move_with_the_match_only_up_to_the_cap():
     wild = {TEAM: {**GOLD_MATCH[TEAM], "fouls_drawn_today": 22.0}}
     r = row(PD.build(gold_history(), today(7), wild, settings=gold()), 7)
     assert r["fouled_rate_p90"] == pytest.approx(2.2444, abs=5e-5)
-
-
-def test_each_statistic_weighs_substitute_minutes_with_its_own_multiplier():
-    """20 entradas de suplente de 30 minutos con 1 falta recibida y 1 cometida en cada una. Recibidas: sus minutos pesan
-    1,4 veces: (20 + 4 x 1,0) / (20 x 30/90 x 1,4 + 4) = 1,8. Cometidas: pesan 1,5: (20 + 8 x 1,2) / (20 x 30/90 x 1,5 + 8)
-    = 1,6444."""
-    r = row(PD.build(games(7, minutes=30, starter=0), today(7, starter=False), settings=gold()), 7)
-    assert r["fouled_rate_p90"] == pytest.approx(1.8) and r["foul_rate_p90"] == pytest.approx(1.6444, abs=5e-5)
 
 
 def test_recent_matches_weigh_more_in_todays_minutes():
@@ -325,3 +338,86 @@ def test_the_team_engine_context_reaches_the_players():
     assert t.loc[7, "foul_rate_p90"] != pytest.approx(plain.loc[7, "foul_rate_p90"]) and fouls["home"] > fouls["away"]
     with pytest.raises(ValueError, match="equipos de hoy"):
         PD.build(history, who, {"home": {"yellow_today": 3.0}, "away": {"yellow_today": 2.0}})
+
+
+def test_a_substitute_stint_counts_its_minutes_plus_the_added_ones():
+    """20 entradas de suplente de 30 minutos, con 1 falta cometida y 1 recibida en cada una y tarjeta en 4. Hoy entra de suplente
+    (30 minutos, como siempre).
+    Recibidas (6 minutos añadidos): cada entrada cuenta 36 minutos, 20 x 36/90 = 8 partidos; tasa (20 + 4 x 1,0) / (8 + 4) = 2,0
+    por 90; hoy 2,0 x 36/90 = 0,8 y P(1 o más) = 0,5281, P(2 o más) = 0,1950.
+    Cometidas (9 añadidos): (20 + 8 x 1,2) / (20 x 39/90 + 8) = 1,776; hoy 1,776 x 39/90 = 0,7696 y P(1 o más) = 0,5368.
+    Tarjeta (15 añadidos): (4 + 20 x 0,2) / (20 x 45/90 + 20) = 0,2667, 1,3333 veces su posición; sus faltas, 1,48 veces;
+    riesgo 0,25 x raíz(1,48) x raíz(1,3333) = 0,3512 por 90; hoy 0,3512 x 45/90 y P = 0,1610."""
+    history = games(7, minutes=30, starter=0, yellow=[1.0] * 4 + [0.0] * 16)
+    r = row(PD.build(history, today(7, starter=False), settings=gold()), 7)
+    assert r["fouled_rate_p90"] == pytest.approx(2.0) and r["foul_rate_p90"] == pytest.approx(1.776)
+    assert r["p_fouled_1"] == pytest.approx(0.5281, abs=5e-4) and r["p_fouled_2"] == pytest.approx(0.1950, abs=5e-4)
+    assert r["p_foul_1"] == pytest.approx(0.5368, abs=5e-4)
+    assert r["card_risk_p90"] == pytest.approx(0.3512, abs=5e-5) and r["p_card"] == pytest.approx(0.1610, abs=5e-4)
+    assert r["expected_minutes"] == pytest.approx(30.0)                    # los minutos que se muestran son los del reloj
+
+
+# ----------------------------------------------------------------- dentro del análisis: las mismas filas que ya tienen número
+def raw(player, n=16, **kw):
+    """Filas como las de `loaders.load_players`, con lo que pide `players.player_rates`."""
+    d = games(player, n=n, **kw)
+    d["match_date"] = pd.Timestamp("2026-11-01") - pd.to_timedelta(d["rank_recent"] * 7, unit="D")
+    return d.drop(columns="rank_recent").assign(player_name=f"Jugador {player}", team_name="Equipo", goals=0.0, assists=0.0, total_shots=1.0,
+                                               shots_on_target=0.0, xg=0.1, key_passes=0.0, rating=7.0)
+
+
+def test_who_gets_a_probability_is_decided_in_one_place(monkeypatch):
+    from analysis import players as plr
+
+    assert plr.gets_probability(15, 30.0) and not plr.gets_probability(14, 30.0) and not plr.gets_probability(15, 0.0)
+    assert not plr.gets_probability(float("nan"), 30.0) and not plr.gets_probability(20, float("nan"))
+    monkeypatch.setattr(plr, "MIN_APPS_FOR_PROPS", 2)
+    assert plr.gets_probability(2, 1.0)
+
+
+def test_inside_the_analysis_the_same_players_keep_a_number():
+    """El de 16 partidos en la lista (4 de ellos sin pisar la cancha) sigue con número; el de 10 sigue sin él; la baja, también.
+    La tarjeta pasa a ser la de este modelo y la fórmula anterior queda al lado; las faltas cometidas no se tocan."""
+    from analysis import players as plr
+
+    bench = raw(7, n=4, minutes=0, starter=0, fouls=np.nan, fouled=np.nan, match_id=np.arange(4) + 700)
+    bench["match_date"] = pd.Timestamp("2026-07-01") - pd.to_timedelta(np.arange(4) * 7, unit="D")
+    history = pd.concat([raw(7, n=12, fouls=2.0, fouled=2.0, yellow=[1.0, 0.0] * 6), bench, raw(8, n=10), raw(9), raw(70, team=RIVAL)])
+    before = plr.player_rates(history, 6.0, unavailable_ids={9})
+    after = PD.for_match(before, history, {TEAM: {"yellow_today": 2.4}, RIVAL: {"yellow_today": 1.8}})
+    assert list(after["player_id"]) == list(before["player_id"]) and len(after) == 4
+    a, b = after.set_index("player_id"), before.set_index("player_id")
+    assert b.loc[7, "apps"] == 16 and np.isfinite(b.loc[7, "p_card"])
+    solo = PD.build(history, today(7, starter=None), {TEAM: {"yellow_today": 2.4}}).table.iloc[0]
+    assert a.loc[7, "p_card"] == pytest.approx(solo["p_card"]) and a.loc[7, "p_card"] != pytest.approx(b.loc[7, "p_card"])
+    assert a.loc[7, "p_card_simple"] == pytest.approx(b.loc[7, "p_card"])
+    assert a.loc[7, "p_fouled_1"] == pytest.approx(solo["p_fouled_1"]) and a.loc[7, "p_fouled_2"] == pytest.approx(solo["p_fouled_2"])
+    assert a.loc[7, "discipline_played"] == 12 and a.loc[7, "card_model"] == "jugador + partido" and a.loc[7, "fouled_model"] == "jugador"
+    assert a.loc[7, "p_foul_1"] == b.loc[7, "p_foul_1"] and a.loc[7, "p_foul_2"] == b.loc[7, "p_foul_2"]
+    assert a.loc[7, "p_card_lo"] < a.loc[7, "p_card"] < a.loc[7, "p_card_hi"]
+    assert a.loc[7, "p_fouled_1_lo"] < a.loc[7, "p_fouled_1"] < a.loc[7, "p_fouled_1_hi"]
+    assert a.loc[7, "p_fouled_2_lo"] < a.loc[7, "p_fouled_2"] < a.loc[7, "p_fouled_2_hi"]
+    for player in (8, 9):                                             # 10 partidos, y una baja: ni antes ni ahora
+        assert np.isnan(b.loc[player, "p_card"]) and np.isnan(a.loc[player, "p_card"]) and np.isnan(a.loc[player, "p_fouled_1"])
+        assert a.loc[player, "card_model"] is None and np.isnan(a.loc[player, "p_card_lo"])
+    assert a.loc[70, "card_model"] == "jugador + partido" and np.isfinite(a.loc[70, "p_fouled_1"])
+
+
+def test_inside_the_analysis_the_role_comes_from_the_lineup():
+    """Con alineación de su equipo: titular o suplente («si entra»). Sin ella: mezcla de los dos papeles."""
+    from analysis import players as plr
+
+    history = pd.concat([raw(7), raw(8), raw(70, team=RIVAL)])
+    after = PD.for_match(plr.player_rates(history, 6.0, probable_ids={7}), history).set_index("player_id")
+    role = lambda player, starter, team=TEAM: PD.build(history, today(player, starter=starter, team=team)).table.iloc[0]  # noqa: E731
+    assert after.loc[7, "p_card"] == pytest.approx(role(7, True)["p_card"])
+    assert after.loc[8, "p_card"] == pytest.approx(role(8, False)["p_card"])                       # su equipo tiene once y él no está
+    assert after.loc[70, "p_card"] == pytest.approx(role(70, None, RIVAL)["p_card"])               # el rival no tiene alineación
+    assert after.loc[8, "p_fouled_1"] < after.loc[7, "p_fouled_1"]
+
+
+def test_inside_the_analysis_an_empty_table_stays_empty():
+    from analysis import players as plr
+
+    empty = plr.player_rates(pd.DataFrame(), 6.0)
+    assert PD.for_match(empty, pd.DataFrame()).empty

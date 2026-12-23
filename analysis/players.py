@@ -52,6 +52,13 @@ FACTOR_CLIP = (0.70, 1.40)
 INTERVAL = (0.05, 0.95)
 
 
+def gets_probability(apps, expected_minutes) -> bool:
+    """El único sitio que decide a qué jugador se le publica probabilidad: `MIN_APPS_FOR_PROPS` partidos de la muestra en los
+    que está en la lista de su equipo (haya jugado o no) y minutos esperados hoy (una baja tiene 0)."""
+    apps, minutes = pd.to_numeric(apps, errors="coerce"), pd.to_numeric(expected_minutes, errors="coerce")
+    return bool(pd.notna(apps) and pd.notna(minutes) and apps >= MIN_APPS_FOR_PROPS and minutes > 0)
+
+
 def _rate_interval(rate: float, exposure_90s: float) -> tuple:
     """Intervalo 90% de una tasa por 90: Gamma(eventos + 0.5, exposición). Con pocos minutos queda ancho."""
     if not np.isfinite(rate) or exposure_90s <= 0:
@@ -279,7 +286,7 @@ def player_rates(
         for kind in ("goals", "shots", "sot", "fouls", "cards"):
             row[f"rival_factor_{kind}"] = _factor(team_factors, tid, kind)
         row.update({f"{c}_{b}": float("nan") for c in PROB_COLUMNS for b in ("lo", "hi")})
-        if row["apps"] >= MIN_APPS_FOR_PROPS and row["expected_minutes"] > 0:
+        if gets_probability(row["apps"], row["expected_minutes"]):
             scale = row["expected_minutes"] / 90.0
             for kind, rate, factor, outs in _prob_specs(row):
                 lo, hi = _rate_interval(rate, exposure[kind] / 90.0)

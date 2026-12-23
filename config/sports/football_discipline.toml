@@ -46,7 +46,9 @@ rate = 0.088                  # rojas por equipo y partido oficial
 referee_matches = 45.0        # unas 8 rojas «promedio» de peso: el árbitro mueve poco (-0,004 [-0,008; -0,0002])
 
 [players]
-min_matches = 15              # partidos jugados que necesita el jugador en la muestra; con menos no hay probabilidad (spec, sección 3)
+# A quién se le da probabilidad lo decide un solo sitio, el mismo de las demás probabilidades de jugador
+# (`analysis.players.gets_probability`: 15 partidos en la muestra y minutos esperados). Aquí, con pocos partidos jugados
+# la tasa se acerca a la de su posición.
 half_life = 12                # de 6 a infinito da lo mismo
 minutes_prior = 5.0           # cuántos partidos pesan los minutos típicos de su posición y papel frente a los suyos (de 2 a 20, igual)
 typical_team_fouls = 11.55    # faltas de un equipo en un partido oficial
@@ -55,19 +57,23 @@ context_clip = [0.6, 1.6]     # tope de «lo que su equipo espera hoy / lo que v
 
 [players.fouls]
 prior_strength = 8.0          # el promedio de la posición pesa como 8 partidos completos (producción usa 3); con 4 o 20 predice peor
-substitute = 1.58             # un suplente comete 1,58 veces las faltas por minuto de un titular
+# Una entrada de suplente cuenta sus minutos MÁS estos: juega el final del partido, descuento incluido, que el reloj guardado
+# no cuenta. Medido comparando a cada jugador consigo mismo (titular contra suplente) en 16.681 filas de 536 partidos
+# anteriores al 2026-11-28: +6,4 minutos [5,2 a 7,6]. La forma anterior (multiplicar por 1,58) mezclaba posiciones y
+# en esos mismos partidos decía 3 puntos de más.
+substitute_minutes = 6.4
 rate = { POR = 0.010, DEF = 1.002, MED = 1.188, DEL = 1.163, other = 1.062 }     # faltas por 90 minutos de un titular
 shape = 0.0                   # 0 = Poisson: con los minutos como mezcla la binomial negativa no añade nada (±0,0001)
 
 [players.fouled]
 prior_strength = 4.0          # las faltas recibidas distinguen más al jugador: menos freno (con 8 o 12 predice peor)
-substitute = 1.42
+substitute_minutes = 4.0      # +4,0 minutos [2,9 a 5,1], medido igual
 rate = { POR = 0.165, DEF = 0.744, MED = 1.177, DEL = 1.432, other = 1.108 }
 shape = 6.0                   # binomial negativa: con Poisson «1 o más» salía 2,2 puntos por encima de lo que pasa
 
 [players.card]
 prior_strength = 20.0         # freno de la tasa propia de tarjetas (10, 20 o 40 dan lo mismo)
-substitute = 1.88             # un suplente es amonestado 1,88 veces por minuto lo que un titular
+substitute_minutes = 18.1     # +18,1 minutos [14,0 a 23,4], medido igual: las tarjetas se concentran al final del partido
 rate = { POR = 0.027, DEF = 0.185, MED = 0.181, DEL = 0.146, other = 0.156 }     # partidos con tarjeta por 90 minutos de un titular
 # Riesgo por 90 minutos = exp(base de la posición) x (sus faltas / las de su posición)^foul_power
 #                         x (sus tarjetas / las de su posición)^card_power x (amarillas que se esperan de su equipo hoy / típicas)^team_power
