@@ -1,4 +1,5 @@
 """Motor de patinadores NHL (`sports/hockey/skater_engine.py`): tasas contraídas en conjunto, minutos, entorno y probabilidad."""
+import json
 from dataclasses import replace
 
 import numpy as np
@@ -11,6 +12,7 @@ from sports.hockey import skater_engine as SE
 P = SE.load_params()
 BOX = ["sog", "goals", "assists", "points", "blocks", "hits", "takeaways"]
 PBP = ["missed", "blocked_att", "giveaways_pbp", "pp_attempts"]
+TEAMS = 20                                          # equipos de la liga inventada (6 jugadores cada uno)
 
 
 def league(players=120, games=25, seed=0, pbp=True):
@@ -18,14 +20,14 @@ def league(players=120, games=25, seed=0, pbp=True):
     rng = np.random.default_rng(seed)
     rows = []
     for p in range(players):
-        pos, team = ("D" if p % 3 == 0 else "F"), p % 4 + 1
+        pos, team = ("D" if p % 3 == 0 else "F"), p % TEAMS + 1
         level = rng.gamma(6.0, 1.0 / 6.0)                                   # media 1, distinto en cada jugador
         base_min = 14.0 + 6.0 * rng.random()
         for g in range(games):
             minutes = max(base_min + rng.normal(0, 2.0), 4.0)
             lam = minutes * level
             row = dict(game_id=1000 + g, start_utc=pd.Timestamp("2026-10-01") + pd.Timedelta(days=2 * g), team_id=team,
-                       opp_id=team % 4 + 1, is_home=g % 2, player_id=p + 1, name=f"J{p + 1}", pos=pos, minutes=minutes,
+                       opp_id=team % TEAMS + 1, is_home=g % 2, player_id=p + 1, name=f"J{p + 1}", pos=pos, minutes=minutes,
                        sog=rng.poisson(0.10 * lam), goals=rng.poisson(0.012 * lam), assists=rng.poisson(0.02 * lam),
                        blocks=rng.poisson((0.07 if pos == "D" else 0.03) * minutes), hits=rng.poisson(0.08 * minutes),
                        takeaways=rng.poisson(0.02 * minutes), missed=rng.poisson(0.05 * lam),
@@ -229,6 +231,83 @@ def test_roster_is_who_played_the_last_games_of_the_team(table):
     assert 903 not in ids and set(ids) == set(table.loc[table["team_id"] == 1, "player_id"])
 
 
+# ----------------------------------------------------------------------------- referencia de la liga
+
+def same_projection(a, b, lines=(0.5, 1.5, 2.5)):
+    """Dos proyecciones dicen lo mismo: el modelo usado y cada número, hasta 1e-9."""
+    assert (a.model, a.games_used, a.publishable, a.position, a.alpha) == (b.model, b.games_used, b.publishable, b.position, b.alpha)
+    numbers = lambda x: [x.mean, x.expected_minutes, x.multiplier, *x.mean_interval, *[x.prob_over(line) for line in lines]]  # noqa: E731
+    assert numbers(a) == pytest.approx(numbers(b), abs=1e-9, rel=0)
+
+
+@pytest.mark.parametrize("pbp", [True, False])
+def test_two_teams_plus_the_stored_league_reference_say_the_same_as_the_whole_league(pbp):
+    """Lo que la app puede cargar barato: las filas de los jugadores de los dos equipos y la referencia de la liga
+    guardada (aquí pasa por JSON, como se guardaría). Tiene que dar lo mismo que cargando la liga entera."""
+    whole, cut = league(pbp=pbp), pd.Timestamp("2026-11-08")                  # corte a mitad de la liga: 19 partidos jugados
+    before = whole[whole["start_utc"] < cut]
+    full = SE.SkaterEngine(before, P)
+    stored = json.dumps(SE.league_reference(whole, P, as_of=cut).to_dict(), allow_nan=False)
+    two = before[before["team_id"].isin([1, 2])]
+    small = SE.SkaterEngine(two, P, league=SE.LeagueReference.from_dict(json.loads(stored)))
+    ctx = SE.GameContext(1, 2, True, 20, 20, usual={"goals": 3.0, "blocks": 14.0}, expected={"goals": 3.3, "blocks": 13.0})
+    players = sorted(int(x) for x in two["player_id"].unique())
+    assert len(players) == 12 and len(stored) < 20000                         # 12 jugadores y una referencia de pocos kB
+    for pid in players:
+        a, b = full.project(pid, ctx), small.project(pid, ctx)
+        for stat in SE.STATS:
+            same_projection(a[stat], b[stat])
+    s = small.project(players[0])["sog"]
+    assert s.publishable and s.model == f"{P.name}/" + ("conjunto-jugadas" if pbp else "conjunto-caja")
+    assert "referencia de la liga guardada" in s.why and "2026-11-06" in s.why    # dice hasta qué partido llega
+    assert "guardada" not in full.project(players[0])["sog"].why and small.league.as_of == cut.isoformat()
+
+
+def test_two_teams_without_the_league_reference_use_the_simple_model_and_say_why(table):
+    two = table[table["team_id"].isin([1, 2])]
+    s = SE.SkaterEngine(two, P).project(int(two["player_id"].iloc[0]))["sog"]
+    assert s.model == f"{P.name}/simple" and s.mean > 0
+    assert "modelo simple" in s.why and "falta la referencia de la liga" in s.why and "2 equipos" in s.why
+    assert "la media de cada posición sale solo de ellos" in s.why            # y avisa de que la referencia es floja
+    crowded = table.assign(team_id=table["team_id"] % 2 + 1)                  # los 120 jugadores repartidos en solo dos equipos
+    c = SE.SkaterEngine(crowded, P).project(5)["sog"]
+    assert c.model == f"{P.name}/simple" and "2 equipos" in c.why              # aunque sobren jugadores: sin liga no hay conjunto
+
+
+def test_the_league_reference_is_plain_data_that_survives_json(table):
+    ref = SE.league_reference(table, P, as_of="2026-11-08")
+    data = ref.to_dict()
+    back = SE.LeagueReference.from_dict(json.loads(json.dumps(data, allow_nan=False)))     # JSON estricto: sin NaN
+    assert back.to_dict() == data
+    assert all(np.array_equal(back.priors[pos].cov, ref.priors[pos].cov) for pos in ("F", "D"))    # ni un decimal perdido
+    assert (data["model"], data["as_of"], data["vector"]) == (P.name, "2026-11-08T00:00:00", "conjunto-jugadas")
+    assert (data["teams"], data["games"], data["rows"], data["last_game"]) == (TEAMS, 19, 120 * 19, "2026-11-06T00:00:00")
+    assert data["positions"]["F"]["players"] == 80 and data["positions"]["D"]["players"] == 40
+    assert set(data["positions"]["F"]["rates"]) == set(SE.STATS) and len(data["positions"]["F"]["prior"]["mean"]) == 11
+    with pytest.raises(ValueError, match="formato"):
+        SE.LeagueReference.from_dict({**data, "format": 99})
+
+
+def test_the_league_reference_is_not_built_from_a_table_that_does_not_cover_the_league(table):
+    with pytest.raises(ValueError, match="equipos"):
+        SE.league_reference(table[table["team_id"].isin([1, 2])], P)
+
+
+def test_a_reference_that_does_not_fit_is_not_used_and_it_is_said(table):
+    two = table[table["team_id"].isin([1, 2])]
+    pid = int(two["player_id"].iloc[0])
+    ref = SE.league_reference(table, P)
+    other = SE.SkaterEngine(two, P, league=replace(ref, model="nhl-patinadores-v0")).project(pid)["sog"]
+    assert other.model == f"{P.name}/simple" and "nhl-patinadores-v0" in other.why and "modelo simple" in other.why
+    box_only = SE.SkaterEngine(two.drop(columns=PBP), P, league=ref).project(pid)["sog"]      # referencia con jugada a jugada, tabla sin él
+    assert box_only.model == f"{P.name}/simple" and "faltan estadísticas" in box_only.why
+    whole_league_rate = table.loc[table["pos"] == box_only.position, "sog"].sum() / table.loc[table["pos"] == box_only.position, "minutes"].sum()
+    own = two[two["player_id"] == pid]
+    k = P.simple_k["sog"]
+    rate = (own["sog"].sum() + k * whole_league_rate) / (own["minutes"].sum() + k)
+    assert box_only.mean == pytest.approx(rate * box_only.expected_minutes)      # la media de la posición sigue siendo la de la liga
+
+
 # ----------------------------------------------------------------------------- entorno del partido
 
 def team_games(n=20):
@@ -314,7 +393,7 @@ def test_team_engine_can_replace_what_is_expected_and_few_team_games_block_the_p
 
 def test_params_come_from_the_toml_and_cover_every_market():
     assert P.name.startswith("nhl-patinadores") and (P.max_games, P.min_games) == (40, 15)
-    assert set(P.components_box) < set(P.components_pbp) and P.rank == 2 and P.use_minutes
+    assert set(P.components_box) < set(P.components_pbp) and P.rank == 2 and P.use_minutes and P.min_teams == 16
     assert set(SE.STATS) <= set(P.simple_k) and set(SE.STATS) <= set(P.lines) and set(SE.STATS) <= set(P.dispersion)
     assert all(set(v) == {"F", "D"} for v in P.dispersion.values())
     assert set(P.context) >= {"sog", "goals", "blocks", "hits"}

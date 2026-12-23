@@ -29,6 +29,10 @@ rank = 2             # la relación entre estadísticas se resume en 2 rasgos de
                      # Media de los 6 mercados: rango 2 -0,0035; rango 3 -0,0034; sin resumir -0,0031. 0 = sin resumir.
 min_minutes = 100.0  # minutos jugados para que un jugador cuente al medir cómo varían las tasas entre jugadores. No se afinó.
 min_players = 30     # jugadores así que hacen falta por posición; con menos se usa la contracción simple. No se afinó.
+min_teams = 16       # equipos distintos que debe traer una tabla para medir en ella cómo son las posiciones de la liga.
+                     # Con menos (por ejemplo, solo los dos equipos del partido) hace falta la referencia de la liga
+                     # guardada; sin ella, contracción simple y se dice. Es una protección, no se afinó: la liga tiene 32
+                     # equipos y en todos los días medidos la tabla traía los 32.
 rate_floor = 0.1     # ninguna tasa baja del 10 % de la media de la posición (evita medias negativas). No se afinó.
 
 [simple]

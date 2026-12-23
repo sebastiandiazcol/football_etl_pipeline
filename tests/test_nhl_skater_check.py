@@ -11,7 +11,7 @@ from sports.dossier import players
 from sports.hockey import skater_engine as SE
 from tools import nhl_skater_check as check
 
-PARAMS = replace(SE.load_params(), min_players=5, min_minutes=50.0)      # liga pequeña: que el conjunto se pueda estimar
+PARAMS = replace(SE.load_params(), min_players=5, min_minutes=50.0, min_teams=4)   # liga pequeña: que el conjunto se pueda estimar
 ROUNDS = (((1, 2), (3, 4)), ((1, 3), (2, 4)), ((1, 4), (2, 3)))
 
 
@@ -197,6 +197,20 @@ def test_every_model_is_measured_on_the_same_units_and_the_report_names_each_mar
     text = check.report(u, PARAMS, "validacion") + check.report(u, PARAMS, "prueba")
     assert all(label in text for label in check.LABELS.values()) and "30 partidos" in text and "20 partidos" in text
     assert "| completo |" in text and "calibración" in text
+
+
+def test_staleness_says_how_far_an_old_league_reference_moves_the_main_line_probability(world):
+    """Se le pasan las unidades SIN la columna de lo que pasó: la cuenta no mira resultados."""
+    units = world["units"].drop(columns=["y"])
+    t = check.staleness(world["table"], world["games"], world["ok"], units, PARAMS, ages=(1, 5), fold="prueba")
+    assert list(t.columns) == ["stat", "age_days", "units", "mean_abs", "max_abs", "over_1_point"]
+    assert list(t["stat"]) == ["sog"] * 3 + ["points"] * 3 + ["assists"] * 3 and list(t["age_days"]) == [0, 1, 5] * 3
+    fresh, old = t[t["age_days"] == 0], t[t["age_days"] == 5]
+    assert (fresh["max_abs"] < 1e-9).all()        # dos equipos + referencia del día = lo medido con la liga entera
+    assert (old["mean_abs"] > 0).all() and (old["max_abs"] >= old["mean_abs"]).all() and (old["max_abs"] < 0.25).all()
+    points = units[(units["fold"] == "prueba") & (units["stat"] == "points") & units["hoy"].notna()]
+    own = poisson.sf(0, np.clip(points["m0"].to_numpy(float), 1e-6, None))    # la línea 0,5 con su media propia anterior
+    assert t.loc[t["stat"] == "points", "units"].iloc[0] == int(((own >= 0.15) & (own <= 0.85)).sum()) > 0
 
 
 def test_prediction_table_has_the_agreed_columns(world):

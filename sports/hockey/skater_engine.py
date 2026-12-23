@@ -24,6 +24,10 @@ La cuenta, paso a paso:
 Si falta algo se usa el modelo más simple que siga y se dice: sin jugada a jugada, el vector de la caja; con pocos
 jugadores para medir la relación entre estadísticas, la contracción simple de cada estadística hacia su posición.
 Con menos de `min_games` partidos (del jugador o de un equipo) hay media pero no probabilidad.
+
+Cómo son las posiciones (paso 1) hay que medirlo con la liga entera. Para no cargar todas sus filas en cada análisis,
+eso se calcula aparte (`league_reference`), cabe en un JSON de pocos kB (`LeagueReference`) y se le pasa al motor
+junto con los partidos de los jugadores de los dos equipos: da lo mismo que con la liga entera.
 """
 from __future__ import annotations
 
@@ -63,6 +67,7 @@ class SkaterParams:
     rank: Optional[int]
     min_minutes: float
     min_players: int
+    min_teams: int
     rate_floor: float
     simple_k: Mapping[str, float]
     opponent_k: float
@@ -91,7 +96,7 @@ def load_params(path=None) -> SkaterParams:
         minutes_half_life=float(d["minutes"]["half_life_games"]),
         components_pbp=tuple(j["components_pbp"]), components_box=tuple(j["components_box"]),
         use_minutes=bool(j["use_minutes"]), rank=int(j["rank"]) or None, min_minutes=float(j["min_minutes"]),
-        min_players=int(j["min_players"]), rate_floor=float(j["rate_floor"]),
+        min_players=int(j["min_players"]), min_teams=int(j["min_teams"]), rate_floor=float(j["rate_floor"]),
         simple_k={k: float(v) for k, v in d["simple"]["k_minutes"].items()}, opponent_k=float(c["opponent_k"]),
         context={k: tuple(v) for k, v in c["factors"].items()},
         dispersion={k: {pos: float(a) for pos, a in v.items()} for k, v in d["dispersion"].items()},
@@ -322,16 +327,166 @@ def default_context(team_games: pd.DataFrame, team_id: int, opponent_id: int, is
                        back_to_back, tuple(int(x) for x in absent_player_ids), "por defecto (Gold team_game)")
 
 
+# ----------------------------------------------------------------------------- referencia de la liga
+
+REFERENCE_FORMAT = 1
+
+
+def _plain(value) -> Optional[float]:
+    return None if value is None or not np.isfinite(value) else float(value)
+
+
+@dataclass(frozen=True)
+class LeagueReference:
+    """Lo que el motor toma de TODA la liga, en pequeño, para no cargar las filas de todos los jugadores en cada
+    análisis. Por posición: la media y la covarianza entre jugadores de las tasas (`priors`), la tasa por minuto de cada
+    estadística (`position_rate`, para la contracción simple) y cuánto varían los minutos de un jugador de un partido
+    a otro (`minutes_var`). Lo demás dice de dónde salió: modelo, corte (`as_of`: solo partidos que empezaron antes),
+    vector usado, y cuántos equipos, partidos y filas entraron.
+
+    Se calcula con `league_reference` (necesita la tabla de la liga entera), se guarda como JSON con `to_dict` y se
+    vuelve a leer con `from_dict` sin perder un decimal."""
+    model: str
+    as_of: Optional[str]
+    vector: str
+    components: Tuple[str, ...]
+    priors: Mapping[str, Optional[Prior]]
+    minutes_var: Mapping[str, float]
+    position_rate: Mapping[str, Mapping[str, float]]
+    players: Mapping[str, int]
+    teams: int
+    games: int
+    rows: int
+    last_game: Optional[str]
+
+    def to_dict(self) -> dict:
+        """Datos planos (números, textos, listas y diccionarios) que `json.dumps` acepta tal cual; lo que falta va como null."""
+        positions = {}
+        for pos in POSITIONS:
+            prior = self.priors.get(pos)
+            positions[pos] = {
+                "players": int(self.players.get(pos, 0)), "minutes_var": _plain(self.minutes_var.get(pos)),
+                "rates": {stat: _plain(by_pos.get(pos)) for stat, by_pos in self.position_rate.items()},
+                "prior": None if prior is None else {
+                    "mean": [float(x) for x in prior.mean], "cov": [[float(x) for x in row] for row in prior.cov],
+                    "minutes_var": float(prior.minutes_var), "use_minutes": bool(prior.use_minutes), "players": int(prior.players)}}
+        return {"format": REFERENCE_FORMAT, "model": self.model, "as_of": self.as_of, "vector": self.vector,
+                "components": list(self.components), "positions": positions, "teams": int(self.teams),
+                "games": int(self.games), "rows": int(self.rows), "last_game": self.last_game}
+
+    @classmethod
+    def from_dict(cls, data: Mapping) -> "LeagueReference":
+        """Lo contrario de `to_dict`. ValueError si el formato no es el de esta versión."""
+        if data.get("format") != REFERENCE_FORMAT:
+            raise ValueError(f"formato de la referencia de la liga desconocido: {data.get('format')!r}")
+        components = tuple(str(c) for c in data["components"])
+        priors, minutes_var, players = {}, {}, {}
+        rates: Dict[str, Dict[str, float]] = {}
+        for pos, d in data["positions"].items():
+            players[pos] = int(d["players"])
+            if d.get("minutes_var") is not None:
+                minutes_var[pos] = float(d["minutes_var"])
+            for stat, rate in d["rates"].items():
+                if rate is not None:
+                    rates.setdefault(stat, {})[pos] = float(rate)
+            pr = d.get("prior")
+            priors[pos] = None if pr is None else Prior(components, np.asarray(pr["mean"], float), np.asarray(pr["cov"], float),
+                                                        float(pr["minutes_var"]), bool(pr["use_minutes"]), int(pr["players"]))
+        return cls(str(data["model"]), data.get("as_of"), str(data["vector"]), components, priors, minutes_var, rates, players,
+                   int(data["teams"]), int(data["games"]), int(data["rows"]), data.get("last_game"))
+
+
+def _window(table: pd.DataFrame, p: SkaterParams) -> pd.DataFrame:
+    """Partidos jugados (minutos > 0) en orden de tiempo, los últimos `max_games` de cada jugador, con dos columnas de
+    trabajo: `_one` (1 por partido) y `_sq` (minutos al cuadrado)."""
+    t = table[pd.to_numeric(table["minutes"], errors="coerce") > 0]
+    t = t.sort_values(ORDER, kind="mergesort").reset_index(drop=True)
+    t = t.groupby("player_id", sort=False).tail(p.max_games)
+    return t.assign(_one=1.0, _sq=t["minutes"] ** 2)
+
+
+def _vector(rows: pd.DataFrame, p: SkaterParams) -> Tuple[str, Tuple[str, ...]]:
+    """Qué estadísticas se contraen juntas: con jugada a jugada en la tabla, el vector largo; si no, el de la caja."""
+    pbp_ok = all(c in rows.columns for c in p.components_pbp) and bool(rows[list(p.components_pbp)].notna().all(axis=1).any())
+    return ("conjunto-jugadas", tuple(p.components_pbp)) if pbp_ok else ("conjunto-caja", tuple(p.components_box))
+
+
+def _player_sums(rows: pd.DataFrame, components: Sequence[str]) -> pd.DataFrame:
+    """Sumas por jugador de sus partidos con TODAS las estadísticas del vector (un nulo deja fuera el partido)."""
+    comps = list(components)
+    valid = rows[rows[comps].notna().all(axis=1)]
+    return valid.groupby("player_id")[comps + ["minutes", "_one", "_sq"]].sum()
+
+
+def _reference(rows: pd.DataFrame, p: SkaterParams, vector: str, components: Sequence[str],
+               sums: Optional[pd.DataFrame], as_of=None) -> LeagueReference:
+    """Lo que dicen de la liga las filas de `_window`. Las posiciones (`priors`) solo se miden si llegan las sumas por
+    jugador (`sums`) y la tabla trae al menos `min_teams` equipos: con dos equipos no se mide una liga."""
+    pos_of = rows.drop_duplicates("player_id", keep="last").set_index("player_id")["pos"].astype(str)
+    per = rows.groupby("player_id")[["minutes", "_one", "_sq"]].sum()
+    per["pos"] = pos_of
+    minutes_var = {}
+    for pos, g in per.groupby("pos"):
+        within = (g["_sq"] - g["minutes"] ** 2 / g["_one"]).sum()
+        minutes_var[pos] = float(max(within, 0.0) / max((g["_one"] - 1.0).sum(), 1.0))
+    rates = {}
+    for stat in STATS:
+        if stat in rows.columns:
+            total = rows[rows[stat].notna()].groupby("pos")[[stat, "minutes"]].sum()
+            rates[stat] = (total[stat] / total["minutes"].where(total["minutes"] > 0)).to_dict()
+    teams = int(rows["team_id"].nunique()) if "team_id" in rows.columns else 0
+    priors: Dict[str, Optional[Prior]] = {pos: None for pos in POSITIONS}
+    if sums is not None and teams >= p.min_teams:
+        comps, where = list(components), sums.index.map(pos_of)
+        for pos in POSITIONS:
+            g = sums[where == pos]
+            priors[pos] = fit_prior(g[comps].to_numpy(), g["minutes"].to_numpy(), g["_one"].to_numpy(), g["_sq"].to_numpy(),
+                                    comps, use_minutes=p.use_minutes, rank=p.rank, min_minutes=p.min_minutes,
+                                    min_players=p.min_players)
+    stamp = lambda x: None if x is None or pd.isna(x) else pd.Timestamp(x).isoformat()  # noqa: E731
+    return LeagueReference(p.name, stamp(as_of), vector, tuple(components), priors, minutes_var, rates,
+                           {pos: int((pos_of == pos).sum()) for pos in POSITIONS}, teams, int(rows["game_id"].nunique()),
+                           int(len(rows)), stamp(rows["start_utc"].max()) if len(rows) else None)
+
+
+def league_reference(table: pd.DataFrame, params: SkaterParams, as_of=None) -> LeagueReference:
+    """La referencia de la liga con la tabla de patinadores de TODA la liga (`skater_features.skater_table`), usando
+    solo los partidos que empezaron antes de `as_of` (None: todos los de la tabla). Es lo que hay que guardar para
+    que el motor trabaje después con las filas de dos equipos: `SkaterEngine(filas, params, league=referencia)`.
+
+    ValueError si la tabla trae menos de `min_teams` equipos: con una tabla parcial saldría una referencia falsa."""
+    rows = table if as_of is None else table[pd.to_datetime(table["start_utc"]) < pd.Timestamp(as_of)]
+    t = _window(rows, params)
+    teams = int(t["team_id"].nunique())
+    if teams < params.min_teams:
+        raise ValueError(f"la tabla trae {teams} equipos y hacen falta {params.min_teams}: "
+                         "la referencia de la liga se calcula con la liga entera")
+    vector, components = _vector(t, params)
+    return _reference(t, params, vector, components, _player_sums(t, components), as_of)
+
+
+def _misfit(league: LeagueReference, p: SkaterParams) -> Optional[str]:
+    """Por qué una referencia guardada no sirve para estos parámetros; None si sirve."""
+    if league.model != p.name:
+        return f"la referencia de la liga guardada es de otro modelo ({league.model})"
+    if tuple(league.components) not in (tuple(p.components_pbp), tuple(p.components_box)):
+        return "la referencia de la liga guardada se midió con otras estadísticas"
+    return None
+
+
 # ----------------------------------------------------------------------------- motor
 
 class SkaterEngine:
-    """Ajusta lo necesario con la tabla de partidos anteriores y proyecta a quien se le pida."""
+    """Ajusta lo necesario con la tabla de partidos anteriores y proyecta a quien se le pida.
 
-    def __init__(self, table: pd.DataFrame, params: SkaterParams):
+    Lo que el motor necesita saber de la liga (cómo son las posiciones) sale de `league`, la referencia guardada
+    (`league_reference`): con ella basta que `table` traiga los partidos de los jugadores de los dos equipos. Sin
+    `league` se mide en la propia tabla, que entonces tiene que traer la liga entera; si trae menos de `min_teams`
+    equipos no hay modelo conjunto: contracción simple, y cada proyección lo dice."""
+
+    def __init__(self, table: pd.DataFrame, params: SkaterParams, league: Optional[LeagueReference] = None):
         self.params = p = params
-        t = table[pd.to_numeric(table["minutes"], errors="coerce") > 0]
-        t = t.sort_values(ORDER, kind="mergesort").reset_index(drop=True)
-        t = t.groupby("player_id", sort=False).tail(p.max_games)
+        t = _window(table, p)
         self._rows = t
         last = t.drop_duplicates("player_id", keep="last").set_index("player_id")
         self._pos: Dict[int, str] = {int(k): str(v) for k, v in last["pos"].items()}
@@ -341,38 +496,31 @@ class SkaterEngine:
         w_sum = weight.groupby(pid).sum()
         self._minutes = (weight * t["minutes"]).groupby(pid).sum() / w_sum
         self._minutes_share = (weight ** 2).groupby(pid).sum() / w_sum ** 2          # varianza de esa media / varianza de un partido
-        squares = t.assign(_one=1.0, _sq=t["minutes"] ** 2)
-        per = squares.groupby("player_id")[["minutes", "_one", "_sq"]].sum()
-        per["pos"] = pd.Series(self._pos)
-        self._minutes_var = {}
-        for pos, g in per.groupby("pos"):
-            within = (g["_sq"] - g["minutes"] ** 2 / g["_one"]).sum()
-            self._minutes_var[pos] = float(max(within, 0.0) / max((g["_one"] - 1.0).sum(), 1.0))
-        # contracción simple: sumas por jugador y tasa de la posición, estadística por estadística
-        self._own, self._pos_rate = {}, {}
+        # la liga: la referencia guardada si sirve; si no, lo que diga la propia tabla
+        misfit = None if league is None else _misfit(league, p)
+        stored = league is not None and misfit is None
+        vector, components = (league.vector, tuple(league.components)) if stored else _vector(t, p)
+        complete = all(c in t.columns for c in components)
+        self._sums = _player_sums(t, components) if p.variant == "joint" and complete else None
+        self.league = league if stored else _reference(t, p, vector, components, self._sums)
+        self.reference_source = "guardada" if stored else "tabla"
+        self.components, self.vector = components, vector
+        self._minutes_var = dict(self.league.minutes_var)
+        self._pos_rate = self.league.position_rate
+        self._priors: Dict[str, Optional[Prior]] = dict(self.league.priors) if self._sums is not None else {}
+        self._off: Optional[str] = None                  # por qué el modelo conjunto no se usa con nadie (None: se usa)
+        if p.variant != "joint":
+            self._off = "variante simple pedida"
+        elif not complete:
+            self._off = "modelo simple porque en la tabla faltan estadísticas con las que se midió la referencia de la liga"
+        elif not stored and self.league.teams < p.min_teams:
+            self._off = (f"modelo simple porque {misfit or 'falta la referencia de la liga'} y la tabla solo trae "
+                         f"{self.league.teams} equipos (la media de cada posición sale solo de ellos)")
+        # contracción simple: sumas por jugador, estadística por estadística
+        self._own = {}
         for stat in STATS:
-            if stat not in t.columns:
-                continue
-            ok = t[t[stat].notna()]
-            self._own[stat] = ok.assign(_one=1.0).groupby("player_id")[[stat, "minutes", "_one"]].sum()
-            sums = ok.groupby("pos")[[stat, "minutes"]].sum()
-            self._pos_rate[stat] = (sums[stat] / sums["minutes"].where(sums["minutes"] > 0)).to_dict()
-        # contracción conjunta
-        pbp_ok = all(c in t.columns for c in p.components_pbp) and bool(t[list(p.components_pbp)].notna().all(axis=1).any())
-        self.components = tuple(p.components_pbp if pbp_ok else p.components_box)
-        self.vector = "conjunto-jugadas" if pbp_ok else "conjunto-caja"
-        self._sums = None
-        self._priors: Dict[str, Optional[Prior]] = {}
-        if p.variant == "joint" and all(c in t.columns for c in self.components):
-            comps = list(self.components)
-            valid = squares[squares[comps].notna().all(axis=1)]
-            self._sums = valid.groupby("player_id")[comps + ["minutes", "_one", "_sq"]].sum()
-            where = self._sums.index.map(self._pos)
-            for pos in POSITIONS:
-                g = self._sums[where == pos]
-                self._priors[pos] = fit_prior(g[comps].to_numpy(), g["minutes"].to_numpy(), g["_one"].to_numpy(),
-                                              g["_sq"].to_numpy(), comps, use_minutes=p.use_minutes, rank=p.rank,
-                                              min_minutes=p.min_minutes, min_players=p.min_players)
+            if stat in t.columns:
+                self._own[stat] = t[t[stat].notna()].groupby("player_id")[[stat, "minutes", "_one"]].sum()
 
     # -- consultas
     def expected_minutes(self, player_id: int) -> Optional[float]:
@@ -435,10 +583,12 @@ class SkaterEngine:
                     continue
                 rate, var, used = simple
                 model = f"{p.name}/simple"
-                reason = ("variante simple pedida" if p.variant != "joint" else
-                          "pocos jugadores de su posición para medir la relación entre estadísticas"
-                          if self._priors.get(pos) is None else "sin partidos con todas las estadísticas")
+                reason = self._off or ("pocos jugadores de su posición para medir la relación entre estadísticas"
+                                       if self._priors.get(pos) is None else "sin partidos con todas las estadísticas")
                 why = f"{reason}: cada estadística se acerca sola a la media de su posición, últimos {used} partidos"
+            if self.reference_source == "guardada":
+                why += "; referencia de la liga guardada" + (f", con partidos hasta el {self.league.last_game[:10]}"
+                                                             if self.league.last_game else "")
             mult = 1.0 if context is None else context.multiplier(DRIVER[stat])
             mean = rate * minutes * mult
             spread = Z90 * math.sqrt(max(var, 0.0) / rate ** 2 + minutes_rel) if rate > 0 else 0.0

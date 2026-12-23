@@ -2,7 +2,7 @@
 """Motor de patinadores NHL (`sports/hockey/skater_engine.py`) contra el modelo de hoy, en partidos ya descargados.
 
 Uso:  python tools/nhl_skater_check.py --data <carpeta de datos> [--fold validacion prueba todo] [--jobs 2]
-                                       [--cache <carpeta>] [--out predicciones.csv] [--dispersion]
+                                       [--cache <carpeta>] [--out predicciones.csv] [--dispersion] [--staleness 1 3 7]
 
 No llama a ninguna API ni escribe en la carpeta de datos (la abre en solo lectura). Cada partido se predice solo con
 los partidos que empezaron antes del primer partido de su día. Unidad: un patinador en un partido que jugó, con 15
@@ -377,6 +377,74 @@ def predictions(u: pd.DataFrame, params) -> pd.DataFrame:
     return d[PREDICTION_COLUMNS]
 
 
+# ----------------------------------------------------------------------------- referencia de la liga guardada
+
+def main_line(m0, lines: Sequence[float]) -> Tuple[np.ndarray, np.ndarray]:
+    """Línea principal de cada unidad (la más cercana al 50 % con su media propia anterior) y si es «cercana»."""
+    m0 = np.clip(np.asarray(m0, float), 1e-6, None)
+    ref = np.column_stack([poisson.sf(math.floor(line), m0) for line in lines])
+    best = np.argmin(np.abs(ref - 0.5), axis=1)
+    own = ref[np.arange(len(m0)), best]
+    return np.asarray(lines, float)[best], (own >= NEAR[0]) & (own <= NEAR[1])
+
+
+def staleness(table: pd.DataFrame, games: pd.DataFrame, ok_games: pd.DataFrame, units: pd.DataFrame, params,
+              ages: Sequence[int] = (1, 3, 7), fold: str = "prueba", stats: Optional[Sequence[str]] = None) -> pd.DataFrame:
+    """Cuánto se mueve la probabilidad de la línea principal si la referencia de la liga guardada tiene días.
+
+    Hace lo que hará la app: el motor con los partidos de los jugadores de los dos equipos (al día) más la referencia
+    de la liga calculada con lo que había `edad` días antes del primer partido del día. Lo compara con lo que se
+    midió con la liga entera (columna «caja» de las unidades). La edad 0 tiene que dar 0: comprueba que la
+    referencia guardada basta. Solo con la caja, que es lo que hay en Gold. No usa lo que pasó en los partidos.
+
+    Una fila por mercado (por defecto, los validados para mostrarse) y edad: unidades, cambio absoluto medio y máximo
+    de la probabilidad, y qué parte de las unidades se mueve más de 1 punto."""
+    stats = tuple(stats or params.display)
+    box = table.drop(columns=[c for c in SF.PBP_COUNTS if c in table.columns])
+    first = games.groupby("day")["start_utc"].min()
+    want = units[units["fold"].isin(FOLDS[fold]) & units["stat"].isin(stats) & units["hoy"].notna() & units["caja"].notna()]
+    key, every, out = ["game_id", "player_id", "stat"], (0, *ages), []
+    for day, block in ok_games[ok_games["game_id"].isin(want["game_id"])].groupby("day", sort=True):
+        before = box[box["start_utc"] < first[day]]
+        refs = {age: SE.league_reference(box, params, as_of=first[day] - pd.Timedelta(days=age)) for age in every}
+        today = want[want["game_id"].isin(block["game_id"])]
+        for game_id, rows in today.groupby("game_id", sort=True):
+            ids = before.loc[before["team_id"].isin(rows["team_id"].unique()), "player_id"].unique()
+            two = before[before["player_id"].isin(ids)]                   # todos los partidos de los jugadores de los dos equipos
+            who = [int(x) for x in rows["player_id"].unique()]
+            for age, ref in refs.items():
+                f = SE.SkaterEngine(two, params, league=ref).frame(who, stats=stats)
+                out.append(f[["player_id", "stat", "mean"]].assign(game_id=game_id, age_days=age))
+    d = pd.concat(out, ignore_index=True).merge(want[key + ["m0", "mult", "alpha", "caja"]], on=key)
+    table_rows = []
+    for stat in stats:
+        g = d[d["stat"] == stat]
+        line, near = main_line(g["m0"], params.lines[stat])
+        g, line = g[near], line[near]
+        stale, fresh, alpha = (g["mean"] * g["mult"]).to_numpy(float), g["caja"].to_numpy(float), g["alpha"].to_numpy(float)
+        gap = np.zeros(len(g))
+        for value in np.unique(line):
+            m = line == value
+            gap[m] = np.abs(SE.prob_over(stale[m], value, alpha[m]) - SE.prob_over(fresh[m], value, alpha[m]))
+        for age in every:
+            x = gap[(g["age_days"] == age).to_numpy()]
+            table_rows.append(dict(stat=stat, age_days=int(age), units=len(x), mean_abs=float(x.mean()), max_abs=float(x.max()),
+                                   over_1_point=float((x > 0.01).mean())))
+    return pd.DataFrame(table_rows)
+
+
+def staleness_report(t: pd.DataFrame, fold: str = "prueba") -> str:
+    out = [f"## Referencia de la liga guardada: cuánto cambia la probabilidad de la línea principal según sus días (tramo {fold})",
+           "", "Motor con los partidos de los jugadores de los dos equipos más la referencia guardada, contra el motor con la",
+           "liga entera. Solo con la caja de Gold. Edad 0 = referencia calculada ese mismo día (tiene que dar 0).", "",
+           "| mercado | días de la referencia | unidades | cambio medio | cambio máximo | se mueven más de 1 punto |",
+           "|---|---|---|---|---|---|"]
+    for r in t.itertuples(index=False):
+        out.append(f"| {LABELS[r.stat]} | {r.age_days} | {r.units} | {100 * r.mean_abs:.3f} puntos | {100 * r.max_abs:.2f} puntos | "
+                   f"{100 * r.over_1_point:.1f} % |")
+    return "\n".join(out)
+
+
 # ----------------------------------------------------------------------------- informe
 
 def _signed(x: float) -> str:
@@ -429,8 +497,10 @@ def _cached(path: Path, build):
     return value
 
 
-def run(data_dir, jobs: int = 2, cache: Optional[Path] = None, params=None, log=print) -> Tuple[pd.DataFrame, object]:
-    """Corre todo y devuelve (unidades en largo, parámetros). La parte lenta se guarda en `cache`."""
+def run(data_dir, jobs: int = 2, cache: Optional[Path] = None, params=None, log=print,
+        world: Optional[dict] = None) -> Tuple[pd.DataFrame, object]:
+    """Corre todo y devuelve (unidades en largo, parámetros). La parte lenta se guarda en `cache`. Si se pasa un
+    diccionario en `world`, deja ahí la tabla de patinadores y los partidos (para `staleness`)."""
     params = params or SE.load_params()
     cache = Path(cache or Path(tempfile.gettempdir()) / "nhl_skater_check")
     cache.mkdir(parents=True, exist_ok=True)
@@ -444,6 +514,8 @@ def run(data_dir, jobs: int = 2, cache: Optional[Path] = None, params=None, log=
     log(f"modelo de hoy comprobado contra player_props en {verify_production(cfg, pg, tg, games, ok_games)} probabilidades")
     prod = _cached(cache / f"hoy_{stamp}.pkl", lambda: production_parallel(cfg, pg, tg, games, ok_games, jobs, cache))
     walk = _cached(cache / f"motor_{stamp}_{_signature(params)}.pkl", lambda: engine_walk(table, tg, games, ok_games, params))
+    if world is not None:
+        world.update(table=table, games=games, ok_games=ok_games)
     return assemble(table, prod, walk, params.min_games), params
 
 
@@ -455,13 +527,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--cache", default=None, help="carpeta para guardar lo lento (por defecto, la temporal del sistema)")
     ap.add_argument("--out", default=None, help="archivo .csv o .pkl con las predicciones por unidad y línea")
     ap.add_argument("--dispersion", action="store_true", help="imprime el alfa por mercado y posición estimado en validación")
+    ap.add_argument("--staleness", nargs="*", type=int, default=None, metavar="DÍAS",
+                    help="cuánto cambia la probabilidad si la referencia de la liga guardada tiene esos días (sin número: 1 3 7); "
+                         "en el tramo de prueba y sin mirar resultados")
     a = ap.parse_args(argv)
-    u, params = run(a.data, a.jobs, a.cache)
+    world: dict = {}
+    u, params = run(a.data, a.jobs, a.cache, world=world)
     for fold in a.fold:
         print("\n" + report(u, params, fold))
     if a.dispersion:
         val = u[(u["fold"] == "validacion") & u["hoy"].notna()]
         print("\n## Dispersión estimada en validación (alfa; 0 = Poisson)\n\n" + dispersion_table(val).round(5).to_string(index=False))
+    if a.staleness is not None:
+        ages = tuple(a.staleness) or (1, 3, 7)
+        print("\n" + staleness_report(staleness(world["table"], world["games"], world["ok_games"], u, params, ages)))
     if a.out:
         pred = predictions(u, params)
         if a.out.endswith(".pkl"):
