@@ -64,11 +64,9 @@ def test_compare_skips_rows_without_both_probabilities_and_resamples_whole_games
     assert check.compare(scored([None], [0.5], [1.0], [1]))["n"] == 0
 
 
-def test_calibration_and_bet_zone_compare_what_is_said_with_what_happens():
+def test_calibration_compares_what_is_said_with_what_happens():
     cal = check.calibration([0.15, 0.15, 0.65, 0.65], [0.0, 1.0, 1.0, 1.0])
     assert cal["tramo"].tolist() == ["0.1-0.2", "0.6-0.7"] and cal["pasa"].tolist() == [0.5, 1.0]
-    n, says, happens = check.bet_zone([0.70, 0.30, 0.55, 0.90], [1.0, 1.0, 1.0, 1.0])
-    assert n == 2 and says == pytest.approx(0.70) and happens == pytest.approx(0.5)       # 0.30 es "menos de" al 70 %: falló
 
 
 def test_typical_values_use_only_games_before_the_cut():
@@ -142,19 +140,69 @@ def test_report_shows_both_windows_and_the_coverage():
     assert "SELECCIÓN" in alone and "PRUEBA" not in alone and "TODO" not in alone
 
 
-def test_zone_gap_is_what_is_said_minus_what_happens_with_an_interval_by_games():
+def test_side_gap_is_what_is_said_minus_what_happens_on_one_side_with_an_interval_by_games():
     rng = np.random.default_rng(11)
     over = (rng.uniform(size=800) < 0.60).astype(float)
     rows = pd.DataFrame(dict(game_id=np.repeat(np.arange(80), 10), over=over, p_new=0.70, p_prod=0.55))
-    out = check.zone_gap(rows, "p_new")
+    out = check.side_gap(rows, "p_new", "over")
     assert out["n"] == 800 and out["says"] == pytest.approx(0.70) and out["happens"] == pytest.approx(over.mean())
     assert out["gap"] == pytest.approx(0.70 - over.mean()) and 0.0 < out["lo"] < out["gap"] < out["hi"]   # promete de más
-    assert check.zone_gap(rows, "p_prod")["n"] == 0                          # 55 % queda fuera de la zona
-    under = check.zone_gap(rows.assign(p_new=0.30), "p_new")                 # 30 % de "más de" es 70 % de "menos de"
+    assert check.side_gap(rows, "p_prod", "over")["n"] == 0                  # 55 % queda fuera de la zona de apuesta
+    assert check.side_gap(rows, "p_new", "under")["n"] == 0                  # 70 % de "más de" no es una apuesta a "menos de"
+    under = check.side_gap(rows.assign(p_new=0.30), "p_new", "under")        # 30 % de "más de" es 70 % de "menos de"
     assert under["says"] == pytest.approx(0.70) and under["happens"] == pytest.approx(1.0 - over.mean())
-    one = check.zone_gap(rows[rows["game_id"] == 0], "p_new")                # un solo partido: se remuestrean partidos enteros
+    assert check.side_gap(rows.assign(p_new=0.30), "p_new", "over")["n"] == 0
+    high = check.side_gap(rows.assign(p_new=0.85), "p_new", "over", 0.70, 1.01)   # "70 % o más"
+    assert high["n"] == 800 and high["gap"] == pytest.approx(0.85 - over.mean())
+    one = check.side_gap(rows[rows["game_id"] == 0], "p_new", "over")        # un solo partido: se remuestrean partidos enteros
     assert one["lo"] == pytest.approx(one["gap"]) and one["hi"] == pytest.approx(one["gap"])
-    assert check.zone_gap(rows.assign(p_new=np.nan), "p_new")["n"] == 0
+    assert check.side_gap(rows.assign(p_new=np.nan), "p_new", "over")["n"] == 0
+
+
+def test_bands_split_the_overs_by_what_the_model_says():
+    says = [0.56, 0.69, 0.70, 0.85, 0.96, 0.97, 0.40, 0.54]
+    out = check.band_table(pd.DataFrame(dict(game_id=range(8), over=1.0, p_new=says)), "p_new")
+    assert [b["band"] for b in out] == ["55-70 %", "70-80 %", "80-90 %", "90-97 %"]
+    assert [b["n"] for b in out] == [2, 1, 1, 1]                             # 0.97 y lo de menos de 0.55 quedan fuera
+    assert out[0]["gap"] == pytest.approx((0.56 + 0.69) / 2 - 1.0)
+
+
+def test_populations_are_everyone_regulars_and_starters_with_many_minutes():
+    rows = pd.DataFrame(dict(min_prod=[10.0, 20.0, 28.0, 30.0, 35.0], starter=[False, False, True, False, True]))
+    out = check.populations(rows)
+    assert [name for name, _ in out] == ["todos", "20 minutos o más", "titulares con 28 minutos o más"]
+    assert [len(part) for _, part in out] == [5, 4, 2]
+    assert [len(part) for _, part in check.populations(rows.drop(columns="starter"))] == [5, 4, 0]
+
+
+def test_ladder_rungs_are_those_either_model_puts_between_55_and_97():
+    rows = pd.DataFrame(dict(kind=["ladder"] * 6 + ["mid"], p_new=[0.60, 0.98, 0.40, None, 0.97, 0.55, 0.60],
+                             p_prod=[0.50, 0.99, 0.56, 0.60, 0.9699, 0.10, 0.60]))
+    assert check.ladder_rungs(rows).index.tolist() == [0, 2, 4, 5]
+
+
+def ladder_rows():
+    """Dos modelos sobre escalones: el motor dice la verdad; el de hoy promete 10 puntos de más."""
+    rng = np.random.default_rng(21)
+    n = 2000
+    truth = rng.uniform(0.50, 0.96, n)
+    return pd.DataFrame(dict(game_id=np.repeat(np.arange(100), 20), player_id=np.tile(np.arange(20), 100), stat="reb",
+                             kind="ladder", rung=4, line=3.5, y=4.0, over=(rng.uniform(size=n) < truth).astype(float),
+                             p_new=truth, p_prod=np.minimum(truth + 0.10, 0.999), p_simple=0.5, p_pos=0.5, mean_prod=4.0,
+                             mean_new=4.0, min_prod=np.tile(np.r_[np.full(10, 32.0), np.full(10, 22.0)], 100), min_new=30.0,
+                             min_real=30.0, starter=np.tile(np.arange(20) < 5, 100),
+                             start_utc=pd.Timestamp("2026-12-01")))
+
+
+def test_ladder_summary_compares_log_loss_and_says_what_each_model_promises_by_band():
+    out = check.ladder_summary(ladder_rows())
+    assert [o["label"] for o in out] == ["todos", "20 minutos o más", "titulares con 28 minutos o más"]
+    everyone, starters = out[0], out[2]
+    assert everyone["n"] > 1500 and everyone["ll_hi"] < 0.0                  # el motor, que dice la verdad, predice mejor
+    assert starters["n"] < everyone["n"] / 3
+    new, old = everyone["bands"]["p_new"], everyone["bands"]["p_prod"]
+    assert all(abs(b["gap"]) < 0.04 for b in new) and all(b["gap"] > 0.05 for b in old[:3])
+    assert check.ladder_summary(ladder_rows().assign(kind="mid")) == []
 
 
 def cut_rows():
@@ -175,11 +223,11 @@ def test_cuts_separate_regulars_from_bench_players_and_join_markets():
     regular, low = out["20 minutos o más: los ocho"], out["menos de 20 minutos: los ocho"]
     assert regular["n"] == 580 and low["n"] == 580 and regular["games"] == 58      # sin las 40 filas que hoy no cubre
     assert regular["ll_diff"] == 0.0 and low["ll_hi"] < 0.0
-    assert out["20 minutos o más: reb"]["n"] + out["20 minutos o más: pts"]["n"] == regular["n"]
-    assert out["20 minutos o más: rebotes, asistencias y triples"]["n"] == out["20 minutos o más: reb"]["n"]
-    assert out["menos de 20 minutos: puntos y combinadas"]["n"] == out["menos de 20 minutos: pts"]["n"]
+    assert out["20 minutos o más: rebotes"]["n"] + out["20 minutos o más: puntos"]["n"] == regular["n"]
+    assert out["20 minutos o más: rebotes, asistencias y triples"]["n"] == out["20 minutos o más: rebotes"]["n"]
+    assert out["menos de 20 minutos: puntos y combinadas"]["n"] == out["menos de 20 minutos: puntos"]["n"]
     assert out["todos: los ocho"]["n"] == 1160
-    assert "20 minutos o más: ast" not in out                                 # sin filas no hay renglón
+    assert "20 minutos o más: asistencias" not in out                         # sin filas no hay renglón
 
 
 def test_report_shows_the_cuts_and_the_rows_only_the_engine_covers():
@@ -187,9 +235,36 @@ def test_report_shows_the_cuts_and_the_rows_only_the_engine_covers():
                              min_real=21.0, start_utc=pd.Timestamp("2026-12-01"))
     rows.loc[rows.index[:40], "p_new"] = 0.70                                 # ahí solo el motor da probabilidad
     text = check.report(rows, cut="2026-12-13", only_selection=True)
-    assert "20 minutos o más: los ocho" in text and "menos de 20 minutos: reb" in text
+    assert "20 minutos o más: los ocho" in text and "menos de 20 minutos: rebotes" in text
     assert "solo el motor da probabilidad en 40 filas de 40 jugador-partido" in text
     assert "diferencia +" in text or "diferencia -" in text
+
+
+def test_against_average_scores_each_model_against_the_season_average_by_population():
+    rows = cut_rows().assign(p_simple=0.4, starter=lambda d: d["min_prod"] >= 28.0)
+    out = {c["label"]: c for c in check.against_average(rows)}
+    regular, everyone = out["20 minutos o más: los ocho"], out["todos: los ocho"]
+    over = rows[rows["p_prod"].notna() & (rows["min_prod"] >= 20.0)]["over"]
+    assert regular["new"]["n"] == 580 and out["titulares con 28 minutos o más: los ocho"]["new"]["n"] == 580
+    assert regular["new"]["ll_old"] == pytest.approx(check.log_loss(np.full(len(over), 0.4), over).mean())    # la media dice 40 %
+    assert regular["new"]["ll_new"] == pytest.approx(check.log_loss(np.full(len(over), 0.5), over).mean())    # el motor, 50 %
+    assert regular["old"]["ll_new"] == pytest.approx(regular["new"]["ll_new"])                                # el de hoy, 50 %
+    assert everyone["new"]["ll_diff"] < everyone["old"]["ll_diff"]            # el motor sabe más de los suplentes; el de hoy no
+    assert "todos: rebotes, asistencias y triples" in out and "todos: puntos y combinadas" in out
+
+
+def test_report_leads_with_the_season_average_and_the_overs_and_ends_with_the_ladders():
+    main = cut_rows().assign(line=4.5, kind="mid", y=5.0, p_simple=0.45, p_pos=0.5, mean_prod=4.0, mean_new=4.5, min_new=20.0,
+                             min_real=21.0, start_utc=pd.Timestamp("2026-12-01"), starter=lambda d: d["min_prod"] >= 28.0)
+    main["p_new"] = main["p_new"].where(main["game_id"] % 2 == 0, 0.72)       # algo en la zona de apuesta
+    text = check.report(pd.concat([main, ladder_rows()], ignore_index=True), cut="2026-12-13", only_selection=True)
+    assert "60 partidos, 1200 jugador-partido, 1200 filas" in text           # los escalones no entran en la tabla principal
+    order = [text.index(mark) for mark in ("contra la media de la temporada", "«más de»", "«menos de»", "escalones «N o más»")]
+    assert order == sorted(order)
+    assert text.count("titulares con 28 minutos o más") >= 3 and "70 % o más" in text and "90-97 %" in text
+    assert "puntos y combinadas (un solo resultado)" in text
+    for raw in ("fg3m", " pts ", " pra ", " reb "):
+        assert raw not in text
 
 
 # ----------------------------------------------------------------------------- producción de verdad, tandas y recorrido
@@ -228,7 +303,19 @@ def test_production_rows_score_todays_real_model_on_the_lines_around_its_centre(
     tg_prev, pg_prev = tg[tg["day"] < game.day], pg[pg["day"] < game.day]
     actual = pg[(pg["game_id"] == 900) & (pg["player_id"] != 109)].set_index("player_id")      # el 109 no jugó
     house = pd.DataFrame([dict(game_id=900, participant="J101", family="player_rebounds", line=7.5)])
-    rows = pd.DataFrame(check.production_rows(game, tg_prev, pg_prev, actual, {}, house))
+    ladder = {"reb": (8, 10, 12), "pts": (20,)}
+    rows = pd.DataFrame(check.production_rows(game, tg_prev, pg_prev, actual, {}, house, ladder))
+    rungs, rows = rows[rows["kind"] == "ladder"], rows[rows["kind"] != "ladder"]
+    assert len(rungs) == 17 * 4 and set(rungs["stat"]) == {"reb", "pts"}          # 17 jugadores, 4 escalones
+    mine = rungs[rungs["player_id"] == 101].set_index("rung")
+    assert mine["line"].to_dict() == {8: 7.5, 10: 9.5, 12: 11.5, 20: 19.5}        # "10 o más" es más de 9.5
+    assert mine.loc[10, "over"] == 1.0 and mine.loc[12, "over"] == 0.0 and mine.loc[10, "y"] == 11.0
+    same_line = rows[(rows["player_id"] == 101) & (rows["stat"] == "reb") & (rows["line"] == 9.5)]
+    assert len(same_line) == 1 and same_line["kind"].iloc[0] == "mid"             # el escalón no pisa la línea central
+    assert mine.loc[10, "p_prod"] == pytest.approx(same_line["p_prod"].iloc[0])
+    assert rows["rung"].isna().all() and len(rows) == 398
+    starters = rows.drop_duplicates("player_id").set_index("player_id")["starter"]
+    assert bool(starters[101]) and not bool(starters[108])                        # titular en 3 de sus últimos 5
     assert 109 not in set(rows["player_id"]) and {101, 108, 201, 209} <= set(rows["player_id"])   # sin jugar no hay apuesta
     assert set(rows["stat"]) == {"reb", "ast", "fg3m", "pts", "pra", "pr", "pa", "ra"}
     own = rows[rows["player_id"] == 101].set_index(["stat", "kind"])
@@ -251,17 +338,19 @@ def test_production_rows_score_todays_real_model_on_the_lines_around_its_centre(
 
 def test_shard_gives_both_models_only_earlier_days_and_only_the_two_teams_players(tmp_path, monkeypatch):
     pg, tg = varied()
-    folder = data_folder(tmp_path, pg, tg)
+    rival = pg[pg["game_id"] == 100].assign(team_id=10, player_id=lambda d: d["player_id"] + 900)   # un rival con jugadores
+    folder = data_folder(tmp_path, pd.concat([pg, rival], ignore_index=True), tg)
     seen = {}
 
-    def fake_production(game, tg_prev, pg_prev, actual, names, house):
-        seen.update(game=game, tg=tg_prev, pg=pg_prev, actual=actual)
+    def fake_production(game, tg_prev, pg_prev, actual, names, house, ladder):
+        seen.update(game=game, tg=tg_prev, pg=pg_prev, actual=actual, ladder=ladder)
         return [dict(game_id=900, start_utc=game.start_utc, team_id=1, player_id=101, stat="reb", family="player_rebounds",
                      line=8.5, kind="mid", y=9.0, over=1.0, p_prod=0.5, mean_prod=9.0, games_prod=15, discarded=None,
                      p_simple=0.5, min_prod=36.0, min_real=36.0)]
 
     monkeypatch.setattr(check, "production_rows", fake_production)
-    out = check._shard((str(folder), [900], None, "strict", params()))
+    out = check._shard((str(folder), [900], None, "strict", params(ladder={"reb": (8, 10)})))
+    assert seen["ladder"] == {"reb": (8, 10)}
     day = seen["game"].day
     assert seen["tg"]["day"].max() < day and seen["pg"]["day"].max() < day       # ni el partido ni nada de su día
     assert len(seen["tg"]) == 80 and set(seen["tg"]["team_id"]) > {1, 2}         # equipos: toda la liga
