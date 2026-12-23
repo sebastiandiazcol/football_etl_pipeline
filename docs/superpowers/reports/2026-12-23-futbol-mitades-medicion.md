@@ -288,11 +288,12 @@ trabajo, **no** en `config/w_evidence.csv`:
 ## 8. Archivos cambiados (rama `futbol-mitades` contra `480b2b1`)
 
 `analysis/confidence.py`, `analysis/models.py`, `analysis/league.py`, `analysis/dossier.py`,
-`config/sports/football.toml`, `README.md`, `tests/test_half_split.py` (nuevo, 12 pruebas), `tests/test_tracking.py`
+`config/sports/football.toml`, `README.md`, `tests/test_half_split.py` (nuevo, 13 pruebas), `tests/test_tracking.py`
 (una línea: la lista fijada de familias con evidencia reiniciada) y este informe.
 
 Commits: `fb15264` (mitades desde el partido completo), `f3612ee` (la banda), `81b5af4` (textos y versión v8), `657c386`
-(evidencia de las tres familias solo de mitades).
+(evidencia de las tres familias solo de mitades), `2f4db02` (si quien llama trae su propia parte del 1T, la banda se
+mueve alrededor de esa; hoy nadie la trae y los números no cambian).
 
 ## 9. Cómo repetirlo
 
