@@ -55,6 +55,11 @@ toi = "Time On Ice"
 "To score" = "player_goal"
 "Player to score at least 1 points" = "player_points_1plus"
 
+# Escrituras nuevas en la base real, apagadas hasta que el usuario las apruebe (`sports.config.stores`).
+[store_new]
+player_log = false         # líneas de jugador de cada exportación, en su propia tabla (`sports/player_log.py`)
+league_reference = false   # referencia de la liga del motor de patinadores, la guarda el trabajo diario (`sports/hockey/league_store.py`)
+
 [odds]
 closing_window_minutes = 15
 houses = ["rsico", "betplay"]

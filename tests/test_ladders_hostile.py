@@ -10,6 +10,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.usefixtures("new_writes_on")      # [store_new] encendido: aquí se prueba lo que hace
+
 FIXTURES = Path(__file__).parent / "fixtures" / "sports"
 CASES = json.loads((FIXTURES / "kambi_ladders_hostile.json").read_text(encoding="utf-8"))["cases"]
 START = datetime(2026, 12, 19, 0, 0, tzinfo=timezone.utc)

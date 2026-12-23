@@ -72,7 +72,7 @@ def _setup_logging() -> None:
 
 def run(sports=SPORTS) -> int:
     from db import database
-    from sports import freshness, update_log
+    from sports import config as sport_config, freshness, update_log
     from sports.config import load_sport
     from sports.http import ApiClient, StopRun
 
@@ -100,7 +100,7 @@ def run(sports=SPORTS) -> int:
         print(f"{key.upper()}: {res.get('days')} días revisados, faltaban {res.get('missing')}, "
               f"bajados {res.get('downloaded')}, sin datos completos {res.get('failed')}, "
               f"peticiones {client.count}" + (f", detenida: {safe_text(res['stopped'])}" if res.get("stopped") else ""))
-        if key == "nhl":                                    # lo que el motor de patinadores toma de toda la liga
+        if key == "nhl" and sport_config.stores(cfg, "league_reference"):      # lo que el motor de patinadores toma de toda la liga
             from sports.hockey import league_store
 
             ok, said = league_store.daily(cfg)

@@ -186,15 +186,17 @@ def get_sport_odds(cfg, home: str, away: str, start_utc, list_fetcher: Callable 
     event = find_event(cfg, items, home, away, start_utc)
     if event is None:
         return SportOdds("sin_partido")
-    from sports import ladders
+    from sports import config as sport_config, ladders
 
+    keep_rungs = sport_config.stores(cfg, "ladders")
     frames, rungs, responses, summaries = [], {}, {}, {}
     for op in houses:
         payload = event_fetcher(op, event["id"]) or {}
         if payload.get("betOffers"):
             responses[op] = payload
             frames.append(parse_event(cfg, payload, op))
-            rungs[op], summaries[op] = ladders.read_safe(cfg, payload, op)     # escalones «N+»: nunca rompen la consulta
+            if keep_rungs:
+                rungs[op], summaries[op] = ladders.read_safe(cfg, payload, op)     # escalones «N+»: nunca rompen la consulta
     if not frames:
         return SportOdds("sin_respuesta", event["id"], event.get("name"))
     full = [f for f in frames if not f.empty]                # una tabla vacía cambia los tipos de las columnas al unir

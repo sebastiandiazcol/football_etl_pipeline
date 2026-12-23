@@ -11,6 +11,8 @@ from sports.config import load_sport
 from sports.hockey import skater_engine as SE, skater_features as SF
 from tests import nhl_gold_league as L
 
+pytestmark = pytest.mark.usefixtures("new_writes_on")      # [store_new] encendido: aquí se prueba lo que hace
+
 CFG = load_sport("nhl")
 P = SE.load_params()
 NOW = pd.Timestamp("2026-11-03 10:05", tz="UTC")

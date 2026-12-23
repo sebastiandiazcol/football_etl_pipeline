@@ -8,6 +8,8 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.usefixtures("new_writes_on")      # [store_new] encendido: aquí se prueba lo que hace
+
 START = datetime(2026, 12, 24, 0, 0, tzinfo=timezone.utc)
 HOUSES = ("rsico", "betplay")
 SCOPE = " - Including Overtime"

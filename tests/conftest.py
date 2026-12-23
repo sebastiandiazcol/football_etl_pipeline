@@ -154,3 +154,11 @@ def _no_match_context_network(monkeypatch):
 
     monkeypatch.setattr(match_context, "_get_json", lambda *a, **k: None)
     match_context._CACHE.clear()
+
+
+@pytest.fixture
+def new_writes_on(monkeypatch):
+    """Las escrituras nuevas de [store_new] encendidas: para probar lo que hacen cuando el usuario las apruebe."""
+    from sports import config as sport_config
+
+    monkeypatch.setattr(sport_config, "stores", lambda cfg, what: True)

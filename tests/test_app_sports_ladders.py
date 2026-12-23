@@ -3,6 +3,9 @@ guardaron, con el motivo. Las dos leyendas: la de «Consultar cuotas» y la de �
 from datetime import datetime, timezone
 
 from tests.test_app_sports import _app, _open_nba_match, _patch, _scheduled_game
+import pytest
+
+pytestmark = pytest.mark.usefixtures("new_writes_on")      # [store_new] encendido: aquí se prueba lo que hace
 
 RUNGS = "(3 son escalones «N+» de jugador; sin guardar 3 ofertas de un solo lado: 3 iguales en las dos casas)"
 

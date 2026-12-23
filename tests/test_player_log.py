@@ -11,6 +11,8 @@ from sqlalchemy import create_engine, inspect
 
 from sports.config import load_sport
 
+pytestmark = pytest.mark.usefixtures("new_writes_on")      # [store_new] encendido: aquí se prueba lo que hace
+
 NHL, NBA = load_sport("nhl"), load_sport("nba")
 START = datetime(2026, 12, 19, 0, 0, tzinfo=timezone.utc)
 ENGINE, SIMPLE = "nhl-patinadores-v1/conjunto-caja", "nhl-simple-v4"

@@ -72,3 +72,9 @@ def load_sport(key: str) -> SportConfig:
         seasons_back=int(data["seasons_back"]), kambi_path=data["kambi_path"],
         stat_names=dict(data.get("stat_names", {})), raw=data,
     )
+
+
+def stores(cfg, what: str) -> bool:
+    """¿Está encendida esa escritura nueva en la base real? ([store_new] del TOML; lo que no está declarado, no). Se
+    encienden cuando el usuario las aprueba; las escrituras de siempre no pasan por aquí."""
+    return bool((getattr(cfg, "raw", None) or {}).get("store_new", {}).get(what, False))
