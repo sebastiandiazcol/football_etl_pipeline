@@ -103,7 +103,7 @@ class TeamEngineResult:
     home_id: int
     away_id: int
     as_of: pd.Timestamp
-    goals: Projection                           # la proyección de producción, sin cambios
+    goals: Projection                           # la proyección de producción, sin la corrección de «por cuántos»
     shots: Dict[str, CountDist] = field(default_factory=dict)            # "home" / "away"
     attempts: Dict[str, CountDist] = field(default_factory=dict)
     pp_chances: Dict[str, CountDist] = field(default_factory=dict)
@@ -296,6 +296,9 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
     goals = project(cfg, before, home_id, away_id, as_of, float(d["half_life_games"]), float(d["k"]), walk=walk,
                     features=tuple(d["features"]), b2b_h=rest["home"], b2b_a=rest["away"], min_games=min_games,
                     goalies=tuple(factors))
+    # el valor de liga guardado en la configuración es para el dossier; aquí «por cuántos» se aprende de los partidos
+    # anteriores (`margins`), para poder medirlo sin mirar adelante, y los goles quedan como los publicados
+    goals = dataclasses.replace(goals, margin_shift=None, margin_games=0, margin_until=None)
     base = dict(model=m["name"], home_id=home_id, away_id=away_id, as_of=as_of, goals=goals, rest=rest, rest_days=days,
                 notes=tuple(notes))
     if goals.status != "ok":
@@ -363,14 +366,15 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
 
 
 def goal_prob(res: TeamEngineResult, family: str, scope: str, side: str, line: Optional[float] = None) -> Optional[float]:
-    """Probabilidad de un mercado de goles. Partido y 60 minutos: la de producción, salvo el hándicap, que sale de los
-    márgenes corregidos (`res.margins`). Periodos (`p1`, `p2`, `p3`): Poisson independiente con lo esperado del
-    periodo. None si no hay modelo o muestra."""
+    """Probabilidad de un mercado de goles. Partido y 60 minutos: la de producción; en el hándicap, con «por cuántos»
+    corregido con lo aprendido en `res.margins` (el mismo cálculo publicado, así la línea entera devuelve la apuesta
+    igual que allí). Periodos (`p1`, `p2`, `p3`): Poisson independiente con lo esperado del periodo. None si no hay
+    modelo o muestra."""
     if res.status != "ok":
         return None
     if scope not in PERIOD_SCOPES:
-        if family == "spread" and line is not None and res.margins is not None and side in ("home", "away"):
-            return res.margins.cover(side, line, scope)
+        if family == "spread" and res.margins is not None:
+            return market_prob(dataclasses.replace(res.goals, margin_shift=res.margins.shift), family, scope, side, line)
         return market_prob(res.goals, family, scope, side, line)
     means = res.period_goals.get(PERIOD_SCOPES[scope])
     if means is None:

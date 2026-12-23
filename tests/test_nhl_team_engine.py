@@ -143,9 +143,17 @@ def test_goals_are_the_production_projection_untouched(data, cfg, params, result
     expected = project(cfg, tg, 10, 1, _as_of(tg), float(d["half_life_games"]), float(d["k"]), walk=pd.DataFrame(),
                        features=tuple(d["features"]), b2b_h=result.rest["home"], b2b_a=result.rest["away"], min_games=15)
     assert result.status == "ok" and result.goals.mu_h == pytest.approx(expected.mu_h) and result.goals.mu_a == pytest.approx(expected.mu_a)
+    published = dataclasses.replace(expected, margin_shift=None, margin_games=0, margin_until=None)
     for family, scope, side, line in (("moneyline", "game", "home", None), ("match_3way", "regulation", "draw", None),
                                       ("total", "game", "over", 5.5), ("spread", "game", "home", -1.5)):
-        assert goal_prob(result, family, scope, side, line) == pytest.approx(market_prob(expected, family, scope, side, line))
+        assert goal_prob(result, family, scope, side, line) == pytest.approx(market_prob(published, family, scope, side, line))
+
+
+def test_the_engine_keeps_the_published_goals_whatever_league_value_the_config_carries(cfg, result):
+    """El valor de liga de la configuración es para el dossier. El motor aprende el suyo de los partidos anteriores
+    (así se mide sin mirar adelante) y su proyección de goles queda como la publicada, sin corregir."""
+    assert cfg.raw["dossier"]["handicap_margins"]["shift"] > 0                        # la configuración sí lo trae
+    assert (result.goals.margin_shift, result.goals.margin_games, result.goals.margin_until) == (None, 0, None)
 
 
 # ----------------------------------------------------------------------------- por cuántos goles se gana
@@ -174,6 +182,22 @@ def test_margins_keep_the_published_winner_and_learn_by_how_many_from_earlier_ga
     assert r.margins.cover("home", -1.5) != pytest.approx(market_prob(r.goals, "spread", "game", "home", -1.5), abs=1e-6)
     for side, line, scope in (("home", -1.5, "game"), ("away", -1.5, "game"), ("home", 1.5, "game"), ("home", -1.5, "regulation")):
         assert goal_prob(r, "spread", scope, side, line) == pytest.approx(r.margins.cover(side, line, scope))
+
+
+def test_the_engine_handicap_on_a_whole_line_keeps_the_refund(data, cfg, params, season_walk):
+    """Línea −1: ganar por uno justo devuelve la apuesta. El motor pasa por el cálculo publicado con su corrección."""
+    from sports.hockey.team_engine import goal_prob, predict
+
+    tg, pg = data
+    cut = pd.Timestamp(tg["start_utc"].min()) + pd.Timedelta(days=34)
+    r = predict(cfg, params, tg, pg, 10, 1, cut, walk=season_walk[season_walk["start_utc"] < cut])
+    assert r.margins.shift != 0.0
+    final, regulation = r.margins.final(), r.margins.regulation
+    win, push = sum(p for m, p in final.items() if m >= 2), final[1]
+    assert goal_prob(r, "spread", "game", "home", -1.0) == pytest.approx(win / (1.0 - push))
+    assert goal_prob(r, "spread", "game", "home", -1.0) + goal_prob(r, "spread", "game", "away", 1.0) == pytest.approx(1.0)
+    assert goal_prob(r, "spread", "regulation", "home", -1.0) == pytest.approx(win / (1.0 - regulation[1]))
+    assert goal_prob(r, "spread", "game", "away", -0.5) == pytest.approx(goal_prob(r, "moneyline", "game", "away"))
 
 
 def test_margins_never_learn_from_games_of_the_walk_played_from_as_of_on(data, cfg, params, season_walk):

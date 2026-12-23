@@ -65,6 +65,20 @@ def apply_shift(margins: Dict[int, float], shift: float) -> Dict[int, float]:
     return out
 
 
+def shift_grid(grid: np.ndarray, shift: float) -> np.ndarray:
+    """La tabla de marcadores con «por cuántos» ya corregido: cada marcador cambia lo mismo que su margen en
+    `apply_shift`. Es lo que usa el cálculo publicado del hándicap (`sports.simple_model.market_prob`)."""
+    grid = np.asarray(grid, float)
+    before = regulation_margins(grid)
+    after = apply_shift(before, shift)
+    h, a = np.indices(grid.shape)
+    factor = np.ones_like(grid)
+    for margin, p in before.items():
+        if margin != 0 and p > 0:
+            factor[(h - a) == margin] = after[margin] / p
+    return grid * factor
+
+
 def published_shares(mu_h, mu_a) -> Tuple[np.ndarray, np.ndarray]:
     """Parte «por dos o más» que da la tabla publicada a las victorias del local y del visitante, para muchos partidos
     a la vez (goles esperados de cada uno). La corrección de empates del modelo no la cambia."""
