@@ -20,32 +20,36 @@ remuestreando partidos: si no cruza el cero, la diferencia no se explica por aza
 | Mercado | Antes | Ahora | Diferencia | |
 |---|---|---|---|---|
 | Remates, partido, por equipo | 0.2029 | 0.1853 | −0.0176 [−0.0247, −0.0107] | mejora |
-| Remates, partido, quién tiene más | 0.1450 | 0.1261 | −0.0190 [−0.0275, −0.0105] | mejora |
+| Remates, partido, quién tiene más | 0.1435 | 0.1240 | −0.0195 [−0.0278, −0.0111] | mejora |
 | Remates, partido, total de los dos | 0.2159 | 0.2155 | −0.0004 [−0.0054, +0.0048] | empate |
 | Remates, 1T, por equipo | 0.2117 | 0.1981 | −0.0136 [−0.0205, −0.0068] | mejora |
-| Remates, 1T, quién tiene más | 0.1734 | 0.1547 | −0.0187 [−0.0275, −0.0098] | mejora |
+| Remates, 1T, quién tiene más | 0.1724 | 0.1531 | −0.0193 [−0.0282, −0.0103] | mejora |
 | Remates, 1T, total de los dos | 0.2145 | 0.2162 | +0.0017 [−0.0037, +0.0073] | empate |
 | Remates, 2T, por equipo | 0.2194 | 0.2048 | −0.0147 [−0.0216, −0.0075] | mejora |
-| Remates, 2T, quién tiene más | 0.1732 | 0.1654 | −0.0077 [−0.0170, +0.0019] | empate |
+| Remates, 2T, quién tiene más | 0.1718 | 0.1638 | −0.0080 [−0.0174, +0.0016] | empate |
 | Remates, 2T, total de los dos | 0.2224 | 0.2166 | −0.0058 [−0.0115, +0.0000] | empate |
 | Tiros a puerta, partido, por equipo | 0.2104 | 0.1998 | −0.0106 [−0.0156, −0.0055] | mejora |
-| Tiros a puerta, partido, quién tiene más | 0.1833 | 0.1684 | −0.0150 [−0.0221, −0.0078] | mejora |
+| Tiros a puerta, partido, quién tiene más | 0.1790 | 0.1635 | −0.0155 [−0.0227, −0.0082] | mejora |
 | Tiros a puerta, partido, total de los dos | 0.2143 | 0.2142 | −0.0000 [−0.0035, +0.0034] | empate |
 | Tiros a puerta, 1T, por equipo | 0.1952 | 0.1880 | −0.0072 [−0.0118, −0.0027] | mejora |
-| Tiros a puerta, 1T, quién tiene más | 0.2052 | 0.1947 | −0.0105 [−0.0172, −0.0037] | mejora |
+| Tiros a puerta, 1T, quién tiene más | 0.2027 | 0.1918 | −0.0109 [−0.0179, −0.0040] | mejora |
 | Tiros a puerta, 1T, total de los dos | 0.2260 | 0.2218 | −0.0041 [−0.0097, +0.0015] | empate |
 | Tiros a puerta, 2T, por equipo | 0.2240 | 0.2081 | −0.0160 [−0.0215, −0.0105] | mejora |
-| Tiros a puerta, 2T, quién tiene más | 0.2083 | 0.1938 | −0.0146 [−0.0214, −0.0075] | mejora |
+| Tiros a puerta, 2T, quién tiene más | 0.2052 | 0.1904 | −0.0148 [−0.0218, −0.0078] | mejora |
 | Tiros a puerta, 2T, total de los dos | 0.2241 | 0.2185 | −0.0057 [−0.0108, −0.0005] | mejora |
 | Córners, partido, por equipo | 0.2163 | 0.2072 | −0.0091 [−0.0140, −0.0044] | mejora |
-| Córners, partido, quién tiene más | 0.1949 | 0.1846 | −0.0104 [−0.0170, −0.0039] | mejora |
+| Córners, partido, quién tiene más | 0.1905 | 0.1800 | −0.0105 [−0.0173, −0.0040] | mejora |
 | Córners, partido, total de los dos | 0.2126 | 0.2107 | −0.0019 [−0.0053, +0.0015] | empate |
 | Córners, 1T, por equipo | 0.2043 | 0.2008 | −0.0035 [−0.0084, +0.0012] | empate |
-| Córners, 1T, quién tiene más | 0.1958 | 0.1889 | −0.0069 [−0.0134, −0.0005] | mejora |
+| Córners, 1T, quién tiene más | 0.1921 | 0.1857 | −0.0064 [−0.0126, +0.0001] | empate |
 | Córners, 1T, total de los dos | 0.2063 | 0.2094 | +0.0032 [−0.0018, +0.0078] | empate |
 | Córners, 2T, por equipo | 0.2098 | 0.2000 | −0.0098 [−0.0149, −0.0050] | mejora |
-| Córners, 2T, quién tiene más | 0.2089 | 0.1990 | −0.0098 [−0.0171, −0.0030] | mejora |
+| Córners, 2T, quién tiene más | 0.2059 | 0.1957 | −0.0101 [−0.0173, −0.0033] | mejora |
 | Córners, 2T, total de los dos | 0.2346 | 0.2295 | −0.0050 [−0.0105, +0.0003] | empate |
+
+«Quién tiene más» deja fuera los partidos donde falta el dato de uno de los dos equipos (10 de los 241): no se sabe quién tuvo
+más. La primera versión de este informe los contaba como empate; al corregirlo, córners del 1T pasó de mejora a empate y lo
+demás se movió en el tercer decimal.
 
 ## Por torneo
 
