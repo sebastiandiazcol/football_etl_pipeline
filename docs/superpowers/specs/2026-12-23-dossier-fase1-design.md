@@ -1,7 +1,8 @@
 # Sección 10 (dossier), fase 1: qué dice cada selección, «Qué confirmar» y reglas de la IA lectora — diseño
 
-Fecha: 2026-12-23. Rama `dossier-fase1`, creada desde lo publicado (480b2b1). Nada llega a `main` sin la aprobación
-explícita del usuario. Los números medidos están en `docs/superpowers/reports/2026-12-23-dossier-fase1-antes-despues.md`.
+Fecha: 2026-12-23. Rama `dossier-fase1`, creada desde lo publicado esa mañana (480b2b1) y llevada después sobre `main` en
+ce890dd (`futbol-v8`). Nada llega a `main` sin la aprobación explícita del usuario. Los números medidos están en
+`docs/superpowers/reports/2026-12-23-dossier-fase1-antes-despues.md`.
 
 ## 1. Pedido
 
@@ -39,8 +40,10 @@ Elegido: **C**. Es lo que cabe y lo que conserva la plantilla.
   la leyenda y «Qué confirmar».
 - Columna «Cálculo»: una etiqueta corta («goles+xG», «goles 1T», «regresión», «promedio (respaldo)», «equipo+portero»,
   «jugador»…). La leyenda dice, solo para las etiquetas de las filas impresas ese día, qué cálculo es y por qué se usó
-  (partido de liga con datos suficientes; no hay xG por mitad; no se usó la regresión por tal motivo; falta confirmar el
-  portero). La columna «Modelo» sigue siendo la probabilidad del modelo: cambiarle el nombre rompería la plantilla.
+  (partido de liga con datos suficientes; cada mitad es lo esperado del partido por su parte típica; no se usó la
+  regresión por tal motivo; falta confirmar el portero). El texto de las mitades se lee del reparto que usa el modelo
+  (`analysis.models.HALF_SPLIT`), para que no describa un cálculo que no se hizo. La columna «Modelo» sigue siendo la
+  probabilidad del modelo: cambiarle el nombre rompería la plantilla.
 - Columna «Hora»: la de la cuota de esa fila, en hora de Colombia. Con cuotas guardadas cada fila lleva la suya.
 - Columna «Muestra (partidos)»: los partidos detrás de esa probabilidad.
 - Columna «Familia: w (muestra)»: la familia de mercado de la fila, su peso, sus selecciones y partidos medidos y el
@@ -73,14 +76,42 @@ el número de candidatas por tramo se lee de la configuración.
 
 ## 6. Segunda parte: escenarios que ya se pueden calcular
 
-- NHL: probabilidad del modelo de cada fila impresa según qué portero salga en cada equipo (el efecto del portero ya
-  existe; hoy solo se aplica al confirmado).
-- Fútbol: jugadores con cuota hoy, con sus minutos y probabilidades como titular, como suplente y sin alineación
-  publicada (las tres bases de minutos ya existen).
-- «Falta un compañero» y NBA: hoy no hay modelo que lo calcule. No se imprime nada inventado.
+Números nuevos; ninguno de los que había cambia.
+
+**NHL, «cada portero»** (`sports/dossier.py`: `goalie_scenarios`). Tabla «Escenarios por portero» en la sección 5, después
+de «Qué confirmar».
+
+- Qué porteros: el de hoy y el de más titularidades de cada equipo, dos por equipo: cuatro parejas caben en una tabla. Un
+  tercero no está; si sale, la fila se descarta y la tabla lo dice.
+- Qué filas: las de equipo ya impresas (CON VALOR y candidatas; con un portero sin confirmar, las de la sección 6 que solo
+  falla ese filtro). Las de jugadores no entran: su cálculo no usa el portero.
+- Cómo se calcula: el camino del archivo, entero, con esa pareja como confirmada (proyección, mercados, clasificación y
+  revisión de calidad). No hay una fórmula aparte, así que la columna de hoy repite la fila impresa y cualquier otra dice
+  lo que diría el archivo exportado con esa pareja.
+- Qué dice cada celda: modelo → mezcla · cuota mínima · columna que tendría la fila. La columna hace falta: un portero
+  puede sacar una fila de los filtros. La cuota mínima es la de esa columna (en CON VALOR, la del umbral de valor; en
+  las demás, 1 ÷ mezcla) y la leyenda de la tabla lo dice.
+- Un portero sin confirmar sigue bloqueando las selecciones: la tabla dice cómo quedarían, no las habilita.
+
+**Fútbol, «titular, suplente»** (`analysis/players.py`: `scenario_probs`; `analysis/player_scenarios.py`). Cada jugador
+lleva sus tres bases de minutos (titular, suplente, sin alineación) y la probabilidad de cada mercado con cada una: las
+mismas tasas, el mismo ajuste por rival y la misma cuenta; solo cambian los minutos.
+
+- La tabla «Escenarios por jugador» va en la sección 9 y solo mientras la alineación no es oficial: con alineación
+  oficial, quién sale ya es un hecho y el archivo usa esa base. Así los archivos con alineación oficial no crecen.
+- Jugadores: los que tienen cuota hoy, primero los que estén detrás de una selección impresa, hasta cinco (la tabla ocupa
+  1,4 KB y el resumen tiene un tope de 60 KB). Todos están en `datos_completos.json` (`scenarios.players`).
+- El prompt de fútbol no menciona la tabla: no hay sitio y la tabla se explica sola.
+
+**«Falta un compañero» y NBA.** Hoy no hay modelo que lo calcule (el ajuste por bajas está apagado en los tres deportes).
+No se imprime nada inventado: «Qué confirmar» dice que el archivo no trae ese escenario y que el hecho descarta; el
+prompt de NBA dice que el archivo no trae escenarios. Queda el sitio para engancharlo: `core/confirm.py` (`Facts`) y la
+clave `scenarios` del JSON.
 
 ## 7. Cómo se prueba que nada se movió
 
 - `tests/test_dossier_scope.py`: un archivo guardado con el código publicado (fútbol, NBA, NHL sin y con portero
   confirmado); cada número y cada clasificación deben seguir idénticos; solo se admiten campos nuevos.
 - `tools/dossier_compare.py` sobre los seis archivos de referencia, antes y después.
+- Escenarios: la columna de hoy contra la fila impresa, y cada otra pareja o base de minutos contra el archivo que sale
+  al exportar con ella (`tests/test_goalie_scenarios.py`, `tests/test_player_scenarios.py`).
