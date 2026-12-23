@@ -117,6 +117,7 @@ def test_healthy_nhl_game_and_what_does_not_add_up(nhl):
     assert d["Del portero según el jugada a jugada: pérdidas"] == 1 and d["Del portero según el jugada a jugada: goles"] == 0
     assert d["Porteros con goles, asistencias, tiros o pérdidas en su hoja"] == 0 and d["Marcas en data_check: todas"] == 0
     assert d["Intentos de tiro: media por equipo y partido"] == 57.5 and d["Partidos sin jugada a jugada"] == 0
+    assert d["Columna antigua attempts (cuenta dos veces los bloqueados): media"] == 71.5
     assert d["Equipos con un número de patinadores distinto de 18"] == 0 and d["Paradas + goles en contra distinto de tiros en contra"] == 0
     d = nhl("UPDATE player_game SET sog = COALESCE(sog, 0) + 1 WHERE player_id = (SELECT MIN(player_id) FROM player_game WHERE is_goalie = 0 AND team_id = 6420)",
             "UPDATE team_game SET goalie_giveaways = 0 WHERE team_id = 6420",

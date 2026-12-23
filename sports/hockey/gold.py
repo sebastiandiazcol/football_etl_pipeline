@@ -5,10 +5,13 @@
   `goals_reg` ni a los períodos.
 - pp_goals / pp_opps salen de «Power Play» («1/6»); sh_goals de «Short Handed Goals»; ev_goals = goles sin penales (reglamentario + prórroga) − pp − sh,
   porque pp y sh de la API cuentan la prórroga.
-- attempts = tiros a puerta + shots_missed + shots_blocked. Los dos últimos salen del tipo «Miss» del jugada a jugada,
-  que trae juntos los tiros fuera y los bloqueados: con dos jugadores (quien tira y quien bloquea) es un tiro propio
-  bloqueado por el rival (`shots_blocked`); con uno, un tiro fuera o tapado por un compañero (`shots_missed`). Hasta
-  el 23/12/2026 se sumaban además los bloqueos del rival y los bloqueados contaban dos veces. Nulo sin jugada a jugada.
+- shot_attempts = tiros a puerta + shots_missed + shots_blocked: todos los intentos de tiro. Los dos últimos salen del
+  tipo «Miss» del jugada a jugada, que trae juntos los tiros fuera y los bloqueados: con dos jugadores (quien tira y
+  quien bloquea) es un tiro propio bloqueado por el rival (`shots_blocked`); con uno, un tiro fuera o tapado por un
+  compañero (`shots_missed`). Nulo sin jugada a jugada.
+- attempts es la columna antigua y está SUPERADA por `shot_attempts`: suma tiros a puerta + todos los «Miss» + bloqueos
+  del rival, así que cuenta dos veces los tiros bloqueados (un 24 % de más). Se sigue calculando igual porque ya está
+  publicada con esa cuenta y una columna no cambia de significado; nada la lee.
 - Una hoja de equipo con 0 tiros a puerta en un partido terminado es una hoja vacía de la fuente: se deja en nulo.
 - La hoja del portero solo trae paradas, tiros en contra y tiempo. Sus goles, asistencias, tiros a puerta y pérdidas
   sí están en el total del equipo y en el jugada a jugada: `goalie_part` los cuenta en columnas propias del equipo
@@ -137,9 +140,14 @@ def build_nhl_gold(cfg: SportConfig) -> Dict[str, int]:
     tg = tg.merge(counts, on=["game_id", "competitor_num"], how="left")
     for col in ("shots_missed", "shots_blocked"):
         tg[col] = tg[col].fillna(0).where(has_pbp)
-    tg["attempts"] = tg["sog"] + tg["shots_missed"] + tg["shots_blocked"]
-    tg = tg.drop(columns=["competitor_num"])
-    tg = tg[[c for c in tg.columns if c not in ("shots_missed", "shots_blocked")] + ["shots_missed", "shots_blocked"]]
+    # `attempts` conserva la cuenta con la que está publicada (cuenta dos veces los bloqueados); la buena es `shot_attempts`
+    opp_blocks = tg[["game_id", "team_id", "blocks"]].rename(columns={"team_id": "opp_id", "blocks": "opp_blocks"})
+    tg = tg.merge(opp_blocks, on=["game_id", "opp_id"], how="left")
+    tg["attempts"] = tg["sog"] + tg["shots_missed"] + tg["shots_blocked"] + tg["opp_blocks"]
+    tg["shot_attempts"] = tg["sog"] + tg["shots_missed"] + tg["shots_blocked"]
+    tg = tg.drop(columns=["competitor_num", "opp_blocks"])
+    new = ["shots_missed", "shots_blocked", "shot_attempts"]
+    tg = tg[[c for c in tg.columns if c not in new] + new]
 
     # jugadores y porteros
     if len(pstats):

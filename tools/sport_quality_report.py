@@ -107,8 +107,10 @@ def _scoped(cfg, official: bool) -> Dict[str, str]:
         q["Tiempo en hielo de un jugador mayor que el partido"] = (
             f"SELECT COUNT(*) FROM player_game p JOIN team_game t USING (game_id, team_id) WHERE {t} AND p.toi_s > 3600 + {tolerance} + "
             "(CASE WHEN t.went_ot = 1 THEN (CASE WHEN t.is_playoffs = 1 THEN 1200 * MAX(COALESCE(t.ot_periods, 1), 1) ELSE 300 END) ELSE 0 END)")
-        q["Intentos de tiro: media por equipo y partido"] = f"SELECT ROUND(AVG(attempts), 1) FROM team_game t WHERE {t}"
-        q["Sin dato: intentos de tiro"] = f"SELECT COUNT(*) FROM team_game t WHERE {t} AND attempts IS NULL"
+        q["Intentos de tiro: media por equipo y partido"] = f"SELECT ROUND(AVG(shot_attempts), 1) FROM team_game t WHERE {t}"
+        q["Sin dato: intentos de tiro"] = f"SELECT COUNT(*) FROM team_game t WHERE {t} AND shot_attempts IS NULL"
+        q["Columna antigua attempts (cuenta dos veces los bloqueados): media"] = (
+            f"SELECT ROUND(AVG(attempts), 1) FROM team_game t WHERE {t}")
         q["Patinadores con tiros a puerta en 0 (la fuente omite el 0)"] = (
             f"SELECT COUNT(*) FROM player_game p WHERE {p} AND COALESCE(is_goalie, 0) = 0 AND sog = 0")
         q["Patinadores sin dato de tiros a puerta"] = f"SELECT COUNT(*) FROM player_game p WHERE {p} AND COALESCE(is_goalie, 0) = 0 AND sog IS NULL"

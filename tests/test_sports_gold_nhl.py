@@ -37,24 +37,34 @@ def test_shootout_regulation(sport_dbs, sport_json):
 def test_attempts_from_pbp(sport_dbs, sport_json):
     _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json", pbp="NHL_4774892_pbp.json")
     tg = _gold(sport_dbs)
-    assert (tg.attempts >= tg.sog).all() and (tg.attempts > tg.sog).any()
+    assert (tg.shot_attempts >= tg.sog).all() and (tg.shot_attempts > tg.sog).any()
 
 
-def test_attempts_do_not_count_blocked_shots_twice(sport_dbs, sport_json):
+def test_shot_attempts_do_not_count_blocked_shots_twice(sport_dbs, sport_json):
     """«Miss» del jugada a jugada ya trae los tiros bloqueados (vienen con dos jugadores: quien tira y quien bloquea).
-    Intentos = a puerta + fuera + bloqueados; los bloqueados propios son los bloqueos del rival."""
+    `shot_attempts` = a puerta + fuera + bloqueados; los bloqueados propios son los bloqueos del rival."""
     _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json", pbp="NHL_4774892_pbp.json")
     tg = _gold(sport_dbs)
     home, away = tg[tg.team_id == 6420].iloc[0], tg[tg.team_id == 6393].iloc[0]
-    assert (home.sog, home.shots_missed, home.shots_blocked, home.attempts) == (30, 11, 11, 52)
-    assert (away.sog, away.shots_missed, away.shots_blocked, away.attempts) == (27, 19, 17, 63)
+    assert (home.sog, home.shots_missed, home.shots_blocked, home.shot_attempts) == (30, 11, 11, 52)
+    assert (away.sog, away.shots_missed, away.shots_blocked, away.shot_attempts) == (27, 19, 17, 63)
     assert home.shots_blocked == away.blocks and away.shots_blocked == home.blocks
+
+
+def test_old_attempts_column_keeps_its_published_meaning(sport_dbs, sport_json):
+    """`attempts` ya está publicada con su cuenta de siempre (a puerta + todos los «Miss» + bloqueos del rival, que cuenta
+    dos veces los bloqueados). Una columna no cambia de significado: la cuenta buena va en `shot_attempts`."""
+    _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json", pbp="NHL_4774892_pbp.json")
+    tg = _gold(sport_dbs)
+    home, away = tg[tg.team_id == 6420].iloc[0], tg[tg.team_id == 6393].iloc[0]
+    assert (home.attempts, away.attempts) == (30 + 22 + 11, 27 + 36 + 17)
 
 
 def test_attempts_null_without_pbp(sport_dbs, sport_json):
     _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json")
     tg = _gold(sport_dbs)
-    assert tg.attempts.isna().all() and tg.shots_missed.isna().all() and tg.shots_blocked.isna().all()
+    assert tg.attempts.isna().all() and tg.shot_attempts.isna().all()
+    assert tg.shots_missed.isna().all() and tg.shots_blocked.isna().all()
 
 
 def test_team_assists(sport_dbs, sport_json):
