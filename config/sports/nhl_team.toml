@@ -1,0 +1,39 @@
+# Motor de equipos de NHL (sports/hockey/team_engine.py). Cada valor dice cómo se midió.
+# Medición: 333 partidos de la temporada 2026-27 en los que los dos equipos tenían 15 o más partidos previos; los
+# valores se eligieron con los primeros 196 (hasta el 2026-12-02) y se comprobaron con los últimos 137.
+# Informe: docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md. Se reproduce con tools/nhl_team_check.py.
+
+[model]
+name = "nhl-equipos-v1"      # se guarda con cada número del motor
+min_games = 15               # regla del usuario: con menos de 15 partidos no hay probabilidad
+# Lo esperado de cada conteo sale del mismo método de producción (sports/simple_model.project): promedio reciente del
+# equipo, corregido por el rival y acercado a la liga. No se reajustaron: son los de config/sports/nhl.toml [dossier].
+# Una regresión de conteos con los últimos 40 partidos de los dos equipos (213 variantes) empató con este método.
+half_life_games = 20.0
+k = 20.0
+
+[dispersion]
+# Varianza = media + dispersión × media². 0 = Poisson. Una por mercado con toda la muestra, nunca por equipo.
+# Elegida por máxima verosimilitud en los 196 partidos de selección (392 filas equipo-partido).
+sog = 0.0059                 # tiros a puerta del equipo (partido entero, con prórroga)
+attempts = 0.0117            # intentos de tiro (a puerta + desviados + bloqueados)
+pp_chances = 0.0             # superioridades: Poisson (la binomial negativa no mejoró)
+sog_p1 = 0.0134              # tiros a puerta por periodo: más dispersos cuanto más avanza el partido
+sog_p2 = 0.0264
+sog_p3 = 0.0397
+
+[saves]
+# % de atajadas del portero acercado a la liga con k_shots tiros. Se midió prediciendo las atajadas de cada titular
+# dadas las que le tiraron (392 titulares de selección): 2000 mejora a «todos como la liga» en −0,0032
+# [−0,0063, −0,0002]; 800 da −0,0050 [−0,0112, +0,0014]. Se usa 2000: el único con intervalo sin el cero.
+k_shots = 2000.0
+goalie_window_games = 10     # porteros posibles: los que fueron titulares en los últimos 10 partidos del equipo
+# El titular no termina el partido en el 6,2 % de los casos (72 de 1.168) y entonces ataja la mitad (12,2 contra
+# 24,4). La mezcla de los dos casos describe mejor lo que pasa que una sola curva: −0,061 [−0,106, −0,021] en el
+# puntaje logarítmico de selección. Los dos valores se calculan con los partidos anteriores; estos son el punto de
+# partida cuando hay pocos.
+replaced_rate_prior = 0.06
+replaced_prior_games = 100.0
+replaced_ratio_prior = 0.5
+replaced_ratio_prior_games = 10.0
+replaced_dispersion = 0.25   # dispersión de las atajadas cuando lo cambian (momentos de los 72 casos: 0,27)
