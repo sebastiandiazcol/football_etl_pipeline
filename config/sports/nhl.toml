@@ -81,6 +81,8 @@ prior_sd_margin = 2.3
 prior_sd_games = 30.0
 ot_home_prior_games = 10.0
 min_prior_games = 5
+# goles de cada periodo en Gold: para contar lo observado de una fila de periodo
+period_scores = { p1 = ["p1"], p2 = ["p2"], p3 = ["p3"] }
 validation_share = 0.5
 bootstrap = 2000
 
@@ -88,6 +90,8 @@ bootstrap = 2000
 [dossier]
 model_version = "nhl-simple-v4"       # se guarda en cada predicción; la prueba B cuenta 200 partidos por versión
 features = ["tie", "b2b"]             # hockey: "tie" corrección de empate a 60 min, "b2b" descanso (elegidos en la 1.ª mitad)
+joint_simulation = true               # 20.000 simulaciones del partido (sports/hockey/game_sim.py): goles por periodo, solo
+                                      # como información. false = sin ese bloque y las filas de periodo «sin modelo»
 hidden_props = ["player_goal"]
 starter_from = "minutes"          # titular: "started" (3 de los últimos 5) o "minutes" (minutos esperados ≥ player_min_minutes) # «anotará»: oculto hasta que apruebes su calibración
 half_life_games = 20.0
@@ -147,6 +151,7 @@ value_enabled = false       # NHL: CON VALOR desactivado (log loss 0,686 ≈ mon
 disabled_note = "modelo sin ventaja demostrada"
 player_value_enabled = true   # aprobado 2026-12-18: props NBA fuera de CON VALOR hasta medir su calibración
 player_disabled_note = "props sin calibración medida"
+period_selection_enabled = false   # filas de periodo de la simulación: solo informan, ni CON VALOR ni CANDIDATA
 same_bias = 0.08
 main_families = ["moneyline", "match_3way", "spread", "total"]
 player_min_minutes = 15.0     # CANDIDATA en jugadores: titular con minutos altos para el deporte

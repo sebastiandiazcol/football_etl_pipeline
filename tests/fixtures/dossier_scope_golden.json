@@ -6131,7 +6131,14 @@
 "z": -2.804851229056178
 }
 ],
-"period_markets": null,
+"period_markets": {
+"model": "nhl-simulacion-v1",
+"notes": [],
+"reason": "faltan los goles por periodo de la liga",
+"runs": null,
+"scopes": {},
+"status": "sin_datos"
+},
 "player_names": [
 {
 "candidates": [],
@@ -9859,7 +9866,14 @@
 "z": -2.804851229056178
 }
 ],
-"period_markets": null,
+"period_markets": {
+"model": "nhl-simulacion-v1",
+"notes": [],
+"reason": "faltan los goles por periodo de la liga",
+"runs": null,
+"scopes": {},
+"status": "sin_datos"
+},
 "player_names": [
 {
 "candidates": [],

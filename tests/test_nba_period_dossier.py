@@ -217,11 +217,11 @@ def test_without_enough_games_the_periods_say_why_and_have_no_probability(sport_
     assert not any(s["scope"] in PERIODS for s in d["json"]["selections"])
 
 
-def test_hockey_has_no_period_block(sport_json):
+def test_hockey_does_not_use_the_nba_step(sport_json):
     from tests.test_sports_dossier import _nhl
 
     _, d = _nhl(sport_json)
-    assert "Mitad y cuarto" not in d["md"] and d["json"]["period_markets"] is None
+    assert "Mitad y cuarto" not in d["md"] and d["json"]["period_markets"]["status"] == "sin_datos"      # la simulación de NHL, sin periodos
     assert all("model_name" not in r for r in d["json"]["markets"])
 
 

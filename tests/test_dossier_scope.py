@@ -19,6 +19,9 @@ anterior: fútbol, 0 valores cambian; NBA, solo el texto del filtro de familia e
 solo las cuatro filas de hándicap de cada dossier (corrección de márgenes de `sports/hockey/team_margins.py`: p. ej.
 local -1.5 con porteros 45,1 % → 49,8 %) y su puesto en la lista ordenada por valor; ninguna fila cambia de columna.
 Desde ahora fija también los campos que añadió la plantilla 7 (cálculo, hora de la cuota, familia, cuota mínima).
+
+Cambiado a mano el 23/12/2026 (rama nhl-simulacion): en los dos dossiers de NHL, `period_markets` pasa de vacío al estado de
+la simulación del partido («sin_datos»: estos datos de prueba no traen goles por periodo). Ningún otro valor cambia.
 """
 import json
 import os

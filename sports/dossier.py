@@ -449,8 +449,13 @@ PERIOD_REASON = "mercado por periodo en prueba: sin ventaja medida"
 PERIOD_CALC = "media del partido × la parte de los puntos que cae en ese periodo en la liga, con la dispersión medida de ese periodo"
 
 
-def period_step(cfg, proj, tg: pd.DataFrame, h: int, a: int, start):
-    """NBA: mitad y cuarto alrededor de la proyección del dossier (`sports/basketball/team_markets.py`). None en otro deporte."""
+def period_step(cfg, proj, tg: pd.DataFrame, h: int, a: int, start, game_id=None):
+    """NBA: mitad y cuarto alrededor de la proyección del dossier (`sports/basketball/team_markets.py`). NHL: los periodos de la
+    simulación del partido (`sports/hockey/sim_markets.py`), si `[dossier] joint_simulation` está encendido. Si no, None."""
+    if cfg.key == "nhl" and cfg.raw["dossier"].get("joint_simulation", False):
+        from sports.hockey.sim_markets import sim_markets
+
+        return sim_markets(proj, tg, start, game_id)
     if cfg.key != "nba":
         return None
     from sports.basketball.team_markets import period_markets
@@ -474,7 +479,7 @@ def period_info(cfg, sels: List[dict], mkts: List[dict]) -> List[dict]:
         r = by.get((s["family"], s["scope"], s["side"], s.get("line"))) if s.get("kind") == "team" else None
         if r is not None:
             s = {**s, **{k: r.get(k) for k in ("model_name", "source", "note")}, "calc": "periodo",
-                 "calc_name": f"{PERIOD_CALC} ({r['model_name']})",
+                 "calc_name": r.get("calc_name") or f"{PERIOD_CALC} ({r['model_name']})",
                  "calc_why": "el cálculo de equipo no da mitades ni cuartos" if on else PERIOD_REASON}
             if not on:
                 s = {**s, "column": None, "info_only": True, "failed_value": [PERIOD_REASON, *s["failed_value"]],
@@ -489,10 +494,12 @@ def _period_block(cfg, step, info: List[dict], home: str, away: str) -> List[str
     if step is None:
         return []
     only = not _period_selection(cfg)
-    L = ["", "### Mitad y cuarto · EN PRUEBA" + (", solo información" if only else ""), ""]
+    L = ["", f"### {getattr(step, 'title', 'Mitad y cuarto')} · EN PRUEBA" + (", solo información" if only else ""), ""]
     if only:
         L += [f"Estas filas no pueden ser CON VALOR ni CANDIDATA: {PERIOD_REASON}. No están en las secciones 5 y 6.", ""]
     L += step.text(home, away)
+    if hasattr(step, "table"):                                 # NHL: tabla corta propia
+        return L + step.table(info)
     if info:
         sides = ("home", "away", "over", "under")
         place = lambda r: (r["scope"], list(ODDS_MARKETS).index(r["family"]), sides.index(r["side"]) if r["side"] in sides else 9)  # noqa: E731
@@ -644,7 +651,7 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
                    min_games=int(d["min_games_publish"]),
                    goalies=(goalies["home"]["factor"], goalies["away"]["factor"]) if goalies else (1.0, 1.0),
                    b2b_h=_b2b(cfg, tg, h, view["start_utc"]), b2b_a=_b2b(cfg, tg, a, view["start_utc"]))
-    step = period_step(cfg, proj, tg, h, a, view["start_utc"])
+    step = period_step(cfg, proj, tg, h, a, view["start_utc"], view.get("game_id"))
     ctx = {"home": team_context(cfg, tg, h), "away": team_context(cfg, tg, a)}
     outs = outliers(cfg, tg, h, names) + outliers(cfg, tg, a, names)
     plist = [{**p, "is_home": True} for p in players(cfg, pg, tg, h, home)] + \
@@ -689,6 +696,11 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
                    include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
                    quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes, periods=step)
+    if len(md.encode("utf-8")) > int(d["max_bytes"]) and hasattr(step, "shortened"):       # NHL: antes que jugadores, se quitan los periodos
+        step = step.shortened()
+        md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
+                       include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
+                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes, periods=step)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
                        include_all=False, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
