@@ -30,7 +30,7 @@ def logged(*rows) -> pd.DataFrame:
 
 def nhl_gold():
     """Partido 77, equipo 1 (20 tiros del equipo): el 8 tiró 3 y marcó; al 9, que jugó, la API le calló los tiros (y como
-    3 + 17 = 20 se deduce el 0); el 10 no jugó; el 11 tiene fila sin minutos. Partido 78: al 9 también le falta el dato,
+    3 + 17 = 20 se deduce el 0); el 10 no jugó; el 11 tiene fila con 0 minutos y un 0 escrito. Partido 78: al 9 le falta el dato,
     pero la suma (20) no llega al total del equipo (25): queda sin dato."""
     team = lambda g, sog: [dict(game_id=g, team_id=1, opp_id=2, is_home=1, in_model=1, sog=sog, season_num=118,  # noqa: E731
                                 start_utc="2026-12-19 00:00:00", goals_final=3, opp_goals_final=2, goals_reg=3, opp_goals_reg=2),
@@ -39,7 +39,7 @@ def nhl_gold():
     skater = lambda g, pid, toi, sog, goals=0, assists=0: dict(  # noqa: E731
         game_id=g, team_id=1, player_id=pid, name=f"Jugador {pid}", start_utc="2026-12-19 00:00:00", toi_s=toi, is_goalie=0,
         sog=sog, goals=goals, assists=assists, points=None)
-    pg = [skater(77, 8, 1100, 3, goals=1), skater(77, 9, 900, None), skater(77, 12, 1000, 17), skater(77, 11, None, None),
+    pg = [skater(77, 8, 1100, 3, goals=1), skater(77, 9, 900, None), skater(77, 12, 1000, 17), skater(77, 11, 0, 0),
           skater(78, 8, 1100, 3), skater(78, 9, 900, None), skater(78, 12, 1000, 17)]
     return pd.DataFrame(pg), pd.DataFrame(team(77, 20) + team(78, 25))
 
@@ -144,7 +144,7 @@ def test_only_the_last_export_before_the_start_counts(store):
     (77, 9, "player_sog", 0.5, "over", 0, 0),                     # cero deducido: la suma cuadra con el total del equipo
     (78, 9, "player_sog", 0.5, "over", None, None),               # no cuadra: sin dato, nunca 0
     (77, 10, "player_sog", 1.5, "over", None, None),              # no jugó: la casa anula
-    (77, 11, "player_sog", 1.5, "over", None, None),              # fila sin minutos: no jugó
+    (77, 11, "player_sog", 1.5, "over", None, None),              # 0 minutos y un 0 escrito: no jugó, no es un fallo
     (99, 8, "player_sog", 1.5, "over", None, None),               # partido que aún no está guardado
     (77, 8, "player_desconocido", 1.5, "over", None, None),       # familia sin estadística en la configuración
 ])
