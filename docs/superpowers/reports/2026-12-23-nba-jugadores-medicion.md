@@ -247,6 +247,13 @@ fuera una causa real: de las 96 casillas del motor en selección (8 mercados, 3 
 intervalo que excluye el cero y por azar se esperan unas 10; y en los no vistos triples no promete de más (−0.3 en 20 o
 más, +1.1 [−2.1, +4.7] en titulares). El exceso de los no vistos está en otro mercado, rebotes.
 
+De dónde venía lo de triples (mirado también después, solo con partidos de selección y sin ajustar nada): la media de triples de los
+titulares quedó 0.105 alta, y casi todo son intentos: intentaron 5.57 triples cada 36 minutos y el motor esperaba 5.84
+(aporta 0.083 [0.031, 0.134] de los 0.105; el acierto, 0.037 sin intervalo claro; los minutos, −0.015). No fue cosa de
+esos jugadores sino de toda la liga: en las semanas de selección los equipos intentaron 36.8 triples cada 48 minutos
+contra 37.8 en las semanas anteriores (−2.5 % [−4.7 %, −0.3 %]), que es de donde salen las tasas de cada jugador. En las
+semanas de los no vistos los intentos ya no bajaron más (37.1; +0.6 % [−2.4 %, +3.7 %]).
+
 Después, una sola mirada a los no vistos con el motor congelado. Antes y después son lo mismo, porque no hubo cambio:
 
 | No vistos | «Más de» a 70 % o más: dice → pasa | Log loss en las líneas (hoy → motor) | Log loss en los escalones (hoy → motor) |
@@ -269,8 +276,11 @@ Qué pasó en esos 78 partidos (se miró después, sin cambiar nada):
 Queda abierto: de 80 % para arriba el motor promete unos 2 puntos de más en los no vistos (el modelo de hoy también, y
 3 a 4 en los demás tramos). Puede ser una deriva de la temporada (en la segunda mitad de la selección esos tramos ya iban
 en +1.2 a +1.6, sin intervalo claro) o azar de 78 partidos; con estos datos no se distingue. El mercado que falla cambió
-de una ventana a la otra (triples en selección, rebotes en los no vistos), lo que apunta más a semanas distintas de la
-liga que a una pieza rota del motor. Lo honesto es avisarlo en el dossier y volver a medirlo con más partidos.
+de una ventana a la otra y las dos veces coincide con un cambio de toda la liga respecto de las semanas anteriores:
+menos intentos de triple en las semanas de selección (−2.5 %), menos rebotes en las de los no vistos (−2.4 %). Apunta
+más a que la liga cambia de unas semanas a otras que a una pieza rota del motor: las tasas de cada jugador vienen de
+semanas anteriores y nada en el motor sigue el nivel reciente de la liga. Lo honesto es avisarlo en el dossier y volver
+a medirlo con más partidos.
 
 ## 6. De dónde sale la mejora (corrige el informe anterior)
 
@@ -395,7 +405,9 @@ tope de 20 partidos en vez de 40 (empate; con 40 hay más jugadores con probabil
 - No se midió el error en toda la distribución (CRPS): el modelo de hoy no la entrega.
 - No se hizo: rebotes como parte de los rebotes disponibles (habría ayudado a leer la caída de rebotes de la liga solo
   si se supiera antes cuánto se va a fallar), asistencias como parte de los tiros anotados del equipo, la regresión «con
-  y sin el compañero», un escenario explícito de partido cortado, mercados por cuarto y mitad, zonas de tiro.
+  y sin el compañero», un escenario explícito de partido cortado, mercados por cuarto y mitad, zonas de tiro, y un
+  factor de la liga reciente por pieza (lo que la liga rebotea o intenta de tres en las últimas semanas contra las
+  anteriores), que es la idea que sale de la sección 5 y no está probada.
 - Variantes probadas: unas 1.100 combinaciones de rejilla para tasas y minutos y unas 50 variantes de modelo en la
   primera vuelta, todas antes del corte; en la segunda, una (100 escenarios).
 
@@ -419,5 +431,5 @@ La primera orden imprime, para selección, no vistos y todo: la tabla por mercad
 resultado, la comparación con la media de la temporada por minutos, los «más de» y los «menos de» por población, los
 cortes por minutos y los escalones por tramo. La primera corrida tarda unos 20 minutos con 2 procesos (lo lento es el
 modelo de hoy, que ahora también responde cada escalón); con `--cache`, las siguientes tardan unos 2 minutos. Las
-secciones 5 (diagnóstico), 6 (de dónde sale la mejora), 8 y 10 salen de guiones de trabajo que leen la tabla guardada; no
-están en el repositorio.
+secciones 5 (diagnóstico), 6 (de dónde sale la mejora), 8 y 10 y los escalones por mercado de la sección 4 salen de
+guiones de trabajo que leen la tabla guardada; no están en el repositorio.
