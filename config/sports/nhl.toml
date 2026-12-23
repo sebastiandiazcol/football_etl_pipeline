@@ -96,6 +96,11 @@ k = 20.0                     # validación elige 10 (0,6661) y 20 queda a +0,000
 # hándicap sale de la tabla sin corregir y el archivo lo dice. Medición:
 # docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md
 handicap_margins = { shift = 0.4080, learned_until = "2026-12-20", games = 384 }
+# Familias cuyo cálculo cambió SIN cambiar `model_version` (que sigue contando los 200 partidos de ganador y total): lo
+# que la app registró de ellas cuenta para el peso w y para el filtro de familia solo si se exportó desde esta fecha y
+# hora (UTC). Hándicap: desde que usa `handicap_margins`. Debe ser el momento en que ese cambio se publica: si queda
+# antes, lo exportado entre medias con el cálculo anterior contaría como nuevo.
+evidence_from = { "hándicap" = "2026-12-24T12:00:00+00:00" }
 player_k_minutes = { goals = 960.0, assists = 480.0, points = 480.0, sog = 480.0 }   # elegido por estadística el 2026-12-18 (1.ª mitad), ver informe
 player_minutes_window = 3.0
 trend_z = 2.0

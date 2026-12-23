@@ -139,8 +139,15 @@ def read_log(cfg, settle: bool = False) -> pd.DataFrame:
     return log
 
 
+def _utc(value) -> pd.Timestamp:
+    ts = pd.Timestamp(value)
+    return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+
+
 def evidence_rows(cfg) -> pd.DataFrame:
-    """Predicciones liquidadas con cuota, para calcular w (`core.mixing`)."""
+    """Predicciones liquidadas con cuota, para calcular w (`core.mixing`). Una familia cuyo cálculo cambió sin cambiar
+    la versión del modelo (`[dossier] evidence_from`: familia -> fecha y hora UTC) solo cuenta lo exportado desde
+    entonces: lo registrado con el cálculo anterior no decide su peso ni su filtro. Las demás cuentan todo."""
     from core import mixing
 
     log = scored_log(read_log(cfg, settle=True))
@@ -149,9 +156,14 @@ def evidence_rows(cfg) -> pd.DataFrame:
     d = log[log["won"].notna() & log["fair"].notna() & log["best_odds"].notna()]
     d = d.sort_values("created_at").drop_duplicates(["game_id", "family", "scope", "side", "line"], keep="last")
     d = d[~(d["side"].isin(["away", "under"]) & d["family"].ne("match_3way"))]       # un lado por mercado
-    return pd.DataFrame({"family": d["family"].map(lambda f: mixing.group(cfg.key, f)), "match_id": d["game_id"],
-                         "known_at": d["start_utc"], "model": d["model"], "fair": d["fair"], "y": d["won"]},
-                        columns=mixing.ROW_COLUMNS)
+    out = pd.DataFrame({"family": d["family"].map(lambda f: mixing.group(cfg.key, f)), "match_id": d["game_id"],
+                        "known_at": d["start_utc"], "model": d["model"], "fair": d["fair"], "y": d["won"]},
+                       columns=mixing.ROW_COLUMNS)
+    since = {f: _utc(at) for f, at in (cfg.raw["dossier"].get("evidence_from") or {}).items()}
+    if not since:
+        return out
+    made = pd.to_datetime(d["created_at"], utc=True)
+    return out[[f not in since or at >= since[f] for f, at in zip(out["family"], made)]]
 
 
 def progress(cfg) -> dict:
