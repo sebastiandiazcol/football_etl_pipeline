@@ -22,6 +22,7 @@ LOCAL_TABLE = "odds_snapshot"
 COLUMNS = ["fetched_at", "game_id", "start_utc", "event_id", "house", "offer_id", "family", "scope", "includes_ot",
            "includes_so", "side", "line", "odds", "fair", "overround", "participant", "label_en"]
 MARKET_KEY = ["game_id", "house", "family", "scope", "side", "line", "participant"]   # un precio = una de estas combinaciones
+OPENING_SUFFIX = ":apertura"   # «casa» de la cuota de apertura de la referencia: lleva la hora de la consulta, no la suya
 _LOCAL: dict = {}
 
 
@@ -56,7 +57,7 @@ def save_snapshot(cfg, game_id: int, start_utc, odds) -> int:
     ref = getattr(odds, "reference", None)
     if ref is not None and not ref.empty:              # NBA y NHL: ganador, hándicap y total incluyen prórroga
         now = ref.assign(event_id=int(game_id), includes_ot=True, includes_so=cfg.key == "nhl", label_en="365Scores")
-        opening = now.dropna(subset=["opening"]).assign(house=lambda d: d["house"] + ":apertura", odds=lambda d: d["opening"],
+        opening = now.dropna(subset=["opening"]).assign(house=lambda d: d["house"] + OPENING_SUFFIX, odds=lambda d: d["opening"],
                                                         fair=None, overround=None, label_en="365Scores · apertura sin hora")
         df = pd.concat([df, now[df.columns.intersection(now.columns)], opening[df.columns.intersection(opening.columns)]],
                        ignore_index=True)
@@ -93,8 +94,9 @@ def price_label(fetched_at, start_utc, window_minutes: float) -> str:
 def last_before_start(snapshots: pd.DataFrame, closing_window_minutes: Optional[float] = None) -> pd.DataFrame:
     """«La última previa»: de cada partido, casa, mercado (familia y período), lado, línea y jugador, la última cuota
     guardada ANTES del inicio. Añade `minutes_before` (minutos que faltaban) y, si se da la ventana, `is_closing`
-    (dentro de la ventana de cierre). Lo capturado con el partido empezado o sin hora de inicio no cuenta. Una línea que
-    la casa retiró conserva su último precio: `minutes_before` dice de cuándo es."""
+    (dentro de la ventana de cierre). Lo capturado con el partido empezado (o justo al empezar) o sin hora de inicio no
+    cuenta. Tampoco la cuota de apertura que se guarda con cada consulta (casa «…:apertura»): su hora es la de la
+    consulta, no la del precio. Una línea que la casa retiró conserva su último precio: `minutes_before` dice de cuándo es."""
     out_cols = list(snapshots.columns) + ["minutes_before"] + (["is_closing"] if closing_window_minutes is not None else [])
     if snapshots.empty:
         return pd.DataFrame(columns=out_cols)
@@ -103,6 +105,8 @@ def last_before_start(snapshots: pd.DataFrame, closing_window_minutes: Optional[
     start = pd.to_datetime(df["start_utc"], utc=True, errors="coerce")
     df["minutes_before"], df["_at"] = (start - fetched).dt.total_seconds() / 60.0, fetched
     df = df[df["minutes_before"] > 0]
+    if "house" in df.columns:
+        df = df[~df["house"].astype(str).str.endswith(OPENING_SUFFIX)]
     if df.empty:
         return pd.DataFrame(columns=out_cols)
     keys = [c for c in MARKET_KEY if c in df.columns]

@@ -108,3 +108,29 @@ def test_last_price_of_nothing_is_empty():
     assert last_before_start(pd.DataFrame(columns=COLUMNS)).empty
     late = pd.DataFrame([_snap("2026-12-19T00:20:00Z", "2026-12-19T00:00:00Z")])
     assert last_before_start(late).empty
+
+
+def test_a_capture_at_the_start_time_is_not_a_previous_price():
+    """«Previa» es antes del inicio: lo capturado en el mismo instante en que empieza el partido ya no cuenta."""
+    from sports.odds_store import last_before_start
+
+    start = "2026-12-19T00:00:00Z"
+    snaps = pd.DataFrame([_snap("2026-12-18T23:59:00Z", start, odds=1.83), _snap(start, start, odds=1.40)])
+    last = last_before_start(snaps, closing_window_minutes=15)
+    assert list(last.odds) == [1.83] and list(last.minutes_before) == [1]
+    assert last_before_start(pd.DataFrame([_snap(start, start, odds=1.40)])).empty
+
+
+def test_the_stored_opening_price_is_never_the_last_price():
+    """Cada consulta guarda también la cuota de apertura de la referencia (casa «…:apertura») con la hora de la consulta,
+    aunque ese precio es del día en que abrió el mercado. No es una «última previa» ni un cierre."""
+    from sports.odds_store import OPENING_SUFFIX, last_before_start
+
+    start = "2026-12-19T00:00:00Z"
+    snaps = pd.DataFrame([
+        _snap("2026-12-18T23:50:00Z", start, house="bwin", family="moneyline", side="home", line=None, odds=1.60),
+        _snap("2026-12-18T23:55:00Z", start, house="bwin" + OPENING_SUFFIX, family="moneyline", side="home", line=None, odds=1.95)])
+    last = last_before_start(snaps, closing_window_minutes=15)
+    assert list(last.house) == ["bwin"] and list(last.odds) == [1.60]
+    only_opening = snaps[snaps.house.str.endswith(OPENING_SUFFIX)]
+    assert last_before_start(only_opening, closing_window_minutes=15).empty
