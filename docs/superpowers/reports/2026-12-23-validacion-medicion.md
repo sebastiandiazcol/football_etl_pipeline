@@ -1,11 +1,12 @@
 # Sección 9: validación por familia de mercado — medición
 
-Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` ffba6a1 (futbol-v8 y la fase 1 del dossier; las mediciones
-y el antes y después se hicieron sobre ce890dd, que da las mismas probabilidades). La regla está construida y conectada
-en la rama; se publica cuando pase la revisión independiente y las pruebas estén en verde (decisión del usuario de
-hoy). Diseño: `docs/superpowers/specs/2026-12-23-validacion-design.md`. Las tablas de los apartados 4 a 14 salen de
-`tools/validation_report.py`, `tools/validation_season.py` y `tools/validation_study.py` (comandos al final); las del
-apartado 2, de rehacer sin red los dossiers guardados con el código de antes y con el de la rama.
+Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` f30f5cd (futbol-v8 y la fase 1 del dossier; las mediciones
+y el antes y después se hicieron sobre ce890dd y, rehechos sobre ffba6a1, los dossiers dan las mismas cuentas). La
+regla está construida y conectada en la rama; la medición de la primera ronda tuvo revisión independiente y la conexión
+de la segunda no la ha tenido. Diseño: `docs/superpowers/specs/2026-12-23-validacion-design.md`. Las tablas de los
+apartados 4 a 14 salen de `tools/validation_report.py`, `tools/validation_season.py` y `tools/validation_study.py`
+(comandos al final); las del apartado 2, de rehacer sin red los dossiers guardados con el código de antes y con el de
+la rama.
 
 Cómo leer los números: el Brier mide cuánto se equivoca una probabilidad (menos es mejor). «Mezcla» = lo que la app usa
 para calcular el valor: w × modelo + (1 − w) × mercado sin margen. Una diferencia **negativa quiere decir que se

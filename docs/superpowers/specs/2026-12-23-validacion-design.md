@@ -1,10 +1,10 @@
 # Sección 9: cuándo una familia de mercados se gana la etiqueta de valor — diseño
 
-Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` ffba6a1 (futbol-v8 y la fase 1 del dossier; las mediciones
-se hicieron sobre ce890dd, que da las mismas probabilidades). La regla está construida y conectada en esa rama. El usuario decidió hoy que se publica cuando esté construida, revisada por un tercero y con las pruebas en
-verde, y que la misma regla gobierna «CON VALOR», las banderas «Valor firme» / «Valor posible» de fútbol y el monto
-sugerido de la pestaña «Cuotas y valor». Las mediciones están en
-`docs/superpowers/reports/2026-12-23-validacion-medicion.md`.
+Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` f30f5cd (futbol-v8 y la fase 1 del dossier; las mediciones
+se hicieron sobre ce890dd y, rehechos sobre ffba6a1, los dossiers dan las mismas cuentas). La regla está construida y
+conectada en esa rama y gobierna «CON VALOR», las banderas «Valor firme» / «Valor posible» de fútbol y el monto
+sugerido de la pestaña «Cuotas y valor». La medición de la primera ronda tuvo revisión independiente; la conexión de la
+segunda no la ha tenido. Las mediciones están en `docs/superpowers/reports/2026-12-23-validacion-medicion.md`.
 
 ## 1. Pedido
 
@@ -17,7 +17,7 @@ Sección 9 de la especificación del usuario:
   obtener más apuestas.»
 - «Corrige por la cantidad de mercados revisados.»
 
-## 2. Lo que había (publicado hasta ffba6a1)
+## 2. Lo que había (publicado hasta f30f5cd)
 
 - La puerta de «CON VALOR» era `core/mixing.py` (`Weight.beats_market`): 200+ selecciones, 30+ partidos y Brier del
   modelo **igual o menor** que el del mercado. Sin prueba ni intervalo: un empate pasaba y una diferencia de 0.0001
