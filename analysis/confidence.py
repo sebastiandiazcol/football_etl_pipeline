@@ -408,7 +408,7 @@ def bootstrap_markets(
         ih = rng.integers(0, n_h, n_h)
         ia = rng.integers(0, n_a, n_a)
         drawn = replace(settings, count_engine=engine.draw(engine_rng)) if engine is not None else settings
-        drawn = replace(drawn, first_half_share=m.draw_first_half_shares(share_rng))
+        drawn = replace(drawn, first_half_share=m.draw_first_half_shares(share_rng, settings.first_half_share))
         df, _aux = compute_all_markets(
             home_df.iloc[ih], away_df.iloc[ia], weights_home.iloc[ih], weights_away.iloc[ia], drawn,
             home_name=home_name, away_name=away_name, only_ranked=True, count_lines=fixed_lines,

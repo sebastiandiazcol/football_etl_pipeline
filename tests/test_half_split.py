@@ -96,9 +96,23 @@ def test_the_old_split_can_still_be_measured(monkeypatch):
     assert lam["ht"]["mezcla"]["lam_home"] != pytest.approx(m.first_half_goal_share() * lam["ft"]["mezcla"]["lam_home"])
 
 
-def _bands(B=80):
+def _bands(B=80, settings=None):
     home, away, w = _synthetic_team(1), _synthetic_team(2), _weights(10)
-    return c.bootstrap_markets(home, away, w, w, c.MarketSettings(), B=B, home_name="Local", away_name="Visita").set_index("market_key")
+    settings = settings or c.MarketSettings()
+    return c.bootstrap_markets(home, away, w, w, settings, B=B, home_name="Local", away_name="Visita").set_index("market_key")
+
+
+def _shares_seen(monkeypatch, settings=None, B=200):
+    """La parte del 1T con la que se calculó cada vez: primero el valor que se muestra, después cada vuelta del remuestreo."""
+    seen, real = [], c.compute_all_markets
+
+    def spy(*args, **kw):
+        seen.append(args[4].first_half_share)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(c, "compute_all_markets", spy)
+    _bands(B, settings)
+    return seen[0], np.array(seen[1:])
 
 
 def test_the_band_of_half_markets_carries_what_is_not_known_about_the_share(monkeypatch):
@@ -113,20 +127,18 @@ def test_the_band_of_half_markets_carries_what_is_not_known_about_the_share(monk
 
 
 def test_each_replicate_draws_a_share_for_each_team(monkeypatch):
-    seen, real = [], c.compute_all_markets
-
-    def spy(*args, **kw):
-        seen.append(args[4].first_half_share)
-        return real(*args, **kw)
-
-    monkeypatch.setattr(c, "compute_all_markets", spy)
-    _bands(B=200)
-    assert seen[0] is None                                                  # el valor que se muestra usa la parte típica
-    draws = np.array(seen[1:])
+    shown, draws = _shares_seen(monkeypatch)
+    assert shown is None                                                    # el valor que se muestra usa la parte típica
     share, spread = m.first_half_goal_share(), football_cfg().raw["goals"]["first_half_share_sd"]
     assert draws.shape == (200, 2) and abs(draws.mean() - share) < 0.005
     assert 0.8 * spread < draws.std(axis=0).min() and draws.std(axis=0).max() < 1.2 * spread
     assert abs(np.corrcoef(draws.T)[0, 1]) < 0.2                            # una por equipo, no la misma para los dos
+
+
+def test_the_band_moves_around_the_share_the_caller_gave(monkeypatch):
+    shown, draws = _shares_seen(monkeypatch, c.MarketSettings(first_half_share=(0.50, 0.30)))
+    assert shown == (0.50, 0.30)
+    assert np.allclose(draws.mean(axis=0), (0.50, 0.30), atol=0.01)
 
 
 def test_the_dossier_says_how_halves_are_computed(fixture_json, fresh_dbs):

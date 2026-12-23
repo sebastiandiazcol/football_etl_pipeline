@@ -238,9 +238,11 @@ def first_half_share_sd() -> float:
     return float(football_cfg().raw["goals"]["first_half_share_sd"])
 
 
-def draw_first_half_shares(rng: np.random.Generator) -> Tuple[float, float]:
-    """Parte del 1T del local y del visitante en una vuelta del remuestreo: la típica más lo que no se sabe de ella, una por equipo."""
-    home, away = np.clip(first_half_goal_share() + first_half_share_sd() * rng.standard_normal(2), 0.05, 0.95)
+def draw_first_half_shares(rng: np.random.Generator, centre: Optional[Tuple[float, float]] = None) -> Tuple[float, float]:
+    """Parte del 1T del local y del visitante en una vuelta del remuestreo: la típica (o `centre`, si quien llama trae la suya) más lo
+    que no se sabe de ella, una por equipo."""
+    centre = np.asarray(centre if centre is not None else (first_half_goal_share(),) * 2, dtype=float)
+    home, away = np.clip(centre + first_half_share_sd() * rng.standard_normal(2), 0.05, 0.95)
     return float(home), float(away)
 
 
