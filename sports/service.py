@@ -341,6 +341,7 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     save_raw_safe(cfg.key, int(view["game_id"]), o, view["start_utc"])
     from core import mixing, name_store
     from core.squads import fetch_squads
+    from sports import player_bridge
 
     ids = (int(home["id"]), int(away["id"]))
     aliases: Dict[int, list] = {}
@@ -348,7 +349,8 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
         aliases.setdefault(int(row["player_id"]), []).append(house_key)
     d = build_dossier(cfg, view, tg, pg, o, names=remote.team_names(cfg), freshness=fresh, now=clock(),
                       weights=mixing.weights(cfg.key, view["start_utc"], evidence_rows(cfg)),
-                      squads=fetch_squads(ids, client) if check_data else None, aliases=aliases, sample_reasons=reasons)
+                      squads=fetch_squads(ids, client) if check_data else None, aliases=aliases, sample_reasons=reasons,
+                      player_extras=player_bridge.load_extras(cfg))
     name_store.save(cfg.key, ids, d["names"].values())
     label = price_label(o.fetched_at if o.status == "ok" else None, view["start_utc"],
                         float(cfg.odds.get("closing_window_minutes", 15)))
