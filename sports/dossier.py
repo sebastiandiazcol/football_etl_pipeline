@@ -366,7 +366,7 @@ def player_props(cfg, odds, plist: List[dict], pg: pd.DataFrame, tg: pd.DataFram
                 p_simple = float(1 - norm.cdf((line - mu_s) / sd))
             else:
                 p_simple = float(poisson.sf(math.floor(line), max(mu_s, 1e-6)))
-        out.append(dict(team=p["team"], name=p["name"], family=fam, line=line, p_simple=p_simple,
+        out.append(dict(team=p["team"], player_id=int(p["player_id"]), name=p["name"], family=fam, line=line, p_simple=p_simple,
                         starter=p.get("starter"), exp_minutes=p["exp_minutes"], has_history=proj is not None,
                         discarded=discarded, sd=sd,
                         kambi_line=None if _missing(kambi_line) else float(kambi_line), proj=proj, n=n, model=prob, ci90=ci,
@@ -554,9 +554,11 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
 
 def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now: Optional[datetime] = None,
                   names: Optional[pd.Series] = None, freshness: Optional[dict] = None, weights: Optional[dict] = None,
-                  squads: Optional[dict] = None, aliases: Optional[dict] = None, sample_reasons: Optional[List[str]] = None) -> dict:
+                  squads: Optional[dict] = None, aliases: Optional[dict] = None, sample_reasons: Optional[List[str]] = None,
+                  player_extras=None) -> dict:
     """{"md": resumen, "json": detalle, "filenames": {"md", "json"}, "names", "quality"}. `weights`: `core.mixing.weights`;
-    `squads`/`aliases`: plantillas y equivalencias guardadas; `sample_reasons`: caídas de muestra sin explicación."""
+    `squads`/`aliases`: plantillas y equivalencias guardadas; `sample_reasons`: caídas de muestra sin explicación;
+    `player_extras`: lo que el motor de jugadores del deporte necesita de fuera (`sports.player_bridge.load_extras`)."""
     d = cfg.raw["dossier"]
     now = now or datetime.now(timezone.utc)
     names = names if names is not None else pd.Series(dtype=object)
@@ -576,6 +578,9 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
             [{**p, "is_home": False} for p in players(cfg, pg, tg, a, away)]
     matched = match_names(cfg, view, odds, pg, squads, aliases)
     props = player_props(cfg, odds, plist, pg, tg, matched)
+    from sports import player_bridge                    # motor de jugadores del deporte, si lo declara; si no, las filas de hoy
+
+    props = player_bridge.apply(cfg, props, pg, tg, view, player_extras)
     mkts = market_rows(cfg, proj, odds, home, away, weights)
     sels = selections(cfg, tg, proj, mkts, props, h, a, weights, goalies=goalies,
                       priced_at=odds.fetched_at if odds is not None and odds.status == "ok" else None)
@@ -1196,13 +1201,14 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           "Aciertos contados contra la línea de hoy (no contra la línea de cada partido). «Min. similares» = partidos "
           f"con minutos a ±{d['player_minutes_window']:g} de los esperados hoy.", ""]
     L.append(_table(["Equipo", "Jugador", "Mercado", "Línea hoy", "Proyección", "Modelo más de (IC 90 %)", "n",
-                     "Mercado sin margen", "Cuota", "Últimos 15", "Temporada", "Min. similares"],
+                     "Mercado sin margen", "Cuota", "Últimos 15", "Temporada", "Min. similares", "Modelo usado"],
                     [[r["team"], r["name"], prop_label(cfg, r["family"]), f(r["line"]), f(r["proj"]),
                       (r["discarded"] or "muestra insuficiente") if r["model"] is None else f"{pct(r['model'])} ({_ci_text(r['ci90'])})",
                       r["n"], pct(r["fair"]), f(r["best_odds"], 2),
                       f"{r['hits15']} de {r['n15']}" if r["hits15"] is not None else SIN,
                       f"{r['hits_season']} de {r['n_season_lines']}" if r["hits_season"] is not None else SIN,
-                      f"{r['hits_similar']} de {r['n_similar']}" if r["hits_similar"] is not None else SIN]
+                      f"{r['hits_similar']} de {r['n_similar']}" if r["hits_similar"] is not None else SIN,
+                      r.get("model_name") or SIN]
                      for r in props]) if props else "Sin líneas de jugador de Kambi para este partido.")
     # 10. árbitro y calibración
     L += ["", "## 10. Árbitro y calibración", "",
