@@ -354,9 +354,13 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
     name_store.save(cfg.key, ids, d["names"].values())
     label = price_label(o.fetched_at if o.status == "ok" else None, view["start_utc"],
                         float(cfg.odds.get("closing_window_minutes", 15)))
-    n_pred = log_predictions(cfg, int(view["game_id"]), view["start_utc"], d["json"]["markets"], label,
-                             o.fetched_at if o.status == "ok" else None,
-                             excluded="datos desactualizados" if fresh and fresh.get("stale") else
-                             "muestra incompleta" if reasons else None)
+    skip = "datos desactualizados" if fresh and fresh.get("stale") else "muestra incompleta" if reasons else None
+    fetched = o.fetched_at if o.status == "ok" else None
+    n_pred = log_predictions(cfg, int(view["game_id"]), view["start_utc"], d["json"]["markets"], label, fetched, excluded=skip)
+    from sports import player_log
+
+    # las líneas de jugador van a su propio registro, cada una con el nombre del modelo que la hizo (el otro no cambia)
+    n_players = player_log.log_safe(cfg, view, d["json"]["props"], label, fetched, clock(), skip)
     return {"status": "ok", "dossier": d, "odds": o, "saved_odds": saved, "saved_predictions": n_pred,
-            "progress": progress(cfg), "freshness": fresh, "start_utc": view["start_utc"]}
+            "saved_player_predictions": n_players, "progress": progress(cfg), "freshness": fresh,
+            "start_utc": view["start_utc"]}
