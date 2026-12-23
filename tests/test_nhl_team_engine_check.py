@@ -148,3 +148,30 @@ def test_curve_summary_measures_mean_error_and_whole_curve_score_once_per_case()
     assert t["mae_ref"] == pytest.approx(5.0) and t["mae_nuevo"] == pytest.approx(1.0)
     assert t["curva_ref"] == pytest.approx(2.5) and t["curva_nuevo"] == pytest.approx(2.0)
     assert t["curva_dif"] == pytest.approx(-0.5) and t["curva_lo"] <= -0.5 <= t["curva_hi"]
+
+
+def test_band_compares_what_the_likelier_side_says_with_what_happens():
+    """La banda en la que apuesta el usuario (62 % a 77 %, cuotas 1.30 a 1.60): lado más probable de cada línea."""
+    from tools import nhl_team_check as chk
+
+    rows = []
+    for game in range(40):
+        # dice 30 % al «más»: el lado probable es «menos» con 70 %, y acierta 3 de cada 4 veces
+        rows.append(dict(game_id=game, market="tiros a puerta", p_new=0.30, hit=1.0 if game % 4 == 0 else 0.0))
+        rows.append(dict(game_id=game, market="tiros a puerta", p_new=0.55, hit=1.0))            # fuera de la banda
+        rows.append(dict(game_id=game, market="atajadas", p_new=0.65, hit=1.0 if game % 2 == 0 else 0.0))
+    t = chk.band(pd.DataFrame(rows), resamples=300).set_index("mercado")
+    assert t.loc["tiros a puerta", "selecciones"] == 40 and t.loc["tiros a puerta", "partidos"] == 40
+    assert t.loc["tiros a puerta", "dice"] == pytest.approx(0.70) and t.loc["tiros a puerta", "pasa"] == pytest.approx(0.75)
+    assert t.loc["atajadas", "dice"] == pytest.approx(0.65) and t.loc["atajadas", "pasa"] == pytest.approx(0.50)
+    assert t.loc["atajadas", "dif"] == pytest.approx(-0.15) and t.loc["atajadas", "dif_lo"] <= -0.15 <= t.loc["atajadas", "dif_hi"] < 0
+
+
+def test_report_pools_the_periods_by_kind_of_bet_and_shows_the_band(setup):
+    chk, cfg, params, tg, pg, games = setup
+    text = chk.report(chk.run(cfg, params, tg, pg, games[games["evaluable"]].head(8)), "all", resamples=200)
+    pooled = text.split("Goles por periodo, los tres periodos juntos")[1].split("\n\n")[0]
+    assert all(f"goles por periodo · {family}" in pooled for family in ("total", "team_total", "match_3way"))
+    assert "· P1" not in pooled
+    band = text.split("SELECCIONES ENTRE 62 % Y 77 %")[1]
+    assert "tiros a puerta" in band and "dice" in band and "pasa" in band

@@ -49,6 +49,7 @@ PP_LINES = (1.5, 2.5, 3.5, 4.5)
 GOAL_TOTALS, TEAM_GOALS, HANDICAPS = (4.5, 5.5, 6.5, 7.5), (1.5, 2.5, 3.5, 4.5), (-2.5, -1.5, 1.5, 2.5)
 PERIOD_TOTALS, PERIOD_TEAM = (0.5, 1.5, 2.5), (0.5, 1.5)
 SIDES = (("home", "home_id", 1), ("away", "away_id", 0))
+BAND = (0.62, 0.77)                  # probabilidades de las cuotas 1.30 a 1.60, donde apuesta el usuario
 
 
 # ----------------------------------------------------------------------------- datos
@@ -330,6 +331,21 @@ def calibration(rows: pd.DataFrame, col: str = "p_new", bins=(0, 0.2, 0.3, 0.4, 
             .groupby("tramo", observed=True).agg(n=("p", "size"), dice=("p", "mean"), pasa=("hit", "mean")).reset_index())
 
 
+def band(rows: pd.DataFrame, col: str = "p_new", lo: float = BAND[0], hi: float = BAND[1], resamples: int = RESAMPLES) -> pd.DataFrame:
+    """Selecciones del lado más probable de cada línea con probabilidad entre `lo` y `hi`: lo que dice el modelo, lo
+    que pasa y la diferencia (pasa − dice) con su intervalo 90 % remuestreando partidos enteros."""
+    p, hit = rows[col].to_numpy(float), rows["hit"].to_numpy(float)
+    d = pd.DataFrame({"game_id": rows["game_id"].to_numpy(), "mercado": rows["market"].to_numpy(),
+                      "dice": np.where(p >= 0.5, p, 1.0 - p), "pasa": np.where(p >= 0.5, hit, 1.0 - hit)})
+    d = d[(d["dice"] >= lo) & (d["dice"] <= hi)]
+    out = []
+    for name, x in d.groupby("mercado", sort=False):
+        gap = boot(x["game_id"], x["pasa"] - x["dice"], resamples)
+        out.append(dict(mercado=name, selecciones=len(x), partidos=gap[3], dice=float(x["dice"].mean()), pasa=float(x["pasa"].mean()),
+                        dif=gap[0], dif_lo=gap[1], dif_hi=gap[2]))
+    return pd.DataFrame(out)
+
+
 # ----------------------------------------------------------------------------- salida
 
 def _fmt(t: pd.DataFrame) -> str:
@@ -366,6 +382,9 @@ def report(rows: pd.DataFrame, part: str, resamples: int = RESAMPLES) -> str:
     per = new[new["market"].isin(["goles por periodo", "tiros por periodo"])]
     per = per.assign(detalle=per["market"] + " · " + per["family"].replace({"over": "equipo"}) + " · P" + per["period"].astype(int).astype(str))
     out += ["Por periodo y tipo", _fmt(summary(per, by="detalle", resamples=resamples)), ""]
+    pooled = per[per["market"] == "goles por periodo"]
+    pooled = pooled.assign(detalle=pooled["market"] + " · " + pooled["family"])
+    out += ["Goles por periodo, los tres periodos juntos", _fmt(summary(pooled, by="detalle", resamples=resamples)), ""]
     goals = d[d["market"] == "goles del partido"]
     goals = goals.assign(detalle=goals["family"] + " · " + goals["scope"])
     out += ["GOLES DEL PARTIDO (el motor devuelve el modelo de producción; referencia: liga)", _fmt(summary(goals, by="detalle", resamples=resamples)), ""]
@@ -377,6 +396,11 @@ def report(rows: pd.DataFrame, part: str, resamples: int = RESAMPLES) -> str:
     for name, x in new.groupby("market", sort=False):
         c = calibration(x)
         out.append(f"  {name:<20} " + "  ".join(f"[{r.dice:.2f} -> {r.pasa:.2f} n{r.n}]" for r in c.itertuples()))
+    out += ["", f"SELECCIONES ENTRE {BAND[0]:.0%} Y {BAND[1]:.0%} (cuotas 1.30 a 1.60), lado más probable de cada línea".replace("%", " %")]
+    for who, col in (("motor", "p_new"), ("liga", "p_ref")):
+        for r in band(new, col, resamples=resamples).itertuples():
+            out.append(f"  {r.mercado:<20} {who:<6} selecciones {r.selecciones:>5} en {r.partidos:>3} partidos | dice {r.dice:.3f} pasa {r.pasa:.3f} "
+                       f"| pasa − dice {r.dif:+.3f} [{r.dif_lo:+.3f}, {r.dif_hi:+.3f}]")
     return "\n".join(out)
 
 
