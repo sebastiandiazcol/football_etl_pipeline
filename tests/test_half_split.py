@@ -1,4 +1,5 @@
 """Goles por mitad: cada mitad es lo esperado del partido por su parte típica (`[goals] first_half_share`)."""
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -93,3 +94,36 @@ def test_the_old_split_can_still_be_measured(monkeypatch):
     assert early["lambdas"]["ht"]["mezcla"]["lam_home"] > lam["ht"]["mezcla"]["lam_home"]
     assert lam["ht"]["mezcla"]["lam_home"] + lam["2h"]["mezcla"]["lam_home"] == pytest.approx(lam["ft"]["mezcla"]["lam_home"])
     assert lam["ht"]["mezcla"]["lam_home"] != pytest.approx(m.first_half_goal_share() * lam["ft"]["mezcla"]["lam_home"])
+
+
+def _bands(B=80):
+    home, away, w = _synthetic_team(1), _synthetic_team(2), _weights(10)
+    return c.bootstrap_markets(home, away, w, w, c.MarketSettings(), B=B, home_name="Local", away_name="Visita").set_index("market_key")
+
+
+def test_the_band_of_half_markets_carries_what_is_not_known_about_the_share(monkeypatch):
+    """Fijar la parte del 1T no debe estrechar la banda: cada vuelta del remuestreo mueve la parte de cada equipo."""
+    moved = _bands()
+    monkeypatch.setitem(football_cfg().raw["goals"], "first_half_share_sd", 0.0)
+    fixed = _bands()
+    halves = fixed.index.str.startswith(("ht.", "2h."))
+    assert halves.sum() > 50 and (~halves).sum() > 50
+    assert (moved.p95 - moved.p05)[halves].mean() > 1.05 * (fixed.p95 - fixed.p05)[halves].mean()
+    pd.testing.assert_frame_equal(moved[~halves], fixed[~halves])            # partido completo y conteos: ni un decimal
+
+
+def test_each_replicate_draws_a_share_for_each_team(monkeypatch):
+    seen, real = [], c.compute_all_markets
+
+    def spy(*args, **kw):
+        seen.append(args[4].first_half_share)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(c, "compute_all_markets", spy)
+    _bands(B=200)
+    assert seen[0] is None                                                  # el valor que se muestra usa la parte típica
+    draws = np.array(seen[1:])
+    share, spread = m.first_half_goal_share(), football_cfg().raw["goals"]["first_half_share_sd"]
+    assert draws.shape == (200, 2) and abs(draws.mean() - share) < 0.005
+    assert 0.8 * spread < draws.std(axis=0).min() and draws.std(axis=0).max() < 1.2 * spread
+    assert abs(np.corrcoef(draws.T)[0, 1]) < 0.2                            # una por equipo, no la misma para los dos

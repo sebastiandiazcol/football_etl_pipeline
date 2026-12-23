@@ -387,7 +387,9 @@ def bootstrap_markets(
     Las líneas de los mercados de conteo se fijan con el estimador puntual sobre la muestra completa, así cada
     remuestreo evalúa exactamente las mismas líneas y cada clave recibe B muestras. El motor de conteos no se vuelve a
     ajustar en cada vuelta: `CountEngine.draw` da lo que saldría con otro sorteo de partidos, con su propio generador
-    para que los intervalos de las demás familias no cambien.
+    para que los intervalos de las demás familias no cambien. Los goles de 1T y 2T salen del partido completo por una parte
+    fija: cada vuelta mueve la parte de cada equipo (`models.draw_first_half_shares`, también con su generador), para que
+    su banda lleve lo que no se sabe de ese reparto.
     """
     home_name, away_name = names.get("home_name", "Local"), names.get("away_name", "Visitante")
     home_df, away_df = m.add_card_points(home_df), m.add_card_points(away_df)  # una vez, no en cada remuestreo
@@ -395,6 +397,7 @@ def bootstrap_markets(
     if n_h == 0 or n_a == 0 or B <= 0:
         return pd.DataFrame(columns=["market_key", "p05", "p95", "n_samples"])
     rng, engine, engine_rng = np.random.default_rng(seed), settings.count_engine, np.random.default_rng([seed, 1])
+    share_rng = np.random.default_rng([seed, 2])
     home_df, away_df = home_df.reset_index(drop=True), away_df.reset_index(drop=True)
     weights_home, weights_away = weights_home.reset_index(drop=True), weights_away.reset_index(drop=True)
     _point, point_aux = compute_all_markets(home_df, away_df, weights_home, weights_away, settings,
@@ -405,6 +408,7 @@ def bootstrap_markets(
         ih = rng.integers(0, n_h, n_h)
         ia = rng.integers(0, n_a, n_a)
         drawn = replace(settings, count_engine=engine.draw(engine_rng)) if engine is not None else settings
+        drawn = replace(drawn, first_half_share=m.draw_first_half_shares(share_rng))
         df, _aux = compute_all_markets(
             home_df.iloc[ih], away_df.iloc[ia], weights_home.iloc[ih], weights_away.iloc[ia], drawn,
             home_name=home_name, away_name=away_name, only_ranked=True, count_lines=fixed_lines,

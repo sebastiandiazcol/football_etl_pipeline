@@ -231,6 +231,16 @@ def first_half_goal_share() -> float:
     return float(football_cfg().raw["goals"]["first_half_share"])
 
 
+def draw_first_half_shares(rng: np.random.Generator) -> Tuple[float, float]:
+    """Parte del 1T del local y del visitante en una vuelta del remuestreo: la típica más lo que no se sabe de ella
+    (`[goals] first_half_share_sd`), una por equipo."""
+    from analysis.selection_football import football_cfg
+
+    spread = float(football_cfg().raw["goals"]["first_half_share_sd"])
+    home, away = np.clip(first_half_goal_share() + spread * rng.standard_normal(2), 0.05, 0.95)
+    return float(home), float(away)
+
+
 def first_half_share(scorer_df: pd.DataFrame, w_scorer, conceder_df: pd.DataFrame, w_conceder) -> float:
     """Fracción de los goles de un equipo que caen en el primer tiempo: sus goles a favor por mitad y los goles en
     contra por mitad del rival (ponderados), encogidos hacia el valor típico. Solo partidos con dato por mitad."""
