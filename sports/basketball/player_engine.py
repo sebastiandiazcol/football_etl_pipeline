@@ -19,8 +19,9 @@ Cómo se arma cada número (lo que se midió de cada pieza está en el informe d
 5. Sabidos los minutos, cada pieza es Poisson. Puntos = 3 × triples + 2 × dobles + libres, y las combinadas se suman
    DENTRO de cada escenario de minutos: así comparten los minutos, que es lo que las mueve juntas.
 
-Con menos de 15 partidos no hay probabilidad. Un dato que falta deja esa estadística vacía, nunca en 0. No baja nada de
-internet ni escribe en disco: recibe tablas y devuelve objetos.
+Con menos de 15 partidos no hay probabilidad, y tampoco con menos de 15 desde que el jugador volvió de una ausencia
+larga o cambió de rol (la misma regla que el modelo de hoy): queda la media, con el motivo. Un dato que falta deja esa
+estadística vacía, nunca en 0. No baja nada de internet ni escribe en disco: recibe tablas y devuelve objetos.
 """
 from __future__ import annotations
 
@@ -47,6 +48,8 @@ RECIPES: Dict[str, Dict[str, int]] = {                          # cada mercado c
 }
 # cómo se le dice al usuario cada pieza y cada posición
 PIECE_NAMES = {"reb": "rebotes", "ast": "asistencias", "fg3m": "triples", "fg2m": "dobles", "ftm": "tiros libres"}
+STAT_NAMES = {"reb": "rebotes", "ast": "asistencias", "fg3m": "triples", "pts": "puntos", "pra": "puntos+rebotes+asistencias",
+              "pr": "puntos+rebotes", "pa": "puntos+asistencias", "ra": "rebotes+asistencias"}
 POSITION_NAMES = {"PG": "base", "SG": "escolta", "SF": "alero", "PF": "ala-pívot", "C": "pívot"}
 NO_PROBABILITY = "sin_probabilidad"
 LOCAL_OFFSET_HOURS = 5                                           # día de juego = hora UTC − 5 h, como el resto del proyecto
@@ -69,13 +72,19 @@ class PlayerParams:
     rival_ridge: float
     rival_columns: Mapping[str, str]    # pieza -> columna de team_game cuyo "concedido por el rival" la ajusta
     priors: Mapping[str, Mapping[str, float]]   # posición -> tasas por minuto y acierto de triples
+    position_column: Optional[str] = None       # columna de `player_game` con la posición (PG, SG, SF, PF, C), si existe
+    absence_games: int = 3              # partidos del equipo sin jugar que cuentan como ausencia larga
+    role_games: int = 10                # con menos partidos no se mira el cambio de rol
+    role_recent: int = 5                # partidos recientes que se comparan con los anteriores
+    role_shift: float = 0.6             # cambio en la parte de titularidades que cuenta como cambio de rol
+    ladder: Mapping[str, tuple] = field(default_factory=dict)   # mercado -> escalones «N o más» que vende la casa
 
 
 def load_params(path: Optional[Path] = None) -> PlayerParams:
     """Lee `config/sports/nba_players.toml` (o el archivo que se le pase)."""
     with open(path or PARAMS_PATH, "rb") as fh:
         raw = tomllib.load(fh)
-    minutes, rival = raw["minutes"], raw.get("rival", {})
+    minutes, rival, change = raw["minutes"], raw.get("rival", {}), raw.get("abstention", {})
     return PlayerParams(
         model=raw["model"], max_games=int(raw["max_games"]), min_games=int(raw["min_games"]),
         candidate_games=int(raw["candidate_games"]), half_life=float(minutes["half_life"]),
@@ -84,7 +93,11 @@ def load_params(path: Optional[Path] = None) -> PlayerParams:
         k={key: float(value) for key, value in raw["rates"]["k"].items()}, fg3_pct_k=float(raw["rates"]["fg3_pct_k"]),
         rival_ridge=float(rival.get("ridge", 0.0)),
         rival_columns=dict(rival.get("columns", {})) if rival.get("enabled", False) else {},
-        priors={pos: {key: float(value) for key, value in row.items()} for pos, row in raw["prior"].items()})
+        priors={pos: {key: float(value) for key, value in row.items()} for pos, row in raw["prior"].items()},
+        position_column=raw.get("position_column"), absence_games=int(change.get("absence_games", 3)),
+        role_games=int(change.get("role_games", 10)), role_recent=int(change.get("role_recent", 5)),
+        role_shift=float(change.get("role_shift", 0.6)),
+        ladder={stat: tuple(int(n) for n in levels) for stat, levels in raw.get("ladder", {}).items()})
 
 
 @dataclass(frozen=True)
@@ -166,6 +179,10 @@ class StatProjection:
     def prob_over(self, line: float) -> Optional[float]:
         return None if self.pmf is None else pm.prob_over(self.pmf, line)
 
+    def at_least(self, count: int) -> Optional[float]:
+        """Probabilidad de llegar a `count` o más: la oferta «N+» de la casa. Es «más de N − 0.5»."""
+        return self.prob_over(float(count) - 0.5)
+
     def prob_under(self, line: float) -> Optional[float]:
         if self.pmf is None:
             return None
@@ -184,6 +201,19 @@ class PlayerProjection:
     minutes_nodes: np.ndarray           # los escenarios de minutos
     stats: Dict[str, StatProjection]
     node_means: Dict[str, np.ndarray] = field(default_factory=dict, repr=False)   # media de cada pieza en cada escenario
+
+    def prob_interval(self, stat: str, line: float) -> Optional[Tuple[float, float]]:
+        """Entre qué valores queda la probabilidad de pasar `line` si la media del jugador está en un extremo o en el otro de
+        su margen de error (90 %). Mide la duda sobre la tasa del jugador, no la suerte del partido: es el equivalente al
+        intervalo que el dossier muestra hoy junto a cada probabilidad. Vacío si no hay probabilidad."""
+        s = self.stats.get(stat)
+        if s is None or s.pmf is None or not s.mean or s.mean_interval is None:
+            return None
+        ends = []
+        for bound in s.mean_interval:
+            scaled = {piece: self.node_means[piece] * (bound / s.mean) for piece in RECIPES[stat]}
+            ends.append(pm.prob_over(_stat_pmfs(scaled)[stat], line))
+        return min(ends), max(ends)
 
     def sample(self, n: int, rng: np.random.Generator) -> Optional[Dict[str, np.ndarray]]:
         """`n` partidos simulados del jugador, con todas sus estadísticas a la vez (comparten los minutos). Sirve para
@@ -261,7 +291,8 @@ def _project_player(player_id: int, info: dict, minutes: float, par: PlayerParam
         means[piece] = rates[piece][0] * minutes * factors.get(piece, (1.0, ""))[0]
         relative[piece] = rates[piece][1]
         node_means[piece] = means[piece] * nodes
-    enough = games >= par.min_games
+    since, change = info.get("since", games), info.get("change")
+    enough = min(games, since) >= par.min_games
     pmfs = _stat_pmfs(node_means) if enough else {}
     base = f"{games} partidos; minutos esperados {minutes:.1f}; {where}"
     stats: Dict[str, StatProjection] = {}
@@ -284,8 +315,10 @@ def _project_player(player_id: int, info: dict, minutes: float, par: PlayerParam
         notes += [note for note in dict.fromkeys(factors[piece][1] for piece in recipe if piece in factors) if note]
         notes += team_notes
         if not enough:
-            stats[stat] = StatProjection(stat, mean, None, NO_PROBABILITY, f"menos de {par.min_games} partidos con minutos "
-                                         f"({games}): sin probabilidad; " + "; ".join(notes), games)
+            short = (f"menos de {par.min_games} partidos con minutos ({games})" if games < par.min_games else
+                     f"{change}; lleva {since} partidos desde entonces y hacen falta {par.min_games}")
+            stats[stat] = StatProjection(stat, mean, None, NO_PROBABILITY, f"{short}: sin probabilidad; " + "; ".join(notes),
+                                         games)
             continue
         pmf = pmfs[stat]
         stats[stat] = StatProjection(stat, mean, pmf, par.model, "; ".join(notes), games,
@@ -304,14 +337,18 @@ def _roster(pg: pd.DataFrame, window: pd.DataFrame, team_id: int, par: PlayerPar
     rows["_i"] = rows["game_id"].map(order)
     rows["_min"] = rows["seconds"] / 60.0
     rows["_m48"] = rows["_min"] * REGULATION / rows["game_id"].map(team_minutes)
+    # para medir ausencias solo cuentan los partidos del equipo con filas de jugadores: un hueco de datos no es una ausencia
+    rank = {i: r for r, i in enumerate(sorted(set(rows["_i"])))}
     out: Dict[int, dict] = {}
     for player_id, g in rows.groupby("player_id"):
         g = g.sort_values("_i")
+        since, change = pm.since_change(g["_i"].map(rank).to_numpy(), g["started"].to_numpy(float) if "started" in g else None,
+                                        par.absence_games, par.role_games, par.role_recent, par.role_shift)
         every_game = np.zeros(len(order))
         every_game[g["_i"].to_numpy()] = g["_m48"].to_numpy()
         name = str(g["name"].iloc[-1]) if "name" in g else str(player_id)
         out[int(player_id)] = dict(
-            rows=g, team_id=team_id, name=name, last=int(g["_i"].max()),
+            rows=g, team_id=team_id, name=name, last=int(g["_i"].max()), since=since, change=change,
             expected=pm.expected_minutes(g["_m48"].to_numpy(), par.half_life, par.recent_weight),
             usual=pm.expected_minutes(every_game, par.half_life, par.recent_weight))      # cuenta como 0 lo que no jugó
     return out
@@ -357,8 +394,13 @@ def project_game(pg: pd.DataFrame, tg: pd.DataFrame, ctx: GameContext, params: O
 
     `pg`: filas de `player_game` de los dos equipos; `tg`: filas de `team_game` (con las de sus rivales, para el ajuste por
     rival). Solo cuentan los partidos `in_model` que empezaron antes de `ctx.start_utc`. `positions`: player_id ->
-    PG/SG/SF/PF/C; sin posición la tasa se encoge hacia la media de la liga y la explicación lo dice."""
+    PG/SG/SF/PF/C. Si no se pasa, se lee de la columna `par.position_column` de `pg` cuando existe (el último valor de
+    cada jugador). Sin posición, o con un valor que no es uno de esos cinco, la tasa se encoge hacia la media de la liga
+    y la explicación lo dice."""
     par = params or load_params()
+    if positions is None and par.position_column and par.position_column in pg.columns:
+        known = pg[pg[par.position_column].notna()].sort_values("start_utc")
+        positions = {int(k): str(v) for k, v in known.groupby("player_id")[par.position_column].last().items()}
     columns = sorted(set(par.rival_columns.values()))
     rivals = rival_factors(tg, ctx.home_id, ctx.away_id, ctx.start_utc, columns, par.rival_ridge, par.max_games,
                            par.min_games) if columns else {}

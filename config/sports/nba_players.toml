@@ -8,6 +8,36 @@ model = "nba-jugadores-v1"
 max_games = 40          # tope de partidos del equipo hacia atrás. Los equipos llevan 30 como mucho: 20 contra 40 se midió y empatan
 min_games = 15          # regla del proyecto: con menos partidos con minutos no hay probabilidad
 candidate_games = 5     # se proyecta a quien jugó alguno de los últimos 5 partidos de su equipo (igual que el modelo de hoy)
+# Columna de `player_game` de donde el motor lee la posición si no se le pasa aparte. Valores que entiende: PG, SG, SF,
+# PF, C (los de `formation` en Silver, que la rama de datos copia a Gold como `position_role`). Cualquier otro valor o
+# la columna ausente: "posición desconocida" y se usa la media de la liga. `position_group` (Base, Atacante, Pivot)
+# NO sirve aquí: las tasas de abajo están medidas por PG a C.
+position_column = "position_role"
+
+[ladder]
+# Escalones «N o más» que vende la casa (Kambi: "N+ ... By The Player - Including Overtime", solo el «Sí»), por mercado.
+# «N o más» es «más de N − 0.5»: `StatProjection.at_least(N)`. Unión de los escalones vistos en las tres respuestas
+# guardadas el 2026-12-23 (dos partidos; Rushbet y BetPlay), resumidas en la nota del coordinador
+# `kambi-oferta-2026-12-23.md`. El escalón más alto cambia con los jugadores del partido (puntos llegó a 34 en uno y a
+# 38 en el otro). Solo los usa `tools/nba_player_check.py` para medir; el motor responde cualquier N.
+pts = [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38]
+reb = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+ast = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+fg3m = [1, 2, 3, 4, 5, 6]
+pra = [15, 20, 25, 30, 35, 40, 45]
+pr = [10, 15, 20, 25, 30, 35, 40]
+pa = [10, 15, 20, 25, 30, 35, 40]
+ra = [5, 10, 15, 20]
+
+[abstention]
+# Sin probabilidad con menos de 15 partidos desde que el jugador volvió de una ausencia larga o cambió de rol. Es la
+# regla del modelo de hoy (`sports/dossier.py::_since_change`) con sus mismos cuatro valores; no se probaron otros.
+# Regla puesta por el coordinador el 2026-12-23: en los 266 jugador-partido no vistos donde el modelo de hoy se
+# abstenía, el motor prometía 4.7 puntos de más en la zona de apuesta (de 1.7 a 7.9).
+absence_games = 3       # el equipo jugó 3 partidos o más sin él entre dos apariciones
+role_games = 10         # con menos de 10 partidos no se mira el cambio de rol
+role_recent = 5         # titularidades de sus últimos 5 partidos contra las de todos los anteriores
+role_shift = 0.6        # diferencia que cuenta como cambio de rol (por ejemplo, de 0 de 12 a 3 de 5)
 
 [minutes]
 # Media reciente con vida media de 2 partidos (peso 0.7) más media de la ventana (peso 0.3), en escala de 48 minutos.

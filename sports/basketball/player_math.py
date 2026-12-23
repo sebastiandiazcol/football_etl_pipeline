@@ -82,6 +82,28 @@ def convolve_nodes(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.vstack([np.convolve(x, y) for x, y in zip(a, b)])
 
 
+def since_change(index, started=None, absence_games: int = 3, role_games: int = 10, role_recent: int = 5,
+                 role_shift: float = 0.6) -> tuple:
+    """(cuántos de sus partidos cuentan desde el último cambio, cuál fue el cambio o vacío). La misma regla que el modelo
+    de hoy (`sports.dossier._since_change`): una ausencia es que el equipo jugara `absence_games` partidos o más sin él
+    entre dos apariciones; un cambio de rol, que con `role_games` partidos o más la parte de titularidades de sus
+    últimos `role_recent` difiera en `role_shift` o más de la de todos los anteriores (entonces solo cuentan esos
+    últimos). `index`: qué partido del equipo es cada aparición suya, en orden; `started`: 1 si fue titular."""
+    index = np.asarray(index)
+    games, start, reason = len(index), 0, None
+    for i in range(1, games):
+        missed = int(index[i] - index[i - 1] - 1)
+        if missed >= int(absence_games):
+            start, reason = i, f"volvió tras {missed} partidos del equipo sin jugar"
+    if started is not None and games >= int(role_games):
+        role = np.asarray(started, float)
+        if not np.isnan(role).any():
+            before, last = role[:-int(role_recent)].mean(), role[-int(role_recent):].mean()
+            if abs(last - before) >= float(role_shift) and start < games - int(role_recent):
+                start, reason = games - int(role_recent), "cambió de rol (titular o suplente)"
+    return games - start, reason
+
+
 def prob_over(pmf: np.ndarray, line: float) -> float:
     """Probabilidad de quedar por encima de la línea. Con línea entera, igualarla no cuenta."""
     first = int(np.floor(float(line))) + 1

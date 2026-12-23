@@ -334,3 +334,90 @@ def test_explanations_use_plain_names_not_column_names():
     assert "triples intentados" in out[101].stats["fg3m"].why                    # ajuste por rival
     assert "tiros libres" in out[102].stats["pts"].why                           # dato que falta
     assert "base" in out[101].stats["reb"].why
+
+
+def test_back_from_a_long_absence_gives_no_probability_until_15_games():
+    pg, tg = league()
+    away_p = pg[~((pg["player_id"] == 101) & pg["game_id"].between(110, 113))]   # el 101 se perdió 4 partidos del equipo
+    out = project(away_p, tg)
+    back, mate = out[101], out[102]
+    assert back.status == "muestra_insuficiente" and back.games == 16            # 16 partidos, pero solo 6 desde que volvió
+    reb = back.stats["reb"]
+    assert reb.mean is not None and reb.pmf is None and reb.prob_over(8.5) is None and reb.at_least(9) is None
+    assert "volvió tras 4 partidos" in reb.why and "lleva 6" in reb.why and "sin probabilidad" in reb.why
+    assert mate.status == "ok" and mate.stats["reb"].pmf is not None
+    assert back.sample(5, np.random.default_rng(1)) is None
+
+
+def test_role_change_gives_no_probability():
+    pg, tg = league()
+    pg.loc[(pg["player_id"] == 108) & (pg["game_id"] >= 115), "started"] = 1     # suplente que pasa a titular
+    out = project(pg, tg)
+    assert out[108].status == "muestra_insuficiente" and out[108].games == 20
+    assert "cambió de rol" in out[108].stats["ast"].why and "sin probabilidad" in out[108].stats["ast"].why
+    assert out[101].status == "ok"
+    no_column = project(pg.drop(columns="started"), tg)                          # sin el dato de titular no se mira el rol
+    assert no_column[108].status == "ok"
+
+
+def test_a_team_game_without_player_rows_is_not_an_absence():
+    pg, tg = league()
+    hole = pg[~pg["game_id"].between(110, 113) | (pg["team_id"] != 1)]           # 4 partidos del equipo 1 sin filas de nadie
+    player = project(hole, tg)[101]
+    assert player.status == "ok" and player.games == 16
+
+
+def test_at_least_n_is_over_n_minus_a_half():
+    pg, tg = league()
+    reb = project(pg, tg)[101].stats["reb"]
+    assert reb.at_least(10) == pytest.approx(reb.pmf[10:].sum())
+    assert reb.at_least(10) == reb.prob_over(9.5)
+    assert reb.at_least(10) != reb.prob_over(10.5) and reb.at_least(10) != reb.prob_over(10)
+    assert reb.at_least(10) - reb.prob_over(10) == pytest.approx(reb.pmf[10])     # "10 o más" incluye el 10 justo
+    assert reb.at_least(0) == pytest.approx(1.0)
+
+
+def test_two_teams_player_rows_give_the_same_as_the_whole_league():
+    pg, tg = league()
+    rival_of = tg[tg["team_id"].isin([1, 2])].set_index("game_id")["opp_id"]     # los rivales también tienen jugadores
+    others = pg.assign(team_id=pg["game_id"].map(rival_of), reb=pg["reb"] * 3, seconds=pg["seconds"] * 0.5)
+    others["player_id"] = 100 * others["team_id"] + others["player_id"] % 100
+    whole = pd.concat([pg, others], ignore_index=True)
+    par = params(rival_columns={"fg3m": "fg3a", "fg2m": "pts"})
+    two = project_game(pg, tg, context(), par, {101: "PG"})                      # producción: jugadores de los dos equipos
+    league_wide = project_game(whole, tg, context(), par, {101: "PG"})           # la herramienta de medición: todos
+    assert [p.player_id for p in two] == [p.player_id for p in league_wide] and len(two) == 18
+    for a, b in zip(two, league_wide):
+        assert a.minutes == b.minutes and a.status == b.status
+        for stat in a.stats:
+            assert a.stats[stat].mean == b.stats[stat].mean and a.stats[stat].why == b.stats[stat].why
+            assert np.array_equal(a.stats[stat].pmf, b.stats[stat].pmf)
+
+
+def test_position_can_come_from_a_column_of_the_player_rows():
+    pg, tg = league()
+    pg["position_role"] = np.where(pg["player_id"] == 101, "PG", None)
+    pg.loc[pg["player_id"] == 102, "position_role"] = "Base"                     # un valor que no es PG, SG, SF, PF ni C
+    by_map = project(pg, tg, positions={101: "PG"})[101]
+    by_column = project(pg, tg, par=params(position_column="position_role"))
+    assert by_column[101].position == "PG" and by_column[101].stats["reb"].mean == by_map.stats["reb"].mean
+    assert by_column[102].position is None and "posición desconocida" in by_column[102].stats["reb"].why
+    assert by_column[103].position is None
+    assert project(pg, tg, par=params(position_column="position_role"), positions={101: "C"})[101].position is None   # manda lo que se pasa
+    assert project(pg, tg, par=params(position_column="no_existe"))[101].position is None
+    assert load_params().position_column == "position_role"
+
+
+def test_probability_interval_moves_the_mean_to_the_ends_of_its_error_margin():
+    pg, tg = league()
+    player = project(pg, tg)[101]
+    reb = player.stats["reb"]
+    low, high = player.prob_interval("reb", 8.5)
+    assert low < reb.prob_over(8.5) < high
+    by_hand = pm.poisson_by_node(player.node_means["reb"] * reb.mean_interval[0] / reb.mean, 60).mean(axis=0)
+    assert low == pytest.approx(pm.prob_over(by_hand, 8.5), abs=1e-9)
+    for stat, line in (("pts", 22.5), ("pra", 38.5), ("pa", 28.5), ("ra", 14.5), ("fg3m", 2.5)):
+        ends = player.prob_interval(stat, line)
+        assert ends[0] < player.stats[stat].prob_over(line) < ends[1]
+    few = league(n=10)
+    assert project(*few)[101].prob_interval("reb", 8.5) is None                  # sin probabilidad no hay intervalo
