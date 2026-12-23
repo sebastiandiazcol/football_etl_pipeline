@@ -70,14 +70,17 @@ def test_lineup_not_official_and_players_must_start():
     items = confirm.items(CFG, tables, confirm.Facts(lineup="probable", missing={"Norte": 3, "Sur": 0}))
     lineup = _by_start(items, "Que la alineación oficial")
     assert "(hoy: probable; bajas ya informadas: 3 de Norte, sección 4)" in lineup.what and lineup.affects == ("C1", "C2")
-    assert "«falta un compañero»" in lineup.otherwise and "se descartan" in lineup.otherwise and "baja la confianza" in lineup.otherwise
+    assert "se descartan las selecciones de jugadores de su equipo (el archivo no trae el escenario «falta un compañero»)" in lineup.otherwise
+    assert "las de equipo a las que la ausencia perjudica" in lineup.otherwise and "no les sube la probabilidad" in lineup.otherwise
     starts = _by_start(items, "Que sea titular")
     assert "Ana Ruiz (Norte, 33 min)" in starts.what and starts.affects == ("C2",) and "se descarta" in starts.otherwise
     official = confirm.items(CFG, tables, confirm.Facts(lineup="oficial"))
     assert _by_start(official, "Que la alineación oficial") is None and _by_start(official, "Que sea titular") is not None
     unpublished = _by_start(confirm.items(CFG, _tables(C=[_row("C1")]), confirm.Facts(lineup=None)), "Que la alineación oficial")
     assert "(hoy: sin publicar)" in unpublished.what
-    assert "se descartan" not in unpublished.otherwise and "baja la confianza" in unpublished.otherwise       # sin filas de jugador
+    assert "«falta un compañero»" not in unpublished.otherwise                                               # sin filas de jugador
+    assert "se descartan las selecciones a las que la ausencia perjudica" in unpublished.otherwise
+    assert "no les sube la probabilidad" in unpublished.otherwise and "baja la confianza" not in unpublished.otherwise
 
 
 def test_doubts_name_the_players_and_touch_every_row_that_can_be_chosen():
@@ -85,7 +88,7 @@ def test_doubts_name_the_players_and_touch_every_row_that_can_be_chosen():
     player = _row("C2", "Ana Ruiz (Norte) · puntos más de 17.5", kind="player", player="Ana Ruiz", team="Norte", exp_minutes=33.0)
     item = _by_start(confirm.items(CFG, _tables(C=[_row("C1"), player]), confirm.Facts(doubts=doubts)), "Que jueguen")
     assert "Ana Ruiz y Eva Gil (Norte)" in item.what and "Luz Paz (Sur)" in item.what and item.affects == ("C1", "C2")
-    assert "se descartan" in item.otherwise and "baja la confianza" in item.otherwise
+    assert item.otherwise.startswith("si uno no juega: se descartan") and "no les sube la probabilidad" in item.otherwise
     assert _by_start(confirm.items(CFG, _tables(C=[_row("C1")]), confirm.Facts()), "Que jueguen") is None
 
 

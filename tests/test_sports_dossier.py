@@ -214,11 +214,15 @@ def test_deduced_zeros_are_marked_in_markdown(sport_json):
 
 
 def test_same_template_in_every_sport(sport_json):
-    from core.template import PROMPT, VERSION
+    """La misma plantilla (estructura, pasos y versión) con el prompt de su deporte: sin el contexto que solo vale en fútbol."""
+    from core.template import PROMPT, VERSION, prompt
 
-    for _, d in (_nhl(sport_json), _nba(sport_json)):
-        assert PROMPT in d["md"] and VERSION in d["md"] and "Calidad de datos: " in d["md"]
+    for sport, (_, d) in (("nhl", _nhl(sport_json)), ("nba", _nba(sport_json))):
+        assert prompt(sport) in d["md"] and PROMPT not in d["md"]
+        assert VERSION in d["md"] and "Calidad de datos: " in d["md"]
         assert d["json"]["meta"]["template_version"] == VERSION
+        for football_only in ("córners", "césped", "lluvia y viento", "Antecedentes por tramo de cuota (fútbol)", "estado de la cancha"):
+            assert football_only not in d["md"], football_only
 
 
 def test_nhl_selections_never_con_valor_and_goal_hidden(sport_json):

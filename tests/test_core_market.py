@@ -124,7 +124,7 @@ def test_players_off_the_published_list_leave_the_table():
 def test_template_explains_the_file_to_the_ai():
     from core import mixing, template
 
-    assert template.VERSION == "plantilla-6"
+    assert template.VERSION == "plantilla-7"
     assert "salen de una regresión" in template.PROMPT and "qué cálculo se usó" in template.PROMPT
     for text in ("CONTEXTO", "PASOS", "el archivo pone la estadística", "El archivo NO sabe", "datos_completos.json", "Posibles errores del archivo", "NO APOSTAR", "VALE LA PENA", "SOLO DIVERSIÓN", "CANDIDATA"):
         assert text in template.PROMPT

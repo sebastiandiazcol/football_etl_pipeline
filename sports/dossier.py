@@ -838,13 +838,12 @@ def _legend(cfg, tables: Dict[str, List[dict]]) -> List[str]:
     if not rows:
         return []
     cv = cfg.raw["selection"]["con_valor"]
-    L = ["Columnas: «Hora» = la de esa cuota (Colombia) · «Cálculo» = con qué se calculó «Modelo» (abajo: cuál es y por qué) · "
-         "«Muestra (partidos)» = partidos detrás de esa probabilidad · en candidatas, valor = «Resultado medio por 100».",
-         f"Cuota mínima: en CON VALOR y sección 6, la más baja con la que el valor llega a su umbral ({cv['min_value'] * 100:g} %; "
+    L = ["«Hora» = la de esa cuota (Colombia) · «Cálculo» = con qué se calculó «Modelo» (abajo, cuál es y por qué) · «Muestra» = "
+         "partidos detrás de «Modelo» · «Familia: w (muestra)» = historial de esa familia de mercado contra la casa, sin separar "
+         "periodos («por defecto» = sin medir o con pocas selecciones; «mercado mejor» = la casa acertó más) · Cuota mínima: en "
+         f"CON VALOR y sección 6, la más baja con la que el valor llega a su umbral ({cv['min_value'] * 100:g} %; "
          f"{cv['min_value_main'] * 100:g} % si paga más de {cv['max_odds']:.2f} en ganador, empate, hándicap o total), sin contar otros "
-         "filtros; en candidatas, 1 ÷ mezcla (desde ahí deja de perderse de media).",
-         "«Familia: w (muestra)» = cómo le ha ido a esa familia de mercado contra la casa, sin separar periodos: «por defecto» = "
-         "sin medir o con pocas selecciones; «mercado mejor» = la casa acertó más que el modelo."]
+         "filtros; en candidatas, 1 ÷ mezcla · en candidatas, valor = «Resultado medio por 100»."]
     calcs: Dict[tuple, list] = {}                          # (qué es, por qué) -> nombres cortos que lo comparten
     for r in rows:
         if r.get("calc") and r["calc"] not in calcs.setdefault((r.get("calc_name"), r.get("calc_why")), []):
@@ -984,7 +983,8 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     sels = sels or []
     last = last or {"home": [], "away": []}
     no_odds = odds is None or odds.status != "ok" or odds.markets is None or odds.markets.empty
-    L = template.header(quality or Q.Quality(), not no_odds, f"{cfg.label}: {home} vs {away} · EN PRUEBA", d["model_version"])
+    L = template.header(quality or Q.Quality(), not no_odds, f"{cfg.label}: {home} vs {away} · EN PRUEBA", d["model_version"],
+                        sport=cfg.key)
     # 2. partido
     L += ["## 2. Partido, horarios y alineaciones", "",
           f"- Inicio: {start} (Colombia) · Sede: {view.get('venue') or SIN} · Tipo: {view.get('game_type') or SIN}",
@@ -996,7 +996,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           f"- Descanso: back-to-back local {_yn(proj.b2b_h)}, visitante {_yn(proj.b2b_a)}"
           + ("" if "b2b" in proj.features else " (informativo: este modelo no lo usa)") + ".",
           "- Viajes y husos horarios: " + SIN + " (tabla de sedes pendiente).", "",
-          *template.sources(_source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref))]
+          *template.sources(_source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref), cfg.key)]
     # 3. alertas
     from sports.freshness import banner
 

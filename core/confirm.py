@@ -6,9 +6,10 @@ referencia: V = CON VALOR, C = candidatas, F = las que fallan un solo filtro) y 
 de lo que cada fila ya trae y de lo que el deporte sabe del partido (`Facts`); aquí no se calcula ninguna probabilidad.
 Un punto que no toca ninguna fila impresa no se escribe.
 
-Un hecho descarta la fila cuando rompe lo que la fila supone (el jugador no sale, cambia el portero, la casa liquida de
-otra forma). El archivo no trae el escenario «falta un compañero»: por eso una baja descarta las filas de jugadores de
-ese equipo y a las de equipo solo les baja la confianza (el ajuste por bajas se midió y no mejoró el pronóstico).
+Un hecho descarta la fila cuando va contra ella o cambia lo que supone (el jugador no sale, cambia el portero, la casa
+liquida de otra forma). El archivo no trae el escenario «falta un compañero»: por eso una ausencia descarta las filas
+de jugadores de ese equipo y las de equipo a las que perjudica; a las que favorece no les sube la probabilidad (el
+modelo no descuenta bajas: `core.absences`).
 """
 from __future__ import annotations
 
@@ -78,8 +79,8 @@ def _without(player_rows: bool) -> str:
     """Qué pasa con las filas si al final falta un jugador: el archivo no trae el escenario «falta un compañero»."""
     if player_rows:
         return ("se descartan las selecciones de jugadores de su equipo (el archivo no trae el escenario «falta un compañero») "
-                "y baja la confianza de las demás")
-    return "baja la confianza de las selecciones de su equipo y del partido (el modelo no descuenta bajas)"
+                "y las de equipo a las que la ausencia perjudica; a las demás no les sube la probabilidad")
+    return "se descartan las selecciones a las que la ausencia perjudica; a las demás no les sube la probabilidad"
 
 
 def items(cfg, tables: Dict[str, List[dict]], facts: Facts) -> List[Item]:
