@@ -31,7 +31,15 @@ def _half_goal_probs(markets):
 def test_the_share_is_one_number_in_the_config():
     share = football_cfg().raw["goals"]["first_half_share"]
     assert m.first_half_goal_share() == share
-    assert 0.40 < share < 0.48                      # en las grandes ligas cae en el 1T entre el 42 % y el 46 % de los goles
+    assert 0.416 <= share <= 0.459                  # lo medido: 43,7 % [41,6 %, 45,9 %] de 1.493 goles; fuera de ahí, volver a medir
+
+
+def test_the_doubt_about_the_share_stays_inside_what_the_data_leave_open():
+    """Ni menos que el error con que se midió la parte típica (0,013), ni más que lo más que los equipos pueden diferir sin que los
+    datos lo descarten: 0,025 con los goles a favor, 0,035 con todos, 0,060 con los goles en contra (0,061 con el error de medición)."""
+    sd = football_cfg().raw["goals"]["first_half_share_sd"]
+    assert m.first_half_share_sd() == sd
+    assert 0.013 <= sd <= 0.062
 
 
 def test_each_half_is_the_full_match_times_its_share():
@@ -80,8 +88,8 @@ def test_a_share_per_team_can_be_given(monkeypatch):
     """El remuestreo lo usa para mover la parte del 1T; el análisis normal no la pasa."""
     _table, aux = _markets(_synthetic_team(1), _synthetic_team(2), c.MarketSettings(first_half_share=(0.50, 0.30)))
     lam = aux["lambdas"]
-    assert lam["ht"]["mezcla"]["lam_home"] == pytest.approx(0.50 * lam["ft"]["mezcla"]["lam_home"])
-    assert lam["2h"]["mezcla"]["lam_away"] == pytest.approx(0.70 * lam["ft"]["mezcla"]["lam_away"])
+    for period, who, part in (("ht", "lam_home", 0.50), ("ht", "lam_away", 0.30), ("2h", "lam_home", 0.50), ("2h", "lam_away", 0.70)):
+        assert lam[period]["mezcla"][who] == pytest.approx(part * lam["ft"]["mezcla"][who]), (period, who)
 
 
 def test_the_old_split_can_still_be_measured(monkeypatch):

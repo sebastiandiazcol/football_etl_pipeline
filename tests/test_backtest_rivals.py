@@ -49,6 +49,12 @@ def test_strength_needs_enough_stored_matches_with_score_before_the_day(fresh_db
     assert len(fetch(7)) == enough and fetch(8) == [] and fetch(9) == [] and fetch(12345) == []
 
 
+def test_the_minimum_is_the_one_that_was_measured():
+    """Cinco: con ese mínimo el factor por rival de la prueba promedia 1,06, como el de la app (1,058); con uno promedia 1,17.
+    Cambiarlo pide volver a medir ese factor (docs/superpowers/reports/2026-12-23-futbol-mitades-medicion.md)."""
+    assert bt.MIN_STORED_MATCHES == 5
+
+
 def test_fetcher_keeps_the_format_of_the_results_api(fresh_dbs):
     """Lo que devuelve se resume igual que una respuesta de la API: desde el equipo, sea local o visitante."""
     _store(fresh_dbs, _matches(7, [(3, 0), (1, 1), (0, 2), (2, 1), (4, 2), (1, 0)]))
