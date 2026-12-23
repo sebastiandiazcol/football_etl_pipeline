@@ -57,3 +57,36 @@ def test_empty_bronze_touches_nothing(nba, sport_dbs, capsys):
 def test_sport_is_required():
     with pytest.raises(SystemExit):
         rebuild.main([])
+
+
+def test_says_rest_days_come_only_from_local_listings_without_an_external_base(nba, capsys):
+    assert rebuild.main(["--sport", "nba", "--gold-only"]) == 0
+    out = capsys.readouterr().out
+    assert "sin base externa" in out and "AVISO" not in out
+    assert "sin días de descanso: 2 de 2" in out               # un solo partido guardado: de ninguno se sabe el anterior
+
+
+def test_says_rest_days_use_the_external_base(remote_db, nba, capsys):
+    """Con base externa, Gold toma de ella el partido anterior de cada equipo, y el comando lo dice."""
+    assert rebuild.main(["--sport", "nba", "--gold-only"]) == 0
+    out = capsys.readouterr().out
+    assert "base externa (1 partidos" in out and "AVISO" not in out
+
+
+def test_an_unreadable_external_base_is_a_warning_and_not_a_zero(remote_db, nba, monkeypatch, capsys):
+    """Base externa configurada que no responde: Gold se rehace igual (en el PC sirve), pero el descanso salió solo de
+    los listados locales y publicar ese Gold entero borraría el que la base ya tiene. El comando avisa y no termina en
+    0, para que un `&&` no siga hasta la publicación."""
+    from sports import remote
+
+    def down(cfg):
+        raise remote.RemoteUnavailable("la base del historial no responde")
+
+    monkeypatch.setattr(remote, "remote_game_ids", down)
+    before = _gold(nba, "team_game")
+    with nba.gold.begin() as c:
+        c.execute(text("drop table team_game"))
+    assert rebuild.main(["--sport", "nba", "--gold-only"]) == 2
+    out = capsys.readouterr().out
+    assert "AVISO" in out and "no se pudo leer" in out and "No publiques" in out
+    pd.testing.assert_frame_equal(_gold(nba, "team_game"), before)                    # Gold se rehízo de todos modos

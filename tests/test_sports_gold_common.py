@@ -182,3 +182,27 @@ def test_three_in_four_counts_the_games_in_the_external_base():
     got = _rest(add_rest(new, listed, window, stored))
     assert got[10] == (1, False, True)                                         # 18, 19 y 21 en cuatro noches
     assert got[14] == (0, True, None)                                          # su primer partido guardado es de anoche
+
+
+def test_an_unreadable_external_base_is_told_apart_from_no_base(sport_dbs, remote_db, monkeypatch):
+    """Sin partidos guardados en la base no hay calendario (None). Con la base configurada y sin responder,
+    `read_stored_calendar` lo dice (lanza) y `stored_calendar`, la que usa Gold, sigue sin ella: el descanso sale de los
+    listados, como siempre."""
+    import pytest
+
+    from sports import remote
+    from sports.config import load_sport
+    from sports.gold_common import read_stored_calendar, stored_calendar
+
+    cfg = load_sport("nba")
+    assert read_stored_calendar(cfg) is None and stored_calendar(cfg) is None        # base vacía
+
+    def down(cfg):
+        raise remote.RemoteUnavailable("la base del historial no responde")
+
+    monkeypatch.setattr(remote, "remote_game_ids", down)
+    with pytest.raises(remote.RemoteUnavailable):
+        read_stored_calendar(cfg)
+    assert stored_calendar(cfg) is None
+    remote.set_remote_engine(None)
+    assert read_stored_calendar(cfg) is None                                         # sin base externa

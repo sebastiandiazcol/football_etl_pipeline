@@ -14,7 +14,8 @@ Qué comprueba (cada línea dice OK o FALLA; termina en 0 solo si todo está bie
   - las dos prórrogas de NBA corregidas (4812297 no tuvo prórroga; 4812414 tuvo dos);
   - ninguna fila con el conteo viejo `attempts` y sin las columnas nuevas (NHL), ningún partido sin grupo de posición
     (NBA): serían partidos que no se volvieron a publicar con este código;
-  - la tabla de valores excluidos existe y cada valor guardado en ella corresponde a una casilla que quedó en nulo.
+  - la tabla de valores excluidos existe y cada valor guardado en ella corresponde a una casilla que quedó en nulo;
+  - ninguna fila que tenía días de descanso los perdió (contra `--counts`, o contra el inicio del ensayo).
 
 El ensayo (`--rehearse`) hace en la copia lo mismo que pasará al publicar este código:
   1. exige que la carpeta de datos (`--data`; se lee, no se modifica) tenga todos los partidos de la base;
@@ -50,6 +51,7 @@ TABLES = ("team_game", "player_game", "team", "availability", "excluded_value")
 # la tuvo; el segundo tuvo dos y figuraba con una.
 OVERTIME = {"nba": {4812297: (0, 0), 4812414: (1, 2)}}
 NEW_NHL = ("shot_attempts", "shots_missed", "shots_blocked")
+REST_KEY = "_rest"                        # en el archivo de --save-counts: las filas que tenían días de descanso, por deporte
 LIST_KEYS = ("id", "competitionId", "seasonNum", "stageNum", "statusGroup", "startTime")
 SHOWN = 10                                # cuántos partidos se nombran en un aviso
 
@@ -255,6 +257,13 @@ def _rest_column(engine, sport: str) -> str:
     return "rest_days" if "rest_days" in _columns(engine, f"{sport}_team_game") else "NULL AS rest_days"
 
 
+def _with_rest(engine, sport: str) -> List[List[int]]:
+    """Las filas (partido, equipo) que tienen días de descanso."""
+    df = _frame(engine, f"SELECT game_id, team_id, {_rest_column(engine, sport)} FROM {sport}_team_game")
+    df = df.dropna(subset=["game_id", "team_id", "rest_days"])
+    return sorted([int(g), int(t)] for g, t in zip(df["game_id"], df["team_id"]))
+
+
 def _rest_missing(engine, sport: str) -> Tuple[int, int]:
     """(filas de partidos oficiales sin días de descanso, filas oficiales)."""
     import pandas as pd
@@ -383,6 +392,18 @@ def check_attempts(engine, sport: str, old) -> Check:
     return Check(not changed.any(), text)
 
 
+def check_rest_kept(engine, sport: str, had) -> Check:
+    """Publicar no puede dejar sin dato lo que la base ya sabía: cada fila que tenía días de descanso los sigue teniendo.
+    Los pierde cuando se publica entero un Gold rehecho sin ver la base externa (el PC solo tenía sus listados)."""
+    now = {(g, t) for g, t in _with_rest(engine, sport)}
+    lost = sorted({(int(g), int(t)) for g, t in had} - now)
+    text = f"días de descanso: {len(had)} filas los tenían antes y {len(lost)} los perdieron; ahora los tienen {len(now)}"
+    if lost:
+        text += (f" (partidos {_ids_text({g for g, _ in lost})}). El Gold publicado se rehízo sin ver la base externa: "
+                 f"repite python -m tools.sport_rebuild --sport {sport} --gold-only con la base accesible y vuelve a publicar")
+    return Check(not lost, text)
+
+
 # ----------------------------------------------------------------------------- 365Scores de mentira (lee Bronze)
 
 def _read_only(path: Path):
@@ -454,8 +475,10 @@ def _phase_publish(sport: str) -> dict:
     from sports.config import load_sport
     from tools.sport_rebuild import rebuild
 
-    if rebuild(sport) != 0:
-        raise RuntimeError("la copia de la carpeta de datos no tiene partidos en Bronze")
+    code = rebuild(sport)
+    if code != 0:
+        raise RuntimeError("la copia de la carpeta de datos no tiene partidos en Bronze" if code == 1 else
+                           "Gold se rehízo sin poder leer la base (ver el aviso de arriba): no se publica")
     return {"published": remote.publish(load_sport(sport))}
 
 
@@ -509,14 +532,17 @@ def _final_checks(engine, sport: str) -> List[Check]:
     return [c for c in (check_overtime(engine, sport), check_new_columns(engine, sport), check_kept(engine, sport)) if c]
 
 
-def verify(engine, sport: str, saved: Optional[Dict[str, int]]) -> Tuple[List[Check], Dict[str, int]]:
-    """Solo mira. Devuelve las comprobaciones y las filas que hay ahora."""
+def verify(engine, sport: str, saved: Optional[Dict[str, int]], had: Optional[list] = None) -> Tuple[List[Check], Dict[str, int]]:
+    """Solo mira. Devuelve las comprobaciones y las filas que hay ahora. `saved` y `had`: lo guardado con --save-counts
+    (filas de cada tabla, y qué filas tenían días de descanso)."""
     if not _has(engine, f"{sport}_team_game"):
         return [Check(False, f"la base no tiene la tabla {sport}_team_game")], {}
     now = counts(engine, sport)
     say("  filas: " + _counts_text(sport, now))
     checks = [check_counts(sport, saved, now)] if saved else []
     checks += _final_checks(engine, sport)
+    if had is not None:
+        checks.append(check_rest_kept(engine, sport, had))
     blank, official = _rest_missing(engine, sport)
     say(f"  DATO   filas de partidos oficiales sin días de descanso: {blank} de {official}")
     return checks, now
@@ -564,7 +590,7 @@ def rehearse(engine, sport: str, data: Path, work: Path, days: int) -> List[Chec
     all_days = sorted(listed["day"].unique())
     if len(all_days) <= days:
         return [Check(False, f"la base tiene partidos de {len(all_days)} días: no alcanza para ensayar la corrida de {days} días")]
-    rest_before, old_attempts = _rest_missing(engine, sport), _attempts(engine, sport)
+    rest_before, old_attempts, had_rest = _rest_missing(engine, sport), _attempts(engine, sport), _with_rest(engine, sport)
 
     # 1. la corrida programada: la copia vuelve a como estaba antes de los últimos días
     last = all_days[-days:]
@@ -622,6 +648,7 @@ def rehearse(engine, sport: str, data: Path, work: Path, days: int) -> List[Chec
                                   f"en la base, {pub['published']['excluded_value']} subidos"))
     if old_attempts is not None:
         checks.append(check_attempts(engine, sport, old_attempts))
+    checks.append(check_rest_kept(engine, sport, had_rest))
     blank, official = _rest_missing(engine, sport)
     say(f"  DATO   filas de partidos oficiales sin días de descanso: antes {rest_before[0]} de {rest_before[1]}, "
         f"después {blank} de {official}")
@@ -644,22 +671,24 @@ def _run(args, url: str) -> int:
                 Path(args.work).mkdir(parents=True, exist_ok=True)
             work = Path(tempfile.mkdtemp(prefix="ensayo_", dir=args.work or None))
         saved = json.loads(Path(args.counts).read_text(encoding="utf-8")) if args.counts else {}
-        now_counts: Dict[str, Dict[str, int]] = {}
+        now_counts: Dict[str, dict] = {REST_KEY: {}}
         failed = 0
         for sport in args.sport:
             say(f"== {sport.upper()} ==")
             if args.rehearse:
                 checks = rehearse(engine, sport, Path(args.data), work, args.days)
             else:
-                checks, now_counts[sport] = verify(engine, sport, saved.get(sport))
+                checks, now_counts[sport] = verify(engine, sport, saved.get(sport), saved.get(REST_KEY, {}).get(sport))
+                if args.save_counts and now_counts[sport]:
+                    now_counts[REST_KEY][sport] = _with_rest(engine, sport)
             _report(checks)
             bad = sum(1 for c in checks if not c.ok)
             failed += bad
             say(f"  RESULTADO {sport.upper()}: " + (f"{len(checks)} comprobaciones, todas bien" if not bad
                                                     else f"FALLAN {bad} de {len(checks)} comprobaciones"))
         if args.save_counts and not args.rehearse:
-            Path(args.save_counts).write_text(json.dumps(now_counts, indent=1), encoding="utf-8")
-            say("Filas de ahora guardadas en el archivo de --save-counts.")
+            Path(args.save_counts).write_text(json.dumps(now_counts), encoding="utf-8")
+            say("Filas de ahora (y cuáles tienen días de descanso) guardadas en el archivo de --save-counts.")
         return 1 if failed else 0
     finally:
         engine.dispose()
@@ -679,8 +708,10 @@ def main(argv=None) -> int:
     ap.add_argument("--days", type=int, choices=range(1, 6), default=2, help="días que repite la actualización diaria del ensayo")
     ap.add_argument("--work", help="dónde poner los archivos temporales del ensayo (por defecto, la carpeta temporal del sistema)")
     ap.add_argument("--keep", action="store_true", help="no borrar los archivos temporales al terminar")
-    ap.add_argument("--counts", help="sin --rehearse: archivo de --save-counts; exige que ninguna tabla tenga menos filas que entonces")
-    ap.add_argument("--save-counts", help="sin --rehearse: guarda en este archivo cuántas filas tiene cada tabla ahora")
+    ap.add_argument("--counts", help="sin --rehearse: archivo de --save-counts; exige que ninguna tabla tenga menos filas que "
+                                     "entonces y que ninguna fila haya perdido sus días de descanso")
+    ap.add_argument("--save-counts", help="sin --rehearse: guarda en este archivo cuántas filas tiene cada tabla ahora y "
+                                          "cuáles tienen días de descanso")
     ap.add_argument("--phase", choices=("runner", "publish"), help=argparse.SUPPRESS)
     ap.add_argument("--plan", help=argparse.SUPPRESS)
     ap.add_argument("--out", help=argparse.SUPPRESS)

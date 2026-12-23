@@ -129,23 +129,31 @@ def _known_stretches(coverage: Optional[pd.DataFrame], stored: Optional[pd.DataF
     return {team: _joined(stretches) for team, stretches in known.items()}
 
 
-def stored_calendar(cfg) -> Optional[pd.DataFrame]:
-    """Partidos que ya están en la base externa (equipo, partido, inicio), para calcular el descanso con el partido
-    anterior de cada equipo aunque no esté en esta máquina (la actualización automática arranca con la carpeta vacía).
-    None si no hay base externa o no se pudo leer: entonces el descanso sale solo de los tramos listados, como siempre."""
+def read_stored_calendar(cfg) -> Optional[pd.DataFrame]:
+    """Partidos que ya están en la base externa (equipo, partido, inicio). None si no hay base externa o todavía no
+    guarda partidos de este deporte. Si está configurada y no se pudo leer, lanza `remote.RemoteUnavailable`."""
     from sports import remote
 
     if remote.remote_engine() is None:
         return None
-    try:
-        ids = remote.remote_game_ids(cfg)
-        tg = remote.read_all_team_games(cfg, strict=True)
-    except remote.RemoteUnavailable as exc:
-        log.warning("Descanso sin la base externa (%s): %s", cfg.key, exc)
-        return None
+    ids = remote.remote_game_ids(cfg)
+    tg = remote.read_all_team_games(cfg, strict=True)
     if tg.empty or not ids or not all(c in tg.columns for c in CALENDAR_COLS):
         return None
     return tg.loc[tg["game_id"].isin(ids), CALENDAR_COLS].reset_index(drop=True)
+
+
+def stored_calendar(cfg) -> Optional[pd.DataFrame]:
+    """El calendario guardado en la base externa (`read_stored_calendar`), para calcular el descanso con el partido
+    anterior de cada equipo aunque no esté en esta máquina (la actualización automática arranca con la carpeta vacía).
+    None si no hay base externa o no se pudo leer: entonces el descanso sale solo de los tramos listados, como siempre."""
+    from sports import remote
+
+    try:
+        return read_stored_calendar(cfg)
+    except remote.RemoteUnavailable as exc:
+        log.warning("Descanso sin la base externa (%s): %s", cfg.key, exc)
+        return None
 
 
 def add_rest(df: pd.DataFrame, schedule: Optional[pd.DataFrame] = None, coverage: Optional[pd.DataFrame] = None,

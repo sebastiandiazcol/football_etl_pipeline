@@ -172,6 +172,29 @@ def test_saved_counts_catch_a_lost_row(pc, tmp_path, monkeypatch, capsys):
     assert "FALLA" in out and "nhl_player_game" in out
 
 
+def test_saved_counts_catch_lost_rest_days(pc, tmp_path, monkeypatch, capsys):
+    """Publicar un Gold rehecho sin ver la base externa dejaría sin días de descanso filas que ya los tenían. Lo guardado
+    con --save-counts recuerda qué filas los tenían, y --counts exige que los sigan teniendo."""
+    engine = _publish(tmp_path / "copia.db")
+    with engine.begin() as c:
+        if "rest_days" not in [x["name"] for x in inspect(c).get_columns("nhl_team_game")]:
+            c.execute(text("alter table nhl_team_game add column rest_days float"))
+        c.execute(text("update nhl_team_game set rest_days = 0 where game_id = 4774892"))
+    monkeypatch.setenv(check.ENV_NAME, _address(tmp_path / "copia.db"))
+    saved = tmp_path / "antes.json"
+    assert check.main(["--sport", "nhl", "--save-counts", str(saved)]) == 0
+    assert check.main(["--sport", "nhl", "--counts", str(saved)]) == 0
+    out = capsys.readouterr().out
+    assert "días de descanso: 2 filas los tenían antes y 0 los perdieron" in out
+    with engine.begin() as c:
+        c.execute(text("update nhl_team_game set rest_days = null where game_id = 4774892 and team_id = 6420"))
+    engine.dispose()
+    assert check.main(["--sport", "nhl", "--counts", str(saved)]) == 1
+    out = capsys.readouterr().out
+    assert "FALLA  días de descanso: 2 filas los tenían antes y 1 los perdieron" in out and "4774892" in out
+    assert "sport_rebuild" in out
+
+
 def test_overtime_check_reads_the_two_corrected_games(tmp_path):
     engine = create_engine(_address(tmp_path / "x.db"))
     with engine.begin() as c:
@@ -250,5 +273,6 @@ def test_rehearsal_runs_the_scheduled_update_and_a_full_publish_on_the_copy(copy
     assert last.rest_days.tolist() == [0, 0] and last.b2b.astype(bool).all()   # jugaron la noche anterior: sale de la base
     assert rows.loc[4774891].rest_days.isna().all()                        # del primero guardado no se sabe
     assert inspect(copy_db).has_table("nhl_excluded_value")
+    assert "OK     días de descanso: 0 filas los tenían antes y 0 los perdieron; ahora los tienen 2" in out
     assert not list((tmp_path / "w").iterdir())                            # la carpeta de trabajo se borra al terminar
     assert all((pc / "nhl" / name).read_bytes() == data for name, data in folder.items())   # la carpeta de datos, intacta
