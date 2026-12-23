@@ -355,6 +355,11 @@ quitándolas, el dossier vuelve a ser el de antes.
   mercado en nada de lo guardado, y no se añadió ninguna etiqueta de Kambi que no se haya visto.
 - **Cabecera**: «Versión del modelo: nhl-simple-v4; jugadores: nhl-patinadores-v1/conjunto-caja.» La versión del
   deporte no cambia: los mercados del partido se calculan igual.
+- **Columna «Cálculo» de las secciones 5 y 6** (la app la trae desde el 23 de diciembre, con la fase 1 de la sección
+  10): las filas que hizo el motor dicen «jugador (motor)» y la leyenda nombra el modelo
+  (`nhl-patinadores-v1/conjunto-caja`), qué calcula y por qué se usó. Las que se quedan con el modelo simple dicen
+  «jugador (respaldo)» con el motivo de la fila. El texto lo arma el puente común; el motor solo deja en sus filas una
+  frase por modelo, igual para todos los jugadores.
 - **«De dónde sale cada dato»**: una fila nueva con la referencia de la liga, hasta qué día llega y cuántos días
   tiene. Con más de 7 días hay además un aviso en «Alertas», y se sigue usando. Si falta, el motor usa su modelo
   simple y lo dicen la fila, un aviso y cada línea.
@@ -387,6 +392,12 @@ referencia de la liga de ese día), con el motor y sin él. No se miró ningún 
 - El archivo crece de 1,7 a 2,6 kB (el mayor queda en 43,6 kB; el límite es 60 kB y no se recorta).
 - Hacer un dossier tarda lo mismo: 7,2 s antes y 6,4 s después; 7,1 y 7,4; 3,2 y 3,3 (mediana de 5, con el PC
   ocupado). Lo que añade el motor, medido aparte, es de 0,2 a 0,4 s por dossier.
+- Esas cifras son de la rama sobre el `main` de la mañana (ce890dd). Después `main` recibió la fase 1 de la sección 10
+  (ffba6a1) y la rama se puso encima. Philadelphia–Detroit se rehízo sobre esa base: las mismas líneas y las mismas
+  probabilidades, intervalos y muestras de la tabla. Lo que cambia es del archivo nuevo, no del motor: pesa 47,6 kB
+  sin el motor y 50,5 kB con él (límite 60 kB) y tardó más en hacerse (18 s sin el motor y 20 s con él, una sola vuelta
+  con el PC ocupado y otras pruebas corriendo a la vez; no se midió cuánto de eso es del archivo nuevo). Los otros dos
+  partidos no se rehicieron sobre la base nueva.
 
 **Las candidatas que se enseñan pueden cambiar, también las de mercados del partido.** No aparece ni desaparece
 ninguna línea. Pero el dossier enseña como mucho 3 CANDIDATA por tramo de cuota y 2 por mercado, y las elige
@@ -535,6 +546,6 @@ python -m tools.nhl_league_reference               # la guarda
 python -m tools.nhl_league_reference --show        # enseña lo guardado
 ```
 
-Son 159 pruebas (27, 19, 17, 28 y 68). El antes y después de los tres partidos se hizo con un guion de trabajo que no
+Son 166 pruebas (29, 20, 17, 28 y 72). El antes y después de los tres partidos se hizo con un guion de trabajo que no
 está en el repositorio: llama a `build_dossier` con Gold cortado antes del día del partido, la última captura
 guardada y la referencia de ese día, una vez con las cuatro claves de `nhl.toml` y otra sin ellas.

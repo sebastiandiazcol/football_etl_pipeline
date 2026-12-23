@@ -165,7 +165,7 @@ lleva también la regla de los 15 partidos de cada equipo, que se pierde si se l
 | Archivo | Cambio | De quién |
 |---|---|---|
 | `config/sports/nhl.toml`, líneas 111-117 | 7 líneas en `[dossier]`: un comentario y las claves `player_bridge`, `player_extras`, `player_table` y `player_notes` | esta rama |
-| `sports/dossier.py` (+25 −14) | `build_dossier(..., player_extras=None)`; tres llamadas al puente (líneas 557-561: `apply`, `apply_players`, `notes`); `player_id` en cada línea; columna «Modelo usado» en las dos tablas de jugadores; cabecera, fila de fuentes, avisos y párrafo del método que entrega el puente | puente común (autor de NBA) |
+| `sports/dossier.py` (+29 −16, sobre `main` ffba6a1) | `build_dossier(..., player_extras=None)`; tres llamadas al puente (líneas 583-587: `apply`, `apply_players`, `notes`); en `selections`, el «Cálculo» de cada fila de jugador lo da `player_bridge.calculation` (líneas 524-525 y 549); `player_id` en cada línea; columna «Modelo usado» en las dos tablas de jugadores; cabecera, fila de fuentes, avisos y párrafo del método que entrega el puente | puente común (autor de NBA) |
 | `sports/service.py`, líneas 344 y 353 | pide `player_bridge.load_extras(cfg)` y lo pasa a `build_dossier` | puente común |
 | `sports/service.py`, líneas 357-366 | guarda las líneas de jugador en su registro (`player_log.log_safe`) y devuelve `saved_player_predictions` | esta rama, commit aparte |
 | `sports/remote.py`, 22 líneas al final | `read_all_player_games`: filas de jugadores de toda la liga, para calcular la referencia | esta rama |
@@ -377,6 +377,8 @@ De la conexión (ronda 3; nuevos):
   `tests/test_player_log.py` (28).
 - `tests/nhl_gold_league.py` — liga inventada con la forma de Gold para las pruebas (16 equipos; un jugador que
   vuelve, uno con cambio de rol, uno traspasado).
-- `sports/player_bridge.py` y `tests/test_player_bridge.py` (68) — el puente común, del autor del motor de NBA.
+- `sports/player_bridge.py` y `tests/test_player_bridge.py` (72) — el puente común, del autor del motor de NBA.
+  Desde la fase 1 de la sección 10 da también el «Cálculo» de cada selección de jugador (`calculation`): lee de las
+  filas del motor `calc_name` y `calc_why`, que `with_engine` deja con una frase por modelo.
 
 Archivos que ya existían y cambiaron: la tabla de 6.3.
