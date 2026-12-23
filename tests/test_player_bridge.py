@@ -232,7 +232,91 @@ def test_dossier_survives_a_bridge_that_fails(sport_json):
     strip = lambda rows: [{k: v for k, v in r.items() if k != "why"} for r in rows]  # noqa: E731
     assert strip(d["json"]["props"]) == strip(today["json"]["props"])
     assert "se rompió el motor" in next(r for r in d["json"]["props"] if r["name"] == "Jugador 1000")["why"]
-    assert d["md"] == today["md"]                           # el mismo archivo de hoy; el motivo, en el JSON
+    assert _no_calc(d["json"]["selections"]) == _no_calc(today["json"]["selections"])
+    assert _md_no_calc(d["md"]) == _md_no_calc(today["md"])  # el archivo de hoy; solo cambia lo que dice del cálculo
+
+
+# ------------------------------------------------------------------------- «Cálculo» de cada selección (sección 10)
+
+ONLY = dict(calc="jugador", calc_name="cálculo simple de jugadores", calc_why="único cálculo de jugadores")
+CALC = ("calc", "calc_name", "calc_why")
+
+
+def _no_calc(rows):
+    return [{k: v for k, v in r.items() if k not in CALC} for r in rows]
+
+
+def _md_no_calc(md: str) -> str:
+    """El archivo sin lo que dice de qué cálculo hizo cada fila de jugador (columna «Cálculo» y su leyenda)."""
+    lines = [ln for ln in md.splitlines() if not ln.startswith("Cálculos de las filas de hoy")]
+    return "\n".join(lines).replace("| jugador (respaldo) |", "| jugador |").replace("| jugador (motor) |", "| jugador |")
+
+
+def _legend(md: str) -> str:
+    return next(ln for ln in md.splitlines() if ln.startswith("Cálculos de las filas de hoy"))
+
+
+def test_calculation_without_an_engine_is_the_simple_one_untouched():
+    """Deporte sin motor declarado, o fila que no pasó por el puente: el modelo simple es el único cálculo."""
+    from sports import player_bridge as pb
+
+    cfg = _cfg()
+    got = pb.calculation(cfg, pb.fallback(cfg, [dict(name="Ana")], pb.NO_BRIDGE)[0], ONLY)
+    assert got == ONLY and got is not ONLY
+    assert pb.calculation(_cfg(player_bridge=FAKE), dict(name="sin pasar por el puente"), ONLY) == ONLY
+
+
+def test_calculation_of_a_backup_row_says_why_the_engine_was_not_used():
+    from sports import player_bridge as pb
+
+    cfg = _cfg(player_bridge=FAKE)
+    row = pb.fallback(cfg, [dict(name="Ana")], "el motor de jugadores falló (RuntimeError: se rompió)")[0]
+    assert row["why"] == pb.simple_why(cfg, "el motor de jugadores falló (RuntimeError: se rompió)")
+    assert pb.calculation(cfg, row, ONLY) == dict(
+        calc="jugador (respaldo)", calc_name=ONLY["calc_name"],
+        calc_why="modelo simple de respaldo: el motor de jugadores falló (RuntimeError: se rompió)")
+    free = pb.calculation(cfg, dict(model_name=SIMPLE, why="No hubo datos."), ONLY)       # frase propia del motor: entera
+    assert free == dict(calc="jugador (respaldo)", calc_name=ONLY["calc_name"], calc_why="modelo simple de respaldo: No hubo datos")
+
+
+def test_calculation_of_an_engine_row_names_the_engine_and_not_the_rows_own_story():
+    """El `why` de una fila del motor cuenta lo de ese jugador (partidos, minutos…): en la leyenda saldría una entrada
+    por fila. La leyenda lleva lo que es igual para todas: qué cálculo es y por qué ese."""
+    from sports import player_bridge as pb
+
+    cfg = _cfg(player_bridge=FAKE)
+    story = "Motor (falso-v1): 27 partidos; minutos esperados 32.5."
+    got = pb.calculation(cfg, dict(model_name="falso-v1", why=story), ONLY)
+    assert got["calc"] == "jugador (motor)" and "falso-v1" in got["calc_name"] and got["calc_why"]
+    assert "27 partidos" not in got["calc_name"] + got["calc_why"]
+    assert got == pb.calculation(cfg, dict(model_name="falso-v1", why="otra historia."), ONLY)
+    own = pb.calculation(cfg, dict(model_name="falso-v1", why=story, calc_name="ritmo × minutos", calc_why="conoce su posición"), ONLY)
+    assert own == dict(calc="jugador (motor)", calc_name="ritmo × minutos", calc_why="conoce su posición")
+
+
+def test_dossier_selections_and_legend_say_which_calculation_made_each_player_row(sport_json):
+    from sports.dossier import PLAYER_CALC
+
+    def player_rows(d):
+        rows = [s for s in d["json"]["selections"] if s["kind"] == "player"]
+        assert rows and any(s["ref"] for s in rows)         # alguna sale impresa: la leyenda habla de ella
+        return rows
+
+    today = _dossier(sport_json)
+    assert all({k: s[k] for k in CALC} == PLAYER_CALC for s in player_rows(today))
+    assert "**jugador** = " in _legend(today["md"]) and "único cálculo de jugadores" in _legend(today["md"])
+
+    d = _dossier(sport_json, player_bridge=FAKE)
+    assert {(s["calc"], s["calc_name"]) for s in player_rows(d)} == {("jugador (motor)", "motor de jugadores falso-v1")}
+    assert _legend(d["md"]).count("**jugador (motor)** = motor de jugadores falso-v1 (") == 1
+    assert "**jugador** = " not in _legend(d["md"]) and "único cálculo de jugadores" not in d["md"]
+    assert "| jugador (motor) |" in d["md"]
+
+    broken = _dossier(sport_json, mode="raise", player_bridge=FAKE)
+    assert {s["calc"] for s in player_rows(broken)} == {"jugador (respaldo)"}
+    assert all(s["calc_name"] == PLAYER_CALC["calc_name"] and "se rompió el motor" in s["calc_why"] for s in player_rows(broken))
+    assert f"**jugador (respaldo)** = {PLAYER_CALC['calc_name']} (modelo simple de respaldo: el motor de jugadores falló" in _legend(broken["md"])
+    assert "único cálculo de jugadores" not in broken["md"]
 
 
 def test_export_asks_for_the_sports_extras(sport_dbs, monkeypatch):
