@@ -3,7 +3,8 @@
 Rama `nba-escaleras` (sobre lo publicado el 23/12/2026, `480b2b1`). Diseño y receta de cableado:
 `docs/superpowers/specs/2026-12-23-nba-escaleras-design.md`.
 
-Datos: tres respuestas de Kambi guardadas el 23/12/2026 a las 16:15-16:36 UTC, unas siete horas y media antes del inicio:
+Datos: tres respuestas de Kambi guardadas el 23/12/2026 hacia las 16:36 UTC (hora de los archivos), unas siete horas y
+media antes del inicio:
 Atlanta Hawks - Detroit Pistons (Rushbet y BetPlay) y Washington Wizards - Cleveland Cavaliers (Rushbet). Son **dos
 partidos y 21 jugadores**. Entre corchetes va el intervalo del 90 % remuestreando jugadores enteros (4000 veces): dice
 cuánto cambiaría el número con otros jugadores, no con otra noche.
@@ -25,10 +26,10 @@ si un modelo acierta más que la casa, y nada de esto dice qué apostar.
 - **Con el código de hoy no saldría ningún escalón.** Un solo lado no tiene probabilidad de mercado, y sin ella no hay
   fila. Con el margen supuesto de fútbol, los 522 escalones con modelo fallan dos filtros a la vez.
 - **Con el margen medido y sin la marca de «supuesto» sí saldrían:** 49 y 74 escalones pasarían todos los filtros de
-  CANDIDATA en los dos partidos; los límites de hoy dejarían ver 3 y 4, casi todos entre 1,30 y 1,60. Es una decisión del
-  usuario; no se cambió nada.
-- **El modelo pasaría de comparar 60 y 48 mercados por partido a 294 y 336.** Las filas que salen arriba son aquellas en
-  que el modelo de hoy más se separa de la casa, y ese modelo no se ha medido en escalones.
+  CANDIDATA en los dos partidos (11 y 15 de ellos son la misma apuesta que una línea normal que ya se lee hoy); los
+  límites de hoy dejarían ver 3 y 4, casi todos entre 1,30 y 1,60. Es una decisión del usuario; no se cambió nada.
+- **El modelo pasaría de comparar 60 y 48 mercados por partido a 269 y 309 apuestas distintas.** Las filas que salen
+  arriba son aquellas en que el modelo de hoy más se separa de la casa, y ese modelo no se ha medido en escalones.
 
 ## 1. Lo que se leyó
 
@@ -86,7 +87,7 @@ Costo según la cuota:
 | 3,50 | 6,8 % | 12,8 % | 15,1 % [14,3 - 15,7] |
 | 6,00 | 6,8 % | 22,0 % | 27,4 % [25,5 - 29,2] |
 
-El filtro de costo de la app es 8 %: con la lectura medida lo pasan los escalones hasta cuota 2,08 más o menos.
+El filtro de costo de la app es 8 %: con la lectura medida lo pasan los escalones hasta cuota 2,07.
 
 En los 612 escalones leídos, por rango. La última columna es cuánto se equivoca de media el ajuste en ese rango, en
 pasos de precio (solo rebotes, asistencias y triples): con margen parejo se equivoca siempre hacia el mismo lado en cada
@@ -164,10 +165,11 @@ dossier lo arma `sports.dossier.build_dossier`; cada escalón recibe del modelo 
 **Lo que hubo que suplir.** Los partidos de esta noche no están en la copia de datos: el partido se armó con el evento
 de Kambi (equipos, hora), sin sede, sin alineación y sin lista de bajas. Gold llega al 21/12 03:00 UTC: al menos el
 partido de Cleveland del 22/12 falta. Hora de las cuotas: la del archivo (16:36 UTC). Sin referencia de bwin. Sobre la
-base de la rama (`480b2b1`); lo que entró después a `main` cambia filas de equipo, no de jugador.
+base de la rama (`480b2b1`); lo que entró después a `main` (lectura de totales de bwin y evidencia de hándicap y total)
+toca filas de equipo, no de jugador.
 
-Hay 698 escalones; 522 tienen probabilidad del modelo (los otros 176 son de 6 jugadores con menos de 15 partidos con su
-equipo: sin probabilidad, como manda la regla).
+Hay 698 escalones; 522 tienen probabilidad del modelo (los otros 176 son de 6 jugadores con menos de 15 partidos jugados
+en la muestra del modelo: sin probabilidad, como manda la regla de hoy).
 
 | Qué probabilidad de mercado lleva el escalón | Atlanta - Detroit (326) | Washington - Cleveland (372) |
 |---|---|---|
@@ -178,6 +180,10 @@ equipo: sin probabilidad, como manda la regla).
 | Margen parejo de la línea normal, sin marca | 62 candidatas, 3 a la vista | 83 candidatas, 3 a la vista |
 
 Con el margen medido, 29 y 37 de las candidatas están entre 1,30 y 1,60; en 5 y 27 de ellas el modelo dice 70 % o más.
+
+25 y 27 de los escalones con modelo caen justo en la línea normal del jugador: son la misma apuesta que una fila que ya
+se lee hoy, con su mismo precio. De las candidatas, 11 y 15 son de esas; ninguna sale a la vista (queda la fila de hoy o un
+escalón mejor del mismo jugador). Escalones candidatos que son apuestas nuevas: 38 y 59.
 
 **Filas a la vista hoy** (4 por partido):
 
@@ -233,23 +239,31 @@ Cómo leerlo:
 
 ## 4. Cuántos mercados ve el modelo
 
-| | Hoy | Con escalones | Si un modelo diera probabilidad a todos |
-|---|---|---|---|
-| Atlanta - Detroit | 60 filas | 294 | 386 |
-| Washington - Cleveland | 48 filas | 336 | 420 |
+| | Hoy | Con escalones (filas) | Apuestas distintas | Si un modelo diera probabilidad a todos |
+|---|---|---|---|---|
+| Atlanta - Detroit | 60 | 294 | **269** | 386 |
+| Washington - Cleveland | 48 | 336 | **309** | 420 |
 
-Entre más filas se comparan, más gana «la mejor» solo por azar. Con la corrección que construyó la rama `validacion`
-(`core/validation.py::expected_max`; no se rehízo): la mejor de 60 gana por azar 2,32 desviaciones típicas; la mejor de
-294, 2,87. De 48 a 336: de 2,23 a 2,91. En dinero, para dos filas de ejemplo: de 4,0 a 5,0 puntos de resultado medio
-(triples de Jenkins) y de 3,2 a 4,1 (rebotes de Dybantsa). El número que el lector le daría a `adjusted_value` como
-`n_markets` es el de la tabla.
+«Filas» cuenta dos veces el escalón que cae en la línea normal (25 y 27); «apuestas distintas» no.
+
+Entre más apuestas se comparan, más gana «la mejor» solo por azar. Con la corrección que construyó la rama `validacion`
+(`core/validation.py::expected_max`; no se rehízo), lo que gana la mejor solo por azar, en desviaciones típicas:
+
+| | Hoy | Con escalones (filas) | Apuestas distintas | Todos |
+|---|---|---|---|---|
+| Atlanta - Detroit | 2,32 | 2,87 | 2,84 | 2,96 |
+| Washington - Cleveland | 2,23 | 2,91 | 2,89 | 2,98 |
+
+En dinero, para dos filas de ejemplo: la corrección pasa de 4,0 a 5,0 puntos de resultado medio (triples de Jenkins,
+N = 60 → 294) y de 3,2 a 4,1 (rebotes de Dybantsa, N = 48 → 336). El número que el lector le daría a `adjusted_value`
+como `n_markets` es el de apuestas distintas: 269 y 309 con el modelo de hoy.
 
 ## 5. Qué no está probado, y límites
 
 - **No se ha liquidado ningún escalón.** «Costo» es respecto a la probabilidad de la casa. Con el registro de hoy
   tampoco se liquidarían: el de NBA guarda solo mercados de equipo. Saber lo que pagan de verdad con un margen de ±1
-  punto pide unas 13 000 apuestas independientes a cuota 1,45, y los escalones de un jugador no son independientes entre
-  sí: son muchos cientos de partidos capturados.
+  punto (intervalo del 90 %) pide unas 13 000 apuestas independientes a cuota 1,45, y los escalones de un jugador no son
+  independientes entre sí: son muchos cientos de partidos capturados.
 - **Dos partidos, un día, una casa de origen, siete horas antes del inicio.** El intervalo cubre el cambio de jugadores,
   no el de día ni lo que pase cerca del inicio. Los dos partidos por separado dan el mismo reparto.
 - **El reparto depende de la forma de la distribución.** Se apoya en tres cosas que coinciden: el ajuste con los precios,
@@ -263,21 +277,23 @@ Entre más filas se comparan, más gana «la mejor» solo por azar. Con la corre
 
 1. **¿Se muestran los escalones?** Hacen falta dos síes: usar el margen medido como probabilidad de mercado de una oferta
    de un solo lado, y no ponerle la marca «margen supuesto». Con cualquiera en «no», no sale ninguno de los 522. Con los
-   dos en «sí»: 49 y 74 candidatas, 3 y 4 a la vista por partido, casi todas entre 1,30 y 1,60.
+   dos en «sí»: 49 y 74 candidatas (38 y 59 apuestas nuevas), 3 y 4 a la vista por partido, casi todas entre 1,30 y 1,60.
 2. **¿Antes o después de medir el modelo en escalones?** Hoy saldrían las filas donde el modelo más se aparta de la casa.
-3. **¿Guardar todos los escalones?** Cada consulta guarda 80-90 % más filas. Alternativa: solo entre 1,20 y 2,50.
+3. **¿Guardar todos los escalones?** Cada consulta guarda 80-90 % más filas. Alternativa: solo entre 1,20 y 2,50 (la
+   mitad), a cambio de medir peor el margen.
 
 ## 7. Cómo reproducir
 
 `ENV`, `PY`, `WT` y `A` son los del archivo de misión del agente. Desde `WT`:
 
 - Pruebas: `<ENV> <PY> -m pytest -q -p no:cacheprovider tests/test_sports_ladders.py tests/test_ladder_margin.py tests/test_ladder_check.py`
-- Sección 1: `<ENV> <PY> -I A/explore/prove_reader.py` → `A/out/lectura.txt`
-- Sección 2 (menos 2.5): `<ENV> <PY> -I tools/ladder_check.py --sport nba --table A/out/escalones.csv --at 2026-12-23T16:36:00Z
-  --raw rsico=A/kambi/nba_event.json betplay=A/kambi/nba_event1_betplay.json rsico=A/kambi/nba_event2_rsico.json
-  --gold A/data/nba/gold.db --resamples 4000` → `A/out/medicion.txt`
+- Sección 1: `<ENV> <PY> -X utf8 -I A/explore/prove_reader.py` → `A/out/lectura.txt`; conteos por rango de cuota:
+  `A/explore/verifica_informe.py A/out/escalones_tabla.csv` y `A/explore/mains.py`
+- Sección 2 (menos 2.5): `<ENV> <PY> -X utf8 -I tools/ladder_check.py --sport nba --table A/out/escalones.csv
+  --at 2026-12-23T16:36:00Z --raw rsico=A/kambi/nba_event.json betplay=A/kambi/nba_event1_betplay.json
+  rsico=A/kambi/nba_event2_rsico.json --gold A/data/nba/gold.db --resamples 4000` → `A/out/medicion.txt`
 - 2.4, anchura más estrecha y forma: `A/explore/real_shape.py`. 2.5: `A/explore/robust.py` → `A/out/sensibilidad.txt`
-- Secciones 3 y 4: `<ENV> <PY> -I A/paso4_que_veria.py` → `A/out/paso4.txt`, `A/out/paso4_resumen.json`,
-  `A/out/dossier_<partido>_{hoy,B2}.md`
+- Secciones 3 y 4: `<ENV> <PY> -X utf8 -I A/paso4_que_veria.py` (3 minutos y medio) → `A/out/paso4.txt`,
+  `A/out/paso4_resumen.json`, `A/out/dossier_<partido>_{hoy,B2}.md`
 - Tabla por escalón (1 024 filas: partido, casa, jugador, estadística, N, cuota, ancla, probabilidad ajustada, las tres
   lecturas de mercado y costo, probabilidad del modelo de hoy): `A/out/escalones_tabla.csv`

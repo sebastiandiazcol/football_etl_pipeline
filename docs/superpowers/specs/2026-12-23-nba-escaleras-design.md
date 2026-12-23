@@ -30,11 +30,12 @@ ahí (4 de los 156 «más de» de partido completo de las respuestas guardadas).
 
 **Ofertas de un solo lado que ya existían.**
 - NHL: `"To score" = "player_goal"` y `"Player to score at least 1 points" = "player_points_1plus"`
-  (`config/sports/nhl.toml` 55-56), lado `yes`, línea entera N. `sports/dossier.py::_threshold` (404-407) la lee como
+  (`config/sports/nhl.toml` 55-56), lado `yes`, línea entera N. `sports/dossier.py::_threshold` (404-408) la lee como
   «más de N − 0,5». NBA: Rushbet vende las líneas normales de puntos + rebotes, puntos + asistencias y rebotes +
   asistencias solo con «más de» (BetPlay da los dos lados).
 - En NBA y NHL **no se supone ningún margen**: una fila de jugador sin `fair` no llega a ser selección
-  (`sports/dossier.py` 515). Hoy esas ofertas se guardan y se muestran como línea, sin comparación con el mercado.
+  (`sports/dossier.py` 515). Hoy esas ofertas se guardan y salen en «Líneas de jugador de hoy» sin comparación con el
+  mercado («anotará» de NHL está además oculta: `hidden_props`, `config/sports/nhl.toml` 86).
 - Fútbol es el único sitio con margen supuesto: `analysis/value.py` 59-60 (`DEFAULT_MARGIN_PLAYER = 0.10`), 319-330
   (`estimated_margin`) y 415-421 (probabilidad ≈ implícita / (1 + margen), marca `fair_estimated`). Con 10 % el costo es
   1 − 1/1,10 = 9,09 %: por encima del filtro del 8 % siempre. Además la marca cierra el paso por sí sola:
@@ -167,7 +168,9 @@ probabilidad de mercado lleva y cómo se llama.
    probabilidad, intervalo, aciertos; hoy líneas 344-374) y llamarla también por cada fila de `odds.ladders` del jugador,
    con `base_family(family)`, la línea N − 0,5, `fair = sports.ladder_margin.fair(1 / cuota, nivel, reparto)` y dos claves
    nuevas: `rung = N` y `kind = "ladder"`. Cuando entre el motor de `nba-jugadores`, la probabilidad sale de
-   `StatProjection.at_least(N)` en vez de la fórmula de hoy.
+   `StatProjection.at_least(N)` en vez de la fórmula de hoy. **El escalón que cae en la línea normal del jugador no se
+   añade**: es la misma apuesta, con el mismo precio en 70 de 76 casos, y la fila de dos lados ya está (en los dos
+   partidos guardados son 25 y 27 de los escalones con modelo).
 3. **`sports/dossier.py::selections`** (520): mantener el texto «… más de 9.5» en la etiqueta. `core/selection.py` saca
    «la opinión» cortando la etiqueta en « más de » (`_opinion`, 123-130) y el jugador cortando en « · » (`_player`,
    142-147): con ese texto, escalón y línea normal del mismo jugador y mercado compiten como la misma opinión, sin tocar
@@ -175,13 +178,14 @@ probabilidad de mercado lleva y cómo se llama.
 4. **La marca.** Decisión del usuario (informe, sección 6): si el escalón lleva `fair_estimated = True`, ninguno pasa
    nunca. Si el margen medido cuenta como probabilidad de mercado, pasan los de cuota corta. Texto propuesto para la
    fila, que informa y no bloquea: «mercado con margen medido en escaleras (un solo lado)».
-5. **Resumen** (`_markdown`, «### Líneas de jugador de hoy», 972-983): una frase nueva, «Escalones «N o más»: la casa
+5. **Resumen** (`_markdown`, «### Líneas de jugador de hoy», 972-984): una frase nueva, «Escalones «N o más»: la casa
    solo vende el «Sí». Su probabilidad de mercado sale del margen medido en sus escaleras (más barato en cuotas cortas,
    más caro en las largas), no de dos lados.»
 6. **JSON** (595): quitar `without_ladders` de `odds_by_house` solo si se quiere que la IA reciba los ~650 precios.
 7. **Corrección por número de mercados** (rama `validacion`, `core/validation.py::adjusted_value`): `n_markets` = filas
-   que `selections` clasifica en el partido. Con escalones pasa de 60 a 294 y de 48 a 336 en los dos partidos guardados
-   (386 y 420 si un modelo diera probabilidad a todos los escalones guardados).
+   que `selections` clasifica en el partido, sin contar dos veces el escalón que cae en la línea normal. Con escalones
+   pasa de 60 a 269 y de 48 a 309 en los dos partidos guardados (386 y 420 si un modelo diera probabilidad a todos los
+   escalones guardados).
 8. **Liquidar.** El registro de predicciones de NBA no guarda filas de jugador (`sports/service.py` 354,
    `sports/prediction_log.py`): mostrar escalones sin poder liquidarlos repite el problema de hoy. Antes de mostrar nada
    conviene liquidar lo guardado: `odds_snapshot` (familia `_ladder`, línea, jugador, cuota) contra `player_game` de Gold.
@@ -200,7 +204,8 @@ probabilidad de mercado lleva y cómo se llama.
 415 a 787 con una (Washington - Cleveland). El cierre (`core/settle.py::closing_us`, 207-…) guarda un precio por casa y
 mercado de lo que haya en el historial: unas 650 filas más por partido con predicciones. El caption de la app («N cuotas
 guardadas», `ui/page_sport.py` 150 y 238) mostrará un número mayor. Si la cuota de la base externa aprieta, la opción
-barata es guardar solo los escalones entre 1,20 y 2,50 (unos 4 de cada 10).
+barata es guardar solo los escalones entre 1,20 y 2,50 (la mitad: 345 de 698). A cambio el margen se mide peor: con solo
+las cuotas de 1,25 a 3,50 el reparto queda entre +0,8 y +1,4 en vez de entre +1,2 y +1,4.
 
 ## 7. Qué queda fuera
 
