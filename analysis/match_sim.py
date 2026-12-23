@@ -39,6 +39,7 @@ SIDE = ("local", "visitante")
 PERIODS = {"ft": None, "ht": FIRST, "2h": SECOND}
 COUNT_ORDER = ("shots", "corners", "fouls", "cards", "sot")    # orden fijo de sorteo: añadir una familia no cambia las anteriores
 DEFAULT_FIRST_HALF = 0.455
+HT_FT_CODES = ("1/1", "1/X", "1/2", "X/1", "X/X", "X/2", "2/1", "2/X", "2/2")      # el orden de `models.HT_FT_KEYS`
 _SEED_MASK = (1 << 63) - 1
 _NODES, _WEIGHTS = np.polynomial.legendre.leggauss(24)
 
@@ -225,6 +226,16 @@ def exact_goal_split(goal_table: np.ndarray, first_half: Tuple[float, float]) ->
     return out
 
 
+def goal_law(goal_table: np.ndarray, first_half: Tuple[float, float]) -> "Runs":
+    """La cuenta exacta de los goles como si fueran vueltas: una por cada reparto posible [local 1T, visitante 1T, local 2T,
+    visitante 2T], con su probabilidad como peso. Los lectores dan sobre ella lo mismo que darían infinitas vueltas, así que
+    las filas de goles por mitad se publican de aquí, sin ruido de sorteo y con los mismos números en cualquier máquina."""
+    exact = exact_goal_split(goal_table, first_half)
+    cells = np.argwhere(exact > 0)
+    goals = np.stack([cells[:, [0, 2]], cells[:, [1, 3]]], axis=1).astype(np.int16)        # [casilla, equipo, mitad]
+    return Runs(goals=goals, weights=exact[exact > 0], top=int(exact.shape[0] - 1))
+
+
 # ----------------------------------------------------------------------------- entradas
 
 @dataclass
@@ -296,11 +307,16 @@ class Runs:
     counts: Dict[str, np.ndarray] = field(default_factory=dict)
     seed: int = 0
     notes: List[str] = field(default_factory=list)          # avisos: entradas que no cabían juntas
+    weights: Optional[np.ndarray] = None                    # None = cada vuelta cuenta igual; `goal_law` trae el peso de cada casilla
+    top: int = 10                                           # goles de un equipo hasta donde llega la tabla publicada
     _views: dict = field(default_factory=dict, repr=False)
 
     @property
     def n(self) -> int:
         return int(self.goals.shape[0])
+
+    def _mass(self, which: np.ndarray) -> float:
+        return float(which.sum()) if self.weights is None else float(self.weights[which].sum())
 
     def _pair(self, family: str, period: str) -> Tuple[np.ndarray, np.ndarray]:
         """(local, visitante) de una familia en un periodo; se calcula una vez."""
@@ -331,8 +347,8 @@ class Runs:
         if got is None:
             return None
         hit, live = got
-        alive = int(live.sum())
-        return float((hit & live).sum() / alive) if alive else None
+        alive = self._mass(live)
+        return self._mass(hit & live) / alive if alive > 0 else None
 
     def joint(self, market_keys: Sequence[str]) -> Optional[float]:
         """Probabilidad de que se cumplan todas a la vez, leída de las mismas vueltas (no se multiplica nada)."""
@@ -342,8 +358,21 @@ class Runs:
             if got is None:
                 return None
             hit, live = hit & got[0], live & got[1]
-        alive = int(live.sum())
-        return float((hit & live).sum() / alive) if alive else None
+        alive = self._mass(live)
+        return self._mass(hit & live) / alive if alive > 0 else None
+
+    def goal_table(self, period: str) -> np.ndarray:
+        """Tabla de marcadores (local × visitante) de un periodo, con la forma de la tabla publicada."""
+        home, away = self._pair("goals", period)
+        size = self.top + 1
+        out = np.bincount(home * size + away, weights=self.weights, minlength=size * size).astype(np.float64).reshape(size, size)
+        return out / out.sum()
+
+    def ht_ft(self) -> dict:
+        """Descanso/final y los mercados de las dos mitades, con las claves de `models.ht_ft_joint`."""
+        return {"ht_ft": {code: self.prob(f"htft.ht_ft.{code}") for code in HT_FT_CODES},
+                "home_wins_both_halves": self.prob("htft.both_halves.home"), "away_wins_both_halves": self.prob("htft.both_halves.away"),
+                "goal_in_both_halves": self.prob("htft.goal_both_halves.yes"), "ft_matrix": self.goal_table("ft")}
 
     # -- goles
     def _goal_mask(self, period: str, market: str, rest: List[str]) -> Optional[Tuple[np.ndarray, np.ndarray]]:
@@ -557,7 +586,7 @@ def simulate(inputs: MatchInputs, runs: int = RUNS, dependence: Optional[Depende
     notes: List[str] = []
     goals = _draw_goals(inputs, n, keys)
     counts = _draw_counts(inputs, n, keys, dep, notes)
-    return Runs(goals=goals, counts=counts, seed=int(inputs.seed), notes=notes)
+    return Runs(goals=goals, counts=counts, seed=int(inputs.seed), notes=notes, top=int(np.asarray(inputs.goal_table).shape[0] - 1))
 
 
 # ----------------------------------------------------------------------------- entradas desde el análisis de hoy

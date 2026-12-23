@@ -414,3 +414,44 @@ def test_balanced_shifts_keep_the_whole_column_exact_when_groups_are_small():
     loose = np.cumsum(np.bincount(S.stratified_draw(groups, cdf, key, start), minlength=25))
     tight = np.cumsum(np.bincount(S.stratified_draw(groups, cdf, key, S.balanced_shifts(groups, cdf, start)), minlength=25))
     assert np.abs(loose - exact).max() > 5.0 and np.abs(tight - exact).max() < 2.5
+
+
+# ----------------------------------------------------------------------------- la cuenta exacta de los goles
+
+def test_goal_law_is_the_exact_count_the_runs_reproduce():
+    """`goal_law` aplica las mismas reglas de lectura a la cuenta exacta (cada casilla pesa su probabilidad): es a lo que tienden
+    las vueltas, sin el ruido del sorteo. De ahí salen las filas de 1T, 2T y descanso/final que la app publica."""
+    mat = table(1.56, 1.40)
+    law = S.goal_law(mat, (0.44, 0.44))
+    assert law.weights.sum() == pytest.approx(1.0, abs=1e-12) and (law.weights > 0).all() and law.goals.shape[1:] == (2, 2)
+    assert max(abs(law.prob(key) - p) for key, p in published(mat).items()) < 1e-12        # el partido completo es la tabla publicada
+    runs = goals_only()
+    for key in ("ht.1x2.1", "ht.ou.0.5.over", "ht.dnb.1", "2h.btts.yes", "2h.ah.-0.5.home", "2h.ah.1.away", "htft.ht_ft.X/1",
+                "htft.both_halves.home", "htft.goal_both_halves.yes"):
+        assert law.prob(key) == pytest.approx(runs.prob(key), abs=1.5e-3), key
+    assert law.joint(["ht.1x2.X", "ft.1x2.1"]) == pytest.approx(law.prob("htft.ht_ft.X/1"), abs=1e-12)
+    assert law.prob("count.shots_total.20.5.over") is None and law.prob("ht.nada.1") is None
+
+
+def test_goal_law_gives_the_tables_the_app_uses():
+    mat = table(2.1, 0.9)
+    law = S.goal_law(mat, (0.44, 0.40))
+    first, second, full = law.goal_table("ht"), law.goal_table("2h"), law.goal_table("ft")
+    assert first.shape == second.shape == mat.shape and np.allclose(full, mat, atol=1e-12)
+    assert first.sum() == pytest.approx(1.0) and second.sum() == pytest.approx(1.0)
+    goals = np.arange(mat.shape[0])
+    assert first.sum(axis=1) @ goals == pytest.approx(0.44 * (mat.sum(axis=1) @ goals))    # lo esperado del 1T = su parte del partido
+    assert first.sum(axis=0) @ goals == pytest.approx(0.40 * (mat.sum(axis=0) @ goals))
+    for period, tab in (("ht", first), ("2h", second)):                                   # las filas que arma la app con esa tabla
+        for key, p in published(tab, period).items():                                     # dicen lo mismo que los lectores
+            assert law.prob(key) == pytest.approx(p, abs=1e-12), key
+    j = law.ht_ft()
+    assert tuple(j["ht_ft"]) == m.HT_FT_KEYS and sum(j["ht_ft"].values()) == pytest.approx(1.0)
+    final = m.goal_markets_from_matrix(mat)["1x2"]
+    for code in ("1", "X", "2"):                                                           # descanso/final suma el resultado del partido
+        assert sum(p for k, p in j["ht_ft"].items() if k.endswith("/" + code)) == pytest.approx(final[code], abs=1e-12)
+    assert j["home_wins_both_halves"] == law.prob("htft.both_halves.home") and j["away_wins_both_halves"] == law.prob("htft.both_halves.away")
+    assert j["goal_in_both_halves"] == law.prob("htft.goal_both_halves.yes") and np.allclose(j["ft_matrix"], mat, atol=1e-12)
+    drawn = goals_only(2.1, 0.9, share=(0.44, 0.40))
+    assert drawn.goal_table("ht").sum() == pytest.approx(1.0) and np.abs(drawn.goal_table("ht") - first).max() < 2e-3
+    assert drawn.ht_ft()["ht_ft"]["1/1"] == drawn.prob("htft.ht_ft.1/1")

@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from analysis import match_sim as sim
 from analysis import models as m
 from analysis.parlays import parse_key
 
@@ -27,6 +28,10 @@ TIER_ALTA = {"n_eff": 8.0, "width": 0.12, "gap": 0.10}
 TIER_MEDIA = {"n_eff": 5.0, "width": 0.20}
 CAPPED_FAMILIES = ("resultado", "goles", "equipo", "mitades", "handicap")
 COMPLEMENT_SIDES = {"over", "under", "yes", "no"}
+# Goles de 1T, 2T y descanso/final: el marcador del partido completo repartido entre las dos mitades, gol a gol
+# (`match_sim.goal_law`), para que las mitades sumen siempre lo que dice el partido. False = cada mitad en su propia tabla
+# (hasta futbol-v9); el remuestreo de la banda usa siempre esas tablas y la banda se traslada al número que se publica.
+HALVES_FROM_MATCH = True
 
 
 @dataclass
@@ -306,10 +311,16 @@ def compute_all_markets(
 
     rows: List[dict] = []
     mats_by_variant: Dict[str, Dict[str, np.ndarray]] = {}
+    laws: Dict[str, sim.Runs] = {}
     variants = ["mezcla"] + (["goles"] + (["xg"] if "xg" in lambdas["ft"] else []) if include_variants else [])
     for variant in variants:
         lams = {p: lambdas[p].get(variant, lambdas[p]["goles"]) for p in ("ft", "ht", "2h")}
         mats = _matrices(lams, settings.rho)
+        if HALVES_FROM_MATCH and not only_ranked and variant != "xg":
+            # las dos mitades salen de la tabla del partido: cada gol cae en el 1T con la parte de su equipo (lo esperado no cambia)
+            part = tuple(lams["ht"][k] / lams["ft"][k] if lams["ft"][k] > 0 else m.first_half_goal_share() for k in ("lam_home", "lam_away"))
+            laws[variant] = sim.goal_law(mats["ft"], part)
+            mats["ht"], mats["2h"] = laws[variant].goal_table("ht"), laws[variant].goal_table("2h")
         mats_by_variant[variant] = mats
         for period in ("ft", "ht", "2h"):
             if variant == "xg" and period != "ft":
@@ -336,7 +347,8 @@ def compute_all_markets(
 
     ht_ft, red = None, None
     if not only_ranked:
-        ht_ft = m.ht_ft_joint(mats_by_variant["mezcla"]["ht"], mats_by_variant["mezcla"]["2h"])
+        ht_ft = (laws["mezcla"].ht_ft() if "mezcla" in laws
+                 else m.ht_ft_joint(mats_by_variant["mezcla"]["ht"], mats_by_variant["mezcla"]["2h"]))
         rows += _htft_rows(ht_ft, home_name, away_name)
         red = m.red_card_probability(home_df, away_df, wh["w_cards"], wa["w_cards"])
         rows.append(_row("count.red_card.yes", "tarjetas", "ft", "Habrá expulsión", red, "mezcla"))
@@ -349,6 +361,7 @@ def compute_all_markets(
         "mats_by_variant": mats_by_variant,
         "counts": counts,
         "ht_ft": ht_ft,
+        "halves": "partido" if laws else "tablas",     # de dónde salieron las filas de 1T, 2T y descanso/final
         "red_card": red,
         "empirical": {"home": emp_home, "away": emp_away},
     }
@@ -382,7 +395,8 @@ def bootstrap_markets(
     home_df: pd.DataFrame, away_df: pd.DataFrame, weights_home: pd.DataFrame, weights_away: pd.DataFrame,
     settings: MarketSettings, B: int = 400, seed: int = 42, **names,
 ) -> pd.DataFrame:
-    """Remuestreo uniforme con reemplazo (los pesos viajan con la fila). Devuelve market_key, p05, p95, n_samples.
+    """Remuestreo uniforme con reemplazo (los pesos viajan con la fila). Devuelve market_key, p05, p95, n_samples y
+    `point`: el número que dan las fórmulas del remuestreo con la muestra completa (el centro de esa banda).
 
     Las líneas de los mercados de conteo se fijan con el estimador puntual sobre la muestra completa, así cada
     remuestreo evalúa exactamente las mismas líneas y cada clave recibe B muestras. El motor de conteos no se vuelve a
@@ -395,13 +409,14 @@ def bootstrap_markets(
     home_df, away_df = m.add_card_points(home_df), m.add_card_points(away_df)  # una vez, no en cada remuestreo
     n_h, n_a = len(home_df), len(away_df)
     if n_h == 0 or n_a == 0 or B <= 0:
-        return pd.DataFrame(columns=["market_key", "p05", "p95", "n_samples"])
+        return pd.DataFrame(columns=["market_key", "p05", "p95", "n_samples", "point"])
     rng, engine, engine_rng = np.random.default_rng(seed), settings.count_engine, np.random.default_rng([seed, 1])
     share_rng = np.random.default_rng([seed, 2])
     home_df, away_df = home_df.reset_index(drop=True), away_df.reset_index(drop=True)
     weights_home, weights_away = weights_home.reset_index(drop=True), weights_away.reset_index(drop=True)
-    _point, point_aux = compute_all_markets(home_df, away_df, weights_home, weights_away, settings,
-                                            home_name=home_name, away_name=away_name, only_ranked=True)
+    point, point_aux = compute_all_markets(home_df, away_df, weights_home, weights_away, settings,
+                                           home_name=home_name, away_name=away_name, only_ranked=True)
+    point = dict(zip(point["market_key"], point["prob"]))
     fixed_lines = count_lines_from_aux(point_aux)
     samples: Dict[str, List[float]] = {}
     for _ in range(int(B)):
@@ -415,9 +430,9 @@ def bootstrap_markets(
         )
         for key, prob in zip(df["market_key"], df["prob"]):  # only_ranked ya devuelve solo mezcla rankeada
             samples.setdefault(key, []).append(prob)
-    rows = [{"market_key": k, "p05": float(np.percentile(v, 5)), "p95": float(np.percentile(v, 95)), "n_samples": len(v)}
-            for k, v in samples.items()]
-    return pd.DataFrame(rows, columns=["market_key", "p05", "p95", "n_samples"])
+    rows = [{"market_key": k, "p05": float(np.percentile(v, 5)), "p95": float(np.percentile(v, 95)), "n_samples": len(v),
+             "point": point.get(k, float("nan"))} for k, v in samples.items()]
+    return pd.DataFrame(rows, columns=["market_key", "p05", "p95", "n_samples", "point"])
 
 
 # ----------------------------------------------------------------------------
@@ -449,7 +464,11 @@ def attach_confidence(markets: pd.DataFrame, boot: pd.DataFrame, n_eff_home: flo
     mez["agreement_gap"] = mez["market_key"].map(gap).fillna(0.0)
 
     if boot is not None and not boot.empty:
-        mez = mez.merge(boot[["market_key", "p05", "p95"]], on="market_key", how="left")
+        mez = mez.merge(boot[["market_key", "p05", "p95"] + (["point"] if "point" in boot.columns else [])], on="market_key", how="left")
+        if "point" in mez.columns:
+            # la banda se midió alrededor de `point`; se publica con el mismo ancho alrededor del número de la fila (goles por mitad)
+            moved = (mez["prob"] - mez.pop("point")).fillna(0.0)
+            mez["p05"], mez["p95"] = (mez["p05"] + moved).clip(0.0, 1.0), (mez["p95"] + moved).clip(0.0, 1.0)
     else:
         mez["p05"] = np.nan
         mez["p95"] = np.nan
