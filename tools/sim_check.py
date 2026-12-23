@@ -89,6 +89,8 @@ def record_of(match_id: int, date_key: int, tier: int, official: List[int], mark
         "markets": blend[["market_key", "prob"]].reset_index(drop=True),
         "lambdas": {p: {k: float(aux["lambdas"][p]["mezcla"][k]) for k in ("lam_home", "lam_away")} for p in ("ft", "ht", "2h")},
         "mats": {p: np.asarray(aux["mats"][p], dtype=float) for p in ("ft", "ht", "2h")},
+        "counts": {period: {family: {who: {"pmf": np.asarray(d[who]["pmf"], dtype=float), "mean": float(d[who]["mean"])} for who in ("home", "away")}
+                            for family, d in families.items()} for period, families in (aux.get("counts") or {}).items()},
         "actual_team": dict(actual_team),
     }
 

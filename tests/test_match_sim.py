@@ -197,3 +197,220 @@ def test_inputs_come_from_what_the_live_analysis_already_computes():
     uneven, aux = c.compute_all_markets(home, away, _weights(len(home)), _weights(len(away)), c.MarketSettings(first_half_share=(0.40, 0.48)),
                                         home_name="L", away_name="V")
     assert S.inputs_from_analysis(aux, seed=1).goal_first_half == pytest.approx((0.40, 0.48))
+
+
+# ----------------------------------------------------------------------------- tabla de una cosa dada otra
+
+def test_conditional_table_keeps_both_published_margins_and_the_support():
+    """Tiros a puerta dados los remates: cada remate va a puerta con la misma probabilidad (binomial) y la tabla se ajusta hasta
+    que las dos columnas publicadas (remates y tiros a puerta) salgan tal cual. Nunca hay más tiros a puerta que remates."""
+    shots, _ = m.count_pmf(12.4, 20.3)                                           # binomial negativa, como el motor
+    sot, _ = m.count_pmf(4.6, None)                                              # Poisson, como el motor
+    kernel = S.thinning_table(len(shots) - 1, 4.6 / 12.4)
+    table, error = S.fit_conditional(kernel, shots, sot)
+    assert error < 1e-9
+    assert table.sum(axis=1) == pytest.approx(np.ones(len(shots)))
+    assert shots @ table == pytest.approx(sot, abs=1e-9)                         # la columna publicada de tiros a puerta
+    assert np.triu(table, k=1).sum() == 0.0                                      # nada por encima de los remates
+    mean_given = table @ np.arange(len(sot))
+    assert (np.diff(mean_given[2:30]) > 0).all()                                 # a más remates, más tiros a puerta
+
+
+def test_conditional_table_says_when_the_margins_cannot_both_hold():
+    """Si se publican más tiros a puerta que remates no existe tabla que respete las dos cosas: se avisa con el error."""
+    shots, _ = m.count_pmf(3.0, None)
+    sot, _ = m.count_pmf(5.0, None)
+    table, error = S.fit_conditional(S.thinning_table(len(shots) - 1, 0.9), shots, sot)
+    assert error > 0.01 and np.triu(table, k=1).sum() == 0.0
+    assert table.sum(axis=1) == pytest.approx(np.ones(len(shots)))
+
+
+def test_thinning_table_spreads_more_when_the_share_changes_from_match_to_match():
+    """Reparto de n sucesos con parte p: binomial si la parte es fija; con `spread` > 0 la parte cambia de un partido a otro
+    (beta-binomial) y la varianza crece en 1 + (n − 1) × spread, con la misma media."""
+    flat, wide = S.thinning_table(20, 0.44), S.thinning_table(20, 0.44, spread=0.05)
+    k = np.arange(21)
+    assert flat.sum(axis=1) == pytest.approx(np.ones(21)) and wide.sum(axis=1) == pytest.approx(np.ones(21))
+    assert flat[10] @ k == pytest.approx(4.4) and wide[10] @ k == pytest.approx(4.4)
+    var = lambda row: row @ k ** 2 - (row @ k) ** 2                              # noqa: E731
+    assert var(flat[10]) == pytest.approx(10 * 0.44 * 0.56)
+    assert var(wide[10]) == pytest.approx(10 * 0.44 * 0.56 * (1 + 9 * 0.05))
+    assert np.triu(wide, k=1).sum() == 0.0 and wide[0, 0] == 1.0
+    assert S.thinning_table(20, 0.44, spread=0.0) == pytest.approx(S.binomial_table(20, 0.44))
+
+
+# ----------------------------------------------------------------------------- conteos de equipo
+
+MEANS = {"shots": (14.2, 10.8), "sot": (5.0, 3.9), "corners": (5.4, 4.3), "fouls": (11.5, 12.6), "cards": (1.9, 2.3)}
+SPREAD = {"shots": 0.05, "sot": 0.0, "corners": 0.10, "fouls": 0.0, "cards": 0.0}       # dispersión del motor: var = media + d × media²
+
+
+def pmf_of(family, side):
+    mean = MEANS[family][side]
+    return m.count_pmf(mean, mean + SPREAD[family] * mean ** 2)[0]
+
+
+def with_counts(seed=7, families=tuple(MEANS), first_half=(0.455, 0.455), **kw):
+    counts = {f: S.CountInputs(home=pmf_of(f, 0), away=pmf_of(f, 1), first_half=first_half) for f in families}
+    return S.simulate(S.MatchInputs(goal_table=table(), goal_first_half=(0.44, 0.44), counts=counts, seed=seed), **kw)
+
+
+def over(pmf, line):
+    return float(pmf[int(np.floor(line)) + 1:].sum())
+
+
+def corr(x, y):
+    return float(np.corrcoef(x, y)[0, 1])
+
+
+def test_the_measured_dependences_live_in_one_config_file():
+    """Cada dependencia que entra a la simulación se midió; el archivo guarda el número y la prueba avisa si alguien lo saca de lo medido."""
+    d = S.default_dependence()
+    assert -0.39 <= d.between_teams["shots"] <= -0.17 and -0.38 <= d.between_teams["corners"] <= -0.11
+    assert 0.03 <= d.between_teams["cards"] <= 0.30 and d.between_teams["fouls"] == 0.0
+    assert 0.47 <= d.same_team["shots~corners"] <= 0.62 and 0.22 <= d.same_team["fouls~cards"] <= 0.40
+    assert -0.37 <= d.rival_teams["shots~corners"] <= -0.22 and 0.38 <= d.with_own_goals["sot"] <= 0.55
+    assert 0.008 <= d.on_target_spread <= 0.033 and 0.015 <= d.first_half_spread["shots"] <= 0.041
+    assert -0.34 <= d.first_half_between_teams["shots"] <= -0.07 and 0.03 <= d.first_half_between_teams["cards"] <= 0.43
+    assert S.Dependence().between_teams == {} and S.Dependence().on_target_spread == 0.0      # sin archivo: todo independiente
+
+
+def test_every_count_adds_up_in_every_run():
+    runs = with_counts()
+    assert set(runs.counts) == set(MEANS)
+    for family, c in runs.counts.items():
+        assert c.shape == (N, 2, 2) and (c >= 0).all(), family                   # [vuelta, equipo, mitad]: el partido es 1T + 2T
+    assert (runs.counts["sot"] <= runs.counts["shots"]).all()                    # en cada equipo y en cada mitad
+    key = "count.corners_total.9.5.over"
+    total = runs.counts["corners"].sum(axis=(1, 2))
+    assert runs.prob(key) == float((total > 9.5).mean())                         # el total del partido es local + visitante
+
+
+def test_one_team_full_match_lines_reproduce_what_is_published_today():
+    """Regla 1: las líneas de UN equipo en el partido completo no se mueven (aquí a menos de 0,05 puntos) y la media es la del motor."""
+    runs = with_counts()
+    worst = 0.0
+    for family in MEANS:
+        for side, name in ((0, "home"), (1, "away")):
+            pmf = pmf_of(family, side)
+            for line in m.ladder_lines(pmf, MEANS[family][side]):
+                worst = max(worst, abs(runs.prob(f"count.{family}_{name}.{line:g}.over") - over(pmf, line)))
+            assert runs.counts[family][:, side].sum(axis=1).mean() == pytest.approx(pmf @ np.arange(len(pmf)), abs=0.01)
+    assert worst < 5e-4
+
+
+def test_pair_table_joins_two_published_columns_with_a_correlation():
+    home, away = pmf_of("shots", 0), pmf_of("shots", 1)
+    apart, together = S.pair_table(home, away, 0.0), S.pair_table(home, away, -0.26)
+    assert apart == pytest.approx(np.outer(home, away), abs=1e-12)
+    assert together.sum(axis=1) == pytest.approx(home, abs=1e-9) and together.sum(axis=0) == pytest.approx(away, abs=1e-9)
+    k = np.arange(len(home))
+    cov = k @ together @ k - (home @ k) * (away @ k)
+    assert -0.26 < cov / np.sqrt((home @ k ** 2 - (home @ k) ** 2) * (away @ k ** 2 - (away @ k) ** 2)) < -0.22
+
+
+def test_the_two_teams_move_together_as_measured():
+    """Remates y córners: si un equipo hace más, el rival hace menos; tarjetas: suben juntas; faltas: independientes."""
+    runs, loose = with_counts(), with_counts(dependence=S.Dependence())
+    full = lambda r, f, side: r.counts[f][:, side].sum(axis=1)                   # noqa: E731
+    assert -0.27 < corr(full(runs, "shots", 0), full(runs, "shots", 1)) < -0.22
+    assert -0.22 < corr(full(runs, "corners", 0), full(runs, "corners", 1)) < -0.16
+    assert 0.07 < corr(full(runs, "cards", 0), full(runs, "cards", 1)) < 0.13
+    assert abs(corr(full(runs, "fouls", 0), full(runs, "fouls", 1))) < 0.02
+    assert 0.45 < corr(full(runs, "shots", 0), full(runs, "corners", 0)) < 0.55   # mismo equipo: más remates, más córners
+    assert -0.31 < corr(full(runs, "shots", 0), full(runs, "corners", 1)) < -0.23
+    assert 0.22 < corr(full(runs, "fouls", 1), full(runs, "cards", 1)) < 0.32
+    for family in ("shots", "corners", "cards"):
+        assert abs(corr(full(loose, family, 0), full(loose, family, 1))) < 0.02
+
+
+def test_match_totals_and_who_has_more_follow_the_joint_table():
+    """El total y «quién más» salen de la tabla conjunta de los dos equipos; el sorteo por turnos los deja a centésimas de punto."""
+    runs = with_counts()
+    joint = S.pair_table(pmf_of("shots", 0), pmf_of("shots", 1), S.default_dependence().between_teams["shots"])
+    i, j = np.indices(joint.shape)
+    for line in (20.5, 24.5, 28.5):
+        assert runs.prob(f"count.shots_total.{line:g}.over") == pytest.approx(float(joint[i + j > line].sum()), abs=6e-4)
+        assert runs.prob(f"count.shots_total.{line:g}.under") == pytest.approx(float(joint[i + j < line].sum()), abs=6e-4)
+    assert runs.prob("count.shots_1x2.1") == pytest.approx(float(joint[i > j].sum()), abs=6e-4)
+    assert runs.prob("count.shots_1x2.X") == pytest.approx(float(joint[i == j].sum()), abs=6e-4)
+    assert sum(runs.prob(f"count.shots_1x2.{s}") for s in "1X2") == pytest.approx(1.0)
+    independent = np.outer(pmf_of("shots", 0), pmf_of("shots", 1))
+    assert runs.prob("count.shots_total.28.5.over") < float(independent[i + j > 28.5].sum()) - 0.01     # menos totales extremos que sumando sueltos
+    assert runs.prob("count.shots_ah.-3.5.home") == pytest.approx(float(joint[i - 3.5 > j].sum()), abs=6e-4)   # hándicap de conteos
+
+
+def test_halves_of_counts_keep_the_share_and_its_spread():
+    runs = with_counts()
+    for family in ("shots", "corners", "fouls", "cards", "sot"):
+        c = runs.counts[family]
+        assert c[:, 0, 0].mean() / c[:, 0].sum(axis=1).mean() == pytest.approx(0.455, abs=0.004), family
+    shots = runs.counts["shots"][:, 0]
+    at = shots.sum(axis=1) == 14
+    flat = 14 * 0.455 * 0.545
+    assert shots[at, 0].var() == pytest.approx(flat * (1 + 13 * S.default_dependence().first_half_spread["shots"]), rel=0.05)
+    fouls = runs.counts["fouls"][:, 0]
+    at = fouls.sum(axis=1) == 11
+    assert fouls[at, 0].var() == pytest.approx(11 * 0.455 * 0.545, rel=0.05)     # faltas: cada una por su cuenta
+    assert runs.prob("count.shots_home_ht.6.5.over") == float((shots[:, 0] > 6.5).mean())
+    assert runs.prob("count.shots_total_2h.12.5.under") == float((runs.counts["shots"][:, :, 1].sum(axis=1) < 12.5).mean())
+    assert runs.prob("count.cards_1x2_ht.X") == float((runs.counts["cards"][:, 0, 0] == runs.counts["cards"][:, 1, 0]).mean())
+
+
+def test_each_half_tends_to_have_an_owner():
+    """Medido: cuando un equipo hace en el 1T más de sus remates de lo normal, el rival hace menos de los suyos (−0,2);
+    con las tarjetas pasa lo contrario: se juntan en la misma mitad."""
+    def residual(c, side, share=0.455):
+        n, k = c[:, side].sum(axis=1), c[:, side, 0]
+        return np.where(n > 0, (k - n * share) / np.sqrt(np.maximum(n, 1) * share * (1 - share)), 0.0)
+    runs, loose = with_counts(), with_counts(dependence=S.Dependence())
+    assert -0.20 < corr(residual(runs.counts["shots"], 0), residual(runs.counts["shots"], 1)) < -0.10
+    assert 0.04 < corr(residual(runs.counts["cards"], 0), residual(runs.counts["cards"], 1)) < 0.16
+    assert abs(corr(residual(loose.counts["shots"], 0), residual(loose.counts["shots"], 1))) < 0.02
+
+
+def test_goals_come_with_shots_on_target():
+    runs, loose = with_counts(), with_counts(dependence=S.Dependence())
+    goals = lambda r, side: r.goals[:, side].sum(axis=1)                         # noqa: E731
+    sot = lambda r, side: r.counts["sot"][:, side].sum(axis=1)                   # noqa: E731
+    assert 0.25 < corr(goals(runs, 0), sot(runs, 0)) < 0.45 and 0.25 < corr(goals(runs, 1), sot(runs, 1)) < 0.45
+    assert abs(corr(goals(loose, 0), sot(loose, 0))) < 0.02
+    assert runs.joint(["ft.1x2.1", "count.sot_home.4.5.over"]) > runs.prob("ft.1x2.1") * runs.prob("count.sot_home.4.5.over") + 0.01
+
+
+def test_counts_do_not_change_the_goals_and_each_family_has_its_own_draws():
+    """Añadir una familia no cambia las vueltas de las demás: cada uso del azar tiene su propia serie."""
+    alone, everything, some = goals_only(seed=7), with_counts(seed=7), with_counts(seed=7, families=("shots", "sot"))
+    assert np.array_equal(alone.goals, everything.goals)
+    assert np.array_equal(some.counts["shots"], everything.counts["shots"]) and np.array_equal(some.counts["sot"], everything.counts["sot"])
+    assert np.array_equal(with_counts(seed=7).counts["cards"], everything.counts["cards"])
+    assert not np.array_equal(with_counts(seed=8).counts["cards"], everything.counts["cards"])
+
+
+def test_published_columns_that_cannot_both_hold_are_reported_not_hidden():
+    counts = {"shots": S.CountInputs(home=m.count_pmf(3.0, None)[0], away=pmf_of("shots", 1)),
+              "sot": S.CountInputs(home=m.count_pmf(5.0, None)[0], away=pmf_of("sot", 1))}
+    runs = S.simulate(S.MatchInputs(goal_table=table(), counts=counts, seed=1))
+    assert (runs.counts["sot"] <= runs.counts["shots"]).all()
+    assert len(runs.notes) == 1 and "tiros a puerta" in runs.notes[0] and "local" in runs.notes[0]
+    assert with_counts().notes == []
+
+
+def test_count_keys_the_runs_do_not_hold_have_no_probability():
+    runs = with_counts(families=("shots",))
+    assert runs.prob("count.corners_total.9.5.over") is None and runs.prob("count.shots_total.x.over") is None
+    assert runs.prob("count.red_card.yes") is None and runs.prob("count.shots_medio.3.5.over") is None
+
+
+def test_balanced_shifts_keep_the_whole_column_exact_when_groups_are_small():
+    """Muchos grupos pequeños con su propio redondeo: sueltos, los redondeos se acumulan (error de decenas de vueltas en la
+    columna total); eligiendo el desplazamiento de cada grupo para compensar lo acumulado, la columna queda a 1 o 2 vueltas."""
+    n, groups_n = 20_000, 600
+    groups = (S.Stream(5, "grupo").uniform(n) * groups_n).astype(int)
+    rows = np.array([m.count_pmf(3.0 + 4.0 * g / groups_n, None)[0][:25] for g in range(groups_n)])
+    cdf = np.cumsum(rows / rows.sum(axis=1, keepdims=True), axis=1)
+    key, start = S.Stream(5, "clave").normal(n), S.Stream(5, "turno").uniform(groups_n)
+    exact = np.cumsum(np.bincount(groups, minlength=groups_n) @ (rows / rows.sum(axis=1, keepdims=True)))
+    loose = np.cumsum(np.bincount(S.stratified_draw(groups, cdf, key, start), minlength=25))
+    tight = np.cumsum(np.bincount(S.stratified_draw(groups, cdf, key, S.balanced_shifts(groups, cdf, start)), minlength=25))
+    assert np.abs(loose - exact).max() > 5.0 and np.abs(tight - exact).max() < 2.5

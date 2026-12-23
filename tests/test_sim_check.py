@@ -8,7 +8,8 @@ from tests.test_confidence import _synthetic_team, _weights
 from tools import sim_check as check
 
 ACTUAL = dict(goals_for=2, goals_against=1, goals_ht_for=1, goals_ht_against=1, goals_2h_for=1, goals_2h_against=0,
-              stats_missing=0, stats_missing_ht=0, stats_missing_2h=0)
+              stats_missing=0, stats_missing_ht=0, stats_missing_2h=0,
+              corners_for=6, corners_against=3, corners_ht_for=2, corners_ht_against=1, corners_2h_for=4, corners_2h_against=2)
 
 
 def _record(match_id=7, date_key=20261201, tier=1, official=(20, 20), **actual):
@@ -32,6 +33,20 @@ def test_table_of_a_match_reads_today_and_the_simulation_for_the_same_keys():
     assert table.publishes.all() and table.league.all()
     assert not check.match_table(_record(official=(20, 14))).publishes.any()       # un equipo con menos de 15 oficiales
     assert not check.match_table(_record(tier=2)).league.any()
+
+
+def test_table_of_a_match_carries_the_team_counts_by_family():
+    table = check.match_table(_record())
+    by_key = table.set_index("market_key")
+    groups = set(table.group)
+    for family in ("shots", "sot", "corners", "fouls", "cards"):
+        assert {f"{family}: equipo, partido", f"{family}: total, partido", f"{family}: quién más, partido", f"{family}: equipo, mitades",
+                f"{family}: total, mitades", f"{family}: quién más, mitades"} <= groups
+    one_team = table[table.group.str.endswith("equipo, partido")]
+    assert len(one_team) > 60 and (one_team.sim - one_team.today).abs().max() < 1e-3       # las líneas de un equipo no se mueven
+    assert by_key.loc["count.corners_total.8.5.over", "outcome"] == 1 and by_key.loc["count.corners_1x2_ht.1", "outcome"] == 1
+    assert by_key.loc["count.corners_away_2h.2.5.over", "outcome"] == 0
+    assert pd.isna(by_key.loc["count.shots_1x2.1", "outcome"])                             # sin el dato de remates: no se liquida
 
 
 def test_a_key_the_simulation_cannot_read_stays_out_of_the_table():

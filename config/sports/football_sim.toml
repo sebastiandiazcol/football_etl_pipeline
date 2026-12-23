@@ -1,0 +1,48 @@
+# Simulación conjunta de un partido de fútbol (analysis/match_sim.py).
+#
+# Aquí va SOLO lo que se midió en datos sobre cómo se mueven juntas las cosas dentro de un partido. Las medias, las
+# dispersiones y las tasas de los jugadores no están aquí: las ponen los motores vivos y la simulación las respeta.
+#
+# Medición del 2026-12-23: el análisis real de 248 partidos de liga, cada uno visto solo con lo anterior, comparado con lo
+# que pasó. Cada número es la estimación con los 152 partidos anteriores al 2026-11-28 (los de elegir), acercada a cero
+# según su error. Al lado: estimación e intervalo del 90 % (remuestreo de partidos completos) con esos 152 y con los 248.
+# Se probaron 55 dependencias; solo por azar se esperaba que 5 o 6 excluyeran el cero. Entran las 13 que excluyen el cero
+# con los 152 y con los 248, miden 0,15 o más (correlaciones) y conservan el signo en los 96 partidos posteriores.
+# Una correlación aquí es la de las «claves» con que se ordenan las vueltas antes de repartir cada conteo.
+
+runs = 20000
+
+[between_teams]            # la misma familia en los dos equipos
+shots = -0.26              # 152: -0.275 [-0.374, -0.175] · 248: -0.307 [-0.390, -0.226]. Si uno remata mucho, el otro remata menos
+corners = -0.21            # 152: -0.232 [-0.341, -0.110] · 248: -0.296 [-0.374, -0.204]
+cards = 0.12               # 152: +0.159 [+0.034, +0.286] · 248: +0.196 [+0.095, +0.293]. Las tarjetas suben para los dos a la vez
+fouls = 0.0                # 152: -0.117 [-0.257, +0.007] · 248: -0.000 [-0.115, +0.106]. No se ve: independientes
+sot = 0.0                  # a puerta, dados los remates. 152: -0.138 [-0.233, -0.043] · 248: -0.068 [-0.150, +0.012]; cambia de signo después: no entra
+
+[same_team]                # dos familias del mismo equipo
+"shots~corners" = 0.53     # 152: +0.531 [+0.474, +0.591] · 248: +0.566 [+0.519, +0.611]
+"fouls~cards" = 0.31       # 152: +0.316 [+0.234, +0.395] · 248: +0.298 [+0.229, +0.362]
+
+[rival_teams]              # una familia de un equipo con otra del rival
+"shots~corners" = -0.29    # 152: -0.297 [-0.370, -0.222] · 248: -0.300 [-0.362, -0.234]
+
+[with_own_goals]           # los goles de un equipo con sus propios conteos
+sot = 0.45                 # a puerta, dados los remates. 152: +0.453 [+0.382, +0.520] · 248: +0.497 [+0.447, +0.546]
+shots = 0.0                # 152: +0.110 [+0.025, +0.194] · 248: +0.095 [+0.020, +0.168]. Pequeña (menos de 0,15): no entra
+
+[on_target]                # de los remates de un equipo, cuántos van a puerta
+spread = 0.018             # 152: 0.021 [0.009, 0.032] · 248: 0.016 [0.008, 0.024]. 0 = cada remate por su cuenta (binomial)
+
+[first_half_spread]        # cuánto cambia de un partido a otro la parte del 1T de cada conteo (0 = cada suceso por su cuenta)
+shots = 0.026              # 152: 0.028 [0.016, 0.041] · 248: 0.024 [0.015, 0.033]
+corners = 0.031            # 152: 0.040 [0.010, 0.072] · 248: 0.042 [0.018, 0.067]
+fouls = 0.0                # 152: -0.006 [-0.017, +0.007]
+cards = 0.0                # 152: +0.039 [-0.036, +0.126] · 248: +0.066 [+0.008, +0.128]. Con los 152 no excluye el cero: no entra
+goals = 0.0                # 152: -0.001 [-0.070, +0.074]
+
+[first_half_between_teams] # la parte del 1T de un equipo con la del rival, misma familia
+shots = -0.17              # 152: -0.201 [-0.318, -0.072] · 248: -0.241 [-0.333, -0.142]. Cada mitad suele tener un dueño
+corners = -0.10            # 152: -0.152 [-0.295, -0.018] · 248: -0.132 [-0.246, -0.014]
+cards = 0.16               # 152: +0.214 [+0.034, +0.400] · 248: +0.301 [+0.164, +0.429]. Las tarjetas se juntan en la misma mitad
+fouls = 0.0                # 152: -0.123 [-0.243, +0.016]
+goals = 0.0                # 152: -0.131 [-0.392, +0.132] · 248: -0.198 [-0.365, -0.023]. Con los 152 no excluye el cero: no entra
