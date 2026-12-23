@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from sqlalchemy.orm import Session
 
-from tests.test_sports_silver import _load
+from tests.test_sports_silver import _load, _pbp
 
 
 def _gold(sport_dbs, table="team_game"):
@@ -33,6 +33,45 @@ def test_ot_minutes(sport_dbs, sport_json):
     row = tg[tg.is_home == 1].iloc[0]
     assert row.minutes == 265 and row.pts_reg == 111 and row.pts == 118 and bool(row.went_ot)
     assert pd.isna(row.fga) and pd.isna(row.poss)  # sin estadísticas: nulo, no 0
+
+
+def test_minutes_follow_the_overtimes_really_played(sport_dbs, sport_json):
+    """Dos prórrogas son 290 minutos de equipo, no 265; una etapa «OT» vacía sin empate son 240."""
+    def add_empty_ot(g, st):
+        stages = g["game"]["stages"]
+        stages.insert(len(stages) - 1, {"id": 20, "name": "OT", "homeCompetitorScore": 0.0, "awayCompetitorScore": 0.0})
+
+    _load(sport_dbs, sport_json, "nba", "NBA_OT_4812441_game.json", pbp=_pbp([1, 2, 3, 4, 5, 6]))
+    _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json", mutate=add_empty_ot)
+    tg = _gold(sport_dbs)
+    two_ot, none = tg[tg.game_id == 4812441].iloc[0], tg[tg.game_id == 4812554].iloc[0]
+    assert two_ot.minutes == 290 and two_ot.ot_periods == 2 and bool(two_ot.went_ot)
+    assert none.minutes == 240 and none.ot_periods == 0 and not bool(none.went_ot)
+    assert tg[tg.team_id == 1311].iloc[0].pace == pytest.approx(93.80, abs=0.01)
+
+
+def test_player_position_and_role(sport_dbs, sport_json):
+    """Posición (Base, Atacante, Pivot) y puesto (PG..C) del jugador: hacen falta para comparar con los de su posición.
+    No se llaman `position`: el dossier agrupa por esa columna en cuanto existe (hoy NBA agrupa por titular o suplente)
+    y cambiar eso es cambiar el modelo, que se decide con una validación y no al añadir una columna."""
+    _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json")
+    pg = _gold(sport_dbs, "player_game")
+    miller = pg[pg.player_id == 67210274].iloc[0]
+    assert (miller.position_group, miller.position_role) == ("Atacante", "SF")
+    assert set(pg.position_group.dropna()) <= {"Base", "Atacante", "Pivot"} and pg.position_group.notna().all()
+    assert "position" not in pg.columns and "formation" not in pg.columns
+
+
+def test_empty_stat_sheet_is_null_not_zero(sport_dbs, sport_json):
+    """Una hoja de equipo entera en 0 es una hoja vacía de la fuente: nulo, y con ella posesiones y ritmo."""
+    def zero(g, st):
+        for s in st["statistics"]:
+            s["value"] = "0"
+
+    _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json", mutate=zero)
+    tg = _gold(sport_dbs)
+    assert tg[["fgm", "fga", "oreb", "ast", "tov", "poss", "pace", "off_rtg"]].isna().all().all()
+    assert tg.set_index("team_id").pts.to_dict() == {1311: 109, 1326: 86}
 
 
 def _synthetic(sport_dbs, days, team=1, opp=2, base_id=100, stage=2):
