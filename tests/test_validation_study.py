@@ -33,18 +33,18 @@ def test_corrections_study_counts_false_labels_and_real_edges_found():
     t = S.corrections_study(replications=300).set_index(["scenario", "rule"])
     none = t.loc["ninguna familia con ventaja"]
     assert list(none.index) == list(S.RULES)
-    assert none.loc["hoy", "any_false"] > 0.9 and none.loc["Holm", "any_false"] < 0.10 < none.loc["prueba sin corregir", "any_false"]
+    assert none.loc[S.OLD, "any_false"] > 0.9 and none.loc["Holm", "any_false"] < 0.10 < none.loc["prueba sin corregir", "any_false"]
     assert none["power"].isna().all()
     one = t.loc["una con ventaja real de 0.010"]
-    assert one.loc["Holm", "power"] <= one.loc["prueba sin corregir", "power"] <= one.loc["hoy", "power"]
+    assert one.loc["Holm", "power"] <= one.loc["prueba sin corregir", "power"] <= one.loc[S.OLD, "power"]
     assert one.loc["Holm", "power"] > 0.3
     worse = t.loc["todas peores que el mercado por 0.005"]
-    assert worse.loc["hoy", "any_false"] > 0.3 and worse.loc["Holm", "any_false"] < 0.02
+    assert worse.loc[S.OLD, "any_false"] > 0.3 and worse.loc["Holm", "any_false"] < 0.02
 
 
 def test_looks_study_shows_that_looking_after_every_match_raises_the_risk():
     t = S.looks_study(replications=3000, start=67, max_matches=400).set_index("rule")
-    assert t.loc["hoy", "ever"] > 0.8 and 0.4 < t.loc["hoy", "share"] < 0.6
+    assert t.loc[S.OLD, "ever"] > 0.8 and 0.4 < t.loc[S.OLD, "share"] < 0.6
     five = t.loc["prueba al 5 %"]
     assert five["ever"] > 0.12 and five["share"] == pytest.approx(0.05, abs=0.015) and five["once"] == pytest.approx(0.05, abs=0.015)
     assert t.loc["prueba al 0.5 %", "ever"] < five["ever"] and t.loc["prueba al 0.5 %", "share"] < 0.01

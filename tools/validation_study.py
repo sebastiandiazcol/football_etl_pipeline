@@ -2,7 +2,7 @@
 """Estudios con datos inventados (ningún dato real) que sostienen el diseño de `core/validation.py`:
 
   size         ¿cuántas veces da por bueno un modelo que NO es mejor que el mercado? Compara tres formas de sacar el p.
-  corrections  regla de hoy, prueba sin corregir, Holm, Benjamini-Hochberg y contracción: etiquetas falsas y ventajas
+  corrections  regla anterior (empate pasa), prueba sin corregir, Holm, Benjamini-Hochberg y contracción: etiquetas falsas y ventajas
                reales encontradas, con familias del tamaño de las de hoy.
   looks        qué pasa si la prueba se mira cada vez que llega un partido, durante una temporada.
 
@@ -40,7 +40,8 @@ SCENARIOS = {"ninguna familia con ventaja": (0.0,) * 8,
              "una con ventaja real de 0.010": (0, 0, 0, 0, 0, 0.010, 0, 0),
              "tres con ventaja real de 0.010": (0, 0.010, 0, 0, 0, 0.010, 0.010, 0),
              "todas peores que el mercado por 0.005": (-0.005,) * 8}
-RULES = ("hoy", "prueba sin corregir", "Holm", "Benjamini-Hochberg", "contracción")
+OLD = "regla anterior"              # la que había antes de `core.validation.gate`: Brier del modelo ≤ el del mercado, sin prueba
+RULES = (OLD, "prueba sin corregir", "Holm", "Benjamini-Hochberg", "contracción")
 SHARED = 0.3                                          # parte de la variación que comparten las familias de un deporte
 
 
@@ -165,7 +166,7 @@ def corrections_study(replications: int = 2000, seed: int = V.SEED, families: Se
                 diff[j], se[j] = d.mean(), d.std(ddof=1) / np.sqrt(g)
             t = V.family_tests(pd.DataFrame({**base, "brier_diff": diff, "brier_model": 0.25 + diff, "brier_se": se,
                                              "p_brier": V.p_not_better(diff, se, matches)}))
-            hits["hoy"][i], hits["prueba sin corregir"][i] = t["today"], t["today"] & (t["p_brier"] <= V.ALPHA)
+            hits[OLD][i], hits["prueba sin corregir"][i] = t["today"], t["today"] & (t["p_brier"] <= V.ALPHA)
             hits["Holm"][i], hits["Benjamini-Hochberg"][i], hits["contracción"][i] = t["passes"], t["passes_bh"], t["passes_shrink"]
         real = edge > 0
         for r in RULES:
@@ -189,7 +190,7 @@ def looks_study(replications: int = 10_000, start: int = 67, max_matches: int = 
     var = (np.cumsum(x ** 2, axis=1) - g * mean ** 2)[:, start - 1:] / (g[start - 1:] - 1.0)
     mean, g = mean[:, start - 1:], g[start - 1:]
     p = V.p_not_better(mean, np.sqrt(var / g), g)
-    rules = {"hoy": mean <= 0, "prueba al 5 %": p <= 0.05, f"prueba al {5 / examined:.2g} % ({examined} familias)": p <= 0.05 / examined,
+    rules = {OLD: mean <= 0, "prueba al 5 %": p <= 0.05, f"prueba al {5 / examined:.2g} % ({examined} familias)": p <= 0.05 / examined,
              "prueba al 0.5 %": p <= 0.005}
     return pd.DataFrame([dict(rule=name, once=float(label[:, -1].mean()), share=float(label.mean()), ever=float(label.any(axis=1).mean()))
                          for name, label in rules.items()])

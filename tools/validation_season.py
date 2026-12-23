@@ -353,8 +353,19 @@ def power_study(evidence: pd.DataFrame, edge: float = 0.010, replications: int =
 
 # ----------------------------------------------------------------------------- texto
 
+SPORT_LABELS = {"football": "Fútbol", "nba": "NBA", "nhl": "NHL"}
+
+
 def _pct(x, digits: int = 1) -> str:
     return "—" if pd.isna(x) else f"{100 * x:.{digits}f} %"
+
+
+def _num(x, digits: int = 4, sign: bool = False) -> str:
+    return "—" if pd.isna(x) else f"{x:{'+' if sign else ''}.{digits}f}".replace("-", "−")
+
+
+def _names(r) -> list:
+    return [SPORT_LABELS.get(r["sport"], r["sport"]), mixing.LABELS.get(r["family"], r["family"])]
 
 
 def _md(head: Sequence[str], rows: Sequence[Sequence]) -> str:
@@ -362,9 +373,9 @@ def _md(head: Sequence[str], rows: Sequence[Sequence]) -> str:
 
 
 def _power_rows(t: pd.DataFrame) -> list:
-    return [[r["sport"], mixing.LABELS.get(r["family"], r["family"]), f"{r['matches_month']:.0f}", f"{r['w_star']:.2f}", f"{r['edge_alone']:.4f}",
-             f"{r['edge_mix_end']:.4f}", f"{r['w_end']:.2f}", r["counted_end"], _pct(r["at_3"]), _pct(r["at_6"]), _pct(r["at_12"]), _pct(r["ever"]),
-             "—" if pd.isna(r["first"]) else f"{r['first']:.0f}"] for _, r in t.iterrows()]
+    return [_names(r) + [f"{r['matches_month']:.0f}", _num(r["w_star"], 2), _num(r["edge_alone"]), _num(r["edge_mix_end"]), _num(r["w_end"], 2),
+                         r["counted_end"], _pct(r["at_3"]), _pct(r["at_6"]), _pct(r["at_12"]), _pct(r["ever"]),
+                         "—" if pd.isna(r["first"]) else f"{r['first']:.0f}"] for _, r in t.iterrows()]
 
 
 NOW_HEAD = ["Deporte", "Familia", "Partidos (o días) hoy", "Selecciones", "Llega a los suelos", "Familias que cuentan en su deporte",
@@ -372,8 +383,8 @@ NOW_HEAD = ["Deporte", "Familia", "Partidos (o días) hoy", "Selecciones", "Lleg
 
 
 def _now_rows(t: pd.DataFrame) -> list:
-    return [[r["sport"], mixing.LABELS.get(r["family"], r["family"]), r["matches"], r["n"], "sí" if r["examined"] else "no", r["counted"],
-             f"{r['w_star']:.2f}", f"{r['edge_alone']:.4f}", _pct(r["power"]) if r["examined"] else "no se examina"] for _, r in t.iterrows()]
+    return [_names(r) + [r["matches"], r["n"], "sí" if r["examined"] else "no", r["counted"], _num(r["w_star"], 2), _num(r["edge_alone"]),
+                         _pct(r["power"]) if r["examined"] else "no se examina"] for _, r in t.iterrows()]
 
 
 POWER_HEAD = ["Deporte", "Familia", "Partidos (o días con partidos) al mes", "Parte del desvío que debe ser cierta (w*)", "Ventaja del modelo solo", "Ventaja de la mezcla al final",
@@ -398,7 +409,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(_md(["Situación", "Esquema", "Años simulados", "Alguna familia con etiqueta algún mes", "La familia que más",
                        "Meses con etiqueta por familia y año", "Diferencia media mezcla − mercado"],
                       [[r["scenario"], r["scheme"], r["replications"], _pct(r["ever"], 2), _pct(r["worst_family"], 2), f"{r['months']:.4f}",
-                        f"{r['mean_diff']:+.5f}"] for _, r in t.iterrows()]), flush=True)
+                        _num(r["mean_diff"], 5, True)] for _, r in t.iterrows()]), flush=True)
     if "lines" in args.studies:
         t = lines_study(n_boot=args.boot, **({} if args.replications is None else {"replications": args.replications,
                                                                                    "year_replications": max(1, args.replications // 5)}))
@@ -413,14 +424,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(_md(["Calendario", "Esquema", "Revisiones", "Familias examinadas al final", "Alguna familia con etiqueta alguna vez", "La familia que más"],
                   [[r["mode"], r["scheme"], r["looks"], r["examined"], _pct(r["ever"], 2), _pct(r["worst_family"], 2)] for _, r in t.iterrows()]), flush=True)
     if "now" in args.studies:
-        for title, kw in ((f"ventaja del modelo solo de {args.edge:.3f} de Brier", {}), ("la ventaja que hoy se le mide", dict(measured=True))):
+        for title, kw in ((f"ventaja del modelo solo de {args.edge:.3f} de Brier", {}),
+                          ("lo que hoy se le mide a cada familia (solo aquellas en las que el desvío del modelo acierta en algo: w* > 0)", dict(measured=True))):
             t = power_now(evidence, edge=args.edge, n_boot=args.boot, **reps, **kw)
             print(f"## Con la muestra de hoy: {title} ({int(t['replications'].iloc[0]) if len(t) else 0} repeticiones por familia)\n")
             print(_md(NOW_HEAD, _now_rows(t)), flush=True)
     if "power" in args.studies:
         for title, kw in ((f"ventaja del modelo solo de {args.edge:.3f} de Brier", {}),
                           ("la misma ventaja, con 2 familias más que cuentan en cada deporte (jugadores, total por equipo)", dict(extra=2)),
-                          ("la ventaja que hoy se le mide a cada familia (solo las que la tienen positiva)", dict(measured=True))):
+                          ("lo que hoy se le mide a cada familia (solo aquellas en las que el desvío del modelo acierta en algo: w* > 0)", dict(measured=True))):
             t = power_study(evidence, edge=args.edge, n_boot=args.boot, **reps, **kw)
             print(f"## Potencia por familia real: {title} ({int(t['replications'].iloc[0]) if len(t) else 0} años por familia)\n")
             print(_md(POWER_HEAD, _power_rows(t)), flush=True)

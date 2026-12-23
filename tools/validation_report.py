@@ -638,8 +638,9 @@ def report(data: Path, rows_dir: Optional[Path] = None, record: Optional[Path] =
     L += ["## 5. Otras miradas", "",
           f"Diferencia de Brier (modelo − mercado) si el mercado es la apertura de bwin en vez de la última cuota, y solo en el último "
           f"{LAST_SHARE * 100:g} % de los partidos de cada familia en el tiempo. «Peso» = la parte del modelo que, mezclada con la cuota, "
-          "habría acertado más: 0 quiere decir que el modelo no añade nada a la cuota; la regla (que el modelo solo iguale o gane al mercado) "
-          "equivale a un peso de 0.5 o más. Informativo: no decide, y son muchas miradas sin corregir.", ""]
+          "habría acertado más: 0 quiere decir que el modelo no añade nada a la cuota; 0.5 o más, que el modelo solo ya iguala o gana al "
+          "mercado; la mezcla que usa la app gana al mercado cuando este peso pasa de la mitad del que la app usa (0.075 con el 0.15 por "
+          "defecto). Informativo: no decide, y son muchas miradas sin corregir.", ""]
     other, saved_weights = [], []
     for s in sides:
         base = V.family_table(hist[s], n_boot=n_boot).set_index("family")

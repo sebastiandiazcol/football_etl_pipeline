@@ -19,11 +19,10 @@ No toca ningún modelo. Cuatro piezas; la primera es la que manda en la app:
 1. `family_table`: por deporte y familia, partidos, selecciones, error (Brier y log loss) del modelo y del mercado sobre
    las mismas filas, calibración, retorno y diferencia contra el cierre. Cada intervalo sale de remuestrear PARTIDOS
    enteros: las filas de un partido se mueven juntas, así que la muestra real se parece al número de partidos.
-2. `family_tests`: la prueba que una familia debe pasar. Pregunta unilateral: ¿el error del modelo es menor que el del
-   mercado, más allá de lo que explica el azar? Se compara la diferencia de Brier con su error típico, que sale del
-   mismo remuestreo de partidos. Como se examinan muchas familias, alguna saldría bien por suerte: la exigencia sube
-   con el número de familias examinadas (Holm). Nunca es más fácil que la regla de hoy
-   (`core.mixing.Weight.beats_market`): hay que cumplir las dos.
+2. `family_tests`: información, no decide. La misma pregunta para el MODELO SOLO, sin mezclar: ¿su error es menor que
+   el del mercado, más allá de lo que explica el azar? Diferencia de Brier contra su error típico (el del mismo
+   remuestreo de partidos), con Holm entre las familias examinadas en una sola mirada. Trae también la regla que
+   había antes de `gate` (columna `today`: bastaba con que el Brier del modelo no fuera mayor; un empate pasaba).
 3. `adjusted_value`: dentro de un dossier se miran N mercados y se enseñan los de más valor; al mejor de N le sobra, de
    media, el máximo del ruido de N estimaciones. Se resta, usando el intervalo que el modelo ya calcula.
 
@@ -277,9 +276,9 @@ def shrink(edges, errors) -> Tuple[np.ndarray, np.ndarray, float]:
 def family_tests(table: pd.DataFrame, alpha: float = ALPHA) -> pd.DataFrame:
     """Veredicto por familia sobre la tabla de `family_table` (con TODAS las familias de los tres deportes: las que se
     examinan a la vez cuentan). Añade: `eligible` (200+ selecciones y 30+ partidos), `missing_n`, `missing_matches`,
-    `today` (regla actual: elegible y Brier del modelo ≤ el del mercado), `examined` (familias con prueba), `p_holm`,
-    `passes` (regla propuesta: `today` y p de Holm ≤ alpha) y, para comparar, `p_bh`, `passes_bh`, `edge` (Brier
-    mercado − modelo), `edge_shrunk`, `edge_prob` y `passes_shrink`."""
+    `today` (la regla anterior a `gate`: elegible y Brier del modelo ≤ el del mercado), `examined` (familias con
+    prueba), `p_holm`, `passes` (modelo solo: `today` y p de Holm ≤ alpha) y, para comparar, `p_bh`, `passes_bh`,
+    `edge` (Brier mercado − modelo), `edge_shrunk`, `edge_prob` y `passes_shrink`. La regla que manda es `gate`."""
     n, matches = table["n"].to_numpy(float), table["matches"].to_numpy(float)
     diff, se = table["brier_diff"].to_numpy(float), table["brier_se"].to_numpy(float)
     eligible = (n >= MIN_SELECTIONS) & (matches >= MIN_MATCHES)
