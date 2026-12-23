@@ -80,6 +80,23 @@ Módulo nuevo `sports/ladders.py`; en `sports/odds.py` solo cambia `get_sport_od
 - **De paso:** `get_sport_odds` se rompía si una casa respondía con ofertas pero ninguna reconocible (todo suspendido);
   ya no.
 
+**Ronda 2 (tras la revisión independiente).**
+- **Un escalón nunca deja al partido sin cuotas.** `get_sport_odds` calcula primero las filas de dos lados y `markets`,
+  sin los escalones, igual que el lector publicado; `ladders.attach` añade los escalones al final de `by_house` y los
+  deja fuera (contados como «fallo al leer») si añadirlos cambiara un valor o el tipo de una columna de las filas de dos
+  lados. `ladders.read_safe` deja a la casa sin escalones, y lo dice, si el lector se rompe; dentro de `read`, la
+  oferta que rompe se cuenta y las demás se leen.
+- **Motivos para no guardar**, uno por oferta: sin modelo, no leído, alcance desconocido, cerrada o sin cuota, cuota
+  ilegible, fallo al leer e iguales en las dos casas. Vistas = guardadas + la suma de los motivos; «vista» es toda
+  oferta con un único resultado «Sí» que no sea ya un mercado normal, y la que lleva el texto de una escalera de la
+  tabla con otra forma.
+- **Iguales en las dos casas, una vez:** solo entre escalones, la fila que una casa anterior (orden de `[odds] houses`)
+  ya trae al mismo precio, para el mismo jugador, estadística, N y alcance, no se guarda. Con precio distinto, las dos.
+- **Suspendido y sin precio:** lo mismo que `parse_event`: no mira `suspended` de la oferta, salta el resultado que no
+  está «OPEN» o no trae cuota, guarda la cuota 1,00.
+- **Pantalla:** `ladders.saved_text` en las dos leyendas de `ui/page_sport.py` («Consultar cuotas» y «Exportar
+  dossier»). `sports/service.py` no cambió.
+
 Prueba con las tres respuestas guardadas: en el informe, sección 1.
 
 ## 4. Margen medido (hecho): método
@@ -200,10 +217,11 @@ probabilidad de mercado lleva y cómo se llama.
 - `validacion`, `cuotas` y lo que entró hoy a `main` (`sports/reference_odds.py`, `sports/simple_model.py`,
   `sports/service.py`, `config/w_evidence.csv`): ningún archivo en común.
 
-**Tamaño de las capturas.** Cada consulta guarda 80-90 % más filas: de 820 a 1 472 con dos casas (Atlanta - Detroit) y de
-415 a 787 con una (Washington - Cleveland). El cierre (`core/settle.py::closing_us`, 207-…) guarda un precio por casa y
-mercado de lo que haya en el historial: unas 650 filas más por partido con predicciones. El caption de la app («N cuotas
-guardadas», `ui/page_sport.py` 150 y 238) mostrará un número mayor. Si la cuota de la base externa aprieta, la opción
+**Tamaño de las capturas.** De 820 a 1 146 filas con dos casas (Atlanta - Detroit; serían 1 472 sin guardar una sola vez
+los escalones de igual precio) y de 415 a 787 con una (Washington - Cleveland). La tabla de capturas solo crece (no se
+poda) y no tiene índice por `game_id`: queda anotado, no se tocó. El cierre (`core/settle.py::closing_us`, 207-…) guarda un precio por casa y
+mercado de lo que haya en el historial: unas 330 a 370 filas más por partido con predicciones. El caption de la app («N
+cuotas guardadas», `ui/page_sport.py`) dice ahora cuántas de ellas son escalones. Si la cuota de la base externa aprieta, la opción
 barata es guardar solo los escalones entre 1,20 y 2,50 (la mitad: 345 de 698). A cambio el margen se mide peor: con solo
 las cuotas de 1,25 a 3,50 el reparto queda entre +0,8 y +1,4 en vez de entre +1,2 y +1,4.
 

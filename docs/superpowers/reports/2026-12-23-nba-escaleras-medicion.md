@@ -22,6 +22,13 @@ si un modelo acierta más que la casa, y nada de esto dice qué apostar.
 - **Lejos de la línea normal el costo no es parejo: sube con la cuota.** En los escalones de 1,30 a 1,60 cuesta **4,8 %
   [4,6 - 5,0]**; en los de 2,36 a 3,50, 12,0 % [11,5 - 12,4]; por encima de 3,50, 22,2 % [20,8 - 23,5]. Con margen
   parejo serían 6,8 % en todos; con el 10 % que la app supone en fútbol para un solo lado, 9,1 %.
+  **Cómo leer ese 4,8 % (revisión independiente, que rehízo el ajuste: nivel 7,45 %, reparto +1,4):** es **alrededor
+  de 5 %, estimado con los dos partidos del 23/12** en una sola consulta siete horas antes del inicio, ajustado en
+  rebotes, asistencias y triples y supuesto para puntos y sumas; **el intervalo no mide esa duda**, porque 71 de los 76
+  escalones que no suponen nada están entre 1,61 y 2,35 y solo 4 entre 1,30 y 1,60, así que el reparto por rangos sale de
+  la forma elegida, y formas igual de buenas dan de 4,6 % a 5,1 %. Para ese mismo precio el dossier imprime hoy 6,7 % en
+  una línea de dos lados (Okongwu y George, triples más de 1,5): los dos números no se pueden mostrar uno al lado del
+  otro tal como están.
 - **Dos caminos independientes dan lo mismo.** Ajustando la forma con los precios: 4,8 % en 1,30-1,60. Tomando la anchura
   de los partidos reales, sin ajustar el margen: 4,9 % [4,4 - 5,2].
 - **Con el código de hoy no saldría ningún escalón.** Un solo lado no tiene probabilidad de mercado, y sin ella no hay
@@ -44,8 +51,9 @@ Guardados por estadística (primer partido / segundo): puntos 82 / 97, rebotes 6
 31 / 33, puntos + rebotes + asistencias 31 / 32, puntos + rebotes 27 / 34, puntos + asistencias 27 / 32, rebotes +
 asistencias 18 / 20. Escalones de 10 y 11 jugadores.
 
-Una consulta completa guarda 1 472 filas en vez de 820 (dos casas) y 787 en vez de 415 (una casa). Ninguna combinación
-de casa, mercado, línea y jugador se repite. Lo que hoy lee el dossier no cambia: el resumen y `datos_completos.json`
+Una consulta completa guarda 1 146 filas en vez de 820 con dos casas y 787 en vez de 415 con una. Con dos casas serían
+1 472, pero desde la ronda 2 el escalón que las dos traen al mismo precio (326 de 326) se guarda una sola vez, con la
+primera casa de la configuración. Ninguna combinación de casa, mercado, línea y jugador se repite. Lo que hoy lee el dossier no cambia: el resumen y `datos_completos.json`
 salen idénticos con y sin escaleras (probado en `tests/test_sports_ladders.py`).
 
 Dónde caen los 698 escalones distintos: 126 por debajo de 1,30; **114 entre 1,30 y 1,60**; 13 entre 1,61 y 1,64; 141
@@ -298,3 +306,31 @@ como `n_markets` es el de apuestas distintas: 269 y 309 con el modelo de hoy.
   `A/out/paso4_resumen.json`, `A/out/dossier_<partido>_{hoy,B2}.md`
 - Tabla por escalón (1 024 filas: partido, casa, jugador, estadística, N, cuota, ancla, probabilidad ajustada, las tres
   lecturas de mercado y costo, probabilidad del modelo de hoy): `A/out/escalones_tabla.csv`
+
+## Ronda 2 (23/12, tras la revisión independiente): qué cambió en el lector
+
+La medida de arriba no cambia: sale de las respuestas guardadas de las dos casas (`tools/ladder_check.py --raw`), y la
+tabla por escalón sigue teniendo 1 024 filas. Cambió lo que hace la app al consultar:
+
+- **Un escalón nunca deja al partido sin cuotas.** Antes, una cuota escrita como texto, un resultado vacío o un escalón
+  con la id de un mercado normal rompían la consulta entera o le quitaban la probabilidad a ese mercado. Ahora los
+  mercados de dos lados se calculan antes y sin los escalones, y salen idénticos a los del lector publicado, fila por
+  fila, con 33 ofertas rotas distintas puestas en una casa, en la otra y en las dos (`tests/test_ladders_hostile.py`).
+- **El escalón igual en las dos casas se guarda una vez.** Atlanta - Detroit: 1 472 filas antes, 1 146 después (820 sin
+  escaleras); un archivo SQLite nuevo con solo esa captura, 282 624 B antes y 217 088 B después (155 648 B sin
+  escaleras). Washington - Cleveland (una casa) y NHL no cambian: 787 y 45 filas. Si el precio difiere, se guardan las
+  dos filas.
+- **La pantalla lo dice.** Las dos leyendas que decían «N cuotas guardadas» dicen ahora, cuando hay escaleras: «1146
+  cuotas guardadas (326 son escalones «N+» de jugador; sin guardar 458 ofertas de un solo lado: 326 iguales en las dos
+  casas, 132 sin modelo)». Sin escaleras (NHL) el texto es el de antes.
+- **Toda oferta de un solo «Sí» se cuenta.** Vistas = guardadas + la suma de los motivos. Vistas por respuesta: 392,
+  392 y 457 (las 384, 384 y 448 «N+» y, además, 8, 8 y 9 de doble-doble y triple-doble, que van a «sin modelo»). Motivo
+  nuevo «no leído»: el texto es de una escalera de la tabla pero la oferta no es un «Sí» suelto con línea N (N = 0,
+  línea como texto, dos lados, número del texto distinto de la línea).
+- **Suspendido y sin precio:** igual que el lector publicado con un mercado de dos lados. No mira la suspensión a nivel
+  de oferta (se guarda), salta el resultado que no está abierto o no trae cuota, y guarda una cuota de 1,00. Ya era
+  así; ahora lo vigila una prueba.
+
+No hecho en esta ronda (recortada por el líder): la prueba del borde de dígitos, remuestrear partidos en vez de
+jugadores, rehacer el ajuste, y el texto de `tools/ladder_check.py` (sigue diciendo 4,8 % [4,6 - 5,0] sin la advertencia
+de arriba; leído del historial, ya no verá dos casas en los escalones de igual precio).
