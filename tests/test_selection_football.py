@@ -220,6 +220,38 @@ def test_half_rows_say_how_this_version_splits_the_match(monkeypatch):
     assert "de cada equipo" in own["calc_name"] and own["calc"] == "goles 1T"
 
 
+def test_half_rows_say_they_come_from_the_match_table_when_the_analysis_split_it():
+    """futbol-v10: los goles de 1T, 2T y descanso/final salen del marcador del partido completo repartido gol a gol. La fila
+    lo dice con su propio nombre; un análisis que no hizo ese reparto conserva los nombres de antes."""
+    from analysis import models as m
+
+    keys = ["ht.away_totals.0.5.under", "2h.ou.1.5.over", "htft.ht_ft.1/1", "htft.both_halves.home", "ft.ou.2.5.over"]
+    rows = _rows(keys, {"halves": "partido"})
+    assert [rows[k]["calc"] for k in keys] == ["reparto 1T", "reparto 2T", "reparto 1T+2T", "reparto 1T+2T", "goles"]
+    first = rows["ht.away_totals.0.5.under"]
+    assert len({(rows[k]["calc_name"], rows[k]["calc_why"]) for k in keys[:4]}) == 1          # un solo renglón de leyenda
+    assert "marcador del partido completo" in first["calc_name"] and f"{m.first_half_goal_share() * 100:.0f} %" in first["calc_name"]
+    assert "suman" in first["calc_why"]
+    old = _rows(keys, {"halves": "tablas"})
+    assert [old[k]["calc"] for k in keys[:4]] == ["goles 1T", "goles 2T", "1T+2T", "1T+2T"]
+
+
+def test_count_rows_read_from_the_runs_say_so():
+    """futbol-v10: en remates, tiros a puerta y córners de la regresión, el total, «quién tiene más» y las mitades se leen de
+    la simulación conjunta. Solo esas filas cambian de nombre; la línea de un equipo en el partido sigue siendo «regresión»."""
+    aux = {"counts": {"ft": {"corners": {"source": "regresión", "joint": ("total", "most")},
+                             "shots": {"source": "regresión", "joint": ("total",)}, "sot": {"source": "regresión"}},
+                      "ht": {"corners": {"source": "regresión", "joint": ("total", "home", "away", "most")}}}}
+    tags = {"count.corners_total.9.5.over": "regresión+simulación", "count.corners_1x2.1": "regresión+simulación",
+            "count.corners_home.4.5.over": "regresión", "count.corners_home_ht.2.5.over": "regresión+simulación",
+            "count.corners_1x2_ht.X": "regresión+simulación", "count.shots_total.24.5.over": "regresión+simulación",
+            "count.shots_1x2.1": "regresión", "count.sot_total.8.5.over": "regresión"}
+    rows = _rows(list(tags), aux)
+    assert {k: r["calc"] for k, r in rows.items()} == tags
+    moved = rows["count.corners_total.9.5.over"]
+    assert "20.000" in moved["calc_name"] and "regresión" in moved["calc_name"] and moved["calc_why"]
+
+
 def test_player_row_names_its_calculation_and_who_it_is_about():
     players = pd.DataFrame([dict(player_name="Nueve", team_name="A", probable_starter=True, expected_minutes=82.0, apps=9,
                                  available=True, minutes_basis="titular (alineación oficial)")])
