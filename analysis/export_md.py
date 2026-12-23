@@ -13,10 +13,10 @@ from analysis import dossier as D
 from analysis import match_context as MC
 from analysis import player_games as PG
 from analysis import shot_profile as SP
-from analysis.selection_football import football_cfg
+from analysis.selection_football import confirm_facts, football_cfg
 from core import absences, template
 from core.quality import Quality
-from sports.dossier import annotate, selection_block
+from sports.dossier import annotate, confirm_items, selection_block
 
 MAX_BYTES = 60_000
 PLAYER_CAPS = (40, 25, 15, 8)
@@ -264,7 +264,7 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
     sels = getattr(result, "selections", None) or []
     if D._odds_ok(result):
         sel_body = "\n".join(selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro",
-                                             (getattr(result, "aux", None) or {}).get("weights")))
+                                             (getattr(result, "aux", None) or {}).get("weights"), confirm_facts(result)))
     else:
         sel_body = ("## 5. Selecciones que PASAN\n\nSin cuotas de Rushbet / BetPlay para este partido: no hay selecciones "
                     "que evaluar.\n\n## 6. Fallan un solo filtro\n\nNinguna (sin cuotas).")
@@ -299,7 +299,9 @@ def _consensus_section(result) -> str:
 
 def build_json(result) -> dict:
     data = D.build_json(result)
-    data["selections"] = D._jsonable(annotate(football_cfg(), getattr(result, "selections", None) or []))
+    sels = getattr(result, "selections", None) or []
+    data["selections"] = D._jsonable(annotate(football_cfg(), sels))
+    data["confirm"] = confirm_items(football_cfg(), sels, confirm_facts(result)) if D._odds_ok(result) else []
     data["shot_profile"] = shot_profiles(result)
     data["match_context"] = D._jsonable(match_context_of(result))
     data["consensus"] = D._records(_consensus_table(result))

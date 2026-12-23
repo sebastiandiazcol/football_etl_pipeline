@@ -20,7 +20,7 @@ from scipy.stats import poisson
 from analysis import count_engine as ce
 from analysis import value as V
 from analysis.odds import normalize_player
-from core import mixing, quality
+from core import confirm, mixing, quality
 from core.selection import CANDIDATE, RANK, classify, limit_candidates, utc_text
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "sports" / "football.toml"
@@ -274,13 +274,32 @@ def quality_checks(result, start) -> quality.Checks:
         gaps = int((pd.to_numeric(block.sample.get("stats_missing", 0), errors="coerce") == 1).sum())
         if gaps:
             missing.append(f"{block.name}: {gaps} de {len(block.sample)} partidos sin estadísticas (nulos, no cuentan)")
-    sides = [info.get(s) or {} for s in ("home", "away")]
-    published = [s for s in sides if s.get("starting")]
-    lineup = None if len(published) < 2 else "probable" if any(s.get("is_probable") for s in published) else "oficial"
-    ref = getattr(result, "reference", None)
     return quality.Checks(start_utc=start, has_odds=ok, odds_fetched_at=odds.fetched_at if ok else None, small_samples=small,
-                          missing=missing, names=list((getattr(odds, "names", None) or {}).values()), lineup=lineup,
-                          providers=2 if ref is not None and not ref.empty else 1, odds_note=_odds_note(odds) if ok else None)
+                          missing=missing, names=list((getattr(odds, "names", None) or {}).values()), lineup=lineup_state(info),
+                          providers=providers(result), odds_note=_odds_note(odds) if ok else None)
+
+
+def lineup_state(info: Optional[dict]) -> Optional[str]:
+    """"oficial", "probable" o None (alguna de las dos alineaciones sin publicar)."""
+    sides = [(info or {}).get(s) or {} for s in ("home", "away")]
+    published = [s for s in sides if s.get("starting")]
+    return None if len(published) < 2 else "probable" if any(s.get("is_probable") for s in published) else "oficial"
+
+
+def providers(result) -> int:
+    """Proveedores de cuotas distintos: Kambi (Rushbet y BetPlay) y, si hay cuotas de contraste, bwin."""
+    ref = getattr(result, "reference", None)
+    return 2 if ref is not None and not ref.empty else 1
+
+
+def confirm_facts(result) -> confirm.Facts:
+    """Lo que hay que confirmar fuera del archivo en un partido de fútbol: alineación, dudas, bajas y cuotas guardadas."""
+    info = getattr(result, "match_info", None) or {}
+    blocks = [info.get(s) or {} for s in ("home", "away")]
+    return confirm.Facts(
+        lineup=lineup_state(info), providers=providers(result), saved_odds=bool(getattr(getattr(result, "odds", None), "saved", False)),
+        doubts=[dict(team=b.get("name"), player=p.get("name")) for b in blocks for p in b.get("doubtful") or []],
+        missing={str(b.get("name")): len(b.get("missing") or []) for b in blocks if b.get("missing")})
 
 
 def _odds_note(odds) -> Optional[str]:

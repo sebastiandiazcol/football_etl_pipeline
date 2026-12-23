@@ -197,3 +197,32 @@ def test_football_price_history_is_printed_only_in_football():
 
     assert "Antecedentes por tramo de cuota (fútbol)" in "\n".join(selection_block(FOOT, _sels()))
     assert "Antecedentes" not in "\n".join(selection_block(CFG, _sels()))
+
+
+# ----------------------------------------------------------------------------- «Qué confirmar» dentro del bloque
+
+def test_what_to_confirm_is_printed_inside_section_5_and_cites_the_rows():
+    from core import confirm
+    from sports.dossier import confirm_items, selection_block
+
+    facts = confirm.Facts(lineup="probable", providers=1)
+    lines = selection_block(CFG, _sels(), "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro", facts=facts)
+    text = "\n".join(lines)
+    start, fails = text.index("### Qué confirmar antes de apostar"), text.index("## 6. Fallan un solo filtro")
+    assert text.index("### Candidatas") < start < fails                     # dentro de la sección 5: no se añade ninguna sección
+    block = text[start:fails]
+    assert "| Qué confirmar | Dónde | Selecciones que afecta | Si no se cumple |" in block
+    assert "| V1 (Gana A), C1 (1T: B menos de 0.5) y C2 (Total más de 2.5) |" in block        # las tres que se pueden elegir
+    assert "| V1 (Gana A) y C1 (1T: B menos de 0.5) |" in block               # las dos que están a más de 8 puntos del mercado
+    assert "F1" not in block                                                  # la sección 6 no se puede elegir
+    items = confirm_items(CFG, _sels(), facts)
+    assert [i["affects"] for i in items][0] == ["V1", "C1", "C2"] and all(set(i) == {"what", "where", "affects", "otherwise"} for i in items)
+    assert "Qué confirmar" not in "\n".join(selection_block(CFG, _sels()))    # quien no pasa los hechos del partido no la pide
+
+
+def test_what_to_confirm_says_so_when_there_is_nothing_to_choose():
+    from core import confirm
+    from sports.dossier import selection_block
+
+    text = "\n".join(selection_block(CFG, [_row("Falla costo", fair=0.50, model=0.52)], facts=confirm.Facts(lineup=None)))
+    assert "### Qué confirmar antes de apostar" in text and "Nada que confirmar" in text

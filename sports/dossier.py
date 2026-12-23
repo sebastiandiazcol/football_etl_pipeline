@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm, poisson
 
-from core import absences, mixing, quality as Q, template
+from core import absences, confirm, mixing, quality as Q, template
 from core.names import resolve
 from sports.compare import calibration_bins, season_games, walk_simple
 from sports.line_check import REASON as LINE_REASON, incoherent
@@ -580,6 +580,7 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
                       priced_at=odds.fetched_at if odds is not None and odds.status == "ok" else None)
     quality, sels = Q.review(_checks(cfg, view, odds, proj, matched, freshness, goalies, sample_reasons), sels, now)
     sels = annotate(cfg, sels)
+    facts = _facts(view, odds, goalies)
     ref = _consensus_rows(odds, home, away)
     from sports.odds_store import price_label
 
@@ -593,11 +594,11 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     last = {"home": last_games(cfg, tg, h, names, outs), "away": last_games(cfg, tg, a, names, outs)}
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
                    include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                   quality=quality, matched=matched, weights=weights)
+                   quality=quality, matched=matched, weights=weights, facts=facts)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
                        include_all=False, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                       quality=quality, matched=matched, weights=weights)
+                       quality=quality, matched=matched, weights=weights, facts=facts)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
@@ -613,6 +614,7 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
                                                for s, v in p["stats"].items()}} for p in plist],
         "props": [{k2: _clean(v) for k2, v in r.items()} for r in props],
         "selections": [{k2: (v if isinstance(v, list) else _clean(v)) for k2, v in r.items()} for r in sels],
+        "confirm": confirm_items(cfg, sels, facts),
         "calibration": {k2: ([{k3: _clean(v3) for k3, v3 in b.items()} for b in v] if k2 == "bins" else _clean(v))
                         for k2, v in cal.items() if k2 != "walk"},
         "odds_by_house": ([] if odds is None or odds.status != "ok" else
@@ -623,6 +625,21 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     }
     return {"md": md, "json": payload, "filenames": {"md": base + ".md", "json": "datos_completos.json"}, "names": matched,
             "quality": quality, "selections": sels}
+
+
+def _facts(view: dict, odds, goalies: Optional[dict]) -> confirm.Facts:
+    """Lo que hay que confirmar fuera del archivo en un partido de NBA o NHL: alineación, dudas, bajas y porteros."""
+    ref = getattr(odds, "reference", None)
+    inj = view.get("injuries") or []
+    missing: Dict[str, int] = {}
+    for i in inj:
+        if i.get("status") in ("Baja", "Missing"):
+            missing[str(i.get("team"))] = missing.get(str(i.get("team")), 0) + 1
+    return confirm.Facts(
+        lineup=view.get("lineup"), missing=missing,
+        doubts=[dict(team=i.get("team"), player=i.get("player")) for i in inj if i.get("status") in ("Duda", "Doubtful")],
+        goalies={s: dict(team=view[s]["name"], name=g.get("name"), status=g.get("status")) for s, g in goalies.items()} if goalies else None,
+        providers=2 if ref is not None and not ref.empty else 1)
 
 
 def _checks(cfg, view: dict, odds, proj, matched: dict, freshness, goalies, sample_reasons) -> Q.Checks:
@@ -845,9 +862,16 @@ def _legend(cfg, tables: Dict[str, List[dict]]) -> List[str]:
     return L
 
 
+def confirm_items(cfg, sels: List[dict], facts: confirm.Facts) -> List[dict]:
+    """«Qué confirmar» de un partido como lista de dicts (para `datos_completos.json`): la misma del resumen."""
+    return confirm.as_dicts(confirm.items(cfg, shown_tables(cfg, annotate(cfg, sels)), facts))
+
+
 def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que PASAN",
-                    fail_title: str = "### Fallan un solo filtro", weights: Optional[dict] = None) -> List[str]:
-    """Bloque común (fútbol, NBA, NHL): reglas de las columnas, selecciones que pasan y las que fallan un filtro."""
+                    fail_title: str = "### Fallan un solo filtro", weights: Optional[dict] = None,
+                    facts: Optional[confirm.Facts] = None) -> List[str]:
+    """Bloque común (fútbol, NBA, NHL): reglas de las columnas, selecciones que pasan, «Qué confirmar» (si se pasan los
+    hechos del partido, `facts`) y las que fallan un filtro."""
     sc = cfg.raw["selection"]
     L: List[str] = []
     sels = annotate(cfg, sels)
@@ -886,6 +910,8 @@ def selection_block(cfg, sels: List[dict], pass_title: str = "## Selecciones que
         L += ["", _sel_rows(value_rows, failed=False, tz=tz)]
     if fun_rows:
         L += ["", "### Candidatas (sin ventaja: a la larga se pierde lo que dice «Resultado medio»)", "", _candidate_rows(fun_rows, dv, tz)]
+    if facts is not None:
+        L += ["", *confirm.lines(confirm.items(cfg, tables, facts), tables)]
     if passing and getattr(cfg, "key", None) == "football":
         L += ["", "### Antecedentes por tramo de cuota (fútbol)", "",
               f"Apostar siempre lo mismo a todo lo que pagaba esa cuota ({odds_history.MATCHES} partidos desde 2010, 1X2 y 2.5 goles):", "",
@@ -949,7 +975,7 @@ def _source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref) -> Li
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
               include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None,
               goalies: Optional[dict] = None, ref: Optional[List[dict]] = None, quality: Optional[Q.Quality] = None,
-              matched: Optional[dict] = None, weights: Optional[dict] = None) -> str:
+              matched: Optional[dict] = None, weights: Optional[dict] = None, facts: Optional[confirm.Facts] = None) -> str:
     d = cfg.raw["dossier"]
     home, away = view["home"]["name"], view["away"]["name"]
     start = (view.get("start_local") or "")[:16].replace("T", " ")
@@ -1003,7 +1029,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     if ref:
         L += ["", *_consensus_block(ref)]
     # 5-6. selecciones
-    L += ["", *selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro", weights)]
+    L += ["", *selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro", weights, facts)]
     # 7. comparación
     L += ["", "## 7. Comparación de equipos", ""]
     if proj.status == "ok":

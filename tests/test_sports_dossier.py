@@ -327,3 +327,36 @@ def test_player_selection_names_the_player_his_team_and_the_calculation():
     assert (row["player"], row["team"], row["calc"], row["w_family"]) == ("Ana Ruiz", "Local FC", "jugador", "jugadores")
     assert "minuto" in row["calc_name"] and row["calc_why"] and row["odds_at"] == "2027-01-20T15:00:00+00:00"
     assert row["w_brier_model"] is None and row["label"] == "Ana Ruiz (Local FC) · puntos más de 17.5"
+
+
+# ----------------------------------------------------------------------------- sección 10: «Qué confirmar»
+
+def test_what_to_confirm_names_printed_rows_and_goes_to_the_json(sport_json):
+    _, d = _nba(sport_json)
+    refs = {s["ref"] for s in d["json"]["selections"] if s["ref"]}
+    items = d["json"]["confirm"]
+    assert "### Qué confirmar antes de apostar" in d["md"]
+    assert d["md"].index("## 5. Selecciones que PASAN") < d["md"].index("### Qué confirmar") < d["md"].index("## 6. Fallan un solo filtro")
+    assert all(i["affects"] and set(i["affects"]) <= refs for i in items)
+    if any(r.startswith(("V", "C")) for r in refs):                          # con algo que elegir: precio, alineación y dudas
+        whats = " | ".join(i["what"] for i in items)
+        assert "Que la casa siga pagando" in whats and "(cuotas del archivo: 20/01 10:00)" in whats
+        assert "Que la alineación oficial" in whats and "(hoy: sin publicar)" in whats
+        assert "Que jueguen los que están en duda: Jugador X (Local FC)" in whats
+    else:
+        assert items == [] and "Nada que confirmar" in d["md"]
+
+
+def test_nhl_what_to_confirm_follows_the_goalies(sport_json):
+    from tests.test_dossier_scope import sport_dossier
+
+    _, d = _nhl(sport_json)                                                  # porteros sin confirmar: todo bloqueado
+    items = d["json"]["confirm"]
+    blocked = [s["ref"] for s in d["json"]["selections"] if s["ref"]]
+    assert blocked and all(r.startswith("F") for r in blocked)
+    assert [i["what"] for i in items] == ["Que se confirme el portero titular de Local FC y de Visita FC"]
+    assert items[0]["affects"] == blocked and "| F1–F" in d["md"]
+    ok = sport_dossier(sport_json, "nhl", goalies=True)                      # confirmados: lo que pasa depende de que sigan
+    item = next(i for i in ok["json"]["confirm"] if i["what"].startswith("Que sigan de titulares"))
+    chosen = [s["ref"] for s in ok["json"]["selections"] if s["ref"] and s["ref"][0] in "VC"]
+    assert chosen and sorted(item["affects"]) == sorted(chosen)

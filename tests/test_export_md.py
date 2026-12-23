@@ -49,6 +49,21 @@ def test_json_selections_carry_what_the_tables_print(fixture_json, fresh_dbs):
     assert all(s["odds_at"] for s in sels)
 
 
+def test_what_to_confirm_is_in_section_5_and_in_the_json(fixture_json, fresh_dbs):
+    """Sección 10: lista «Qué confirmar», atada a las filas impresas por su referencia."""
+    from analysis.export_md import build_export
+
+    out = build_export(_result_odds(fixture_json, fresh_dbs))
+    md, data = out["md"], out["json"]
+    assert md.index("## 5. Selecciones que PASAN") < md.index("### Qué confirmar antes de apostar") < md.index("## 6. Fallan un solo filtro")
+    refs = {s["ref"] for s in data["selections"] if s["ref"]}
+    assert isinstance(data["confirm"], list) and all(set(i["affects"]) <= refs for i in data["confirm"])
+    if any(r[0] in "VC" for r in refs):
+        assert data["confirm"][0]["what"].startswith("Que la casa siga pagando")
+    else:
+        assert data["confirm"] == [] and "Nada que confirmar" in md
+
+
 def test_compare_has_informative_shot_profile(fixture_json, fresh_dbs):
     """B2 paso 1: xG sin penaltis, xG por remate, xG por mitad, % en el área y ocasiones claras, con n; informativo."""
     from analysis.export_md import build_export
