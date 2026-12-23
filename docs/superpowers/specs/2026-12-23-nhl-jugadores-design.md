@@ -261,6 +261,11 @@ para no tener estado compartido; si algún día pesa, es el sitio donde ahorrar.
   exportación el registro entero y las filas de jugadores de los equipos registrados gasta transferencia de la base
   para un peso que hoy no puede dar ninguna etiqueta. Conectarla es una línea.
 - **Nunca frena un dossier**: si la tabla no se puede escribir, la exportación sigue y solo se anota el tipo de error.
+- **Vale para los dos deportes desde el primer día**: `export_dossier` es común, así que las exportaciones de NBA
+  también guardan sus líneas de jugador, con el nombre que traiga cada fila o el del modelo simple de NBA.
+- **Solo líneas de jugador del partido entero**: la tabla no tiene columna de periodo. Una fila de equipo de una
+  mitad o un cuarto va al registro de siempre (`sports/prediction_log.py`, sin tocar), que ya guarda el periodo
+  (`scope`) pero lleva una sola versión por exportación y solo sabe liquidar el partido entero y los 60 minutos.
 
 ### 6.7 Reglas que los módulos ya cumplen solos
 
@@ -318,6 +323,8 @@ lleva en `meta.player_models` cuántas filas hizo cada modelo.
 - **Qué candidatas se enseñan puede cambiar, también las de mercados del partido.** `core/selection.py:
   limit_candidates` ordena juntas las CANDIDATA de jugadores y de equipo (3 por tramo de cuota, 2 por mercado). Al
   cambiar las probabilidades de los jugadores cambia ese orden. Medido en dos partidos guardados (informe).
+- **El intervalo del 90 %** (`prob_interval`) es la probabilidad con la media en cada extremo de su intervalo
+  aproximado. Su cobertura no se midió; con el motor sale la mitad de ancho que el de hoy.
 - **La muestra que se enseña (n)** pasa de 15 como mucho a los partidos que usa el motor (hasta 40). El control
   «probabilidad extrema con poca muestra» (`core/quality.py`, menos de 30 partidos y fuera de 5–95 %) deja entonces
   de sacar esas filas cuando n llega a 30. En los partidos guardados no hubo ninguna fuera de 5–95 %.

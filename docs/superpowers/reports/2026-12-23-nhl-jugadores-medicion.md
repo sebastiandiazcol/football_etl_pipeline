@@ -489,10 +489,14 @@ cerca de la probabilidad de la casa que el de hoy.
   liga inventada. Tampoco se ha ensayado contra la base externa real (solo contra una de prueba).
 - Qué candidatas se enseñan puede cambiar, también las de mercados del partido (más arriba). No se midió si eso es
   mejor o peor.
+- El intervalo del 90 % que acompaña a cada probabilidad es aproximado (la probabilidad con la media en cada extremo
+  de su propio intervalo) y su cobertura no se midió: lo medido es la calibración de la probabilidad. Con el motor
+  sale la mitad de ancho que el de hoy (de 34 a 16 puntos en los dos partidos con cuotas).
 - La muestra que se enseña (n) pasa de 15 como mucho a los partidos que usa el motor (hasta 40). El control que quita
   las probabilidades fuera de 5–95 % con menos de 30 partidos dejará pasar las que lleguen a 30. En los partidos
   guardados no hubo ninguna.
 - El registro de líneas de jugador no alimenta todavía el peso por familia, y su resultado solo se calcula al leerlo.
+  Es común a NBA y NHL: cuando se publique, las exportaciones de NBA también guardarán sus líneas de jugador.
 - En un parón de la liga de más de 7 días el dossier dirá que la referencia tiene N días aunque no haya nada más
   nuevo. Los primeros días de una temporada, hasta que jueguen 16 equipos, la referencia no se guarda y el trabajo
   diario lo marca como fallo.
@@ -504,6 +508,9 @@ cerca de la probabilidad de la casa que el de hoy.
   antes. No se usan.
 - Error encontrado en datos que ya existían, sin tocar: `attempts` de Gold `team_game` cuenta dos veces los tiros
   bloqueados (media 70,3 contra 56,6 reales). Este motor no usa esa columna.
+- Otro, visto al probar el registro, también sin tocar: `core/settle.py: closing_us` arma la clave de cierre de los
+  mercados de equipo con «.nan» al final cuando la captura trae mercados de jugador (el participante vacío se lee
+  como NaN). Hoy nada lee esas claves en NBA ni en NHL, y esa función no tiene pruebas.
 
 ## Cómo repetirlo
 
