@@ -653,8 +653,11 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     props = player_props(cfg, odds, plist, pg, tg, matched)
     from sports import player_bridge                    # motor de jugadores del deporte, si lo declara; si no, las filas de hoy
 
-    props = player_bridge.apply(cfg, props, pg, tg, view, player_extras)
-    plist = player_bridge.apply_players(cfg, plist, props, pg, tg, view, player_extras)
+    pview = view
+    if step is not None and d.get("player_simulation"):              # NBA: el partido de la simulación conjunta
+        pview = {**view, "team_projection": step.projection}
+    props = player_bridge.apply(cfg, props, pg, tg, pview, player_extras)
+    plist = player_bridge.apply_players(cfg, plist, props, pg, tg, pview, player_extras)
     pnotes = player_bridge.notes(cfg, plist, props, player_extras, now)
     mkts = market_rows(cfg, proj, odds, home, away, weights, step=step)
     sels = selections(cfg, tg, proj, mkts, props, h, a, weights, goalies=goalies,

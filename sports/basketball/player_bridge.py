@@ -24,10 +24,16 @@ medir qué pasa sin ella, sección 15 del informe):
 - Al motor no se le pasa la lista de bajas guardada: medido, con ella las probabilidades altas prometen de más.
 - La línea, las cuotas y los aciertos no se tocan (lo comprueba `sports.player_bridge`).
 
+- Con `[dossier] player_simulation = true` y el partido del motor de equipos (`view["team_projection"]`, lo pone el
+  dossier), la probabilidad, la proyección y el rango de quien lleva el motor salen de la simulación conjunta
+  (`game_sim`): los mismos sorteos para el partido y todos sus jugadores. El ancho del intervalo es el del motor. Si no
+  se puede simular quedan los números del motor y el dossier lo dice.
+
 `rungs` responde los escalones «N o más» de la casa («10+ puntos»). Todavía no salen en el dossier.
 """
 from __future__ import annotations
 
+import logging
 import math
 from collections import Counter
 from datetime import datetime, timezone
@@ -37,7 +43,10 @@ import numpy as np
 import pandas as pd
 
 from sports import player_bridge as pb
+from sports.basketball import game_sim as gs
 from sports.basketball import player_engine as pe
+
+log = logging.getLogger(__name__)
 
 # Columnas de Gold que suma cada mercado -> nombre del mercado en el motor.
 ENGINE_STAT = {frozenset({"pts"}): "pts", frozenset({"reb"}): "reb", frozenset({"ast"}): "ast", frozenset({"fg3m"}): "fg3m",
@@ -63,6 +72,18 @@ CAUTIONS = ("**Cautelas del motor de jugadores.** Medido en 78 partidos que no v
             "que los llevan; falta revisar con más partidos si también promete de más en triples de titulares. No usa "
             "noticias ni la lista de bajas: confirma quién juega. No se ha comparado con las cuotas de la casa: nada de "
             "esto prueba valor.")
+NO_SIM = "Sin simulación conjunta"
+SIM_ROW = "Leído en {runs} partidos simulados (los mismos partidos simulados para todos los jugadores), solo en los que juega."
+SIM_CALC = ("simulación conjunta: {runs} partidos sorteados con el motor de equipos y el de jugadores a la vez; los minutos suman 240 "
+            "y los puntos de los jugadores suman los de su equipo")
+SIM_WHY = "el motor conoce su posición; medida en 78 partidos no vistos, la simulación empata con el motor por separado"
+SIM_TEXT = ("**Simulación conjunta («+sim-v1»).** Las probabilidades de esas filas se leen en {runs} partidos sorteados enteros: en cada uno "
+            "los minutos de cada equipo suman 240 (265 con prórroga), los titulares juegan menos si hay paliza, los puntos de los "
+            "jugadores suman los de su equipo, no hay más asistencias que canastas y los rebotes siguen los tiros fallados. Medido en 78 "
+            "partidos no vistos (24.245 líneas): empata con el motor por separado (log loss 0.6472 contra 0.6483, diferencia dentro del "
+            "ruido); lo que añade es coherencia entre mercados, no acierto probado. El partido entero (ganador, hándicap, totales) sigue "
+            "con el modelo publicado, a unas décimas de punto de lo que sale en los sorteos (2 puntos en el peor caso). Los «minutos "
+            "esperados» de las tablas son los del motor.")
 _LAST: dict = {}                # la última proyección: las líneas, la tabla y los escalones de un partido usan la misma
 
 
@@ -107,6 +128,27 @@ def projection(pg: pd.DataFrame, tg: pd.DataFrame, view: dict) -> Tuple[pe.Playe
         entry = (key, {int(p.player_id): p for p in pe.project_game(clean_pg, clean_tg, ctx, par)})
         _LAST["entry"] = entry
     return par, entry[1]
+
+
+def simulation(cfg, pg: pd.DataFrame, tg: pd.DataFrame, view: dict) -> Tuple[Optional[gs.GameSim], Optional[str]]:
+    """(partido simulado, None) o (None, por qué no hay). Se calcula una vez por partido. (None, None): apagada."""
+    if not cfg.raw["dossier"].get("player_simulation"):
+        return None, None
+    team = view.get("team_projection")
+    if team is None or not team.ok:
+        return None, "el motor de equipos no da este partido" + (f" ({team.reason})" if team is not None else "")
+    par, players = projection(pg, tg, view)
+    key = (team.mu_home, team.mu_away, team.pace)
+    entry = _LAST.get("sim")                                # (jugadores, equipo, simulación, motivo)
+    if entry is None or entry[0] is not players or entry[1] != key:
+        try:
+            seed = gs.seed_for(view.get("game_id"), view["home"]["id"], view["away"]["id"], _when(view["start_utc"]))
+            entry = (players, key, gs.simulate(team, list(players.values()), seed, engine=par), "faltan jugadores conocidos en algún equipo")
+        except Exception as exc:  # noqa: BLE001 - sin simulación quedan los números del motor
+            log.exception("Simulación conjunta de NBA sin calcular")
+            entry = (players, key, None, f"el cálculo falló ({type(exc).__name__})")
+        _LAST["sim"] = entry
+    return entry[2], (None if entry[2] is not None else entry[3])
 
 
 def _stat(cfg, family) -> Optional[str]:
@@ -163,6 +205,8 @@ def with_engine(cfg, props: List[dict], pg: pd.DataFrame, tg: pd.DataFrame, view
     for r in props:
         mine.setdefault(int(r["player_id"]), []).append(r)
     problems = {pid: _problem(cfg, players.get(pid), rows) for pid, rows in mine.items()}
+    led = any(not problems[int(r["player_id"])] and _stat(cfg, r["family"]) for r in props)
+    sim, no_sim = simulation(cfg, pg, tg, view) if led else (None, None)
     out = []
     for r in props:
         stat, pid = _stat(cfg, r["family"]), int(r["player_id"])
@@ -171,7 +215,12 @@ def with_engine(cfg, props: List[dict], pg: pd.DataFrame, tg: pd.DataFrame, view
         elif problems[pid]:
             out.append(_simple(cfg, r, problems[pid]))
         else:
-            out.append(_engine_row(r, players[pid], stat, par))
+            row = _engine_row(r, players[pid], stat, par)
+            if sim is not None:
+                row = _simulated_row(row, sim, players[pid], stat, par)
+            elif no_sim:
+                row["why"] += f" {NO_SIM}: {no_sim}."
+            out.append(row)
     return out
 
 
@@ -191,6 +240,24 @@ def _engine_row(r: dict, player: pe.PlayerProjection, stat: str, par: pe.PlayerP
     return row
 
 
+def _simulated_row(row: dict, sim: gs.GameSim, player: pe.PlayerProjection, stat: str, par: pe.PlayerParams) -> dict:
+    """La fila del motor leída en los partidos simulados. El intervalo conserva su ancho, alrededor del número simulado."""
+    pid = player.player_id
+    row = {**row, "proj": sim.mean(pid, stat), "model_name": sim_name(par, sim), "calc_name": SIM_CALC.format(runs=sim.runs),
+           "calc_why": SIM_WHY, "why": f"{row['why']} {SIM_ROW.format(runs=sim.runs)}"}
+    if player.stats[stat].pmf is not None:
+        row["range90"] = list(sim.interval(pid, stat))
+    if row.get("model") is not None:
+        p, old = sim.prob_over(pid, stat, float(row["line"])), row["model"]
+        ends = None if row["ci90"] is None else tuple(float(min(max(p + e - old, 0.0), 1.0)) for e in row["ci90"])
+        row.update(model=p, ci90=ends, sd=sim.sd(pid, stat))
+    return row
+
+
+def sim_name(par: pe.PlayerParams, sim) -> str:
+    return f"{par.model}+{sim.model}"
+
+
 def _interval(player: pe.PlayerProjection, stat: str, line: float) -> Optional[Tuple[float, float]]:
     ends = player.prob_interval(stat, line)
     return None if ends is None else (float(ends[0]), float(ends[1]))
@@ -206,11 +273,13 @@ def table_with_engine(cfg, plist: List[dict], props: List[dict], pg: pd.DataFram
     par, players = projection(pg, tg, view)
     simple = pb.simple_name(cfg)
     demoted = {int(r["player_id"]) for r in props if r.get("model_name") == simple and _stat(cfg, r["family"]) is not None}
+    problems = {int(p["player_id"]): _problem(cfg, players.get(int(p["player_id"])), ()) for p in plist}
+    sim = simulation(cfg, pg, tg, view)[0] if any(v is None for v in problems.values()) else None
     out = []
     for p in plist:
         pid = int(p["player_id"])
         player = players.get(pid)
-        problem = _problem(cfg, player, ())
+        problem = problems[pid]
         if problem is None and pid in demoted:
             problem = "una de sus líneas de hoy quedó con el modelo simple y un jugador no lleva dos modelos a la vez"
         if problem:
@@ -221,12 +290,15 @@ def table_with_engine(cfg, plist: List[dict], props: List[dict], pg: pd.DataFram
             if stat is None:
                 kept.append(label.lower())
             elif stats.get(col) is not None:
-                stats[col] = {**stats[col], "proj": float(player.stats[stat].mean), "n": int(player.stats[stat].games)}
+                mean = player.stats[stat].mean if sim is None else sim.mean(pid, stat)
+                stats[col] = {**stats[col], "proj": float(mean), "n": int(player.stats[stat].games)}
         why = f"Motor de jugadores ({par.model}): {player.stats['reb'].why}."
+        if sim is not None:
+            why += f" {SIM_ROW.format(runs=sim.runs)}"
         if kept:
             why += f" Siguen con el modelo simple ({simple}): {', '.join(kept)}."
         out.append({**p, "exp_minutes": float(player.minutes), "minutes_n": int(player.games), "stats": stats,
-                    "model_name": par.model, "why": why})
+                    "model_name": par.model if sim is None else sim_name(par, sim), "why": why})
     return out
 
 
@@ -238,7 +310,9 @@ def notes(cfg, plist: List[dict], props: List[dict], extras=None, now=None) -> d
     par = pe.load_params()
     simple = pb.simple_name(cfg)
     rows = [*props, *plist]
-    used = [r for r in rows if r.get("model_name") == par.model]
+    switched = bool(cfg.raw["dossier"].get("player_simulation"))
+    used = [r for r in rows if str(r.get("model_name") or "").split("+")[0] == par.model]
+    simulated = any("+" in r["model_name"] for r in used)
     if not used:
         whys = [str(r.get("why") or "") for r in rows]
         if not rows:
@@ -247,10 +321,14 @@ def notes(cfg, plist: List[dict], props: List[dict], extras=None, now=None) -> d
             return dict(alerts=[f"- Motor de jugadores ({par.model}) sin usar en este archivo: estos datos no traen la "
                                 f"posición de los jugadores (columna `{par.position_column or 'position_role'}`) y "
                                 f"{NO_POSITION_WHY.replace('sus rebotes', 'los rebotes del motor')}. Las filas de jugador "
-                                f"usan el modelo simple ({simple})."])
+                                f"usan el modelo simple ({simple})."
+                                + (" Tampoco se usa la simulación conjunta del partido, que parte de ese motor." if switched else "")])
         return dict(alerts=[f"- Motor de jugadores ({par.model}) sin usar en este archivo. "
                             f"{Counter(whys).most_common(1)[0][0]}".rstrip()])
     sources, alerts = _freshness(par, now or datetime.now(timezone.utc))
+    if switched and not simulated:
+        reason = next((r["why"].split(f"{NO_SIM}: ")[1] for r in used if f"{NO_SIM}: " in str(r.get("why"))), "no se pudo calcular.")
+        alerts.append(f"- {NO_SIM} del partido: {reason} Las líneas de jugador usan el motor por separado.")
     recent = float(par.recent_weight)
     method = [f"**Qué modelo hace cada número de jugador.** Las filas con «{par.model}» en «Modelo usado» salen del motor "
               f"de jugadores, no del cálculo de arriba: minutos esperados = {recent * 100:.0f} % de la media reciente (cada "
@@ -265,7 +343,7 @@ def notes(cfg, plist: List[dict], props: List[dict], extras=None, now=None) -> d
               f"sus rebotes salen sesgados) y un jugador nunca lleva dos modelos a la vez: las filas con «{simple}» usan el "
               "cálculo de arriba y el motivo de cada una está en `why`, en el JSON. «Min. similares» se sigue contando "
               "alrededor de la media de los últimos 5 partidos, que puede diferir un poco de los minutos esperados del motor.",
-              "", CAUTIONS, ""]
+              "", *([SIM_TEXT.format(runs=gs.load_params().runs), ""] if simulated else []), CAUTIONS, ""]
     return dict(sources=sources, alerts=alerts, method=method)
 
 
