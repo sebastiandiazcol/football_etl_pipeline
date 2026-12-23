@@ -1,107 +1,316 @@
 # Faltas y tarjetas en fútbol: lo medido
 
-Rama `futbol-faltas-tarjetas`, base guardada el 2026-12-22. Nada está conectado a la app ni publicado.
+Rama `futbol-faltas-tarjetas`, montada sobre `futbol-mitades-limpia`. Segunda versión de este informe (23 de diciembre
+de 2026): corrige la primera con lo que encontró una revisión independiente. La tarjeta y las faltas recibidas por
+jugador quedan conectadas al análisis, al dossier y a la pantalla de jugadores **en esta rama**. Nada está publicado.
 
-Todo sale de partidos ya jugados, calculados como si faltara por jugarlos: cada uno solo con lo anterior a su día, árbitro
-incluido. «Antes» es el análisis real de producción en esos mismos partidos y líneas. «Error» es el Brier: menos es mejor.
-Entre corchetes, el intervalo del 90 % remuestreando partidos enteros: si no cruza el cero, la diferencia no se explica
-por azar.
+Cómo leerlo:
 
-Los parámetros se eligieron con los partidos anteriores al 28 de noviembre (138 partidos). Las tablas de **partidos no
-vistos** son los jugados desde esa fecha: se miraron una sola vez, con todo ya fijado, y después no se cambió nada.
+- Todo sale de partidos ya jugados, calculados como si faltara por jugarlos: cada uno solo con lo anterior a su día,
+  árbitro incluido.
+- «Antes» es la fórmula publicada hoy, en las mismas filas. «Error» es el Brier: menos es mejor. Entre corchetes, el
+  intervalo del 90 % remuestreando partidos enteros: si no cruza el cero, la diferencia no se explica por azar.
+- **Elección**: partidos anteriores al 28 de noviembre. Con ellos se eligió todo.
+- **Mirada posterior**: partidos desde el 28 de noviembre. Fueron el veredicto de la primera ronda, pero ya los leyeron
+  tres partes (quien hizo el modelo, el revisor y el coordinador): **dejaron de ser un veredicto**. Aquí son una mirada
+  más, y ninguna elección de la segunda ronda los usó.
+- Las tablas de jugadores salen del análisis real, tal como queda conectado, con los 20 partidos por equipo que usa la
+  app, y solo en las filas a las que el análisis les pone número.
 
 ## En corto
 
-1. **Tarjeta a un jugador: mejora.** Error 0.1052 → 0.1010 en 998 casos de 108 partidos, [−0.0068; −0.0015].
-2. **Faltas recibidas por jugador: mercado nuevo.** Hoy no existe. Predice mejor que el promedio de la posición:
-   0.2238 → 0.2123, [−0.0171; −0.0063].
-3. **Faltas cometidas por jugador: empate con lo de hoy** en titulares (0.2069 → 0.2064).
-4. **Faltas y tarjetas por equipo: no mejora.** Faltas empata (0.2104 → 0.2114). Tarjetas tiende a peor (0.1957 → 0.2024)
-   y, frente a bwin, queda claramente peor. Se queda fuera.
-5. **Roja en el partido: empate.**
-6. **Árbitro:** con 4 a 6 partidos guardados por árbitro, su efecto todavía no se puede medir. Lo que parecía efecto del
-   árbitro era el nivel de su liga, y sumarlo perjudicó.
+1. **Tarjeta por jugador: entra, con una mejora más chica que la que decía la primera versión.** En la mirada posterior
+   (2.113 filas, 110 partidos) el error baja de 0.1152 a 0.1113, [−0.0055; −0.0023]. Un tercio de eso lo daría también
+   la fórmula anterior con un freno más fuerte; lo que el modelo añade encima es −0.0026 [−0.0037; −0.0015]. En la
+   elección (347 filas, 31 partidos) empata: 0.1127 → 0.1111, [−0.0059; +0.0028].
+2. **Faltas recibidas por jugador: entran como dos columnas nuevas (1 o más y 2 o más).** Contra la fórmula anterior
+   aplicada a esa misma estadística: 1 o más, 0.2156 → 0.2107, [−0.0078; −0.0020]; 2 o más, empate (0.1227 → 0.1208,
+   [−0.0037; +0.0000]). La casa no vende este mercado: es información, no una apuesta.
+3. **Faltas cometidas por jugador: se queda la fórmula de siempre.** El arreglo más simple mejoraba en la elección y
+   empeoró después: no entra. El dossier avisa de que, de 70 % para arriba, esa probabilidad sale unos 5 puntos alta.
+4. **Reciben número los mismos jugadores que hoy.** No desaparece ni aparece ninguna fila.
+5. **Faltas y tarjetas por equipo, mitades y roja en el partido: siguen fuera**, igual que en la primera ronda.
+6. **Nada de esto dice que se le gane a la casa.** No hay cuotas pasadas de jugadores con las que compararse.
 
-## Qué se propone
+## Qué cambia para quien usa la app
 
-1. Conectar la tarjeta por jugador y las faltas recibidas (mercado nuevo). Los cambios necesarios están descritos en
-   `docs/superpowers/specs/2026-12-23-futbol-faltas-tarjetas-design.md`, sección 8. No se hicieron.
-2. Dejar como hoy las faltas y tarjetas por equipo, las mitades, «quién tiene más» y la roja.
-3. Faltas cometidas por jugador: empatan. Queda a tu elección usar una sola fórmula para los tres mercados de jugador o
-   dejar la de hoy.
-4. Repetir la prueba de equipos cuando haya más partidos con historia larga, con el árbitro comparado dentro de su liga.
+- En la tabla de jugadores (dossier y pantalla) cambia P(tarjeta) y aparecen tres columnas: P(≥1 falta recibida),
+  P(≥2 faltas recibidas) y «Modelo de tarjeta y recibidas (partidos con minutos)».
+- La columna del modelo dice, por ejemplo, «jugador + partido (16)»: el modelo usado y los partidos con minutos que lo
+  sostienen. «jugador» = faltó el cálculo de los equipos y se usó el siguiente modelo más simple; el análisis lo avisa.
+  «(sin posición)» = no se conoce su posición y se acercó al promedio de todos los jugadores.
+- Lo demás no cambia. En el partido de abajo, de 1.371 filas de mercado cambian 35, todas de tarjeta por jugador, y el
+  resto de la tabla de jugadores queda idéntico.
+- Los porteros ya no salen con 0.0 %. Los suplentes suben: su número pasa a ser «si entra al partido».
+- La leyenda de la tabla explica los modelos, dice que las faltas recibidas no se venden y lleva la nota sobre la zona
+  alta de las faltas cometidas.
+- Versión del modelo: `futbol-v9`. La evidencia de la familia de jugadores frente a la casa empieza de cero.
+- El análisis tarda 0.2 segundos más (1.25 → 1.46 en este partido, sin remuestreo).
+
+Atalanta – Nápoles, Serie A, 20 de diciembre de 2026, calculado solo con lo anterior a ese día y con su alineación:
+
+| Jugador | Equipo | Papel | Tarjeta antes | Tarjeta ahora | 1+ faltas recibidas | 2+ | Modelo (partidos con minutos) | Lo que pasó |
+|---|---|---|---|---|---|---|---|---|
+| Marco Sportiello | Atalanta | titular | 0.0 % | 1.9 % | 13.8 % | 1.2 % | jugador + partido (7) | sin tarjeta, 0 recibidas |
+| Mario Pasalic | Atalanta | titular | 12.9 % | 11.1 % | 40.5 % | 11.1 % | jugador + partido (17) | sin tarjeta, 2 recibidas |
+| Nikola Krstovic | Atalanta | titular | 5.0 % | 10.4 % | 70.5 % | 38.4 % | jugador + partido (18) | sin tarjeta, 1 recibida |
+| Giorgio Scalvini | Atalanta | titular | 18.2 % | 16.0 % | 30.3 % | 6.0 % | jugador + partido (16) | sin tarjeta, 0 recibidas |
+| Franck Kessié | Atalanta | titular | 21.6 % | 13.7 % | 55.2 % | 21.8 % | jugador + partido (10) | tarjeta, 0 recibidas |
+| Thomas Kristensen | Atalanta | titular | 20.3 % | 14.8 % | 25.5 % | 4.4 % | jugador + partido (10) | sin tarjeta, 1 recibida |
+| Raoul Bellanova | Atalanta | titular | 5.2 % | 10.0 % | 45.8 % | 14.8 % | jugador + partido (15) | sin tarjeta, 1 recibida |
+| Nicola Zalewski | Atalanta | titular | 6.1 % | 12.1 % | 77.9 % | 49.1 % | jugador + partido (18) | sin tarjeta, 1 recibida |
+| Eljif Elmas | Atalanta | titular | 9.3 % | 10.7 % | 34.2 % | 7.8 % | jugador + partido (18) | sin tarjeta, 1 recibida |
+| Davide Zappacosta | Atalanta | titular | 15.2 % | 12.9 % | 37.4 % | 9.4 % | jugador + partido (18) | sin tarjeta, 0 recibidas |
+| Charles de Ketelaere | Atalanta | titular | 7.7 % | 10.3 % | 54.0 % | 21.0 % | jugador + partido (19) | sin tarjeta, 1 recibida |
+| Jonathan Rowe | Atalanta | suplente | 12.2 % | 6.9 % | 44.3 % | 14.7 % | jugador + partido (17) | sin tarjeta, 1 recibida |
+| Éderson | Atalanta | suplente | 4.6 % | 7.1 % | 28.6 % | 6.3 % | jugador + partido (20) | sin tarjeta, 0 recibidas |
+| Sead Kolasinac | Atalanta | suplente | 2.6 % | 6.8 % | 12.4 % | 1.1 % | jugador + partido (13) | sin tarjeta, 0 recibidas |
+| Kamaldeen Sulemana | Atalanta | suplente | 3.2 % | 5.8 % | 26.0 % | 5.1 % | jugador + partido (5) | no jugó |
+| Lazar Samardzic | Atalanta | suplente | 1.4 % | 6.8 % | 13.5 % | 1.2 % | jugador + partido (14) | no jugó |
+| Lorenzo Bernasconi | Atalanta | suplente | 0.3 % | 5.0 % | 12.4 % | 1.2 % | jugador + partido (14) | no jugó |
+| Gianluca Gaetano | Atalanta | suplente | 1.1 % | 6.1 % | 24.4 % | 4.5 % | jugador + partido (13) | sin tarjeta, 0 recibidas |
+| Gianluca Scamacca | Atalanta | suplente | 0.3 % | 5.0 % | 26.0 % | 5.4 % | jugador + partido (14) | sin tarjeta, 0 recibidas |
+| Vanja Milinkovic-Savic | Nápoles | titular | 0.0 % | 1.8 % | 4.3 % | 0.1 % | jugador + partido (13) | sin tarjeta, 1 recibida |
+| Scott McTominay | Nápoles | titular | 25.9 % | 14.5 % | 66.1 % | 33.0 % | jugador + partido (17) | sin tarjeta, 2 recibidas |
+| Giovanni Di Lorenzo | Nápoles | titular | 8.9 % | 13.5 % | 56.6 % | 23.1 % | jugador + partido (15) | sin tarjeta, 0 recibidas |
+| Rasmus Höjlund | Nápoles | titular | 11.6 % | 9.0 % | 55.9 % | 22.4 % | jugador + partido (19) | sin tarjeta, 1 recibida |
+| Benoit Badiashile | Nápoles | titular | 8.1 % | 14.3 % | 31.2 % | 6.4 % | jugador + partido (7) | sin tarjeta, 0 recibidas |
+| Rafa Marín | Nápoles | titular | 20.1 % | 17.5 % | 37.0 % | 9.1 % | jugador + partido (14) | sin tarjeta, 0 recibidas |
+| Billy Gilmour | Nápoles | titular | 16.0 % | 12.3 % | 50.4 % | 17.9 % | jugador + partido (17) | sin tarjeta, 0 recibidas |
+| Mathías Olivera | Nápoles | titular | 16.6 % | 16.0 % | 40.9 % | 11.3 % | jugador + partido (16) | sin tarjeta, 0 recibidas |
+| Matteo Politano | Nápoles | titular | 4.0 % | 7.9 % | 55.5 % | 22.2 % | jugador + partido (20) | sin tarjeta, 1 recibida |
+| Noa Lang | Nápoles | titular | 11.4 % | 9.6 % | 54.7 % | 21.4 % | jugador + partido (17) | sin tarjeta, 0 recibidas |
+| Costantino Favasuli | Nápoles | titular | 22.9 % | 14.6 % | 54.1 % | 21.5 % | jugador + partido (8) | sin tarjeta, 2 recibidas |
+| Frank Anguissa | Nápoles | suplente | 5.5 % | 7.1 % | 18.4 % | 2.5 % | jugador + partido (15) | sin tarjeta, 0 recibidas |
+| David Neres | Nápoles | suplente | 5.7 % | 6.5 % | 26.7 % | 5.1 % | jugador + partido (6) | sin tarjeta, 0 recibidas |
+| Alisson Santos | Nápoles | suplente | 0.4 % | 5.0 % | 21.6 % | 3.4 % | jugador + partido (5) | sin tarjeta, 0 recibidas |
+| Stanislav Lobotka | Nápoles | suplente | 0.2 % | 6.2 % | 30.9 % | 7.0 % | jugador + partido (12) | sin tarjeta, 0 recibidas |
+| Luca Marianucci | Nápoles | suplente | 0.7 % | 8.3 % | 12.0 % | 1.1 % | jugador + partido (4) | no jugó |
+
+## Qué corrige esta versión
+
+| La primera versión decía | La revisión encontró | Qué se hizo |
+|---|---|---|
+| La tarjeta mejora 0.0042 | Cerca de la mitad era que la fórmula publicada frena poco hacia la posición (270 minutos; 27 filas con 0 exacto), y lo que aportaba el contexto del equipo salía en su mayor parte (73 %) de Serie A | Se midió en las filas que se publican y se partió la mejora en sus fuentes: está abajo |
+| Las faltas recibidas mejoran al promedio de la posición | El rival justo es la fórmula publicada aplicada a esa estadística | Esa es ahora la comparación |
+| Mínimo de 15 partidos jugados | Producción cuenta partidos en la lista; el mínimo nuevo dejaba sin número a 1.094 de las 2.113 filas | El mismo criterio de producción, en un solo sitio; con pocos partidos el número se acerca al de la posición |
+| Los parámetros se eligieron en el periodo de elección | Se eligieron con 6.413 filas de jugadores con 5 o más partidos, el 98.4 % con menos de 15: no era la población del informe | Se dice aquí. Lo que se eligió en la segunda ronda se eligió con reglas escritas antes, y se informa la población que se publica |
+| Un suplente comete 1.58 veces las faltas por minuto y recibe 1.88 veces las tarjetas | Medido cuando casi nadie tenía 15 partidos; en habituales que entraban del banquillo decía 33 % de cometer falta y pasó 21 % | Minutos añadidos por entrada, medidos dentro de cada jugador |
+| 39 pruebas en verde | 7 de 16 cambios de una línea pasaban todas las pruebas, y 4 movían números que se muestran | Pruebas con valores exactos; hoy 32 cambios de una línea y todos hacen fallar alguna |
+| Se puede conectar | Conectado tal cual, lo que se espera del equipo se perdía en silencio | Va por id de equipo, es un error si no corresponde, y una prueba pasa por el análisis real |
+| Mercado nuevo de faltas recibidas | No tenía emparejamiento de cuotas | La casa no lo vende: columnas informativas, sin filas de mercado |
 
 ## Jugadores
 
-### Contra lo de hoy, partidos no vistos
+En los 141 partidos con filas con número hay 2.460 filas de jugadores que jugaron (1.828 titulares y 632 suplentes): 347
+en la elección (31 partidos) y 2.113 en la mirada posterior (110 partidos). Son pocas en la elección porque antes de
+diciembre casi ningún equipo tenía 15 partidos guardados.
 
-Jugadores con 15 o más partidos jugados a los que producción también da probabilidad: 998 casos de 401 jugadores en 108
-partidos. La probabilidad es «si juega»; por eso van aparte los titulares, que se conocen una hora antes.
+### Tarjeta
 
-| Mercado | Quiénes | Casos | Pasó | Antes | Ahora | Diferencia | |
-|---|---|---|---|---|---|---|---|
-| Tarjeta | todos | 998 | 11.8 % | 0.1052 | 0.1010 | −0.0042 [−0.0068; −0.0015] | mejora |
-| Tarjeta | titulares | 809 | 12.6 % | 0.1112 | 0.1070 | −0.0043 [−0.0075; −0.0011] | mejora |
-| Tarjeta | suplentes que entran | 189 | 8.5 % | 0.0794 | 0.0755 | −0.0038 [−0.0082; +0.0002] | empate |
-| 1 o más faltas | todos | 998 | 48.3 % | 0.2015 | 0.2010 | −0.0005 [−0.0047; +0.0034] | empate |
-| 1 o más faltas | titulares | 809 | 54.8 % | 0.2069 | 0.2064 | −0.0005 [−0.0041; +0.0030] | empate |
-| 1 o más faltas | suplentes que entran | 189 | 20.6 % | 0.1787 | 0.1783 | −0.0003 [−0.0162; +0.0142] | empate |
-| 2 o más faltas | todos | 998 | 19.3 % | 0.1412 | 0.1406 | −0.0006 [−0.0034; +0.0020] | empate |
-| 2 o más faltas | titulares | 809 | 23.0 % | 0.1656 | 0.1646 | −0.0011 [−0.0045; +0.0024] | empate |
+Con la alineación del partido, que es lo que se ve cuando ya salió la oficial:
 
-Con la pérdida logarítmica la tarjeta dice lo mismo: 0.3847 → 0.3481, [−0.0655; −0.0130].
+| Periodo | Quiénes | Filas | Pasó | Antes decía | Ahora dice | Error antes | Error ahora | Diferencia | |
+|---|---|---|---|---|---|---|---|---|---|
+| Elección | todos | 347 | 13.3 % | 11.3 % | 14.2 % | 0.1127 | 0.1111 | −0.0015 [−0.0059; +0.0028] | empate |
+| Elección | titulares | 253 | 17.0 % | 14.5 % | 16.3 % | 0.1423 | 0.1393 | −0.0030 [−0.0091; +0.0030] | empate |
+| Elección | suplentes que entran | 94 | 3.2 % | 2.8 % | 8.7 % | 0.0330 | 0.0355 | +0.0025 [−0.0009; +0.0058] | empate |
+| Mirada posterior | todos | 2.113 | 13.2 % | 10.6 % | 13.0 % | 0.1152 | 0.1113 | −0.0039 [−0.0055; −0.0023] | mejora |
+| Mirada posterior | titulares | 1.575 | 14.5 % | 13.3 % | 14.8 % | 0.1236 | 0.1203 | −0.0033 [−0.0054; −0.0012] | mejora |
+| Mirada posterior | suplentes que entran | 538 | 9.5 % | 2.9 % | 8.0 % | 0.0907 | 0.0850 | −0.0057 [−0.0083; −0.0032] | mejora |
 
-### Todas las filas donde producción da número hoy
+- Pérdida logarítmica: elección 0.4381 → 0.3805, [−0.1198; −0.0066]; mirada posterior 0.4364 → 0.3769,
+  [−0.0814; −0.0392]. La fórmula anterior da menos de 1 % a 304 de las 2.460 filas, y en el 8.9 % de ellas hubo tarjeta
+  (a 71 les da 0 exacto, con 6 tarjetas). El modelo nuevo no baja de 1.2 %.
+- Liga (1.720 filas, 89 partidos): −0.0042 [−0.0058; −0.0024]. Copas y Europa (393 filas, 21 partidos): −0.0028
+  [−0.0073; +0.0011].
 
-Producción cuenta apariciones en la lista del partido, aunque el jugador no pise la cancha. Por eso hoy da probabilidad a
-jugadores con pocos partidos jugados: de estos 2.081 casos (110 partidos), el 52 % tiene menos de 15 jugados.
+### De dónde sale la mejora de la tarjeta
 
-| Mercado | Quiénes | Casos | Antes | Ahora | Diferencia | |
-|---|---|---|---|---|---|---|
-| Tarjeta | titulares | 1554 | 0.1232 | 0.1195 | −0.0037 [−0.0058; −0.0016] | mejora |
-| 1 o más faltas | titulares | 1554 | 0.2098 | 0.2099 | +0.0001 [−0.0024; +0.0026] | empate |
-| 2 o más faltas | titulares | 1554 | 0.1675 | 0.1649 | −0.0026 [−0.0051; −0.0002] | mejora, por poco |
-| Tarjeta | suplentes que entran | 527 | 0.0926 | 0.0866 | −0.0059 [−0.0086; −0.0034] | ver nota |
-| 1 o más faltas | suplentes que entran | 527 | 0.2292 | 0.2047 | −0.0245 [−0.0374; −0.0116] | ver nota |
+Mirada posterior, las mismas 2.113 filas. Cada paso cambia una sola cosa:
 
-Nota sobre suplentes: no es una comparación pareja. El motor nuevo responde «si entra»; producción no sabe si entrará.
-De los suplentes que entraron cometió falta el 29 %: producción decía 17 % y el motor nuevo 32 %.
-
-### Contra el promedio de la posición, partidos no vistos
-
-Es la referencia más simple: cada jugador vale lo que su posición, con los mismos minutos. 998 casos.
-
-| Mercado | Promedio de la posición | Motor nuevo | Diferencia |
+| Paso | Todos | Titulares (1.575) | Suplentes que entran (538) |
 |---|---|---|---|
-| 1 o más faltas | 0.2092 | 0.2010 | −0.0082 [−0.0120; −0.0045] |
-| 2 o más faltas | 0.1457 | 0.1406 | −0.0051 [−0.0081; −0.0020] |
-| Tarjeta | 0.1030 | 0.1010 | −0.0020 [−0.0037; −0.0004] |
-| 1 o más faltas recibidas | 0.2238 | 0.2123 | −0.0116 [−0.0171; −0.0063] |
-| 2 o más faltas recibidas | 0.1457 | 0.1343 | −0.0114 [−0.0166; −0.0064] |
+| 1. La fórmula anterior, con un freno más fuerte hacia la posición (1.800 minutos en vez de 270) | −0.0013 [−0.0024; −0.0002] | −0.0017 [−0.0031; −0.0003] | −0.0003 [−0.0007; +0.0002] |
+| 2. De ahí al modelo nuevo sin el partido de hoy («jugador») | −0.0019 [−0.0031; −0.0007] | −0.0009 [−0.0024; +0.0005] | −0.0048 [−0.0072; −0.0025] |
+| 3. Añadir lo que se espera de su equipo hoy («jugador + partido») | −0.0006 [−0.0014; +0.0001] | −0.0006 [−0.0016; +0.0003] | −0.0007 [−0.0014; +0.0000] |
+| Total: de la fórmula anterior a lo que se publica | −0.0039 [−0.0055; −0.0023] | −0.0033 [−0.0054; −0.0012] | −0.0057 [−0.0083; −0.0032] |
 
-Con jugadores de 5 o más partidos (3.490 casos, 132 partidos) las cinco diferencias siguen a favor y ninguna cruza el cero.
+- **Titulares**: la mitad de la mejora (0.0017 de 0.0033) la tendría la fórmula anterior con solo frenar más. Encima de
+  eso, el modelo completo añade −0.0016 [−0.0028; −0.0004].
+- **Suplentes**: casi todo es el nivel. De los suplentes que entraron vio tarjeta el 9.5 %; la fórmula anterior decía
+  2.9 % y el modelo nuevo dice 8.0 %. Es sobre todo lo que significa el número («si entra»), no mejor puntería.
+- **Lo que se espera del equipo hoy** aporta poco y puede ser cero: −0.0006 [−0.0014; +0.0001]. Se mantiene porque así
+  se eligió y se midió; quitarlo ahora sería elegir con la mirada posterior.
+- **Por liga**: Serie A (742 filas) −0.0033 [−0.0054; −0.0011]; el resto (1.371 filas) −0.0042 [−0.0064; −0.0020]. En
+  estas filas la mejora no está concentrada en una liga: Serie A es el 35 % de las filas y el 30 % de la mejora. La
+  revisión sí la vio concentrada (el 73 % de lo que aportaba el contexto), con las filas de la primera ronda: 998 filas de
+  jugadores con 15 o más partidos jugados, muestras de 40 partidos y los multiplicadores de suplentes de entonces.
+- **En la elección** (347 filas) el modelo nuevo y la fórmula anterior con freno fuerte empatan en error: +0.0000
+  [−0.0026; +0.0026]; en pérdida logarítmica, −0.0416 [−0.1002; +0.0023].
+
+El tamaño honesto, entonces: frente a la fórmula publicada, −0.0039; frente a esa misma fórmula bien frenada, −0.0026 en
+la mirada posterior y nada en la elección.
+
+### Faltas recibidas
+
+«Antes» es aquí la fórmula publicada aplicada a las faltas recibidas, que hoy no se muestran: es el rival justo. La
+primera versión comparaba con el promedio de la posición, que es más fácil de superar.
+
+| Mercado | Periodo | Quiénes | Filas | Pasó | Antes decía | Ahora dice | Error antes | Error ahora | Diferencia | |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 o más | Elección | todos | 347 | 46.4 % | 43.5 % | 44.9 % | 0.1985 | 0.1953 | −0.0032 [−0.0091; +0.0037] | empate |
+| 1 o más | Mirada posterior | todos | 2.113 | 45.9 % | 44.0 % | 44.7 % | 0.2156 | 0.2107 | −0.0049 [−0.0078; −0.0020] | mejora |
+| 1 o más | Mirada posterior | titulares | 1.575 | 52.3 % | 53.3 % | 51.1 % | 0.2206 | 0.2172 | −0.0034 [−0.0064; −0.0006] | mejora |
+| 1 o más | Mirada posterior | suplentes que entran | 538 | 27.3 % | 16.9 % | 26.1 % | 0.2012 | 0.1918 | −0.0093 [−0.0166; −0.0023] | mejora |
+| 2 o más | Elección | todos | 347 | 22.2 % | 17.5 % | 18.0 % | 0.1423 | 0.1408 | −0.0015 [−0.0053; +0.0029] | empate |
+| 2 o más | Mirada posterior | todos | 2.113 | 17.5 % | 17.8 % | 17.9 % | 0.1227 | 0.1208 | −0.0018 [−0.0037; +0.0000] | empate |
+| 2 o más | Mirada posterior | titulares | 1.575 | 21.9 % | 23.1 % | 22.0 % | 0.1495 | 0.1474 | −0.0021 [−0.0045; +0.0002] | empate |
+
+Las dos líneas salen de un solo modelo, así que no pueden contradecirse entre sí.
 
 ### ¿Se cumplen los porcentajes?
 
-Partidos no vistos, jugadores con 15 o más partidos. «Dice» es el promedio de lo que dio el modelo; «pasó», lo que ocurrió.
+Mirada posterior, con la alineación. «Dice» es el promedio de lo que dio el modelo en ese tramo; «pasó», lo que ocurrió.
 
-| Mercado y zona | Motor nuevo dice | pasó | Casos | Producción dice | pasó | Casos |
+| Mercado y tramo | Ahora dice | pasó | Filas | Antes decía | pasó | Filas |
 |---|---|---|---|---|---|---|
-| 1 o más faltas, entre 62 % y 77 % | 67.6 % | 68.5 % | 292 | 68.8 % | 67.0 % | 288 |
-| 1 o más faltas, 70 % o más | 73.3 % | 73.0 % | 89 | 76.8 % | 71.4 % | 192 |
-| 1 o más faltas recibidas, entre 62 % y 77 % | 68.5 % | 71.7 % | 226 | no existe | | |
-| 1 o más faltas recibidas, 70 % o más | 76.2 % | 77.2 % | 127 | no existe | | |
+| Tarjeta, menos de 10 % | 6.6 % | 7.2 % | 708 | 3.9 % | 9.7 % | 1.221 |
+| Tarjeta, de 10 a 20 % | 14.5 % | 14.6 % | 1.122 | 14.9 % | 15.0 % | 519 |
+| Tarjeta, de 20 a 30 % | 23.1 % | 22.3 % | 274 | 24.3 % | 20.5 % | 283 |
+| Tarjeta, 30 % o más | 31.7 % | 33.3 % | 9 | 34.6 % | 27.8 % | 90 |
+| 1 o más recibidas, de 60 a 70 % | 64.5 % | 67.4 % | 340 | 65.2 % | 62.2 % | 270 |
+| 1 o más recibidas, 70 % o más | 76.0 % | 77.1 % | 223 | 79.8 % | 74.1 % | 390 |
 
-Tarjeta, por tramos (dice / pasó / casos). Motor nuevo: 7 % / 5 % / 301; 14 % / 13 % / 584; 23 % / 20 % / 109.
-Producción: 4 % / 9 % / 540; 15 % / 14 % / 279; 24 % / 17 % / 145; 33 % / 28 % / 29.
+En la elección, 1 o más recibidas con 70 % o más son 36 filas: dijo 76.2 % y pasó 88.9 %. Los dos periodos juntos: 259
+filas, 76.0 % dicho y 78.8 % ocurrido. Ninguna tarjeta llega a 40 %: en tarjeta por jugador no hay zona de 70 %.
 
-### Dónde falla el motor de jugadores
+### Jugadores con pocos partidos con minutos
 
-- **Habituales que hoy son suplentes** (189 casos): dice 33 % de cometer falta y pasó 21 %. Producción ahí acierta el
-  nivel (22 %). En el periodo de elección no se veía: había 94 casos.
-- **Tarjeta de titulares**: dice 14.3 % y pasó 12.6 %. Diciembre tuvo menos tarjetas que los meses con los que se ajustó.
+Más de la mitad de las filas con número son de jugadores con menos de 15 partidos con minutos en la muestra (ver «La
+regla de los 15 partidos»). Ahí el número se acerca más al de su posición. Mirada posterior, diferencia con lo de antes:
+
+| Partidos con minutos | Filas | Tarjeta | 1 o más recibidas | 2 o más recibidas |
+|---|---|---|---|---|
+| Menos de 15 | 1.071 | −0.0031 [−0.0055; −0.0008] | −0.0047 [−0.0089; −0.0005] | −0.0009 [−0.0033; +0.0015] |
+| 15 o más | 1.042 | −0.0048 [−0.0073; −0.0022] | −0.0052 [−0.0087; −0.0016] | −0.0028 [−0.0056; +0.0001] |
+
+### Suplentes
+
+La primera versión multiplicaba la tasa por minuto del suplente (1.58 en faltas, 1.42 en recibidas, 1.88 en tarjeta).
+Esos números comparaban suplentes con titulares, que son jugadores y posiciones distintos: dentro de una misma posición
+la diferencia en faltas es 1.36 a 1.41, y puesto encima del promedio de la posición la mezcla se contaba dos veces.
+
+Ahora se midió comparando a cada jugador consigo mismo, con todos los partidos oficiales anteriores al 28 de noviembre
+(16.681 filas de 3.381 jugadores; 1.275 tienen los dos papeles). Lo que mejor describe los datos no es un multiplicador
+sino unos minutos de más por entrada: **6.4 en faltas cometidas [5.2; 7.6], 4.0 en recibidas [2.9; 5.1] y 18.1 en
+tarjeta [14.0; 23.4]**. El que entra juega el final del partido, descuento incluido, que los minutos guardados no cuentan.
+Con el multiplicador, el exceso del suplente era de 2.16 veces en entradas de hasta 10 minutos y de 1.13 en las de más
+de 30: justo lo que dan unos minutos fijos.
+
+Comprobado en la elección con los suplentes de 5 o más partidos (1.189 filas, 178 partidos): recibir falta pasó en el
+26.0 %; los multiplicadores decían 29.3 % y los minutos añadidos 26.4 %. Tarjeta: pasó 7.7 % y dicen 8.2 %; sin ningún
+ajuste dirían 4.6 %, y eso es peor (+0.0011 [+0.0002; +0.0020]). Los titulares no se mueven.
+
+**Lo que la elección no pudo sostener.** De los suplentes a los que el análisis pone número (15 partidos en la lista)
+la elección solo tiene 94 filas, y habituales del banquillo con 15 partidos jugados, 25. Con eso no se puede medir un
+trato aparte para ellos, y no se hizo. El tamaño del posible error, como se ve hoy:
+
+| Suplentes con número que entraron | Filas | Tarjeta: dijo / pasó | 1 o más recibidas: dijo / pasó | 2 o más: dijo / pasó |
+|---|---|---|---|---|
+| Elección | 94 | 8.7 % / 3.2 % | 25.0 % / 21.3 % | 5.4 % / 6.4 % |
+| Mirada posterior | 538 | 8.0 % / 9.5 % | 26.1 % / 27.3 % | 5.7 % / 4.6 % |
+| Los dos periodos | 632 | 8.1 % / 8.5 % | 26.0 % / 26.4 % | 5.7 % / 4.9 % |
+| De ellos, con 15 o más partidos con minutos | 222 | 8.1 % / 7.7 % | 26.8 % / 31.1 % | 6.0 % / 5.9 % |
+
+En la elección la tarjeta de estos suplentes salió alta (3 tarjetas en 94 filas donde se esperaban 8); en la mirada
+posterior quedó en su sitio. Con 94 filas no se distingue un error del azar.
+
+El 33 % contra 21 % de la primera versión era de las faltas cometidas con la fórmula nueva, que no se muestra: en
+faltas cometidas se queda la de producción.
+
+### Antes de conocer la alineación
+
+El mismo análisis sin alineación (lo que se ve el día anterior). Diferencia con lo de antes:
+
+| Periodo | Filas | Tarjeta | 1 o más recibidas | 2 o más recibidas |
+|---|---|---|---|---|
+| Elección | 349 | −0.0017 [−0.0059; +0.0023] | −0.0052 [−0.0128; +0.0034] | −0.0076 [−0.0122; −0.0028] |
+| Mirada posterior | 2.127 | −0.0047 [−0.0061; −0.0033] | −0.0086 [−0.0131; −0.0041] | −0.0030 [−0.0055; −0.0004] |
+
+Sin alineación el número mezcla «sale de titular» y «entra del banquillo», y nadie sabe cuál será. A los que luego
+fueron titulares (1.567 filas) les dijo 43.1 % de recibir falta y pasó 52.2 %; a los que se quedaron en el banquillo y
+entraron (560 filas) les dijo 43.0 % y pasó 26.6 % (la fórmula anterior, 37.0 %). En estos últimos, 2 o más recibidas
+queda peor que antes: +0.0037 [+0.0006; +0.0068] (dijo 16.5 %, antes 11.7 %, pasó 4.5 %). Los números de jugador se leen
+bien con la alineación; sin ella son un promedio de dos casos muy distintos.
+
+### Cuando falta el cálculo de los equipos
+
+En 27 de los 141 partidos (355 de 2.460 filas) las filas dicen «jugador»: son siempre partidos en que el rival tiene
+muy poca historia guardada (21 de torneos europeos, 2 de copa y 4 de liga), y no sale lo que se espera de cada equipo.
+El análisis lo avisa. En esas filas la tarjeta queda −0.0030 [−0.0077; +0.0015] frente a lo de antes: empate, del mismo
+lado.
+
+### Faltas cometidas: la fórmula de siempre y su zona alta
+
+La fórmula publicada promete de más justo donde se apuesta. Con 70 % o más dijo 77.1 % y pasó 71.6 % (419 filas; en la
+elección 64 filas, 77.2 % y 60.9 %; en la mirada posterior 355 filas, 77.0 % y 73.5 %).
+
+Se probó el arreglo más simple: en esa misma fórmula, cuánto pesa el promedio de la posición (hoy 270 minutos). La
+regla se escribió antes: elegir el valor en la elección por pérdida logarítmica de 1 o más y 2 o más faltas, y que entre
+solo si en la elección no empeora el error ni aleja la zona de 70 %, y en la mirada posterior acerca esa zona sin perder.
+
+| Minutos de freno | 1 o más faltas | 2 o más faltas | Tarjeta (fórmula anterior) |
+|---|---|---|---|
+| 270 (hoy) | 0.7435 | 0.4653 | 0.4381 |
+| 450 | 0.7376 | 0.4600 | 0.4309 |
+| 900 | 0.7317 | 0.4549 | 0.4247 |
+| 1.800 | 0.7289 | 0.4529 | 0.4221 |
+| 2.700 | 0.7285 | 0.4530 | 0.4219 |
+| 3.600 | 0.7285 | 0.4533 | 0.4220 |
+| Solo la posición | 0.7306 | 0.4568 | 0.4247 |
+
+(Pérdida logarítmica en la elección, 347 filas.) Elegido: 1.800. Con 2.700 la suma baja 0.0003 más; entre valores así
+de cercanos la regla era quedarse con el más parecido al de hoy.
+
+| | Elección (347 filas) | Mirada posterior (2.113 filas) |
+|---|---|---|
+| Error de 1 o más faltas, de 270 a 1.800 | 0.2306 → 0.2270, −0.0037 [−0.0099; +0.0024] | 0.2134 → 0.2163, **+0.0029 [+0.0008; +0.0051]** |
+| Zona de 70 % o más con 270 | 64 filas: dijo 77.2 %, pasó 60.9 % | 355 filas: dijo 77.0 %, pasó 73.5 % |
+| Zona de 70 % o más con 1.800 | 44 filas: dijo 74.9 %, pasó 61.4 % | 277 filas: dijo 74.3 %, pasó 74.7 % |
+| Zona de 60 a 70 % con 270 | | 420 filas: dijo 64.9 %, pasó 62.1 % |
+| Zona de 60 a 70 % con 1.800 | | 667 filas: dijo 64.6 %, pasó 60.1 % |
+
+**Resultado: no entra.** Arregla la zona de 70 %, pero el conjunto empeora con un intervalo que no cruza el cero.
+Producción queda sin tocar y el dossier lleva la nota: «P(≥1 falta) de 70 % o más ha salido unos 5 puntos alta (dijo
+77 %, pasó 72 %, 419 casos)». Una lectura posible, no probada: el promedio de la posición incluye a los suplentes, y al
+acercar más a los titulares a ese promedio se les sube (con 1.800 dice 57.0 % a los titulares; con 270, 54.9 %; pasó
+54.3 %).
+
+Dos datos más de la fórmula publicada, sin cambios en esta rama: 2 o más faltas entre 40 % y 70 % dijo 48.1 % y pasó
+36.6 % (254 filas); y en la tarjeta el freno de 1.800 sí mejora en los dos periodos (mirada posterior 0.1152 → 0.1139,
+[−0.0024; −0.0002]), pero esa fórmula ya solo se usa si el modelo nuevo falla, y se dejó como estaba.
+
+### La regla de los 15 partidos
+
+«Menos de 15 partidos: sin probabilidad.» Hoy la app la aplica así (`analysis/players.py`, `gets_probability`): cuenta
+los partidos de la muestra (los últimos 20 de su equipo, de cualquier torneo, amistosos y prórrogas incluidos) en los que
+el jugador **figura en la lista del partido, haya jugado o no**, y pide además minutos esperados hoy (una baja, o alguien
+sin minutos en sus 5 últimas apariciones, queda sin número).
+
+Con esa cuenta, en los 302 partidos medidos el análisis pone número a 2.897 filas de jugador. De ellas, 1.676 (el 58 %)
+tienen **menos de 15 partidos con minutos** en la muestra; 490, menos de 10; 65, menos de 5. La mitad de las filas con
+número tiene 14 o menos (lo habitual va de 6 a 18).
+
+Esta rama no cambia la regla: reciben número exactamente los mismos. Si la regla quisiera decir «15 partidos jugados»,
+el 58 % de las filas de hoy se quedaría sin número. Es una pregunta para el usuario.
 
 ## Equipos
+
+Esta parte es de la primera ronda y no cambió. Se volvió a correr con el código final y da los mismos números. Aquí sí
+hubo un veredicto limpio: los parámetros se eligieron con los partidos anteriores al 28 de noviembre (138 partidos) y los
+104 posteriores se miraron una sola vez, con todo ya fijado. El motor de equipos sigue fuera; solo se usa por dentro,
+para decirle al modelo de jugadores qué se espera de cada equipo hoy.
 
 ### Contra lo de hoy, partidos no vistos
 
@@ -197,8 +406,7 @@ bwin solo tiene precios pasados de dos de estos mercados, y solo de diciembre. N
 
 ## Lo que se probó y se dejó fuera
 
-Unas 520 variantes, todas con los partidos del periodo de elección. Después del veredicto, solo las dos de «Por qué no
-pasó» (sin árbitro, y jugadores sin el contexto del equipo), como explicación.
+Primera ronda: unas 520 variantes, todas con los partidos del periodo de elección.
 
 - Regresión con todos los partidos de la liga y un efecto por árbitro: peor que con los dos equipos.
 - Árbitro comparado con el promedio de su competición: en la elección salía peor que compararlo con el promedio general.
@@ -212,47 +420,91 @@ pasó» (sin árbitro, y jugadores sin el contexto del equipo), como explicació
 - Posición detallada de la alineación: mejora de 0.0008, no compensa otra fuente de datos.
 - Binomial negativa en faltas cometidas por jugador: ±0.0001. En faltas recibidas sí corrige el nivel, y se usa.
 - Árbitro y local en la tarjeta del jugador: nada.
-- El contexto del equipo en jugadores pesa poco: sin él, la tarjeta sigue mejorando a producción (0.1052 → 0.1023,
-  [−0.0056; −0.0002]) y las faltas quedan igual.
 - No se probó: tarjetas como fracción de las faltas con tasa del árbitro; el marcador esperado dentro del conteo; modelos
   con estado oculto o de bajo rango.
 
+Segunda ronda, todo elegido con partidos anteriores al 28 de noviembre:
+
+- Suplentes, cuatro formas: los multiplicadores de la primera ronda, multiplicadores medidos dentro de cada jugador
+  (1.27 / 1.14 / 1.86), minutos añadidos y nada. Se quedaron los minutos añadidos.
+- Freno de la fórmula publicada: nueve valores, de 270 minutos a «solo la posición». No entra ninguno.
+- No se volvieron a ajustar los pesos de la tarjeta (posición, faltas, tarjetas propias, equipo): con los de la primera
+  ronda el nivel ya cuadraba, y reajustarlos habría sido otra elección sobre los mismos partidos.
+- La fórmula nueva de faltas cometidas se sigue calculando y midiendo, pero no se muestra.
+
+## Pruebas
+
+- 87 pruebas propias: motor de equipos 23, jugadores 36, herramienta 21, conexión con el análisis 7.
+- Valores exactos. Con una historia conocida, la tarjeta de un titular da 0.3664 y la de un suplente 0.2147; 1 o más
+  recibidas 0.7504 y 2 o más 0.4485; sus bandas también están fijadas. La cuenta va en el comentario de cada prueba y se
+  rehízo aparte, sin el código.
+- Cambios de una línea: se rompió el código en 32 sitios, uno cada vez (los 16 de la revisión llevados al código nuevo,
+  9 en el paso al análisis y las bandas, 7 en el análisis). Los 32 hacen fallar alguna prueba. En la primera pasada dos
+  no la hacían fallar (el árbitro llegando al cálculo con su control apagado; la banda de las faltas recibidas con otra
+  distribución): cada uno tiene ahora su prueba.
+- La conexión se prueba pasando por el análisis real: que lo que se espera de cada equipo llega a sus jugadores, que se
+  puede apagar y entonces todo queda como antes, que un fallo deja la fórmula anterior y lo dice, que sin el cálculo de
+  los equipos se usa el modelo más simple y lo dice, y que un partido pasado solo ve árbitros de días anteriores.
+- Suite completa en una copia limpia: se corre sobre el último commit; el resultado va en el mensaje de entrega.
+
 ## Decisiones tomadas y qué pasa si están mal
 
-1. **El veredicto se leyó en partidos con 8 o más partidos antes por equipo**, no 15. Con 15 solo quedaban 53. Si
-   debía ser 15: la fila «15 o más» de arriba es esa lectura, y dice lo mismo o peor.
-2. **Producción se corrió con el árbitro limitado a sus partidos anteriores.** Tal como está, al analizar un partido
-   pasado usa también ese partido y los siguientes, que en la vida real no tendría. Si está mal: el «antes» saldría algo
-   mejor de lo medido, y las mejoras, algo menores.
-3. **Árbitro comparado con el promedio general.** Estaba mal: contó dos veces el nivel de la liga. Costó el resultado de
-   tarjetas por equipo.
-4. **Tarjetas de torneos europeos al mismo nivel que la liga.** Con los mismos equipos dan 0.94. Si está mal: 6 % de más
-   en esos partidos.
-5. **Jugadores: la probabilidad es «si juega».** Si la casa da por perdida la apuesta de un suplente que no entra, las
-   probabilidades de suplentes están infladas. En titulares no cambia nada.
-6. **Mínimo de 15 partidos JUGADOS para dar probabilidad a un jugador.** Producción cuenta apariciones en la lista. Si
-   se prefiere lo de hoy: salen más jugadores, y ahí el motor nuevo también predice mejor.
-7. **La tarjeta del jugador usa lo que el motor de equipos espera hoy**, aunque ese motor no pasó. Así se midió. Sin
-   ese dato se pierde cerca de un tercio de la mejora.
-8. **Se midió con hasta 40 partidos por equipo.** La app usa 20. En la elección daba casi lo mismo; no está medido en
-   partidos no vistos.
-9. **Poisson salvo donde otra forma ganó por 0.005 o más.** Si está mal: extremos algo cortos o largos en las casillas
-   que empataban.
+Del coordinador, tras la revisión: la tarjeta va con el contexto del equipo; las faltas recibidas, con un solo modelo
+para toda la escalera; las faltas cometidas se quedan con la fórmula publicada; el motor de equipos, fuera; reciben
+número los mismos jugadores que hoy.
+
+De esta ronda:
+
+1. **Suplentes con minutos añadidos, sin multiplicador.** Si está mal: sus números se mueven de 1 a 4 puntos. La forma
+   anterior decía 3 puntos de más en faltas recibidas.
+2. **No hay trato aparte para habituales que hoy están en el banquillo.** La elección no daba para medirlo (94 filas).
+   Si hace falta: su tarjeta podría estar hasta 5 puntos alta, que es lo que se vio en esas 94 filas y no después.
+3. **Lo que se espera del equipo hoy se mantiene** aunque en las filas que se publican aporta −0.0006 y puede ser cero.
+   Si sobra: una pieza más que mantener, y en uno de cada cinco partidos medidos no se pudo calcular. Ese cálculo se
+   ajustó en la primera ronda con hasta 40 partidos por equipo y dentro del análisis recibe los 20 de la app: lo medido
+   aquí es con 20.
+4. **El árbitro entra en ese cálculo solo si «Ajustar por árbitro» está encendido.** Si está mal: con el control apagado
+   la tarjeta por jugador no ve al árbitro, y la mejora se midió con él.
+5. **Las bandas de tarjeta y faltas recibidas** son el intervalo del 90 % de la tasa propia del jugador. No se
+   comprobaron contra lo ocurrido (las de producción tampoco). Si están mal: bandas estrechas, sobre todo en la tarjeta,
+   que no incluye la duda sobre el equipo.
+6. **Toda la familia de jugadores empieza su evidencia de cero en `futbol-v9`**, no solo la tarjeta: todos los mercados
+   de jugador comparten familia. Había empezado en `futbol-v7`, un día antes. Si está mal: se deja de contar un día de
+   remates y faltas por jugador.
+7. **Faltas recibidas sin filas de mercado.** Si la casa empieza a venderlas: hay que añadir el emparejamiento y las filas.
+8. **La fórmula anterior de tarjeta no se tocó**, aunque un freno más fuerte la mejora. Solo se usa si el modelo nuevo
+   falla. Si está mal: ese caso raro sale 0.0013 peor de lo que podría.
+9. **Producción se corrió con el árbitro limitado a sus partidos anteriores.** Tal como está publicada, al analizar un
+   partido pasado usa también ese partido y los siguientes. Si está mal: el «antes» saldría algo mejor de lo medido.
+10. **Los suplentes llevan la probabilidad «si entra».** Si la casa da por perdida la apuesta de un suplente que no
+    entra, esos números están inflados para apostar. En titulares no cambia nada.
+11. **Equipos (primera ronda):** el veredicto se leyó con 8 o más partidos antes por equipo, no 15; el árbitro se
+    comparó con el promedio general, y eso contó dos veces el nivel de la liga; las tarjetas de torneos europeos van al
+    nivel de la liga.
 
 ## Qué no está probado
 
-- Que algo de esto le gane a la casa.
-- El efecto del árbitro: ni el de este motor ni el de producción quedan probados.
-- La tarjeta por jugador con 20 partidos en vez de 40, y con alineación probable en vez de la real.
-- Suplentes: su nivel está mal en los habituales (33 % dicho, 21 % ocurrido).
-- El periodo no visto son cuatro semanas, casi todo liga: 96 de 104 partidos.
+- Que algo de esto le gane a la casa. No hay cuotas pasadas de jugadores; de faltas recibidas no hay ni cuota actual.
+- Un veredicto limpio para la segunda ronda. La mirada posterior ya estaba leída, y en la elección las filas que se
+  publican son 347 de 31 partidos: ahí todo empata en error. La prueba que falta es la de los partidos que se jueguen
+  desde ahora, que la app registra y liquida sola.
+- Los habituales que hoy están en el banquillo, como grupo aparte.
+- Las bandas.
+- La alineación probable. Se midió con la oficial y sin ninguna.
+- El efecto del árbitro: ni el de este motor ni el de producción.
+- Partidos con un rival de poca historia: van con el modelo «jugador», medido en 27 partidos.
 
 ## Cómo repetirlo
 
 Con la carpeta de datos en `FOOTBALL_DATA_DIR`:
 
-- `python -m tools.discipline_check --cache CARPETA --jobs 2 --out CARPETA_SALIDA` hace todas las tablas. La primera vez
-  corre producción en unos 300 partidos; después tarda unos 2 minutos.
-- `--selection-only` muestra solo el periodo de elección. `--typical` vuelve a medir los valores típicos del archivo
-  `config/sports/football_discipline.toml`. `--set teams.cards.referee_matches=1e9` cambia un parámetro para probar.
-- En `CARPETA_SALIDA` quedan `discipline_teams.csv` y `discipline_players.csv`: cada predicción con lo que pasó.
+- `python -m tools.discipline_check --cache CARPETA --jobs 2 --out CARPETA_SALIDA` hace todas las tablas de jugadores y
+  equipos. La primera vez corre el análisis real en unos 300 partidos (unos 12 minutos); después, menos de un minuto, y
+  da exactamente las mismas tablas.
+- `--selection-only` deja fuera la mirada posterior. `--typical` vuelve a medir los valores típicos del archivo
+  `config/sports/football_discipline.toml`, incluidos los minutos añadidos de los suplentes.
+- En `CARPETA_SALIDA` quedan `discipline_players.csv` y `discipline_teams.csv`: cada predicción con lo que pasó. En la de
+  jugadores, `p_old` y `p_new` son antes y ahora con la alineación; `p_old_early` y `p_new_early`, sin ella.
+- La partición de la mejora de la tarjeta, la prueba del freno y la de los suplentes se hicieron con guiones de trabajo
+  que no están en el repositorio: usan la fórmula publicada con otra constante y el modelo nuevo con y sin contexto,
+  sobre las mismas entradas que recibe el análisis.
