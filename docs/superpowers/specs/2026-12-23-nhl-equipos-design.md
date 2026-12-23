@@ -71,7 +71,9 @@ no se enseña.
 - **Si falta la jugada a jugada.** Regla del usuario: «Si falta un dato, usa el siguiente modelo más simple y dilo en
   el dossier». Si a un equipo le falta en más de 2 de sus últimos 10 partidos, o tiene menos de 15 con ella: intentos
   = tiros a puerta esperados × intentos por tiro a puerta de la liga, con otro nombre de modelo y una nota. Si falta en
-  1 o 2, modelo normal y nota. Sin ella no hay tiros por periodo.
+  1 o 2, modelo normal y nota. Si la liga no llega a 60 filas con jugada a jugada (es el caso de la nube, que solo
+  tiene Gold), no hay relación de la que fiarse y los intentos quedan vacíos, con el motivo. Sin ella no hay tiros por
+  periodo.
 - **Reglas del usuario.** Menos de 15 partidos de alguno de los dos equipos: sin probabilidad. Dato que falta: vacío,
   nunca 0, con el motivo en `note`. Cada número lleva el nombre del modelo.
 
@@ -136,6 +138,8 @@ Parámetros en `config/sports/nhl_team.toml`, cada uno con cómo se midió. Medi
 ## 8. Qué no promete
 
 - No dice que gane a la casa. En el ganador, el total y el hándicap, el precio sin margen de la casa predice mejor.
+- Los márgenes corrigen «por cuántos», no «quién gana»: cuadran juntando los dos lados; por lado heredan lo que el
+  modelo publicado cree del local, que en lo medido ganó menos de lo esperado (48.3 % contra 53.8 %).
 - Los porcentajes de tiros a puerta no están validados; solo el conteo esperado mejora al promedio de la liga.
 - El entorno no mejora las predicciones del motor de patinadores en lo medido.
 - Los partidos del 4 al 21 de diciembre ya se miraron varias veces: lo que se diga con ellos no es veredicto. El

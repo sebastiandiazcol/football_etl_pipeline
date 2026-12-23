@@ -20,7 +20,8 @@ enteros: si no cruza el cero, la diferencia no se explica por azar.
    [−8.3, −0.7]); el motor dice 70.3 % y pasa 72.5 %. **Pero no predice mejor en error logarítmico** (hándicap ±1.5:
    −0.0012 [−0.0067, +0.0043] en la selección) **y la casa predice mejor que los dos** en los 121 partidos con precio
    (motor +0.0097 [−0.0035, +0.0238] peor que la casa; modelo publicado +0.0086 [−0.0088, +0.0269]). Sirve para no
-   prometer de más en el hándicap; no es una ventaja sobre la casa.
+   prometer de más en el hándicap; no es una ventaja sobre la casa. Por lado no cuadra igual de bien: se pasa con el
+   local y se queda corto con el visitante (sección 1).
 2. **Tiros a puerta por equipo: el conteo esperado sí, el porcentaje no.** Lo esperado se equivoca menos que el
    promedio de la liga (4.43 tiros contra 4.67 en la selección; 5.14 contra 5.52 en los ya vistos). Como porcentaje,
    en los partidos del 4 al 21 de diciembre el motor dijo 64.7 % y pasó 59.9 % (−4.8 puntos [−7.7, −1.9]) aun después
@@ -72,9 +73,10 @@ periodo, pero no están en la lista de lo que se enseña.
 
 Qué hace el motor: no toca quién gana ni el empate a 60 minutos del modelo publicado. De las victorias en 60 minutos,
 mueve la parte «por dos o más» lo que se equivocó la propia tabla publicada en los partidos ya jugados de la
-temporada. Es un solo número para toda la liga, aprendido solo con partidos anteriores (al final de la selección: de
-65 % a 73 % de las victorias). Un partido que se decide en la prórroga o en los penaltis acaba por un gol, como lo
-paga la casa. Con menos de 60 partidos decididos en la temporada no corrige y lo dice.
+temporada. Es un solo número para toda la liga, aprendido solo con partidos anteriores (al final de la selección: la
+tabla publicada decía 65 % de las victorias, el motor 72 %, y pasó en el 72 %). Un partido que se decide en la
+prórroga o en los penaltis acaba por un gol, como lo paga la casa. Con menos de 60 partidos decididos en la temporada
+no corrige y lo dice.
 
 Lo que dice cada uno contra lo que pasa:
 
@@ -95,6 +97,21 @@ Error logarítmico, motor − tabla publicada (negativo = el motor predice mejor
 | El partido acaba por un gol | −0.0034 [−0.0205, +0.0137] | −0.0025 [−0.0197, +0.0154] | −0.0030 [−0.0148, +0.0089] |
 
 Empate en ±1.5: el nivel queda bien, pero el motor no sabe mejor que la tabla publicada qué partidos se van a romper.
+
+Por lado no cuadra igual de bien, y conviene saberlo porque se apuesta a un lado:
+
+| Los 333 partidos | Pasa | Motor dice | Publicado dice | Error, motor − publicado |
+|---|---|---|---|---|
+| El local gana por 2 o más | 27.3 % | 31.1 % | 27.7 % | +0.0043 [−0.0029, +0.0111] |
+| El visitante gana por 2 o más | 29.1 % | 27.0 % | 23.8 % | −0.0061 [−0.0132, +0.0008] |
+
+- El local ganó menos de lo que esperaban el modelo publicado y la casa: 48.3 % de los 333 partidos contra 53.8 % y
+  53.7 % (−5.5 puntos [−10.0, −1.1] para el modelo). Eso es «quién gana», que este motor no toca.
+- Por eso la tabla publicada cuadra con el local (cree de más en él y pone pocos resultados abultados: los dos errores
+  se compensan) y se queda 5.4 puntos corta con el visitante [1.4, 9.3]. El motor queda 3.8 puntos alto con el local
+  [−0.2, 7.7] y 2.1 bajo con el visitante [−1.8, 6.1].
+- Los desvíos por lado cambian de signo de una parte a otra (el local ganó por 2 o más el 24.5 % en la selección y el
+  31.4 % en los ya vistos; el visitante, 32.1 % y 24.8 %): no dan para corregir cada lado por separado.
 
 Contra la casa (121 partidos del 5 al 21 de diciembre; positivo = la casa predice mejor):
 
@@ -119,6 +136,12 @@ En tus cuotas (lado más probable entre 62 % y 77 %, que en el hándicap es el �
 | Motor, selección | 250 | 70.4 % | 74.0 % | +3.6 [−0.2, +7.4] |
 | Motor, ya vistos | 147 | 70.1 % | 70.1 % | 0.0 [−5.4, +5.2] |
 | Motor, todos | 397 | 70.3 % | 72.5 % | +2.3 [−0.9, +5.3] |
+
+Por lado, en los 333 partidos: en «local +1.5» el modelo publicado dice 71.4 % y pasa 61.6 % (−9.8 [−16.4, −3.2], 151
+selecciones) y el motor dice 71.1 % y pasa 69.0 % (−2.0 [−7.7, +3.5], 184). En «visitante +1.5» el publicado dice
+70.5 % y pasa 70.1 % (−0.5 [−5.9, +4.7], 197) y el motor dice 69.6 % y pasa 75.6 % (+6.0 [+1.1, +10.7], 213). Lo que el
+modelo publicado promete de más está en «local +1.5»; el motor lo quita y, a cambio, se queda corto en
+«visitante +1.5».
 
 Solo como descripción, no como prueba: apostar siempre al lado «−1.5» al precio de la casa en esos 121 partidos
 habría devuelto −0.256 por unidad [−0.365, −0.144] (238 apuestas).
@@ -184,6 +207,9 @@ Selecciones entre 62 % y 77 % de tiros a puerta:
   lo mueve.
 - Antes del 4 de diciembre pasaba lo contrario: el motor se quedaba 2 puntos corto. Nada anterior a esa fecha anunciaba
   que en diciembre los tiros saldrían más abiertos (error típico de 6.2 tiros contra 5.7 antes).
+- Más abiertos, no más altos: de media el motor quedó 0.3 tiros por debajo, dentro del azar ([−0.2, +0.9]). Al
+  promedio de la liga, que no sabe nada de los equipos, le pasó lo mismo (escalera fija: dice 68.1 %, pasa 62.7 %;
+  −5.4 [−8.1, −2.8]): fue sobre todo el mes.
 - **Conclusión: el porcentaje de tiros a puerta no se enseña.** No se sabe si diciembre fue una racha o es lo normal;
   solo los partidos nuevos lo dirán.
 - Intentos de tiro: lo que dice coincide con lo que pasa en las dos partes (69.7 % → 70.1 % en los ya vistos).
@@ -360,7 +386,8 @@ De la segunda ronda, todo con la selección:
    posteriores.
 3. Que los porcentajes de tiros a puerta se cumplan. En diciembre no se cumplieron.
 4. Que la corrección de márgenes siga valiendo si cambia cómo se juegan los finales (portería vacía): es un número de
-   la liga aprendido de la temporada en curso.
+   la liga aprendido de la temporada en curso. Ni que cuadre por lado: depende de cuánto gane el local, que este motor
+   toma del modelo publicado.
 5. Los umbrales del respaldo de la jugada a jugada (10 y 2) no se midieron.
 6. Una sola temporada, 35 partidos por equipo. Diferencias menores de 0.01 no se distinguen del azar con esta muestra.
 7. Todo lo marcado «ya vistos» se miró más de una vez. El próximo veredicto sale de partidos nuevos.
@@ -396,11 +423,15 @@ La revisión encontró que los partidos «no vistos» se colaron alrededor del c
 
 El efecto medido de todo esto es nulo, pero la regla quedó clara y así se hizo en la segunda ronda: todo se elige con
 la selección; los partidos del 4 al 21 de diciembre se miraron una vez por tarea, con el código ya cerrado en un
-commit, y se enseñan como «ya vistos», no como veredicto.
+commit, y se enseñan como «ya vistos», no como veredicto. Después de esa mirada solo se sacaron tablas descriptivas
+del mismo archivo de predicciones ya guardado (los márgenes por lado y cuánto gana el local); el motor, la herramienta
+y los parámetros no se tocaron.
 
 Otros tropiezos: en la primera ronda corrí la herramienta con 4 procesos (el límite eran 2), escribí una vez
 `git stash list` (solo lectura) y, en la segunda, una vez `git log` dentro del worktree de otra rama (solo lectura).
-Las pruebas del motor principal de la primera ronda las vi fallar después de escribir el módulo, no antes.
+Las pruebas del motor principal de la primera ronda las vi fallar después de escribir el módulo, no antes. Para la
+prueba conjunta de la sección 6 se importó y se corrió, sin escribir nada allí, el código del motor de patinadores
+desde su worktree.
 
 ## 13. Errores encontrados en los datos (no se arreglaron: son de archivos que ya existen)
 
@@ -408,7 +439,8 @@ Las pruebas del motor principal de la primera ronda las vi fallar después de es
   real es unos 56.5.
 - Gold no tiene los tiros por periodo, los intentos ni los goles a portería vacía. `sports/hockey/team_features.py`
   los saca de la jugada a jugada de Silver, que no sube a la nube. Solo con Gold (la nube de hoy) el motor da tiros a
-  puerta, superioridades, goles y márgenes; los intentos y los tiros por periodo quedan vacíos, con el motivo.
+  puerta, superioridades, goles y márgenes; los intentos y los tiros por periodo quedan vacíos, con el motivo. Para
+  tenerlos en la nube hay que guardar en Gold las columnas que hoy salen de la jugada a jugada.
 - La jugada a jugada coincide con la caja: goles en 1151 de 1168 casos; tiros a puerta dentro de ±1 en 1145 de 1168.
 - No hay ningún mercado de tiros de equipo en `odds.db`: `config/sports/nhl.toml` no tiene sus nombres.
 
@@ -419,8 +451,9 @@ plantaron defectos a propósito, uno cada vez:
 
 - De los 15 de la revisión, 8 pasaban sin que ninguna prueba fallara. Seis tienen ahora su prueba; los otros dos
   estaban en el código de atajadas, que ya no existe.
-- Segunda ronda: 12 de 12 en los márgenes, 24 de 24 en el resto del motor (20 a la primera; 4 pruebas añadidas) y 14 de
-  14 en la herramienta (11 a la primera; 3 pruebas añadidas y un corte repetido que se quitó).
+- Segunda ronda: 12 de 12 en los márgenes (11 a la primera; 1 prueba añadida), 24 de 24 en el resto del motor (20 a la
+  primera; 4 pruebas añadidas) y 14 de 14 en la herramienta (11 a la primera; 3 pruebas añadidas y un corte repetido
+  que se quitó).
 
 ## 15. Lo que cambió en la segunda ronda
 
@@ -454,7 +487,9 @@ parte por equipo de la 6; con `--out` guarda una fila por partido, mercado y lí
 
 Lo demás sale de guiones de trabajo que no están en el repositorio (carpeta de trabajo del agente, `scripts/`):
 `margin_a.py` (las seis formas de corregir los márgenes), `margin_house.py` (la casa con el otro reparto del margen),
-`sog_spread.py` (dispersión y error de la media; con `look`, las líneas alrededor del motor en los ya vistos),
+`margin_sides.py` y `home_edge.py` (los márgenes por lado y cuánto gana el local, desde el archivo de predicciones),
+`margin_size.py` (el tamaño de la corrección), `sog_spread.py` (dispersión y error de la media; con `look`, las
+líneas alrededor del motor en los ya vistos),
 `league_spread.py` (dispersión de la referencia), `att_fallback.py` (el respaldo de intentos), `wiring_check.py`
 (casos de datos incompletos sobre la base real), `env_contract.py`, `env_joint.py` y `env_players.py` (el entorno con
 el código del motor de patinadores), `mutants.py` con `mutations_*.py` (defectos plantados), y los de la primera ronda
