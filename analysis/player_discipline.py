@@ -252,15 +252,49 @@ MODEL_LEGEND = ("P(tarjeta) y faltas recibidas salen del modelo de jugadores, me
                 "70 % o más ha salido unos 5 puntos alta (dijo 77 %, pasó 72 %, 419 casos).")
 
 
+# El resumen para la IA tiene un tope de tamaño y cada byte de la tabla de jugadores le quita filas: allí, todo en corto
+MD_COLUMNS = ("Recibe ≥1/≥2 faltas (%)", "Modelo tarjeta/recibidas")
+MD_LEGEND = ("P(tarjeta) y «Recibe faltas» salen del modelo de jugadores (su tasa, acercada a la de su posición). Modelo: J+P = movida "
+             "además por lo que se espera de su equipo hoy; J = sin eso; s/p = sin posición conocida; ant. = fórmula anterior; el "
+             "número = sus partidos con minutos. En suplentes son «si entra»; las demás columnas ya cuentan que puede no entrar. "
+             "Faltas recibidas: sin mercado en la casa. P(≥1 falta) de 70 % o más ha salido unos 5 puntos alta (dijo 77 %, pasó "
+             "72 %, 419 casos).")
+
+
+def _getter(row):
+    return row.get if isinstance(row, dict) else (lambda key: getattr(row, key, None))
+
+
+def _model(row, short: bool) -> str:
+    get = _getter(row)
+    card, fouled, played = get("card_model"), get("fouled_model"), pd.to_numeric(get("discipline_played"), errors="coerce")
+    if not isinstance(card, str):
+        old = pd.notna(pd.to_numeric(get("p_card"), errors="coerce"))
+        return ("ant." if short else "fórmula anterior") if old else "—"
+    if not short:
+        n = f" ({int(played)})" if pd.notna(played) else ""
+        return f"{card}{n}" if card == fouled else f"tarjeta: {card}; recibidas: {fouled}{n}"
+    code = lambda m: str(m).replace(MATCH_MODEL, "J+P").replace(PLAYER_MODEL, "J").replace(NO_POSITION, " s/p")  # noqa: E731
+    n = f" {int(played)}" if pd.notna(played) else ""
+    return f"{code(card)}{n}" if card == fouled else f"tarjeta {code(card)}; recibidas {code(fouled)}{n}"
+
+
 def model_text(row) -> str:
     """Modelo usado en la tarjeta y en las faltas recibidas de una fila de la tabla del análisis, con los partidos con minutos
     que lo sostienen. «fórmula anterior» si este modelo no se aplicó y la fila tiene número; «—» si no lo tiene."""
-    get = row.get if isinstance(row, dict) else (lambda key: getattr(row, key, None))
-    card, fouled, played = get("card_model"), get("fouled_model"), pd.to_numeric(get("discipline_played"), errors="coerce")
-    if isinstance(card, str):
-        n = f" ({int(played)})" if pd.notna(played) else ""
-        return f"{card}{n}" if card == fouled else f"tarjeta: {card}; recibidas: {fouled}{n}"
-    return "fórmula anterior" if pd.notna(pd.to_numeric(get("p_card"), errors="coerce")) else "—"
+    return _model(row, short=False)
+
+
+def model_code(row) -> str:
+    """Lo mismo que `model_text`, en corto: «J+P 16», «J 16», «J+P s/p 16», «ant.» (se explica en `MD_LEGEND`)."""
+    return _model(row, short=True)
+
+
+def fouled_text(row) -> str:
+    """«45/12»: probabilidad, en %, de recibir 1 o más y 2 o más faltas; «—» si la fila no tiene número."""
+    get = _getter(row)
+    p1, p2 = (pd.to_numeric(get(f"p_fouled_{k}"), errors="coerce") for k in (1, 2))
+    return f"{p1 * 100:.0f}/{p2 * 100:.0f}" if pd.notna(p1) and pd.notna(p2) else "—"
 
 
 def for_match(players: pd.DataFrame, players_raw: Optional[pd.DataFrame], context: Optional[Dict[int, dict]] = None,

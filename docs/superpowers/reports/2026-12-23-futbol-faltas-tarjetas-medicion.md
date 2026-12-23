@@ -1,9 +1,9 @@
 # Faltas y tarjetas en fútbol: lo medido
 
-Rama `futbol-faltas-tarjetas`, montada sobre `main` (`ce890dd`, que ya lleva `futbol-v8`). Segunda versión de este
-informe (23 de diciembre de 2026): corrige la primera con lo que encontró una revisión independiente. La tarjeta y las
-faltas recibidas por jugador quedan conectadas al análisis, al dossier y a la pantalla de jugadores **en esta rama**.
-Nada de esta rama está publicado.
+Rama `futbol-faltas-tarjetas`, montada sobre `main` (`f30f5cd`, que ya lleva `futbol-v8` y la primera fase de la
+sección 10 del dossier). Segunda versión de este informe (23 de diciembre de 2026): corrige la primera con lo que
+encontró una revisión independiente. La tarjeta y las faltas recibidas por jugador quedan conectadas al análisis, al
+dossier y a la pantalla de jugadores **en esta rama**. Nada de esta rama está publicado.
 
 Cómo leerlo:
 
@@ -21,6 +21,9 @@ Cómo leerlo:
   cinco partidos guardados antes de la fecha. Eso mueve los goles ajustados por rival, no las faltas ni las tarjetas: la
   fórmula publicada da los mismos números de falta y tarjeta, fila por fila (2.897 filas), que antes de ese cambio, y la
   herramienta, corrida entera otra vez sobre esa base, da las mismas tablas.
+- Después la rama se montó sobre `ffba6a1` y `f30f5cd` (dossier, sección 10), que no cambian ninguna probabilidad. Con
+  el código final se repitieron los últimos 50 partidos de la herramienta y el partido de ejemplo: las 7.805 filas de
+  jugador salen iguales, celda por celda, a las de la medición completa, y la tabla del partido de ejemplo es idéntica.
 
 ## En corto
 
@@ -39,23 +42,42 @@ Cómo leerlo:
 
 ## Qué cambia para quien usa la app
 
-- En la tabla de jugadores (dossier y pantalla) cambia P(tarjeta) y aparecen tres columnas: P(≥1 falta recibida),
-  P(≥2 faltas recibidas) y «Modelo de tarjeta y recibidas (partidos con minutos)».
-- La columna del modelo dice, por ejemplo, «jugador + partido (16)»: el modelo usado y los partidos con minutos que lo
-  sostienen. «jugador» = faltó el cálculo de los equipos y se usó el siguiente modelo más simple; el análisis lo avisa.
-  «(sin posición)» = no se conoce su posición y se acercó al promedio de todos los jugadores.
+- En la tabla de jugadores cambia P(tarjeta) y aparece lo nuevo. En la pantalla son tres columnas: P(≥1 falta
+  recibida), P(≥2 faltas recibidas) y «Modelo de tarjeta y recibidas (partidos con minutos)». En el resumen para la IA,
+  que tiene un tope de tamaño, van en corto: «Recibe ≥1/≥2 faltas (%)», con celdas como «45/12», y «Modelo
+  tarjeta/recibidas», con celdas como «J+P 16».
+- La columna del modelo dice cuál se usó y los partidos con minutos que lo sostienen. «jugador + partido» (J+P) es el
+  completo. «jugador» (J) = faltó el cálculo de los equipos y se usó el siguiente modelo más simple; el análisis lo
+  avisa. «(sin posición)» (s/p) = no se conoce su posición y se acercó al promedio de todos los jugadores. «fórmula
+  anterior» (ant.) = el modelo no se aplicó.
 - Lo demás no cambia. En el partido de abajo, de 1.371 filas de mercado cambian 35, todas de tarjeta por jugador, y el
   resto de la tabla de jugadores queda idéntico.
+- Lo mismo en tres dossiers reales, hechos una vez con el código de `main` y otra con el de esta rama (AC Milan – Como
+  con alineación y sin ella, e Inter – Lazio de copa). De unas 1.370 filas de mercado cambian entre 35 y 42, todas de
+  tarjeta por jugador. De las 490 a 503 selecciones cambian entre 24 y 28, todas de tarjeta por jugador. Ninguna
+  selección cambia de columna y se imprimen las mismas.
+- En las selecciones, la fila de tarjeta de un jugador dice en la columna «Cálculo» qué modelo la calculó («tarjeta:
+  jugador + partido») y por qué. Las demás filas conservan su texto.
+- En «Escenarios por jugador» la tarjeta como titular, como suplente y sin alineación es la de este modelo en cada
+  papel. Así la base de hoy dice lo mismo que la tabla de jugadores. La nota de la tabla lo avisa; los demás mercados
+  siguen con su cuenta de siempre.
+- Tamaño del resumen. Su tope es de 66 KB y ya se llenaba. Lo nuevo ocupa entre 1,1 y 1,4 KB, que son hasta cinco
+  jugadores menos en la sección 9 cuando el partido va justo: AC Milan – Como sin alineación pasa de 40 a 35 (con 40
+  se pasaría del tope por 203 bytes), Inter – Lazio pasa de 30 a 25 (con 30 se pasaría por 568) y AC Milan – Como con
+  alineación conserva los 40. Los que salen son los de menos minutos esperados y siguen en `datos_completos.json`. Con
+  el tope en 67 KB quedarían los mismos jugadores que hoy. El tope no se tocó: es una decisión de quien coordina.
 - Los porteros ya no salen con 0.0 %. Los suplentes suben: su número pasa a ser «si entra al partido».
 - El intervalo de la tarjeta se estrecha. En titulares pasa, de media, de «4 % a 34 %» a «9 % a 17 %» (12 partidos de
   liga, 215 filas). Ver la decisión 5.
 - La leyenda de la tabla explica los modelos, dice que las faltas recibidas no se venden y lleva la nota sobre la zona
   alta de las faltas cometidas. También aclara que en un suplente conviven dos formas de contar: la tarjeta y las faltas
   recibidas son «si entra»; las demás columnas usan los minutos esperados, que ya cuentan que puede no entrar. Por eso
-  un suplente con 5 minutos esperados puede tener 3 % de cometer falta y 22 % de recibirla.
+  un suplente con 5 minutos esperados puede tener 3 % de cometer falta y 22 % de recibirla. En el resumen va una versión
+  corta de esa leyenda (497 bytes); en la pantalla, la completa.
 - Versión del modelo: `futbol-v9`. La evidencia de la familia de jugadores frente a la casa empieza de cero.
-- El análisis tarda de 0.2 a 0.3 segundos más (1.25 → 1.46 en este partido, sin remuestreo; 1.60 → 1.92 con el equipo
-  ocupado).
+- El análisis tarda de 0.4 a 0.5 segundos más: de 0.2 a 0.3 por el modelo (1.25 → 1.46 en este partido, sin
+  remuestreo) y 0.2 por calcular la tarjeta en los tres papeles (0.36 s con los tres frente a 0.14 s con uno, medido
+  aparte). Con el equipo muy ocupado, 3.15 → 4.13.
 
 Atalanta – Nápoles, Serie A, 20 de diciembre de 2026, calculado solo con lo anterior a ese día y con su alineación:
 
@@ -451,14 +473,19 @@ Segunda ronda, todo elegido con partidos anteriores al 28 de noviembre:
 
 ## Pruebas
 
-- 87 pruebas propias: motor de equipos 23, jugadores 36, herramienta 21, conexión con el análisis 7.
+- 92 pruebas propias: motor de equipos 23, jugadores 41, herramienta 21, conexión con el análisis 7.
 - Valores exactos. Con una historia conocida, la tarjeta de un titular da 0.3664 y la de un suplente 0.2147; 1 o más
   recibidas 0.7504 y 2 o más 0.4485; sus bandas también están fijadas. La cuenta va en el comentario de cada prueba y se
   rehízo aparte, sin el código.
 - Cambios de una línea: se rompió el código en 32 sitios, uno cada vez (los 16 de la revisión llevados al código nuevo,
   9 en el paso al análisis y las bandas, 7 en el análisis). Los 32 hacen fallar alguna prueba. En la primera pasada dos
   no la hacían fallar (el árbitro llegando al cálculo con su control apagado; la banda de las faltas recibidas con otra
-  distribución): cada uno tiene ahora su prueba.
+  distribución): cada uno tiene ahora su prueba. Al montar la rama sobre el dossier nuevo se añadieron los tres papeles
+  de la tarjeta, su paso a «Escenarios por jugador», el texto de «Cálculo» y las celdas cortas del resumen: se
+  rompieron en 16 sitios más y los 16 hacen fallar alguna prueba.
+- La prueba de referencia del dossier (`tests/test_dossier_scope.py`) no hubo que reescribirla: se arma con una tabla
+  inventada, sin correr el análisis y sin ninguna fila de tarjeta por jugador, así que este cambio no mueve nada en
+  ella. Lo que sí cambia se comprobó en los tres dossiers reales de arriba.
 - La conexión se prueba pasando por el análisis real: que lo que se espera de cada equipo llega a sus jugadores, que se
   puede apagar y entonces todo queda como antes, que un fallo deja la fórmula anterior y lo dice, que sin el cálculo de
   los equipos se usa el modelo más simple y lo dice, y que un partido pasado solo ve árbitros de días anteriores.
@@ -507,6 +534,12 @@ De esta ronda:
 11. **Equipos (primera ronda):** el veredicto se leyó con 8 o más partidos antes por equipo, no 15; el árbitro se
     comparó con el promedio general, y eso contó dos veces el nivel de la liga; las tarjetas de torneos europeos van al
     nivel de la liga.
+12. **En «Escenarios por jugador» la tarjeta sale del modelo en cada papel**, no de la misma tasa con otros minutos como
+    los demás mercados de esa tabla. Donde la cuenta de siempre no da número (0 minutos esperados en esa base), la
+    tarjeta tampoco lo da. Si está mal: esa columna no es comparable con las otras; la nota de la tabla lo avisa.
+13. **En el resumen lo nuevo va en corto y el tope de 66 KB no se tocó.** Si está mal: hasta cinco jugadores menos en la
+    sección 9 en los partidos que van justos de tamaño. Se arregla subiendo el tope a 67 KB o sacando del resumen la
+    columna de faltas recibidas, que no tiene mercado.
 
 ## Qué no está probado
 
@@ -520,6 +553,8 @@ De esta ronda:
 - Que la casa anule la apuesta de un jugador que no llega a jugar (decisión 10).
 - El efecto del árbitro: ni el de este motor ni el de producción.
 - Partidos con un rival de poca historia: van con el modelo «jugador», medido en 27 partidos.
+- Los tres papeles de «Escenarios por jugador» por separado. El modelo se midió con la alineación (titular o suplente)
+  y sin ella; no se midió qué pasa cuando el papel supuesto no es el que tuvo.
 
 ## Cómo repetirlo
 
@@ -532,6 +567,9 @@ Con la carpeta de datos en `FOOTBALL_DATA_DIR`:
   `config/sports/football_discipline.toml`, incluidos los minutos añadidos de los suplentes.
 - En `CARPETA_SALIDA` quedan `discipline_players.csv` y `discipline_teams.csv`: cada predicción con lo que pasó. En la de
   jugadores, `p_old` y `p_new` son antes y ahora con la alineación; `p_old_early` y `p_new_early`, sin ella.
+- Los tres dossiers reales se hicieron con el guion de trabajo de la rama del dossier (`make_dossier_football.py`:
+  cuotas guardadas, sin red), una vez desde el árbol de `main` y otra desde el de esta rama, y se compararon fila por
+  fila por su clave de mercado.
 - La partición de la mejora de la tarjeta, la prueba del freno y la de los suplentes se hicieron con guiones de trabajo
   que no están en el repositorio: usan la fórmula publicada con otra constante y el modelo nuevo con y sin contexto,
   sobre las mismas entradas que recibe el análisis. Esas entradas se capturaron otra vez sobre `main` en `ce890dd`: son

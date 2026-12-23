@@ -437,38 +437,48 @@ def test_inside_the_analysis_an_empty_table_stays_empty():
 
 
 def test_player_tables_show_fouls_received_and_the_model_of_each_row():
-    """El dossier y la pantalla: faltas recibidas, el modelo usado en cada fila con sus partidos con minutos, y en el ajuste de
-    tarjeta lo que de verdad movió el número. Con la tabla de antes (modelo apagado o caído) no se rompe nada y se dice."""
+    """La pantalla: faltas recibidas y el modelo usado en cada fila con sus partidos con minutos. El resumen para la IA tiene un
+    tope de tamaño y cada byte de esta tabla le quita jugadores: ahí las dos recibidas van en una celda («45/12») y el modelo
+    en corto («J+P 16»), con su leyenda. Con la tabla de antes (modelo apagado o caído) no se rompe nada y se dice."""
     from types import SimpleNamespace
 
     from analysis import players as plr
     from analysis.dossier import _players_section
-    from ui.page_players import PROP_COLUMNS, _format_players
+    from ui.page_players import HELP, PROP_COLUMNS, _format_players
 
     history = pd.concat([raw(7, fouled=2.0), raw(8, n=10), raw(70, team=RIVAL)])
     before = plr.player_rates(history, 6.0, team_factors={TEAM: {"goals": 1.1, "shots": 1.2, "sot": 1.3, "fouls": 0.9, "cards": 0.8}})
     after = PD.for_match(before, history, {TEAM: {"yellow_today": 2.4, "fouls_drawn_today": 12.0, "fouls_drawn_usual": 11.0}})
     new = ("P(≥1 falta recibida)", "P(≥2 faltas recibidas)", "Modelo de tarjeta y recibidas (partidos con minutos)")
+    short = ("Recibe ≥1/≥2 faltas (%)", "Modelo tarjeta/recibidas")
     for table in (after, before):
+        assert all(col in PROP_COLUMNS and col in _format_players(table).columns for col in new)
         md = _players_section(SimpleNamespace(players=table, match_info=None))
         header = next(line for line in md.splitlines() if line.startswith("| Jugador"))
-        assert all(f"| {col} |" in header and col in PROP_COLUMNS and col in _format_players(table).columns for col in new)
+        assert all(f"| {col} |" in header for col in short) and not any(col in header for col in new)
         n = len(header.split("|"))
         assert all(len(line.split("|")) == n for line in md.splitlines() if line.startswith("| "))
     line = lambda md, player: next(x for x in md.splitlines() if x.startswith(f"| Jugador {player} "))  # noqa: E731
     md = _players_section(SimpleNamespace(players=after, match_info=None))
     factor = (2.4 / PD.config()["typical_team_yellow"]) ** PD.config()["card"]["team_power"]
-    assert "| jugador + partido (16) |" in line(md, 7) and f"1.10 / 1.20 / 1.30 / 0.90 / {factor:.2f} |" in line(md, 7)
-    assert "| jugador (16) |" in line(md, 70) and "| — |" in line(md, 8)                # al rival no le llegó el partido; el 8 no tiene número
+    a = after.set_index("player_id")
+    fouled = f"| {a.loc[7, 'p_fouled_1'] * 100:.0f}/{a.loc[7, 'p_fouled_2'] * 100:.0f} |"
+    assert f"{fouled} J+P 16 |" in line(md, 7) and f"1.10 / 1.20 / 1.30 / 0.90 / {factor:.2f} |" in line(md, 7)
+    assert "| J 16 |" in line(md, 70) and "| — | — |" in line(md, 8)                    # al rival no le llegó el partido; el 8 no tiene número
     legend = md.split("| Jugador")[0]
-    assert "«si entra»" in legend and "jugador + partido" in legend                     # la leyenda explica los modelos
-    assert "las demás probabilidades de la fila usan los minutos esperados" in legend   # dos formas de contar al suplente
-    assert "P(≥1 falta) de 70 % o más ha salido unos 5 puntos alta" in legend           # medido: la fórmula de faltas cometidas no cambia
+    assert legend.endswith(PD.MD_LEGEND + "\n\n") and len(PD.MD_LEGEND.encode("utf-8")) < 520   # cada byte cuenta en el resumen
+    for text in ("«si entra»", "J+P =", "J =", "s/p =", "ant. =", "sin mercado en la casa", "unos 5 puntos alta", "419 casos"):
+        assert text in PD.MD_LEGEND, text
     old = _players_section(SimpleNamespace(players=before, match_info=None))
-    assert "| fórmula anterior |" in line(old, 7) and "1.10 / 1.20 / 1.30 / 0.90 / 0.80 |" in line(old, 7)
+    assert "| — | ant. |" in line(old, 7) and "1.10 / 1.20 / 1.30 / 0.90 / 0.80 |" in line(old, 7)
+    assert PD.model_code({"card_model": "jugador + partido (sin posición)", "fouled_model": "jugador (sin posición)",
+                          "discipline_played": 9}) == "tarjeta J+P s/p; recibidas J s/p 9"
+    assert PD.model_code({"p_card": float("nan")}) == "—"
     screen = _format_players(after).set_index("player_id")
     assert screen.loc[7, new[2]] == "jugador + partido (16)" and screen.loc[8, new[2]] == "—"
-    assert screen.loc[7, new[0]] not in ("", "—") and _format_players(before).set_index("player_id").loc[7, new[2]] == "fórmula anterior"
+    assert "«si entra»" in HELP and "jugador + partido" in HELP                          # la pantalla lleva la leyenda larga
+    assert "las demás probabilidades de la fila usan los minutos esperados" in HELP      # dos formas de contar al suplente
+    assert "P(≥1 falta) de 70 % o más ha salido unos 5 puntos alta" in HELP              # medido: la fórmula de faltas cometidas no cambia
 
 
 # ----------------------------------------------------------------- los tres papeles (titular / suplente / sin alineación) y «Cálculo»
@@ -527,7 +537,7 @@ def test_the_scenario_table_takes_the_card_of_each_role_from_this_model():
     assert card_old["sub"] == pytest.approx(a["p_card_simple"]) and card_old["by_role"] is False     # la fórmula anterior, por minutos
     assert by(new)["p_shot_1"] == by(old)["p_shot_1"] and by(new)["p_shot_1"]["by_role"] is False
     text, text_old = ps.markdown([new]), ps.markdown([old])
-    note = "Recibe tarjeta: la del modelo de jugadores en cada papel, no la misma tasa con otros minutos; de suplente, «si entra»."
+    note = "Recibe tarjeta: del modelo de jugadores, por papel (de suplente, «si entra»)."
     assert note in text and note not in text_old
     assert f"{a['p_card_starter'] * 100:.0f}/{a['p_card_sub'] * 100:.0f}/{a['p_card_history'] * 100:.0f}" in text
 

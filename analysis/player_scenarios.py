@@ -110,8 +110,7 @@ def markdown(found: List[dict]) -> str:
              f"Jugadores con cuota hoy (hasta {LIMIT}) sin alineación oficial. Celdas: titular/suplente/sin alineación (minutos "
              "esperados; lo demás, probabilidad en %). Mismas tasas y ajuste por rival de la tabla de arriba: solo cambian los minutos. "
              "«Hoy» = la base que usa el archivo. Con la alineación oficial vale la que corresponda; si no es convocado, se descarta."
-             + (f" {', '.join(by_role)}: la del modelo de jugadores en cada papel, no la misma tasa con otros minutos; de suplente, "
-                "«si entra»." if by_role else ""), "",
+             + (f" {', '.join(by_role)}: del modelo de jugadores, por papel (de suplente, «si entra»)." if by_role else ""), "",
              "| " + " | ".join(["Jugador", "Hoy", "Minutos", *[label for _, label in cols]]) + " |", "|" + "---|" * (3 + len(cols))]
     for r in shown:
         by = {m["column"]: m for m in r["markets"]}

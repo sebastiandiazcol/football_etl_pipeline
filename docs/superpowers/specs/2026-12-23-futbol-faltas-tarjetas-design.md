@@ -157,13 +157,18 @@ Todos los valores están en `config/sports/football_discipline.toml`, cada uno c
 3. Si falta un dato se usa el siguiente modelo más simple y se dice: sin el cálculo de los equipos (por ejemplo, un rival
    con pocos partidos guardados), modelo «jugador» y un aviso en el análisis; si el modelo nuevo falla entero, la fórmula
    anterior y otro aviso. Un contexto que no trae ninguno de los dos equipos de hoy es un error, no un silencio.
-4. `analysis/dossier.py` y `ui/page_players.py`: dos columnas de faltas recibidas, la columna del modelo y la leyenda. El
-   bloque de selección (`sports/dossier.py`) no se tocó: recibe la tarjeta nueva por las filas de mercado de siempre, con
-   su banda, que ahora es más estrecha (informe, decisión 5).
+4. `analysis/dossier.py` y `ui/page_players.py`: faltas recibidas, la columna del modelo y la leyenda. En la pantalla,
+   completas; en el resumen para la IA, en corto (una celda «45/12» y el modelo como «J+P 16»), porque su tope de tamaño
+   ya se llenaba. El bloque de selección (`sports/dossier.py`) no se tocó: recibe la tarjeta nueva por las filas de
+   mercado de siempre, con su banda, que ahora es más estrecha (informe, decisión 5).
 5. Faltas recibidas no tiene filas de mercado ni emparejamiento de cuotas: en las respuestas guardadas de la casa no hay
    ningún mercado de faltas recibidas por jugador (sí de faltas cometidas, remates, tiros a puerta y tarjeta).
 6. `config/sports/football.toml`: versión `futbol-v9`; la familia de jugadores empieza su evidencia de cero.
 7. `tools/discipline_check.py` mide lo que sale del análisis real, en las filas que el análisis publica.
+8. Con el dossier de la sección 10 (`main` en `f30f5cd`): la fila de tarjeta de un jugador lleva en «Cálculo» el nombre
+   de su modelo y por qué (`player_discipline.calculation`, que usa `selection_football.calculation`); y la tabla de
+   jugadores trae la tarjeta en los tres papeles (`p_card_starter`, `p_card_sub`, `p_card_history`), que es lo que
+   imprime «Escenarios por jugador» (`analysis/player_scenarios.py`) en lugar de la fórmula anterior con otros minutos.
 
 ## 9. Qué no promete
 

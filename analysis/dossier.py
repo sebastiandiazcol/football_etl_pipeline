@@ -571,7 +571,7 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
                 r.total_shots_p90, r.shots_on_target_p90, r.goals_p90, r.xg_p90, r.key_passes_p90, r.fouls_committed_p90,
                 r.yellow_cards_p90)), _num(r.rating_mean, 1),
             _pct(r.p_shot_1), _pct(r.p_shot_2), _pct(r.p_shot_3), _pct(r.p_sot_1), _pct(r.p_sot_2), _goal_text(r), _pct(r.p_foul_1),
-            _pct(r.p_card), _pct(getattr(r, "p_fouled_1", None)), _pct(getattr(r, "p_fouled_2", None)), pdis.model_text(r),
+            _pct(r.p_card), pdis.fouled_text(r), pdis.model_code(r),
             _factor_text(r), estado,
         ])
     return (notes + f"Con menos de {MIN_RATE_MINUTES} minutos en la muestra no se da tasa. "
@@ -582,13 +582,13 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
             "que no figura sus minutos como suplente; si no es la oficial, los minutos dicen «estimado». Bajas, sancionados y no "
             "convocados (deducidos solo con alineación oficial) quedan en 0 minutos y sin probabilidades. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "
             "(nadie queda en 0%); entre paréntesis, el intervalo 90% según los minutos jugados. Ajuste rival = factor aplicado a goles / remates / "
-            "tiros a puerta / faltas / tarjetas por el rival y la sede de hoy (1.00 = sin cambio); en tarjetas, con el modelo «jugador + partido», "
-            "es lo que las amarillas esperadas de su equipo hoy mueven su riesgo frente a un equipo típico. P(tarjeta) = amarilla o roja. "
-            + pdis.MODEL_LEGEND + "\n\n" + _md_table(
+            "tiros a puerta / faltas / tarjetas por el rival y la sede de hoy (1.00 = sin cambio); en tarjetas con el modelo J+P, "
+            "lo que las amarillas esperadas de su equipo hoy mueven su riesgo. P(tarjeta) = amarilla o roja. "
+            + pdis.MD_LEGEND + "\n\n" + _md_table(
         ["Jugador", "Equipo", "Pos.", "PJ", "Titular", "Min", "Min esperados", "Remates/90", "Tiros a puerta/90", "Goles/90", "xG/90",
          "Pases clave/90", "Faltas/90", "Amarillas/90", "Valoración", "P(≥1 remate)", "P(≥2 remates)", "P(≥3 remates)",
-         "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)", "P(gol)", "P(≥1 falta)", "P(tarjeta)", "P(≥1 falta recibida)",
-         "P(≥2 faltas recibidas)", pdis.MODEL_COLUMN, "Ajuste rival (gol / remate / tiro a puerta / falta / tarjeta)", "Estado"], rows))
+         "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)", "P(gol)", "P(≥1 falta)", "P(tarjeta)", *pdis.MD_COLUMNS,
+         "Ajuste rival (gol / remate / tiro a puerta / falta / tarjeta)", "Estado"], rows))
 
 
 def _goal_text(r) -> str:
