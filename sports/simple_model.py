@@ -41,6 +41,9 @@ class Projection:
     b2b_h: Optional[bool] = None
     b2b_a: Optional[bool] = None
     features: tuple = ()
+    margin_shift: Optional[float] = None    # hockey: valor de liga que corrige «por cuántos» se gana (logit); None = sin corregir
+    margin_games: int = 0                   # partidos decididos en 60 minutos con los que se aprendió ese valor
+    margin_until: Optional[str] = None      # día del último partido con el que se aprendió
 
 
 def _team(train: pd.DataFrame, team: int, lh: float, la: float, half_life: float, k: float):
@@ -103,7 +106,24 @@ def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life:
     status = "ok" if nh >= min_prior and na >= min_prior else "muestra_insuficiente"
     return Projection(status, c["distribution"], mu_h, mu_a, math.hypot(se(eh), se(ea)),
                       math.hypot(se(ea), se(eh)), nh, na, len(train), q, ot_pts, sd_m, sd_t, half_life, k, min_prior,
-                      ratio, b2b_h, b2b_a, tuple(features))
+                      ratio, b2b_h, b2b_a, tuple(features), **league_margins(cfg))
+
+
+MAX_MARGIN_SHIFT = 3.0                  # en logit; el valor de liga ha estado entre 0,3 y 0,6: más que esto es un error de escritura
+
+
+def league_margins(cfg) -> dict:
+    """Hockey: el valor de liga que corrige «por cuántos» se gana, con los partidos y la fecha con que se aprendió
+    (`[dossier] handicap_margins` del TOML del deporte). Si falta o está mal escrito (sin fecha legible, sin partidos,
+    un número imposible), vacío: el hándicap sale de la tabla publicada, sin corregir."""
+    value = cfg.raw.get("dossier", {}).get("handicap_margins") or {}
+    try:
+        shift, games, until = float(value["shift"]), int(value["games"]), str(value["learned_until"])
+        usable = (not isinstance(value["shift"], bool) and abs(shift) <= MAX_MARGIN_SHIFT and games > 0
+                  and not pd.isna(pd.Timestamp(until)))
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return dict(margin_shift=shift, margin_games=games, margin_until=until) if usable else {}
 
 
 # ----------------------------------------------------------------------------- probabilidades por mercado
@@ -136,6 +156,10 @@ def market_prob(p: Projection, family: str, scope: str, side: str, line: Optiona
             ph = win_reg + p_tie * p.q_ot_home
             return ph if side == "home" else 1 - ph if side == "away" else None
         if family == "spread" and line is not None:
+            if p.margin_shift:                                     # hockey: «por cuántos» corregido con el valor de liga
+                from sports.hockey.team_margins import shift_grid
+
+                m = shift_grid(m, p.margin_shift)                  # quién gana y el empate (`p_tie`) quedan igual
             hl = line if side == "home" else -line                 # línea del local
             diff = h - a + hl
             decided = ~tie if with_ot else np.ones_like(tie)       # con prórroga el empate a 60 minutos acaba en ±1

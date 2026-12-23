@@ -20,6 +20,7 @@ from scipy.stats import norm, poisson
 from core import absences, confirm, mixing, quality as Q, template
 from core.names import resolve
 from sports.compare import calibration_bins, season_games, walk_simple
+from sports.hockey import team_block
 from sports.line_check import REASON as LINE_REASON, incoherent
 from core import odds_history
 from core.selection import (CANDIDATE, CON_VALOR, RANK, bias_sides, classify, favours, limit_candidates, min_prices, observed_team,
@@ -600,6 +601,7 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
                    line=r["line"], label=f"{r['market']} · {r['side_text']}{line} ({r['scope_text']})", model=r["model"],
                    fair=r["fair"], odds=r["best_odds"], house=r["best_house"], p_simple=ps, ci90=r["ci90"],
                    sample=r["n"], **_weight_fields(cfg, weights, r["family"], r["scope"]), same_bias=favours(r, sides), **obs, **about)
+        sel.update(team_block.row_calc(cfg, proj, sel))            # NHL: el hándicap corregido dice su propio cálculo
         out.append({**sel, **classify(cfg, sel)})
     for r in props:
         if r["model"] is None or r["fair"] is None or r["best_odds"] is None:
@@ -1150,7 +1152,7 @@ def _source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref) -> Li
             ("Alineaciones, bajas y dudas", "365Scores", f"consultado a las {checked}" if checked else "sin bajas informadas")]
     if goalies:
         rows.append(("Portero titular", "; ".join(dict.fromkeys(_goalie_source(goalies[s]) for s in ("home", "away"))), "sección 4"))
-    return rows
+    return rows + team_block.source_rows(cfg, view, proj)      # NHL: de cuándo es el valor de liga del hándicap
 
 
 def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
@@ -1235,6 +1237,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
                  + (f", corrección de empates a 60 min × {proj.tie_ratio:.2f}" if "tie" in proj.features else "")
                  + ". Solo temporada actual. Detalle en datos_completos.json.")
         L.append("")
+    L += team_block.lines(cfg, view, proj)                     # NHL: nota del hándicap y conteos esperados (información)
     hr, ar = {r["metric"]: r for r in ctx["home"]}, {r["metric"]: r for r in ctx["away"]}
     cells = lambda r, k: SIN if r is None or r[k] is None else f"{f(r[k], _nd(r))} (n={r['n_' + k[4:]] if k.startswith('last') else r['n_season']})"  # noqa: E731
     rows = []

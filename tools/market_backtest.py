@@ -43,6 +43,7 @@ def us_rows(sport: str, shard: tuple) -> pd.DataFrame:
     from sports.dossier import _b2b
     from sports.reference_odds import parse_lines
     from sports.simple_model import market_interval, market_prob, project
+    from tools.nhl_margin_refresh import as_learned_before
 
     cfg = load_sport(sport)
     gold = sqlite3.connect(f"file:{(ROOT / 'data' / sport / 'gold.db').as_posix()}?mode=ro", uri=True)
@@ -58,11 +59,12 @@ def us_rows(sport: str, shard: tuple) -> pd.DataFrame:
         if odds.empty:
             continue
         odds["fair_open"] = opening_fair(odds, "offer_id")
-        p = project(cfg, tg, int(g.home_id), int(g.away_id), g.start_utc, hl, k, features=feats, min_games=15,
-                    walk=walk[pd.to_datetime(walk["start_utc"]) < g.start_utc],
+        before = walk[pd.to_datetime(walk["start_utc"]) < g.start_utc]
+        p = project(cfg, tg, int(g.home_id), int(g.away_id), g.start_utc, hl, k, features=feats, min_games=15, walk=before,
                     b2b_h=_b2b(cfg, tg, int(g.home_id), g.start_utc), b2b_a=_b2b(cfg, tg, int(g.away_id), g.start_utc))
         if p.status != "ok":
             continue
+        p = as_learned_before(cfg, p, before)     # NHL: el valor de liga del hándicap, aprendido solo con lo anterior
         for o in odds[odds["side"].isin(["home", "over"])].itertuples(index=False):
             line = None if pd.isna(o.line) else float(o.line)
             diff = {"moneyline": g.hf - g.af, "spread": g.hf - g.af + (line or 0), "total": g.hf + g.af - (line or 0)}[o.family]

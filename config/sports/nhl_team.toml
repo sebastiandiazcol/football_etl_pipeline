@@ -1,0 +1,98 @@
+# Motor de equipos de NHL (sports/hockey/team_engine.py). Cada valor dice cómo se midió.
+# Medición: temporada 2026-27. Todo se elige con los partidos anteriores al 2026-12-04 (hora UTC): los 196 en que los
+# dos equipos tenían 15 o más partidos previos (para las dispersiones, los 362 que tienen predicción). Los 137 del 4 al
+# 21 de diciembre ya se miraron varias veces: se enseñan como «ya vistos», no son veredicto. El próximo veredicto sale
+# de partidos jugados después.
+# Informe: docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md. Se reproduce con tools/nhl_team_check.py.
+
+[model]
+name = "nhl-equipos-v2"      # se guarda con cada número del motor
+min_games = 15               # regla del usuario: con menos de 15 partidos no hay probabilidad
+# Lo esperado de cada conteo sale del mismo método de producción (sports/simple_model.project): promedio reciente del
+# equipo, corregido por el rival y acercado a la liga. No se reajustaron: son los de config/sports/nhl.toml [dossier].
+# Una regresión de conteos con los últimos 40 partidos de los dos equipos (213 variantes) empató con este método.
+half_life_games = 20.0
+k = 20.0
+
+[dispersion]
+# Cuánto se abren los resultados de un partido a otro: varianza = media + dispersión × media². 0 = Poisson. Una por
+# mercado con toda la muestra, nunca por equipo. En tiros e intentos el motor suma además lo que puede estar equivocada
+# la propia media (su error estándar, unos 1,4 tiros a puerta: 0,0029 más de dispersión), así que estos valores son
+# solo la parte de partido a partido.
+# Segunda ronda: máxima verosimilitud con los 362 partidos anteriores al 2026-12-04 que tienen predicción (724 filas
+# equipo-partido, octubre incluido), no solo los 196 de selección, que fueron el tramo más cerrado de la temporada.
+# Con ± su error estándar: tiros a puerta 0,0046 ± 0,0023, intentos 0,0111 ± 0,0016, periodos 0,0038 ± 0,0062,
+# 0,0279 ± 0,0073 y 0,0391 ± 0,0083. Antes (solo selección, sin el error de la media): 0,0059, 0,0117, 0,0134, 0,0264,
+# 0,0397. La dispersión total casi no cambia (tiros a puerta: 0,0075 contra 0,0059).
+# Aviso: en los 137 partidos del 4 al 21 de diciembre los tiros salieron más abiertos que en todo lo anterior (error
+# típico 6,2 tiros contra 5,7) y ahí el motor prometió de más; ningún dato anterior a esa fecha lo anunciaba. Por eso
+# los tiros a puerta se enseñan como conteo esperado y no como porcentaje (ver el informe).
+sog = 0.0046                 # tiros a puerta del equipo (partido entero, con prórroga)
+attempts = 0.0111            # intentos de tiro (a puerta + desviados + bloqueados)
+# Superioridades: salen más parejas que con Poisson (media 2,97 y varianza 2,08 por equipo y partido). Valor negativo
+# = binomial con 1/|d| ocasiones; 12 ocasiones fue lo mejor entre 8, 10, 12, 15 y Poisson: frente a Poisson, −0,0196
+# [−0,0362, −0,0025] de puntaje logarítmico en la selección y −0,0181 [−0,0327, −0,0023] en los ya vistos.
+pp_chances = -0.0833         # sin sumar el error de la media: es la curva tal como se midió
+sog_p1 = 0.0038              # tiros a puerta por periodo: más dispersos cuanto más avanza el partido
+sog_p2 = 0.0279
+sog_p3 = 0.0391
+
+[margins]
+# Por cuántos goles se gana (hándicap ±1,5 y «gana por uno exacto»). La tabla del modelo publicado dice que demasiados
+# partidos acaban por un gol (48,7 % contra 43,4 % en los 362 partidos anteriores al 2026-12-04): no cuenta los goles
+# a portería vacía. No se toca quién gana ni el empate a 60 minutos; de las victorias en 60 minutos, la parte «por dos
+# o más» se mueve lo que se equivocó el propio modelo en los partidos ya jugados de la temporada (un número para toda
+# la liga; al final de la selección valía +0,35 en logit: la tabla publicada decía 65 % de las victorias, el motor
+# 72 %, y pasó en el 72 %).
+# Medido en los 196 partidos de selección frente a la tabla publicada: hándicap ±1,5 −0,0012 [−0,0067, +0,0043]
+# (empate); «partido de un gol» dice 41,7 % y pasa 43,4 % (la tabla publicada decía 48,7 %). Entra por lo segundo.
+# Cuadra juntando los dos lados; por lado hereda lo que el modelo publicado cree del local (ver el informe).
+# También se probaron y no entraron: pendiente además del desplazamiento (igual), parte fija de la liga (igual),
+# corregir también «por tres o más» (peor en ±2,5) y la capa de portería vacía por marcador (se pasa: dice 37,8 %).
+shift_prior_sd = 1.0         # cuánto se deja mover la corrección con pocos partidos (desviación del punto de partida 0)
+shift_min_games = 60         # partidos decididos en 60 min para corregir; con menos, tabla publicada y se dice
+# El dossier usa UN valor de liga guardado en config/sports/nhl.toml ([dossier] handicap_margins) y lo actualiza a mano
+# `python -m tools.nhl_margin_refresh --write`. Cuánto envejece, medido con los partidos guardados y sin mirar
+# resultados: con un valor de 30 días atrás (+0,53 en vez de +0,41) el hándicap ±1,5 de los 226 partidos jugados desde
+# entonces se mueve 0,89 puntos de media (máximo 1,12) y el ±2,5, 0,51 (máximo 0,75); con uno de 14 días atrás, 0,62 y
+# 0,36. La corrección entera son unos 3 o 4 puntos. A partir de estos días el dossier pide actualizarlo; el umbral no
+# se midió como óptimo: es «una vez al mes», que deja el error por debajo de un punto.
+stale_after_days = 30
+# Lo que el dossier dice del hándicap por lado. No se corrige por lado (los desvíos cambian de signo de una parte de la
+# temporada a otra); se enseña el número para que quien apueste lo sepa. Sale del informe (los 333 partidos del 31 de
+# octubre al 20 de diciembre de 2026, lado «+1,5» entre 62 % y 77 %); hay que rehacerlo cuando se vuelva a medir.
+side_note = "No se corrige por lado. En los 333 partidos medidos, cuando el cálculo corregido daba entre 62 % y 77 % al «+1.5», el del visitante se cumplió 6.0 puntos más de lo que decía (intervalo del 90 %: +1.1 a +10.7; 213 casos) y el del local 2.0 menos (−7.7 a +3.5; 184 casos). En esos partidos el local ganó el 48.3 % y las cuotas contaban con el 53.7 %: se toma como una racha de la temporada, no como una ventaja del visitante."
+
+[pp_chances]
+# La liga pita menos según avanza la temporada (3,29 superioridades por equipo en septiembre, 3,20 en octubre, 2,89 en
+# noviembre) y el promedio de toda la temporada se queda alto: sin corregir, el motor esperaba 0,26 de más por equipo
+# en la selección. Lo esperado se lleva al nivel de la liga de los últimos 30 días (con 14 días la mejora era parecida
+# pero menos segura; con 45, menor). Frente a no corregir, en las líneas 1,5 a 4,5: −0,0048 [−0,0082, −0,0015] en la
+# selección, que es con lo que se eligió. En los partidos ya vistos del 4 al 21 de diciembre la mejora fue del mismo
+# tamaño sin llegar a la vara (−0,0058 [−0,0161, +0,0044]). En tiros a puerta e intentos el mismo ajuste no cambió
+# nada y no se usa. 0 = sin ajuste.
+# Nota de proceso: aquí figuraba también el 2,73 de diciembre, que sale de partidos posteriores al corte. Se quitó:
+# no fue lo que decidió el valor, pero no debía estar entre los motivos.
+level_window_days = 30
+
+[environment]
+# Lo que recibe el motor de patinadores (TeamEngineResult.environment). «Habitual» = media simple de los últimos
+# partidos del equipo, con la misma ventana que usa ese motor para sus jugadores (config/sports/nhl_players.toml,
+# [window] max_games = 40): el cociente esperado / habitual compara lo de hoy con el tramo del que salen sus medias.
+# Medido en los 196 partidos de selección. Por equipo, lo esperado se acerca más a lo que pasó que lo habitual: tiros a
+# puerta −0,175 [−0,311, −0,033], intentos −0,519 [−0,776, −0,266], superioridades −0,050 [−0,072, −0,027], goles
+# −0,027 [−0,056, +0,005]. Pero usado como multiplicador de las medias de los jugadores (con el código y las unidades
+# del motor de patinadores) NO mejora: tiros de jugador +0,0005 [−0,0010, +0,0021], y es peor que el entorno por
+# defecto de ese motor en goles (+0,0027 [+0,0012, +0,0041]), puntos (+0,0020 [+0,0002, +0,0039]) y asistencias
+# (+0,0017 [+0,0001, +0,0033]). No sustituir aquel entorno por este sin volver a medirlo.
+usual_window_games = 40
+
+[play_by_play]
+# Intentos y tiros por periodo salen de la jugada a jugada, que a veces llega tarde o no llega (la nube no la tiene).
+# Si a alguno de los dos equipos le falta en más de max_missing de sus últimos recent_games partidos, o tiene menos de
+# 15 partidos con ella, los intentos pasan al modelo más simple (tiros a puerta esperados × intentos por tiro a puerta
+# de la liga) y la nota lo dice. Medido con los 362 partidos anteriores al 2026-12-04: ese respaldo falla 7,98
+# intentos de media contra 7,93 del modelo de intentos (+0,045 [−0,032, +0,123]) y 8,29 de la media de la liga.
+# Los dos umbrales no se midieron: son la regla de sentido común «si faltan más de 2 de los últimos 10, no te fíes».
+recent_games = 10
+max_missing = 2

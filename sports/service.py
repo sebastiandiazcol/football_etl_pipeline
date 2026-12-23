@@ -336,6 +336,10 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
         from sports.hockey import starters
 
         view = starters.fill(view, pg)
+    if cfg.key == "nhl":                                          # conteos esperados del motor de equipos (información)
+        from sports.hockey import team_block
+
+        view = team_block.fill(cfg, view, tg, pg, team_block.local_plays(cfg))
     o = sodds.get_sport_odds(cfg, home["name"], away["name"], view["start_utc"])
     if o.status == "ok" and check_data:
         o.reference = _reference(cfg, int(view["game_id"]), client)

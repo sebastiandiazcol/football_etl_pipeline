@@ -2,6 +2,9 @@
 "futbol": {
 "selections": [
 {
+"calc": "goles+xG",
+"calc_name": "goles esperados de cada equipo con sus goles y su xG recientes",
+"calc_why": "hay xG suficiente",
 "ci90": [
 0.54,
 0.62
@@ -33,22 +36,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 1.95,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Ambos marcan",
 "opta_settled": null,
 "p_simple": 0.56,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": false,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": 0.08224999999999993,
 "value_simple": 0.06275000000000008,
 "w": 0.5,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "ambos marcan",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "goles+xG",
+"calc_name": "goles esperados de cada equipo con sus goles y su xG recientes",
+"calc_why": "hay xG suficiente",
 "ci90": [
 0.37,
 0.45
@@ -78,22 +90,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 2.8,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "A favor de Sur",
 "opta_settled": null,
 "p_simple": 0.39,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": 0.05699999999999994,
 "value_simple": 0.04299999999999993,
 "w": 0.5,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "ganador",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "jugador",
+"calc_name": "tasa del jugador por 90 minutos × sus minutos esperados hoy",
+"calc_why": "minutos: titular (alineación oficial)",
 "ci90": [
 0.53,
 0.71
@@ -123,23 +144,32 @@
 "obs_total": 0.7,
 "obs_venue": 0.75,
 "odds": 1.85,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Nueve: tiros a puerta",
 "opta_settled": null,
 "p_simple": 0.6,
+"player": "Nueve",
 "same_bias": false,
 "sample": 18,
 "shown": true,
 "side": null,
 "starter": true,
+"team": "Norte",
 "tier": "Media",
 "value": 0.054500000000000215,
 "value_simple": 0.036000000000000254,
 "w": 0.5,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "jugadores",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "goles+xG",
+"calc_name": "goles esperados de cada equipo con sus goles y su xG recientes",
+"calc_why": "hay xG suficiente",
 "ci90": [
 0.56,
 0.64
@@ -167,22 +197,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 1.86,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Más goles",
 "opta_settled": null,
 "p_simple": 0.56,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": 0.050899999999999945,
 "value_simple": 0.013700000000000045,
 "w": 0.5,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "total",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "goles 2T",
+"calc_name": "los goles esperados del partido por la parte típica de cada mitad (1T 44 %, 2T 56 %), la misma para los dos equipos",
+"calc_why": "entre equipos esa parte no se distingue del azar",
 "ci90": [
 0.41,
 0.63
@@ -217,22 +256,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 2.0,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Menos goles de Sur 2T",
 "opta_settled": null,
 "p_simple": 0.5,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.04500000000000004,
 "value_simple": -0.051000000000000045,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "total por equipo",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "regresión",
+"calc_name": "regresión con los partidos de los dos equipos",
+"calc_why": "partido de liga con datos suficientes",
 "ci90": [
 0.49,
 0.65
@@ -265,22 +313,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 1.8,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Más córners",
 "opta_settled": true,
 "p_simple": 0.55,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.05049999999999999,
 "value_simple": -0.05590000000000006,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "córners",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "promedio",
+"calc_name": "promedio ponderado de lo que hace un equipo y lo que recibe el otro",
+"calc_why": "único cálculo de faltas y tarjetas",
 "ci90": [
 0.52,
 0.68
@@ -314,22 +371,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 1.7,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Más tarjetas",
 "opta_settled": null,
 "p_simple": 0.58,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.05225000000000002,
 "value_simple": -0.05735000000000001,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "tarjetas",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "goles 1T",
+"calc_name": "los goles esperados del partido por la parte típica de cada mitad (1T 44 %, 2T 56 %), la misma para los dos equipos",
+"calc_why": "entre equipos esa parte no se distingue del azar",
 "ci90": [
 0.62,
 0.77
@@ -364,22 +430,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 1.42,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Más goles 1T",
 "opta_settled": null,
 "p_simple": 0.69,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.054279999999999995,
 "value_simple": -0.05640999999999996,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "total",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "goles+xG",
+"calc_name": "goles esperados de cada equipo con sus goles y su xG recientes",
+"calc_why": "hay xG suficiente",
 "ci90": [
 0.58,
 0.72
@@ -414,22 +489,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 1.45,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "A favor de Norte",
 "opta_settled": null,
 "p_simple": 0.65,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.06148750000000003,
 "value_simple": -0.06366249999999996,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "regresión",
+"calc_name": "regresión con los partidos de los dos equipos",
+"calc_why": "partido de liga con datos suficientes",
 "ci90": [
 0.37,
 0.59
@@ -465,22 +549,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 2.1,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Menos córners de Norte",
 "opta_settled": true,
 "p_simple": 0.47,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": false,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.0633999999999999,
 "value_simple": -0.06655,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "córners",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "promedio",
+"calc_name": "promedio ponderado de lo que hace un equipo y lo que recibe el otro",
+"calc_why": "único cálculo de faltas y tarjetas",
 "ci90": [
 0.7,
 0.93
@@ -514,22 +607,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 1.8,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Menos faltas",
 "opta_settled": null,
 "p_simple": 0.8,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": 0.025100000000000122,
 "value_simple": 0.011600000000000055,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "faltas",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "goles+xG",
+"calc_name": "goles esperados de cada equipo con sus goles y su xG recientes",
+"calc_why": "hay xG suficiente",
 "ci90": [
 0.3,
 0.44
@@ -564,22 +666,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 2.5,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "A favor de Norte",
 "opta_settled": null,
 "p_simple": 0.36,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.0625,
 "value_simple": -0.08750000000000002,
 "w": 0.5,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "ganador",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "goles+xG",
+"calc_name": "goles esperados de cada equipo con sus goles y su xG recientes",
+"calc_why": "hay xG suficiente",
 "ci90": null,
 "column": null,
 "cost": 0.08000000000000007,
@@ -614,22 +725,31 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 4.6,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "A favor de Norte",
 "opta_settled": null,
 "p_simple": 0.2,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.07310000000000005,
 "value_simple": -0.08000000000000007,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "hándicap",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "jugador",
+"calc_name": "tasa del jugador por 90 minutos × sus minutos esperados hoy",
+"calc_why": "minutos: suplente (alineación oficial)",
 "ci90": null,
 "column": null,
 "cost": 0.09999999999999998,
@@ -671,23 +791,32 @@
 "obs_total": 0.4,
 "obs_venue": 0.5,
 "odds": 2.25,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Diez: remates",
 "opta_settled": null,
 "p_simple": null,
+"player": "Diez",
 "same_bias": false,
 "sample": 11,
 "shown": false,
 "side": null,
 "starter": false,
+"team": "Sur",
 "tier": "Media",
 "value": null,
 "value_simple": null,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "jugadores",
 "w_matches": 40,
 "w_n": 260
 },
 {
+"calc": "promedio (respaldo)",
+"calc_name": "promedio ponderado de lo que hace un equipo y lo que recibe el otro",
+"calc_why": "no se usó la regresión: menos de 8 partidos con el dato",
 "ci90": [
 0.5,
 0.71
@@ -725,18 +854,24 @@
 "obs_total": 0.6,
 "obs_venue": 0.6,
 "odds": 1.75,
+"odds_at": "2026-12-06T14:30:00+00:00",
 "opinion": "Más remates de Sur",
 "opta_settled": false,
 "p_simple": 0.58,
+"player": null,
 "same_bias": false,
 "sample": 20,
 "shown": true,
 "side": null,
+"team": null,
 "tier": "Media",
 "value": -0.09612500000000002,
 "value_simple": -0.10399999999999998,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": true,
+"w_family": "remates",
 "w_matches": 40,
 "w_n": 260
 }
@@ -796,6 +931,48 @@
 "n": 136,
 "split": "segunda mitad"
 },
+"confirm": [
+{
+"affects": [
+"C1"
+],
+"otherwise": "Candidata: pierde de media, y más cuanto más baje (ya pasa en las de «Resultado medio» negativo)",
+"what": "Que la casa siga pagando al menos la «Cuota mínima» de la fila (cuotas del archivo: 20/01 10:00)",
+"where": "en la casa de la fila (Rushbet), justo antes de apostar"
+},
+{
+"affects": [
+"C1"
+],
+"otherwise": "si falta uno que no estaba de baja: se descartan las selecciones a las que la ausencia perjudica; a las demás no les sube la probabilidad",
+"what": "Que la alineación oficial no deje fuera a un titular habitual (hoy: sin publicar)",
+"where": "365Scores o las cuentas oficiales de los equipos, poco antes del inicio; después vuelve a exportar"
+},
+{
+"affects": [
+"C1"
+],
+"otherwise": "si uno no juega: se descartan las selecciones a las que la ausencia perjudica; a las demás no les sube la probabilidad",
+"what": "Que jueguen los que están en duda: Jugador X (Local FC)",
+"where": "parte médico del equipo o prensa del día"
+},
+{
+"affects": [
+"C1"
+],
+"otherwise": "si una noticia lo explica, la casa ya la tiene en el precio y el modelo no: se descarta. Sin noticia, lo más probable es un error del modelo: confianza baja",
+"what": "Que ninguna noticia explique por qué el modelo está a más de 8 puntos del mercado",
+"where": "noticias de los dos equipos de las últimas 48 horas"
+},
+{
+"affects": [
+"C1"
+],
+"otherwise": "baja la confianza",
+"what": "Que otra casa con precios propios no dé bastante menos probabilidad (el archivo solo trae un proveedor: Rushbet y BetPlay son Kambi)",
+"where": "cualquier casa que no use Kambi"
+}
+],
 "consensus": [
 {
 "consensus": 0.4529052109974424,
@@ -1931,10 +2108,13 @@
 }
 },
 "model_version": "nba-simple-v3",
+"player_models": {
+"nba-simple-v3": 6
+},
 "price_label": "última cuota guardada",
 "sport": "nba",
 "start_utc": "2027-01-21T00:00:00+00:00",
-"template_version": "plantilla-6"
+"template_version": "plantilla-8"
 },
 "outliers": [
 {
@@ -2057,6 +2237,7 @@
 "exp_minutes": 30.285752868425913,
 "is_home": true,
 "mark": null,
+"model_name": "nba-simple-v3",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -2138,12 +2319,14 @@
 "n": 60,
 "var": 14.86327683615819
 }
-}
+},
+"why": "Se usó el modelo simple (nba-simple-v3): el motor de jugadores no conoce la posición de este jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots)."
 },
 {
 "exp_minutes": 22.324101681708242,
 "is_home": true,
 "mark": null,
+"model_name": "nba-simple-v3",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -2225,12 +2408,14 @@
 "n": 60,
 "var": 7.294915254237288
 }
-}
+},
+"why": "Se usó el modelo simple (nba-simple-v3): el motor de jugadores no conoce la posición de este jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots)."
 },
 {
 "exp_minutes": 13.810565287984517,
 "is_home": true,
 "mark": null,
+"model_name": "nba-simple-v3",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -2312,12 +2497,14 @@
 "n": 60,
 "var": 5.298305084745763
 }
-}
+},
+"why": "Se usó el modelo simple (nba-simple-v3): el motor de jugadores no conoce la posición de este jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots)."
 },
 {
 "exp_minutes": 30.43577230670855,
 "is_home": false,
 "mark": null,
+"model_name": "nba-simple-v3",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -2399,12 +2586,14 @@
 "n": 60,
 "var": 13.087853107344635
 }
-}
+},
+"why": "Se usó el modelo simple (nba-simple-v3): el motor de jugadores no conoce la posición de este jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots)."
 },
 {
 "exp_minutes": 22.059671088492866,
 "is_home": false,
 "mark": null,
+"model_name": "nba-simple-v3",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -2486,12 +2675,14 @@
 "n": 60,
 "var": 5.155649717514124
 }
-}
+},
+"why": "Se usó el modelo simple (nba-simple-v3): el motor de jugadores no conoce la posición de este jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots)."
 },
 {
 "exp_minutes": 13.38013783705872,
 "is_home": false,
 "mark": null,
+"model_name": "nba-simple-v3",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -2573,7 +2764,8 @@
 "n": 60,
 "var": 6.220056497175142
 }
-}
+},
+"why": "Se usó el modelo simple (nba-simple-v3): el motor de jugadores no conoce la posición de este jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots)."
 }
 ],
 "projection": {
@@ -2583,6 +2775,9 @@
 "features": [],
 "half_life": 10.0,
 "k": 5.0,
+"margin_games": 0,
+"margin_shift": null,
+"margin_until": null,
 "min_prior": 15,
 "mu_a": 101.8771211138116,
 "mu_h": 117.72811449862154,
@@ -2622,8 +2817,12 @@
 "3 de 3 nombres de jugador sin resolver"
 ]
 },
+"scenarios": {},
 "selections": [
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.23195404607640774,
 0.515634330261247
@@ -2647,6 +2846,8 @@
 "kind": "team",
 "label": "Total · Más de 224.5 (Con prórroga)",
 "line": 224.5,
+"min_odds_even": 2.11,
+"min_odds_value": 2.18,
 "mix": 0.47295558531890675,
 "model": 0.3644407442313078,
 "n_total": 120,
@@ -2654,20 +2855,30 @@
 "obs_total": 0.31666666666666665,
 "obs_venue": 0.27419354838709675,
 "odds": 1.93,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.3551420056408071,
+"player": null,
+"ref": "C1",
 "same_bias": false,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "over",
+"team": null,
 "value": -0.08719572033451006,
 "value_simple": -0.08988770515645983,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.8166657219067379,
 0.9657882630925967
@@ -2692,6 +2903,8 @@
 "kind": "team",
 "label": "Ganador · Local FC (Con prórroga)",
 "line": null,
+"min_odds_even": 1.92,
+"min_odds_value": 1.98,
 "mix": 0.5219907427207628,
 "model": 0.9134754224862458,
 "n_total": 120,
@@ -2699,20 +2912,30 @@
 "obs_total": 0.7666666666666667,
 "obs_venue": 0.8870967741935484,
 "odds": 2.14,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.7541316639038611,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "home",
+"team": null,
 "value": 0.11706018942243257,
 "value_simple": 0.06591084291748728,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.8435566436254147,
 0.9731532683227346
@@ -2737,6 +2960,8 @@
 "kind": "team",
 "label": "Hándicap · Local FC 1.5 (Con prórroga)",
 "line": 1.5,
+"min_odds_even": 1.81,
+"min_odds_value": 1.87,
 "mix": 0.5520971286041682,
 "model": 0.9291164654101147,
 "n_total": 120,
@@ -2744,20 +2969,30 @@
 "obs_total": 0.8083333333333333,
 "obs_venue": 0.8870967741935484,
 "odds": 1.96,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.7863596409155549,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "home",
+"team": null,
 "value": 0.0821103720641696,
 "value_simple": 0.04013986566276895,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "hándicap",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.7517474523348449,
 0.9267828594105408
@@ -2782,6 +3017,8 @@
 "kind": "team",
 "label": "Total Visita FC · Menos de 112.5 (Con prórroga)",
 "line": 112.5,
+"min_odds_even": 1.84,
+"min_odds_value": 1.9,
 "mix": 0.5421595460413826,
 "model": 0.85682121603346,
 "n_total": 120,
@@ -2789,16 +3026,23 @@
 "obs_total": 0.7833333333333333,
 "obs_venue": 0.7741935483870968,
 "odds": 1.92,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.7527648893489403,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "under",
+"team": null,
 "value": 0.04094632839945467,
 "value_simple": 0.010978106314313063,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
@@ -2821,7 +3065,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
 "promedio simple sin dato",
@@ -2869,6 +3113,9 @@
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.5950933748506808,
 0.8441656610944382
@@ -2895,6 +3142,8 @@
 "kind": "team",
 "label": "Total Local FC · Más de 111.5 (Con prórroga)",
 "line": 111.5,
+"min_odds_even": 1.89,
+"min_odds_value": 1.95,
 "mix": 0.5283414029647445,
 "model": 0.7343972318861757,
 "n_total": 120,
@@ -2902,16 +3151,23 @@
 "obs_total": 0.5833333333333334,
 "obs_venue": 0.6451612903225806,
 "odds": 1.9,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5824122842458944,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "over",
+"team": null,
 "value": 0.0038486656330145586,
 "value_simple": -0.03946704444446569,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
@@ -2934,7 +3190,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
 "promedio simple sin dato",
@@ -2999,7 +3255,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
 "promedio simple sin dato",
@@ -3064,7 +3320,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
 "promedio simple sin dato",
@@ -3112,6 +3368,9 @@
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.48436566973875295,
 0.7680459539235922
@@ -3137,6 +3396,8 @@
 "kind": "team",
 "label": "Total · Menos de 224.5 (Con prórroga)",
 "line": 224.5,
+"min_odds_even": 1.9,
+"min_odds_value": 1.96,
 "mix": 0.5270444146810932,
 "model": 0.6355592557686922,
 "n_total": 120,
@@ -3144,16 +3405,23 @@
 "obs_total": 0.6833333333333333,
 "obs_venue": 0.7258064516129032,
 "odds": 1.87,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.6448579943591929,
+"player": null,
+"ref": "F1",
 "same_bias": true,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "under",
+"team": null,
 "value": -0.014426944546355625,
 "value_simple": -0.011818648371720308,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
@@ -3175,7 +3443,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
 "promedio simple sin dato",
@@ -3240,7 +3508,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "observado sin dato",
 "promedio simple sin dato",
 "MISMO SESGO"
@@ -3303,7 +3571,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado sin dato",
 "promedio simple sin dato"
@@ -3366,7 +3634,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado sin dato",
 "promedio simple sin dato"
@@ -3430,7 +3698,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado sin dato",
 "promedio simple sin dato",
@@ -3495,7 +3763,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado sin dato",
 "promedio simple sin dato",
@@ -3559,7 +3827,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado sin dato",
 "promedio simple sin dato"
@@ -3623,7 +3891,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
@@ -3688,7 +3956,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
@@ -3752,7 +4020,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
@@ -3818,7 +4086,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
@@ -3867,6 +4135,9 @@
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.15583433890556175,
 0.4049066251493192
@@ -3895,6 +4166,8 @@
 "kind": "team",
 "label": "Total Local FC · Menos de 111.5 (Con prórroga)",
 "line": 111.5,
+"min_odds_even": 2.12,
+"min_odds_value": 2.19,
 "mix": 0.47165859703525537,
 "model": 0.26560276811382433,
 "n_total": 120,
@@ -3902,16 +4175,23 @@
 "obs_total": 0.4166666666666667,
 "obs_venue": 0.3548387096774194,
 "odds": 1.84,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.4175877157541056,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "under",
+"team": null,
 "value": -0.13214818145513008,
 "value_simple": -0.09020033590641241,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
@@ -3933,7 +4213,7 @@
 "failed_value": [
 "mercado por periodo en prueba: sin ventaja medida",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado sin dato",
@@ -3981,6 +4261,9 @@
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.03421173690740331,
 0.18333427809326208
@@ -4007,6 +4290,8 @@
 "kind": "team",
 "label": "Ganador · Visita FC (Con prórroga)",
 "line": null,
+"min_odds_even": 2.09,
+"min_odds_value": 2.16,
 "mix": 0.478009257279237,
 "model": 0.0865245775137542,
 "n_total": 120,
@@ -4014,20 +4299,30 @@
 "obs_total": 0.23333333333333334,
 "obs_venue": 0.11290322580645161,
 "odds": 1.77,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.2458683360961389,
+"player": null,
+"ref": "F2",
 "same_bias": false,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "away",
+"team": null,
 "value": -0.15392361461575055,
 "value_simple": -0.11161784671212738,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.07321714058945912,
 0.2482525476651552
@@ -4054,6 +4349,8 @@
 "kind": "team",
 "label": "Total Visita FC · Más de 112.5 (Con prórroga)",
 "line": 112.5,
+"min_odds_even": 2.18,
+"min_odds_value": 2.25,
 "mix": 0.4578404539586173,
 "model": 0.14317878396654002,
 "n_total": 120,
@@ -4061,20 +4358,30 @@
 "obs_total": 0.21666666666666667,
 "obs_venue": 0.22580645161290322,
 "odds": 1.82,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.2472351106510597,
+"player": null,
+"ref": "F3",
 "same_bias": false,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "over",
+"team": null,
 "value": -0.16673037379531652,
 "value_simple": -0.13832299661044267,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "único cálculo de equipo de la app en este deporte",
 "ci90": [
 0.026846731677265367,
 0.15644335637458529
@@ -4101,6 +4408,8 @@
 "kind": "team",
 "label": "Hándicap · Visita FC -1.5 (Con prórroga)",
 "line": -1.5,
+"min_odds_even": 2.23,
+"min_odds_value": 2.3,
 "mix": 0.44790287139583185,
 "model": 0.07088353458988528,
 "n_total": 120,
@@ -4108,16 +4417,23 @@
 "obs_total": 0.19166666666666668,
 "obs_venue": 0.11290322580645161,
 "odds": 1.85,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.21364035908444512,
+"player": null,
+"ref": "F4",
 "same_bias": false,
 "sample": 60,
 "scope": "game",
 "shown": true,
 "side": "away",
+"team": null,
 "value": -0.17137968791771108,
 "value_simple": -0.1317646691204707,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "hándicap",
 "w_matches": 0,
 "w_n": 0
 }
@@ -4362,6 +4678,71 @@
 "tie_obs": 0.14906832298136646,
 "tie_pred": 0.1507228384260727
 },
+"confirm": [
+{
+"affects": [
+"C1",
+"C2",
+"C3",
+"C4"
+],
+"otherwise": "Candidata: pierde de media, y más cuanto más baje (ya pasa en las de «Resultado medio» negativo)",
+"what": "Que la casa siga pagando al menos la «Cuota mínima» de la fila (cuotas del archivo: 20/01 10:00)",
+"where": "en la casa de la fila (BetPlay o Rushbet), justo antes de apostar"
+},
+{
+"affects": [
+"C1",
+"C2",
+"C3",
+"C4"
+],
+"otherwise": "si cambia un portero: C1–C4 pasan a la columna de esa pareja en «Escenarios por portero» (si la pareja no está en la tabla, se descartan)",
+"what": "Que sigan de titulares Portero 1007 (Local FC) y Portero 107 (Visita FC)",
+"where": "alineación oficial o calentamiento, poco antes del inicio"
+},
+{
+"affects": [
+"C1",
+"C2",
+"C3",
+"C4"
+],
+"otherwise": "si falta uno que no estaba de baja: se descartan las selecciones a las que la ausencia perjudica; a las demás no les sube la probabilidad",
+"what": "Que la alineación oficial no deje fuera a un titular habitual (hoy: sin publicar)",
+"where": "365Scores o las cuentas oficiales de los equipos, poco antes del inicio; después vuelve a exportar"
+},
+{
+"affects": [
+"C1",
+"C2",
+"C3",
+"C4"
+],
+"otherwise": "si uno no juega: se descartan las selecciones a las que la ausencia perjudica; a las demás no les sube la probabilidad",
+"what": "Que jueguen los que están en duda: Jugador X (Local FC)",
+"where": "parte médico del equipo o prensa del día"
+},
+{
+"affects": [
+"C2"
+],
+"otherwise": "si una noticia lo explica, la casa ya la tiene en el precio y el modelo no: se descarta. Sin noticia, lo más probable es un error del modelo: confianza baja",
+"what": "Que ninguna noticia explique por qué el modelo está a más de 8 puntos del mercado",
+"where": "noticias de los dos equipos de las últimas 48 horas"
+},
+{
+"affects": [
+"C1",
+"C2",
+"C3",
+"C4"
+],
+"otherwise": "baja la confianza",
+"what": "Que otra casa con precios propios no dé bastante menos probabilidad (el archivo solo trae un proveedor: Rushbet y BetPlay son Kambi)",
+"where": "cualquier casa que no use Kambi"
+}
+],
 "consensus": [
 {
 "consensus": 0.5169540229885057,
@@ -5053,42 +5434,42 @@
 "best_house": "BetPlay",
 "best_odds": 2.25,
 "ci90": [
-0.3343777847008296,
-0.5728156757372194
+0.37733098524877,
+0.6195005750196986
 ],
 "fair": 0.42160772597790597,
 "family": "spread",
 "line": -1.5,
 "market": "Hándicap",
-"mix": 0.4260537184996817,
-"model": 0.4512476761230776,
+"mix": 0.43309445178739076,
+"model": 0.49818589804113805,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
 "side": "home",
 "side_text": "Local FC",
-"value": -0.04137913337571619,
+"value": -0.025537483478370815,
 "w": 0.15
 },
 {
 "best_house": "BetPlay",
 "best_odds": 1.64,
 "ci90": [
-0.42718432426278063,
-0.6656222152991704
+0.3804994249803014,
+0.6226690147512299
 ],
 "fair": 0.5783922740220941,
 "family": "spread",
 "line": 1.5,
 "market": "Hándicap",
-"mix": 0.5739462815003183,
-"model": 0.5487523238769224,
+"mix": 0.5669055482126093,
+"model": 0.501814101958862,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
 "side": "away",
 "side_text": "Visita FC",
-"value": -0.05872809833947801,
+"value": -0.07027490093132083,
 "w": 0.15
 },
 {
@@ -5284,42 +5665,42 @@
 "best_house": "BetPlay",
 "best_odds": 2.25,
 "ci90": [
-0.3343777847008296,
-0.5728156757372194
+0.37733098524877,
+0.6195005750196986
 ],
 "fair": 0.42160772597790597,
 "family": "spread",
 "line": -1.5,
 "market": "Hándicap",
-"mix": 0.4260537184996817,
-"model": 0.4512476761230776,
+"mix": 0.43309445178739076,
+"model": 0.49818589804113805,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
 "side": "home",
 "side_text": "Local FC",
-"value": -0.04137913337571619,
+"value": -0.025537483478370815,
 "w": 0.15
 },
 {
 "best_house": "BetPlay",
 "best_odds": 1.64,
 "ci90": [
-0.42718432426278063,
-0.6656222152991704
+0.3804994249803014,
+0.6226690147512299
 ],
 "fair": 0.5783922740220941,
 "family": "spread",
 "line": 1.5,
 "market": "Hándicap",
-"mix": 0.5739462815003183,
-"model": 0.5487523238769224,
+"mix": 0.5669055482126093,
+"model": 0.501814101958862,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
 "side": "away",
 "side_text": "Visita FC",
-"value": -0.05872809833947801,
+"value": -0.07027490093132083,
 "w": 0.15
 },
 {
@@ -5724,10 +6105,13 @@
 }
 },
 "model_version": "nhl-simple-v4",
+"player_models": {
+"nhl-simple-v4": 9
+},
 "price_label": "última cuota guardada",
 "sport": "nhl",
 "start_utc": "2027-01-21T00:00:00+00:00",
-"template_version": "plantilla-6"
+"template_version": "plantilla-8"
 },
 "outliers": [
 {
@@ -5747,6 +6131,7 @@
 "z": -2.804851229056178
 }
 ],
+"period_markets": null,
 "player_names": [
 {
 "candidates": [],
@@ -5790,6 +6175,7 @@
 "exp_minutes": 60.0,
 "is_home": true,
 "mark": "portero",
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -5833,12 +6219,14 @@
 }
 },
 "team": "Local FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 60.0,
 "is_home": true,
 "mark": "portero",
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -5882,12 +6270,14 @@
 }
 },
 "team": "Local FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 28.87265487939164,
 "is_home": true,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -5943,12 +6333,14 @@
 }
 },
 "team": "Local FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 21.33697406885663,
 "is_home": true,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -6004,12 +6396,14 @@
 }
 },
 "team": "Local FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 14.155062055310239,
 "is_home": true,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -6065,12 +6459,14 @@
 }
 },
 "team": "Local FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 60.0,
 "is_home": false,
 "mark": "portero",
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -6114,12 +6510,14 @@
 }
 },
 "team": "Visita FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 29.997369076758872,
 "is_home": false,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -6175,12 +6573,14 @@
 }
 },
 "team": "Visita FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 21.640537549515724,
 "is_home": false,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -6236,12 +6636,14 @@
 }
 },
 "team": "Visita FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 13.991747861429882,
 "is_home": false,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -6297,7 +6699,8 @@
 }
 },
 "team": "Visita FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 }
 ],
 "projection": {
@@ -6310,6 +6713,9 @@
 ],
 "half_life": 20.0,
 "k": 20.0,
+"margin_games": 384,
+"margin_shift": 0.408,
+"margin_until": "2026-12-20",
 "min_prior": 15,
 "mu_a": 2.119397263815787,
 "mu_h": 3.3524296286449813,
@@ -6349,8 +6755,211 @@
 "3 de 3 nombres de jugador sin resolver"
 ]
 },
+"scenarios": {
+"goalies": {
+"pairs": [
+{
+"away": {
+"factor": 1.0,
+"name": "Portero 107",
+"player_id": 107
+},
+"home": {
+"factor": 0.9020067064477538,
+"name": "Portero 1007",
+"player_id": 1007
+},
+"id": "P1",
+"mu_away": 2.119397263815787,
+"mu_home": 3.3524296286449813,
+"today": true
+},
+{
+"away": {
+"factor": 1.0,
+"name": "Portero 107",
+"player_id": 107
+},
+"home": {
+"factor": 1.187820479308472,
+"name": "Portero 1008",
+"player_id": 1008
+},
+"id": "P2",
+"mu_away": 2.7909587099023963,
+"mu_home": 3.3524296286449813,
+"today": false
+}
+],
+"rows": [
+{
+"by_pair": {
+"P1": {
+"column": "CANDIDATA",
+"failed_fun": [],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"observado ≤ 1/cuota",
+"valor con promedio simple < 0"
+],
+"min_odds": 1.56,
+"mix": 0.6399217165112231,
+"model": 0.6987694908055615,
+"value": -0.020919773737828606
+},
+"P2": {
+"column": "CANDIDATA",
+"failed_fun": [],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"observado ≤ 1/cuota",
+"valor con promedio simple < 0"
+],
+"min_odds": 1.6,
+"mix": 0.6232569959330836,
+"model": 0.5876713536179647,
+"value": -0.04641679622238204
+}
+},
+"house": "BetPlay",
+"label": "Ganador · Local FC (Con prórroga y penaltis)",
+"odds": 1.53,
+"ref": "C1"
+},
+{
+"by_pair": {
+"P1": {
+"column": "CANDIDATA",
+"failed_fun": [],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"observado ≤ 1/cuota",
+"valor con promedio simple < 0"
+],
+"min_odds": 1.86,
+"mix": 0.5380773407018578,
+"model": 0.6278061589106825,
+"value": -0.015318466515600315
+},
+"P2": {
+"column": "CANDIDATA",
+"failed_fun": [],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"observado ≤ 1/cuota",
+"valor con promedio simple < 0"
+],
+"min_odds": 1.92,
+"mix": 0.5209514818954102,
+"model": 0.5136337668676993,
+"value": -0.04665878813139934
+}
+},
+"house": "BetPlay",
+"label": "1X2 · Local FC (60 minutos (sin prórroga))",
+"odds": 1.83,
+"ref": "C2"
+},
+{
+"by_pair": {
+"P1": {
+"column": "CANDIDATA",
+"failed_fun": [],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"observado ≤ 1/cuota",
+"valor con promedio simple < 0"
+],
+"min_odds": 2.31,
+"mix": 0.43309445178739076,
+"model": 0.49818589804113805,
+"value": -0.025537483478370815
+},
+"P2": {
+"column": "CANDIDATA",
+"failed_fun": [],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"observado ≤ 1/cuota",
+"valor con promedio simple < 0"
+],
+"min_odds": 2.4,
+"mix": 0.4172128929793087,
+"model": 0.39230883932059085,
+"value": -0.0612709907965554
+}
+},
+"house": "BetPlay",
+"label": "Hándicap · Local FC -1.5 (Con prórroga y penaltis)",
+"odds": 2.25,
+"ref": "C3"
+},
+{
+"by_pair": {
+"P1": {
+"column": "CANDIDATA",
+"failed_fun": [],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"observado ≤ 1/cuota",
+"valor con promedio simple < 0"
+],
+"min_odds": 2.04,
+"mix": 0.4901490210829256,
+"model": 0.4343268072195039,
+"value": -0.08832282078575837
+},
+"P2": {
+"column": "CANDIDATA",
+"failed_fun": [],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"observado ≤ 1/cuota",
+"valor con promedio simple < 0"
+],
+"min_odds": 2.04,
+"mix": 0.4899855782059916,
+"model": 0.433237188039944,
+"value": -0.08862682453685555
+}
+},
+"house": "Rushbet",
+"label": "Total Local FC · Más de 3.5 (60 minutos (sin prórroga))",
+"odds": 1.86,
+"ref": "C4"
+}
+]
+}
+},
 "selections": [
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.5064660225141813,
 0.7390577258441662
@@ -6375,6 +6984,8 @@
 "kind": "team",
 "label": "1X2 · Local FC (60 minutos (sin prórroga))",
 "line": null,
+"min_odds_even": 1.86,
+"min_odds_value": 1.92,
 "mix": 0.5380773407018578,
 "model": 0.6278061589106825,
 "n_total": 140,
@@ -6382,20 +6993,30 @@
 "obs_total": 0.45,
 "obs_venue": 0.46875,
 "odds": 1.83,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5071985028947666,
+"player": null,
+"ref": "C2",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": true,
 "side": "home",
+"team": null,
 "value": -0.015318466515600315,
 "value_simple": -0.04842526809196934,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.5852737781536412,
 0.79738763283478
@@ -6420,6 +7041,8 @@
 "kind": "team",
 "label": "Ganador · Local FC (Con prórroga y penaltis)",
 "line": null,
+"min_odds_even": 1.56,
+"min_odds_value": 1.61,
 "mix": 0.6399217165112231,
 "model": 0.6987694908055615,
 "n_total": 140,
@@ -6427,27 +7050,37 @@
 "obs_total": 0.5285714285714286,
 "obs_venue": 0.5625,
 "odds": 1.53,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5833429159961692,
+"player": null,
+"ref": "C1",
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": true,
 "side": "home",
+"team": null,
 "value": -0.020919773737828606,
 "value_simple": -0.04741017265658409,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero+márgenes",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular; «por cuántos goles se gana» corregido con un valor de liga de +0.41 (384 partidos, hasta el 20/12/2026)",
+"calc_why": "los dos porteros titulares están confirmados; la tabla del modelo pone de más los partidos que acaban por un gol exacto",
 "ci90": [
-0.3343777847008296,
-0.5728156757372194
+0.37733098524877,
+0.6195005750196986
 ],
 "column": "CANDIDATA",
 "cost": 0.051382616549711546,
-"diff": 0.029639950145171623,
+"diff": 0.07657817206323209,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -6465,27 +7098,39 @@
 "kind": "team",
 "label": "Hándicap · Local FC -1.5 (Con prórroga y penaltis)",
 "line": -1.5,
-"mix": 0.4260537184996817,
-"model": 0.4512476761230776,
+"min_odds_even": 2.31,
+"min_odds_value": 2.43,
+"mix": 0.43309445178739076,
+"model": 0.49818589804113805,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.30714285714285716,
 "obs_venue": 0.375,
 "odds": 2.25,
-"p_simple": 0.340662632451284,
+"odds_at": "2027-01-20T15:00:00+00:00",
+"p_simple": 0.3827680191976374,
+"player": null,
+"ref": "C3",
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": true,
 "side": "home",
-"value": -0.04137913337571619,
-"value_simple": -0.07870158561494656,
+"team": null,
+"value": -0.025537483478370815,
+"value_simple": -0.0644910175880522,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "hándicap",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.32102507245942247,
 0.5416582912990351
@@ -6510,6 +7155,8 @@
 "kind": "team",
 "label": "Total Local FC · Más de 3.5 (60 minutos (sin prórroga))",
 "line": 3.5,
+"min_odds_even": 2.04,
+"min_odds_value": 2.11,
 "mix": 0.4901490210829256,
 "model": 0.4343268072195039,
 "n_total": 140,
@@ -6517,27 +7164,37 @@
 "obs_total": 0.37857142857142856,
 "obs_venue": 0.375,
 "odds": 1.86,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.39643023366973507,
+"player": null,
+"ref": "C4",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": true,
 "side": "over",
+"team": null,
 "value": -0.08832282078575837,
 "value_simple": -0.09889596480614382,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero+márgenes",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular; «por cuántos goles se gana» corregido con un valor de liga de +0.41 (384 partidos, hasta el 20/12/2026)",
+"calc_why": "los dos porteros titulares están confirmados; la tabla del modelo pone de más los partidos que acaban por un gol exacto",
 "ci90": [
-0.3343777847008296,
-0.5728156757372194
+0.37733098524877,
+0.6195005750196986
 ],
 "column": "CANDIDATA",
 "cost": 0.051382616549711546,
-"diff": 0.029639950145171623,
+"diff": 0.07657817206323209,
 "failed_fun": [],
 "failed_value": [
 "modelo sin ventaja demostrada",
@@ -6555,27 +7212,39 @@
 "kind": "team",
 "label": "Hándicap · Local FC -1.5 (60 minutos (sin prórroga))",
 "line": -1.5,
-"mix": 0.4260537184996817,
-"model": 0.4512476761230776,
+"min_odds_even": 2.31,
+"min_odds_value": 2.43,
+"mix": 0.43309445178739076,
+"model": 0.49818589804113805,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.30714285714285716,
 "obs_venue": 0.375,
 "odds": 2.25,
-"p_simple": 0.340662632451284,
+"odds_at": "2027-01-20T15:00:00+00:00",
+"p_simple": 0.3827680191976374,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "home",
-"value": -0.04137913337571619,
-"value_simple": -0.07870158561494656,
+"team": null,
+"value": -0.025537483478370815,
+"value_simple": -0.0644910175880522,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "hándicap",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.34060540594134825,
 0.5593842891557048
@@ -6600,6 +7269,8 @@
 "kind": "team",
 "label": "Total Local FC · Más de 3.5 (Con prórroga y penaltis)",
 "line": 3.5,
+"min_odds_even": 1.93,
+"min_odds_value": 1.99,
 "mix": 0.519248448887591,
 "model": 0.45361343047491404,
 "n_total": 140,
@@ -6607,20 +7278,30 @@
 "obs_total": 0.39285714285714285,
 "obs_venue": 0.375,
 "odds": 1.75,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.41895520990433605,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.09131521444671575,
 "value_simple": -0.10041299734649245,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.23726643094830555,
 0.46719318230309465
@@ -6646,6 +7327,8 @@
 "kind": "team",
 "label": "Total · Más de 6.5 (Con prórroga y penaltis)",
 "line": 6.5,
+"min_odds_even": 2.03,
+"min_odds_value": 2.1,
 "mix": 0.4919799327383318,
 "model": 0.3504600879873466,
 "n_total": 140,
@@ -6653,20 +7336,30 @@
 "obs_total": 0.45,
 "obs_venue": 0.40625,
 "odds": 1.82,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.41724008694721004,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.10459652241623607,
 "value_simple": -0.08636558270019346,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.20444358925068504,
 0.42569251122362867
@@ -6691,6 +7384,8 @@
 "kind": "team",
 "label": "Total · Más de 6.5 (60 minutos (sin prórroga))",
 "line": 6.5,
+"min_odds_even": 2.28,
+"min_odds_value": 2.4,
 "mix": 0.4378449297180839,
 "model": 0.31124395403467936,
 "n_total": 140,
@@ -6698,20 +7393,30 @@
 "obs_total": 0.35714285714285715,
 "obs_venue": 0.359375,
 "odds": 2.04,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.3714393019368547,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.1067963433751088,
 "value_simple": -0.0883765669170431,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.2432885463858529,
 0.5107784366057897
@@ -6737,6 +7442,8 @@
 "kind": "team",
 "label": "Total Visita FC · Más de 2.5 (Con prórroga y penaltis)",
 "line": 2.5,
+"min_odds_even": 1.92,
+"min_odds_value": 1.98,
 "mix": 0.5204205850956766,
 "model": 0.3799315602123118,
 "n_total": 140,
@@ -6744,20 +7451,30 @@
 "obs_total": 0.5357142857142857,
 "obs_venue": 0.421875,
 "odds": 1.71,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.521971210375684,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.11008079948639304,
 "value_simple": -0.07364762921948809,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.21902646606690024,
 0.4874261306743689
@@ -6783,6 +7500,8 @@
 "kind": "team",
 "label": "Total Visita FC · Más de 2.5 (60 minutos (sin prórroga))",
 "line": 2.5,
+"min_odds_even": 2.02,
+"min_odds_value": 2.08,
 "mix": 0.49529420894627285,
 "model": 0.3546870408750636,
 "n_total": 140,
@@ -6790,20 +7509,30 @@
 "obs_total": 0.5071428571428571,
 "obs_venue": 0.40625,
 "odds": 1.79,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.4972903854797183,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.11342336598617153,
 "value_simple": -0.07513436795982176,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.5328068176969054,
 0.7627335690516944
@@ -6830,6 +7559,8 @@
 "kind": "team",
 "label": "Total · Menos de 6.5 (Con prórroga y penaltis)",
 "line": 6.5,
+"min_odds_even": 1.97,
+"min_odds_value": 2.03,
 "mix": 0.5080200672616682,
 "model": 0.6495399120126534,
 "n_total": 140,
@@ -6837,20 +7568,30 @@
 "obs_total": 0.55,
 "obs_venue": 0.59375,
 "odds": 1.95,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.58275991305279,
+"player": null,
+"ref": "F1",
 "same_bias": true,
 "sample": 70,
 "scope": "game",
 "shown": true,
 "side": "under",
+"team": null,
 "value": -0.009360868839747183,
 "value_simple": -0.028894018535507215,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.4892215633942103,
 0.756711453614147
@@ -6878,6 +7619,8 @@
 "kind": "team",
 "label": "Total Visita FC · Menos de 2.5 (Con prórroga y penaltis)",
 "line": 2.5,
+"min_odds_even": 2.09,
+"min_odds_value": 2.15,
 "mix": 0.47957941490432354,
 "model": 0.6200684397876882,
 "n_total": 140,
@@ -6885,20 +7628,30 @@
 "obs_total": 0.4642857142857143,
 "obs_venue": 0.578125,
 "odds": 2.05,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.47802878962431605,
+"player": null,
+"ref": "F2",
 "same_bias": true,
 "sample": 70,
 "scope": "game",
 "shown": true,
 "side": "under",
+"team": null,
 "value": -0.016862199446136872,
 "value_simple": -0.060539391871373915,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.5125738693256311,
 0.7809735339330998
@@ -6926,6 +7679,8 @@
 "kind": "team",
 "label": "Total Visita FC · Menos de 2.5 (60 minutos (sin prórroga))",
 "line": 2.5,
+"min_odds_even": 1.98,
+"min_odds_value": 2.05,
 "mix": 0.504705791053727,
 "model": 0.6453129591249365,
 "n_total": 140,
@@ -6933,20 +7688,30 @@
 "obs_total": 0.4928571428571429,
 "obs_venue": 0.59375,
 "odds": 1.94,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5027096145202816,
+"player": null,
+"ref": "F3",
 "same_bias": true,
 "sample": 70,
 "scope": "regulation",
 "shown": true,
 "side": "under",
+"team": null,
 "value": -0.020870765355769594,
 "value_simple": -0.06236833863572411,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.5743074887763713,
 0.7955564107493149
@@ -6972,6 +7737,8 @@
 "kind": "team",
 "label": "Total · Menos de 6.5 (60 minutos (sin prórroga))",
 "line": 6.5,
+"min_odds_even": 1.78,
+"min_odds_value": 1.84,
 "mix": 0.562155070281916,
 "model": 0.6887560459653206,
 "n_total": 140,
@@ -6979,20 +7746,30 @@
 "obs_total": 0.6428571428571429,
 "obs_venue": 0.640625,
 "odds": 1.74,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.6285606980631453,
+"player": null,
+"ref": "F4",
 "same_bias": true,
 "sample": 70,
 "scope": "regulation",
 "shown": true,
 "side": "under",
+"team": null,
 "value": -0.021850177709466068,
 "value_simple": -0.03756116351193384,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.4406157108442952,
 0.6593945940586518
@@ -7019,6 +7796,8 @@
 "kind": "team",
 "label": "Total Local FC · Menos de 3.5 (Con prórroga y penaltis)",
 "line": 3.5,
+"min_odds_even": 2.08,
+"min_odds_value": 2.15,
 "mix": 0.4807515511124091,
 "model": 0.546386569525086,
 "n_total": 140,
@@ -7026,20 +7805,30 @@
 "obs_total": 0.6071428571428571,
 "obs_venue": 0.625,
 "odds": 1.98,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5810447900956639,
+"player": null,
+"ref": "F5",
 "same_bias": true,
 "sample": 70,
 "scope": "game",
 "shown": true,
 "side": "under",
+"team": null,
 "value": -0.04811192879742998,
 "value_simple": -0.03781843728796841,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.4583417087009649,
 0.6789749275405775
@@ -7066,6 +7855,8 @@
 "kind": "team",
 "label": "Total Local FC · Menos de 3.5 (60 minutos (sin prórroga))",
 "line": 3.5,
+"min_odds_even": 1.96,
+"min_odds_value": 2.03,
 "mix": 0.5098509789170744,
 "model": 0.5656731927804961,
 "n_total": 140,
@@ -7073,112 +7864,30 @@
 "obs_total": 0.6214285714285714,
 "obs_venue": 0.625,
 "odds": 1.86,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.6035697663302649,
+"player": null,
+"ref": "F6",
 "same_bias": true,
 "sample": 70,
 "scope": "regulation",
 "shown": true,
 "side": "under",
+"team": null,
 "value": -0.05167717921424153,
 "value_simple": -0.04110403519385608,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
-"ci90": [
-0.42718432426278063,
-0.6656222152991704
-],
-"column": null,
-"cost": 0.051436670603765666,
-"diff": 0.029639950145171734,
-"failed_fun": [
-"cuota fuera de rango"
-],
-"failed_value": [
-"modelo sin ventaja demostrada",
-"valor < 3 %",
-"familia sin prueba superada frente al mercado",
-"mínimo del intervalo ≤ mercado",
-"valor con promedio simple < 0"
-],
-"fair": 0.5783922740220941,
-"family": "spread",
-"family_ok": false,
-"hidden_reason": null,
-"house": "BetPlay",
-"kind": "team",
-"label": "Hándicap · Visita FC 1.5 (Con prórroga y penaltis)",
-"line": 1.5,
-"mix": 0.5739462815003183,
-"model": 0.5487523238769224,
-"n_total": 140,
-"n_venue": 64,
-"obs_total": 0.6928571428571428,
-"obs_venue": 0.625,
-"odds": 1.64,
-"p_simple": 0.659337367548716,
-"same_bias": false,
-"sample": 70,
-"scope": "game",
-"shown": true,
-"side": "away",
-"value": -0.05872809833947801,
-"value_simple": -0.03152417759621673,
-"w": 0.15,
-"w_estimated": false,
-"w_matches": 0,
-"w_n": 0
-},
-{
-"ci90": [
-0.42718432426278063,
-0.6656222152991704
-],
-"column": null,
-"cost": 0.051436670603765666,
-"diff": 0.029639950145171734,
-"failed_fun": [
-"cuota fuera de rango"
-],
-"failed_value": [
-"modelo sin ventaja demostrada",
-"valor < 3 %",
-"familia sin prueba superada frente al mercado",
-"mínimo del intervalo ≤ mercado",
-"valor con promedio simple < 0"
-],
-"fair": 0.5783922740220941,
-"family": "spread",
-"family_ok": false,
-"hidden_reason": null,
-"house": "BetPlay",
-"kind": "team",
-"label": "Hándicap · Visita FC 1.5 (60 minutos (sin prórroga))",
-"line": 1.5,
-"mix": 0.5739462815003183,
-"model": 0.5487523238769224,
-"n_total": 140,
-"n_venue": 64,
-"obs_total": 0.6928571428571428,
-"obs_venue": 0.625,
-"odds": 1.64,
-"p_simple": 0.659337367548716,
-"same_bias": false,
-"sample": 70,
-"scope": "regulation",
-"shown": true,
-"side": "away",
-"value": -0.05872809833947801,
-"value_simple": -0.03152417759621673,
-"w": 0.15,
-"w_estimated": false,
-"w_matches": 0,
-"w_n": 0
-},
-{
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.20261236716522002,
 0.41472622184635877
@@ -7205,6 +7914,8 @@
 "kind": "team",
 "label": "Ganador · Visita FC (Con prórroga y penaltis)",
 "line": null,
+"min_odds_even": 2.78,
+"min_odds_value": 2.92,
 "mix": 0.360078283488777,
 "model": 0.3012305091944385,
 "n_total": 140,
@@ -7212,20 +7923,30 @@
 "obs_total": 0.4714285714285714,
 "obs_venue": 0.4375,
 "odds": 2.6,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.41665708400383084,
+"player": null,
+"ref": "F7",
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": true,
 "side": "away",
+"team": null,
 "value": -0.06379646292917973,
 "value_simple": -0.018780098753516716,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.1423381299415855,
 0.3332915410189171
@@ -7252,6 +7973,8 @@
 "kind": "team",
 "label": "1X2 · Visita FC (60 minutos (sin prórroga))",
 "line": null,
+"min_odds_even": 3.75,
+"min_odds_value": 3.94,
 "mix": 0.26659195047983036,
 "model": 0.22790173290306323,
 "n_total": 140,
@@ -7259,20 +7982,146 @@
 "obs_total": 0.32142857142857145,
 "obs_venue": 0.3125,
 "odds": 3.5,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.3379745237990481,
+"player": null,
+"ref": "F8",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": true,
 "side": "away",
+"team": null,
 "value": -0.06692817332059375,
 "value_simple": -0.009139958100201628,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+portero+márgenes",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular; «por cuántos goles se gana» corregido con un valor de liga de +0.41 (384 partidos, hasta el 20/12/2026)",
+"calc_why": "los dos porteros titulares están confirmados; la tabla del modelo pone de más los partidos que acaban por un gol exacto",
+"ci90": [
+0.3804994249803014,
+0.6226690147512299
+],
+"column": null,
+"cost": 0.051436670603765666,
+"diff": 0.07657817206323214,
+"failed_fun": [
+"cuota fuera de rango"
+],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"valor con promedio simple < 0"
+],
+"fair": 0.5783922740220941,
+"family": "spread",
+"family_ok": false,
+"hidden_reason": null,
+"house": "BetPlay",
+"kind": "team",
+"label": "Hándicap · Visita FC 1.5 (Con prórroga y penaltis)",
+"line": 1.5,
+"min_odds_even": 1.76,
+"min_odds_value": 1.82,
+"mix": 0.5669055482126093,
+"model": 0.501814101958862,
+"n_total": 140,
+"n_venue": 64,
+"obs_total": 0.6928571428571428,
+"obs_venue": 0.625,
+"odds": 1.64,
+"odds_at": "2027-01-20T15:00:00+00:00",
+"p_simple": 0.6172319808023625,
+"player": null,
+"ref": "F9",
+"same_bias": false,
+"sample": 70,
+"scope": "game",
+"shown": true,
+"side": "away",
+"team": null,
+"value": -0.07027490093132083,
+"value_simple": -0.041882102735819604,
+"w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
+"w_estimated": false,
+"w_family": "hándicap",
+"w_matches": 0,
+"w_n": 0
+},
+{
+"calc": "equipo+portero+márgenes",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular; «por cuántos goles se gana» corregido con un valor de liga de +0.41 (384 partidos, hasta el 20/12/2026)",
+"calc_why": "los dos porteros titulares están confirmados; la tabla del modelo pone de más los partidos que acaban por un gol exacto",
+"ci90": [
+0.3804994249803014,
+0.6226690147512299
+],
+"column": null,
+"cost": 0.051436670603765666,
+"diff": 0.07657817206323214,
+"failed_fun": [
+"cuota fuera de rango"
+],
+"failed_value": [
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"valor con promedio simple < 0"
+],
+"fair": 0.5783922740220941,
+"family": "spread",
+"family_ok": false,
+"hidden_reason": null,
+"house": "BetPlay",
+"kind": "team",
+"label": "Hándicap · Visita FC 1.5 (60 minutos (sin prórroga))",
+"line": 1.5,
+"min_odds_even": 1.76,
+"min_odds_value": 1.82,
+"mix": 0.5669055482126093,
+"model": 0.501814101958862,
+"n_total": 140,
+"n_venue": 64,
+"obs_total": 0.6928571428571428,
+"obs_venue": 0.625,
+"odds": 1.64,
+"odds_at": "2027-01-20T15:00:00+00:00",
+"p_simple": 0.6172319808023625,
+"player": null,
+"ref": "F10",
+"same_bias": false,
+"sample": 70,
+"scope": "regulation",
+"shown": true,
+"side": "away",
+"team": null,
+"value": -0.07027490093132083,
+"value_simple": -0.041882102735819604,
+"w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
+"w_estimated": false,
+"w_family": "hándicap",
+"w_matches": 0,
+"w_n": 0
+},
+{
+"calc": "equipo+portero",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; los goles en contra se ajustan con el portero titular",
+"calc_why": "los dos porteros titulares están confirmados",
 "ci90": [
 0.11860414421424814,
 0.1644660288840794
@@ -7299,6 +8148,8 @@
 "kind": "team",
 "label": "1X2 · Empate (60 minutos (sin prórroga))",
 "line": null,
+"min_odds_even": 5.12,
+"min_odds_value": 5.38,
 "mix": 0.19533070881831183,
 "model": 0.144292108186254,
 "n_total": 140,
@@ -7306,16 +8157,23 @@
 "obs_total": 0.22857142857142856,
 "obs_venue": 0.21875,
 "odds": 4.7,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.1548269733061852,
+"player": null,
+"ref": "F11",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": true,
 "side": "draw",
+"team": null,
 "value": -0.08194566855393437,
 "value_simple": -0.07451858864438288,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 }
@@ -7626,6 +8484,25 @@
 "tie_obs": 0.14906832298136646,
 "tie_pred": 0.1507228384260727
 },
+"confirm": [
+{
+"affects": [
+"F1",
+"F2",
+"F3",
+"F4",
+"F5",
+"F6",
+"F7",
+"F8",
+"F9",
+"F10"
+],
+"otherwise": "sin portero confirmado no hay selección; confirmado, estas filas se evalúan con su efecto",
+"what": "Que se confirme el portero titular de Local FC y de Visita FC",
+"where": "Daily Faceoff o la alineación de 365Scores, el día del partido; después vuelve a exportar"
+}
+],
 "consensus": [
 {
 "consensus": 0.5169540229885057,
@@ -8285,42 +9162,42 @@
 "best_house": "BetPlay",
 "best_odds": 2.25,
 "ci90": [
-0.3032800586802461,
-0.5335454780451427
+0.34376253364072074,
+0.579977831901509
 ],
 "fair": 0.42160772597790597,
 "family": "spread",
 "line": -1.5,
 "market": "Hándicap",
-"mix": 0.420588648110311,
-"model": 0.4148138735272728,
+"mix": 0.4273929876159401,
+"model": 0.46017613689813347,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
 "side": "home",
 "side_text": "Local FC",
-"value": -0.053675541751800226,
+"value": -0.038365777864134865,
 "w": 0.15
 },
 {
 "best_house": "BetPlay",
 "best_odds": 1.64,
 "ci90": [
-0.46645452195485726,
-0.6967199413197539
+0.420022168098491,
+0.6562374663592793
 ],
 "fair": 0.5783922740220941,
 "family": "spread",
 "line": 1.5,
 "market": "Hándicap",
-"mix": 0.5794113518896891,
-"model": 0.5851861264727272,
+"mix": 0.57260701238406,
+"model": 0.5398238631018666,
 "n": 70,
 "scope": "game",
 "scope_text": "Con prórroga y penaltis",
 "side": "away",
 "side_text": "Visita FC",
-"value": -0.04976538290091004,
+"value": -0.06092449969014169,
 "w": 0.15
 },
 {
@@ -8516,42 +9393,42 @@
 "best_house": "BetPlay",
 "best_odds": 2.25,
 "ci90": [
-0.3032800586802461,
-0.5335454780451427
+0.3437625336407208,
+0.579977831901509
 ],
 "fair": 0.42160772597790597,
 "family": "spread",
 "line": -1.5,
 "market": "Hándicap",
-"mix": 0.420588648110311,
-"model": 0.4148138735272728,
+"mix": 0.4273929876159401,
+"model": 0.46017613689813347,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
 "side": "home",
 "side_text": "Local FC",
-"value": -0.053675541751800226,
+"value": -0.038365777864134865,
 "w": 0.15
 },
 {
 "best_house": "BetPlay",
 "best_odds": 1.64,
 "ci90": [
-0.46645452195485726,
-0.6967199413197539
+0.420022168098491,
+0.6562374663592792
 ],
 "fair": 0.5783922740220941,
 "family": "spread",
 "line": 1.5,
 "market": "Hándicap",
-"mix": 0.5794113518896891,
-"model": 0.5851861264727272,
+"mix": 0.57260701238406,
+"model": 0.5398238631018666,
 "n": 70,
 "scope": "regulation",
 "scope_text": "60 minutos (sin prórroga)",
 "side": "away",
 "side_text": "Visita FC",
-"value": -0.04976538290091004,
+"value": -0.06092449969014169,
 "w": 0.15
 },
 {
@@ -8956,10 +9833,13 @@
 }
 },
 "model_version": "nhl-simple-v4",
+"player_models": {
+"nhl-simple-v4": 6
+},
 "price_label": "última cuota guardada",
 "sport": "nhl",
 "start_utc": "2027-01-21T00:00:00+00:00",
-"template_version": "plantilla-6"
+"template_version": "plantilla-8"
 },
 "outliers": [
 {
@@ -8979,6 +9859,7 @@
 "z": -2.804851229056178
 }
 ],
+"period_markets": null,
 "player_names": [
 {
 "candidates": [],
@@ -9022,6 +9903,7 @@
 "exp_minutes": 28.87265487939164,
 "is_home": true,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -9077,12 +9959,14 @@
 }
 },
 "team": "Local FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 21.33697406885663,
 "is_home": true,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -9138,12 +10022,14 @@
 }
 },
 "team": "Local FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 14.155062055310239,
 "is_home": true,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -9199,12 +10085,14 @@
 }
 },
 "team": "Local FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 29.997369076758872,
 "is_home": false,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -9260,12 +10148,14 @@
 }
 },
 "team": "Visita FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 21.640537549515724,
 "is_home": false,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -9321,12 +10211,14 @@
 }
 },
 "team": "Visita FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 },
 {
 "exp_minutes": 13.991747861429882,
 "is_home": false,
 "mark": null,
+"model_name": "nhl-simple-v4",
 "n": 15,
 "n_15": 15,
 "n_5": 5,
@@ -9382,7 +10274,8 @@
 }
 },
 "team": "Visita FC",
-"variance": {}
+"variance": {},
+"why": "Se usó el modelo simple (nhl-simple-v4): el motor de jugadores falló (ValueError: faltan columnas en las filas de jugadores: position)."
 }
 ],
 "projection": {
@@ -9395,6 +10288,9 @@
 ],
 "half_life": 20.0,
 "k": 20.0,
+"margin_games": 384,
+"margin_shift": 0.408,
+"margin_until": "2026-12-20",
 "min_prior": 15,
 "mu_a": 2.349646902474053,
 "mu_h": 3.3524296286449813,
@@ -9436,8 +10332,14 @@
 "3 de 3 nombres de jugador sin resolver"
 ]
 },
+"scenarios": {
+"goalies": null
+},
 "selections": [
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.46767034903994564,
 0.7010801955923576
@@ -9465,6 +10367,8 @@
 "kind": "team",
 "label": "1X2 · Local FC (60 minutos (sin prórroga))",
 "line": null,
+"min_odds_even": 1.88,
+"min_odds_value": 1.94,
 "mix": 0.5320693692037332,
 "model": 0.5877530155898519,
 "n_total": 140,
@@ -9472,20 +10376,30 @@
 "obs_total": 0.45,
 "obs_venue": 0.46875,
 "odds": 1.83,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5071985028947666,
+"player": null,
+"ref": "F1",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "home",
+"team": null,
 "value": -0.026313054357168242,
 "value_simple": -0.04842526809196934,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.5459886231499363,
 0.7630842351977901
@@ -9513,6 +10427,8 @@
 "kind": "team",
 "label": "Ganador · Local FC (Con prórroga y penaltis)",
 "line": null,
+"min_odds_even": 1.58,
+"min_odds_value": 1.63,
 "mix": 0.6341786063924137,
 "model": 0.6604820900134986,
 "n_total": 140,
@@ -9520,27 +10436,37 @@
 "obs_total": 0.5285714285714286,
 "obs_venue": 0.5625,
 "odds": 1.53,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5833429159961692,
+"player": null,
+"ref": "F2",
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "home",
+"team": null,
 "value": -0.029706732219606957,
 "value_simple": -0.04741017265658409,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+márgenes (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; «por cuántos goles se gana» corregido con un valor de liga de +0.41 (384 partidos, hasta el 20/12/2026)",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto; la tabla del modelo pone de más los partidos que acaban por un gol exacto",
 "ci90": [
-0.3032800586802461,
-0.5335454780451427
+0.34376253364072074,
+0.579977831901509
 ],
 "column": null,
 "cost": 0.051382616549711546,
-"diff": 0.0067938524506331865,
+"diff": 0.0385684109202275,
 "failed_fun": [
 "portero sin confirmar"
 ],
@@ -9561,27 +10487,39 @@
 "kind": "team",
 "label": "Hándicap · Local FC -1.5 (Con prórroga y penaltis)",
 "line": -1.5,
-"mix": 0.420588648110311,
-"model": 0.4148138735272728,
+"min_odds_even": 2.34,
+"min_odds_value": 2.46,
+"mix": 0.4273929876159401,
+"model": 0.46017613689813347,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.30714285714285716,
 "obs_venue": 0.375,
 "odds": 2.25,
-"p_simple": 0.340662632451284,
+"odds_at": "2027-01-20T15:00:00+00:00",
+"p_simple": 0.3827680191976374,
+"player": null,
+"ref": "F3",
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "home",
-"value": -0.053675541751800226,
-"value_simple": -0.07870158561494656,
+"team": null,
+"value": -0.038365777864134865,
+"value_simple": -0.0644910175880522,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "hándicap",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.32066142485934934,
 0.5414113544343397
@@ -9609,6 +10547,8 @@
 "kind": "team",
 "label": "Total Local FC · Más de 3.5 (60 minutos (sin prórroga))",
 "line": 3.5,
+"min_odds_even": 2.04,
+"min_odds_value": 2.11,
 "mix": 0.4901010477262263,
 "model": 0.434006984841509,
 "n_total": 140,
@@ -9616,27 +10556,37 @@
 "obs_total": 0.37857142857142856,
 "obs_venue": 0.375,
 "odds": 1.86,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.39643023366973507,
+"player": null,
+"ref": "F4",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.08841205122921902,
 "value_simple": -0.09889596480614382,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+márgenes (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; «por cuántos goles se gana» corregido con un valor de liga de +0.41 (384 partidos, hasta el 20/12/2026)",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto; la tabla del modelo pone de más los partidos que acaban por un gol exacto",
 "ci90": [
-0.3032800586802461,
-0.5335454780451427
+0.3437625336407208,
+0.579977831901509
 ],
 "column": null,
 "cost": 0.051382616549711546,
-"diff": 0.0067938524506331865,
+"diff": 0.0385684109202275,
 "failed_fun": [
 "portero sin confirmar"
 ],
@@ -9657,27 +10607,39 @@
 "kind": "team",
 "label": "Hándicap · Local FC -1.5 (60 minutos (sin prórroga))",
 "line": -1.5,
-"mix": 0.420588648110311,
-"model": 0.4148138735272728,
+"min_odds_even": 2.34,
+"min_odds_value": 2.46,
+"mix": 0.4273929876159401,
+"model": 0.46017613689813347,
 "n_total": 140,
 "n_venue": 64,
 "obs_total": 0.30714285714285716,
 "obs_venue": 0.375,
 "odds": 2.25,
-"p_simple": 0.340662632451284,
+"odds_at": "2027-01-20T15:00:00+00:00",
+"p_simple": 0.3827680191976374,
+"player": null,
+"ref": "F5",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "home",
-"value": -0.053675541751800226,
-"value_simple": -0.07870158561494656,
+"team": null,
+"value": -0.038365777864134865,
+"value_simple": -0.0644910175880522,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "hándicap",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.3418545322370365,
 0.5605973900705472
@@ -9705,6 +10667,8 @@
 "kind": "team",
 "label": "Total Local FC · Más de 3.5 (Con prórroga y penaltis)",
 "line": 3.5,
+"min_odds_even": 1.93,
+"min_odds_value": 1.99,
 "mix": 0.5194387628094441,
 "model": 0.45488218995393515,
 "n_total": 140,
@@ -9712,20 +10676,30 @@
 "obs_total": 0.39285714285714285,
 "obs_venue": 0.375,
 "odds": 1.75,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.41895520990433605,
+"player": null,
+"ref": "F6",
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.09098216508347279,
 "value_simple": -0.10041299734649245,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.27499069966157497,
 0.5054443550834135
@@ -9753,6 +10727,8 @@
 "kind": "team",
 "label": "Total · Más de 6.5 (Con prórroga y penaltis)",
 "line": 6.5,
+"min_odds_even": 2.01,
+"min_odds_value": 2.07,
 "mix": 0.49793863556562373,
 "model": 0.39018477350262604,
 "n_total": 140,
@@ -9760,20 +10736,30 @@
 "obs_total": 0.45,
 "obs_venue": 0.40625,
 "odds": 1.82,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.41724008694721004,
+"player": null,
+"ref": "F7",
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.09375168327056482,
 "value_simple": -0.08636558270019346,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.3051507807100467,
 0.5653123697315591
@@ -9801,6 +10787,8 @@
 "kind": "team",
 "label": "Total Visita FC · Más de 2.5 (Con prórroga y penaltis)",
 "line": 2.5,
+"min_odds_even": 1.89,
+"min_odds_value": 1.95,
 "mix": 0.5295696048293563,
 "model": 0.44092502510351045,
 "n_total": 140,
@@ -9808,20 +10796,30 @@
 "obs_total": 0.5357142857142857,
 "obs_venue": 0.421875,
 "odds": 1.71,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.521971210375684,
+"player": null,
+"ref": "F8",
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.09443597574180074,
 "value_simple": -0.07364762921948809,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.23729804841855784,
 0.4624073486560672
@@ -9849,6 +10847,8 @@
 "kind": "team",
 "label": "Total · Más de 6.5 (60 minutos (sin prórroga))",
 "line": 6.5,
+"min_odds_even": 2.26,
+"min_odds_value": 2.33,
 "mix": 0.44331911507898597,
 "model": 0.3477385231073596,
 "n_total": 140,
@@ -9856,20 +10856,30 @@
 "obs_total": 0.35714285714285715,
 "obs_venue": 0.359375,
 "odds": 2.04,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.3714393019368547,
+"player": null,
+"ref": "F9",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.09562900523886864,
 "value_simple": -0.0883765669170431,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.2799834577679087,
 0.5433671566455964
@@ -9897,6 +10907,8 @@
 "kind": "team",
 "label": "Total Visita FC · Más de 2.5 (60 minutos (sin prórroga))",
 "line": 2.5,
+"min_odds_even": 1.98,
+"min_odds_value": 2.05,
 "mix": 0.5045329641649015,
 "model": 0.41627874233258727,
 "n_total": 140,
@@ -9904,20 +10916,30 @@
 "obs_total": 0.5071428571428571,
 "obs_venue": 0.40625,
 "odds": 1.79,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.4972903854797183,
+"player": null,
+"ref": "F10",
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "over",
+"team": null,
 "value": -0.09688599414482635,
 "value_simple": -0.07513436795982176,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.49455564491658655,
 0.725009300338425
@@ -9945,6 +10967,8 @@
 "kind": "team",
 "label": "Total · Menos de 6.5 (Con prórroga y penaltis)",
 "line": 6.5,
+"min_odds_even": 1.99,
+"min_odds_value": 2.06,
 "mix": 0.5020613644343762,
 "model": 0.609815226497374,
 "n_total": 140,
@@ -9952,20 +10976,30 @@
 "obs_total": 0.55,
 "obs_venue": 0.59375,
 "odds": 1.95,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.58275991305279,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "under",
+"team": null,
 "value": -0.020980339352966393,
 "value_simple": -0.028894018535507215,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.5375926513439329,
 0.7627019515814422
@@ -9994,6 +11028,8 @@
 "kind": "team",
 "label": "Total · Menos de 6.5 (60 minutos (sin prórroga))",
 "line": 6.5,
+"min_odds_even": 1.8,
+"min_odds_value": 1.86,
 "mix": 0.556680884921014,
 "model": 0.6522614768926405,
 "n_total": 140,
@@ -10001,20 +11037,30 @@
 "obs_total": 0.6428571428571429,
 "obs_venue": 0.640625,
 "odds": 1.74,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.6285606980631453,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "under",
+"team": null,
 "value": -0.03137526023743564,
 "value_simple": -0.03756116351193384,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.4346876302684409,
 0.6948492192899534
@@ -10044,6 +11090,8 @@
 "kind": "team",
 "label": "Total Visita FC · Menos de 2.5 (Con prórroga y penaltis)",
 "line": 2.5,
+"min_odds_even": 2.13,
+"min_odds_value": 2.19,
 "mix": 0.4704303951706437,
 "model": 0.5590749748964896,
 "n_total": 140,
@@ -10051,20 +11099,30 @@
 "obs_total": 0.4642857142857143,
 "obs_venue": 0.578125,
 "odds": 2.05,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.47802878962431605,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "under",
+"team": null,
 "value": -0.03561768990018044,
 "value_simple": -0.060539391871373915,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.4566328433544036,
 0.7200165422320912
@@ -10094,6 +11152,8 @@
 "kind": "team",
 "label": "Total Visita FC · Menos de 2.5 (60 minutos (sin prórroga))",
 "line": 2.5,
+"min_odds_even": 2.02,
+"min_odds_value": 2.08,
 "mix": 0.4954670358350985,
 "model": 0.5837212576674127,
 "n_total": 140,
@@ -10101,20 +11161,30 @@
 "obs_total": 0.4928571428571429,
 "obs_venue": 0.59375,
 "odds": 1.94,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5027096145202816,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "under",
+"team": null,
 "value": -0.03879395047990897,
 "value_simple": -0.06236833863572411,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.17284492387659628,
 0.3730824936030731
@@ -10143,6 +11213,8 @@
 "kind": "team",
 "label": "1X2 · Visita FC (60 minutos (sin prórroga))",
 "line": null,
+"min_odds_even": 3.68,
+"min_odds_value": 3.86,
 "mix": 0.2720613705066809,
 "model": 0.2643645330820667,
 "n_total": 140,
@@ -10150,20 +11222,30 @@
 "obs_total": 0.32142857142857145,
 "obs_venue": 0.3125,
 "odds": 3.5,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.3379745237990481,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "away",
+"team": null,
 "value": -0.047785203226616835,
 "value_simple": -0.009139958100201628,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.4394026099294528,
 0.6581454677629635
@@ -10192,6 +11274,8 @@
 "kind": "team",
 "label": "Total Local FC · Menos de 3.5 (Con prórroga y penaltis)",
 "line": 3.5,
+"min_odds_even": 2.08,
+"min_odds_value": 2.15,
 "mix": 0.4805612371905559,
 "model": 0.5451178100460649,
 "n_total": 140,
@@ -10199,20 +11283,30 @@
 "obs_total": 0.6071428571428571,
 "obs_venue": 0.625,
 "odds": 1.98,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.5810447900956639,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "under",
+"team": null,
 "value": -0.048488750362699395,
 "value_simple": -0.03781843728796841,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.23691576480220988,
 0.45401137685006365
@@ -10241,6 +11335,8 @@
 "kind": "team",
 "label": "Ganador · Visita FC (Con prórroga y penaltis)",
 "line": null,
+"min_odds_even": 2.73,
+"min_odds_value": 2.88,
 "mix": 0.3658213936075865,
 "model": 0.33951790998650144,
 "n_total": 140,
@@ -10248,116 +11344,30 @@
 "obs_total": 0.4714285714285714,
 "obs_venue": 0.4375,
 "odds": 2.6,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.41665708400383084,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "game",
 "shown": false,
 "side": "away",
+"team": null,
 "value": -0.048864376620275096,
 "value_simple": -0.018780098753516716,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 },
 {
-"ci90": [
-0.46645452195485726,
-0.6967199413197539
-],
-"column": null,
-"cost": 0.051436670603765666,
-"diff": 0.00679385245063302,
-"failed_fun": [
-"portero sin confirmar",
-"cuota fuera de rango"
-],
-"failed_value": [
-"portero sin confirmar",
-"modelo sin ventaja demostrada",
-"valor < 3 %",
-"familia sin prueba superada frente al mercado",
-"mínimo del intervalo ≤ mercado",
-"valor con promedio simple < 0"
-],
-"fair": 0.5783922740220941,
-"family": "spread",
-"family_ok": false,
-"hidden_reason": null,
-"house": "BetPlay",
-"kind": "team",
-"label": "Hándicap · Visita FC 1.5 (Con prórroga y penaltis)",
-"line": 1.5,
-"mix": 0.5794113518896891,
-"model": 0.5851861264727272,
-"n_total": 140,
-"n_venue": 64,
-"obs_total": 0.6928571428571428,
-"obs_venue": 0.625,
-"odds": 1.64,
-"p_simple": 0.659337367548716,
-"same_bias": false,
-"sample": 70,
-"scope": "game",
-"shown": false,
-"side": "away",
-"value": -0.04976538290091004,
-"value_simple": -0.03152417759621673,
-"w": 0.15,
-"w_estimated": false,
-"w_matches": 0,
-"w_n": 0
-},
-{
-"ci90": [
-0.46645452195485726,
-0.6967199413197539
-],
-"column": null,
-"cost": 0.051436670603765666,
-"diff": 0.00679385245063302,
-"failed_fun": [
-"portero sin confirmar",
-"cuota fuera de rango"
-],
-"failed_value": [
-"portero sin confirmar",
-"modelo sin ventaja demostrada",
-"valor < 3 %",
-"familia sin prueba superada frente al mercado",
-"mínimo del intervalo ≤ mercado",
-"valor con promedio simple < 0"
-],
-"fair": 0.5783922740220941,
-"family": "spread",
-"family_ok": false,
-"hidden_reason": null,
-"house": "BetPlay",
-"kind": "team",
-"label": "Hándicap · Visita FC 1.5 (60 minutos (sin prórroga))",
-"line": 1.5,
-"mix": 0.5794113518896891,
-"model": 0.5851861264727272,
-"n_total": 140,
-"n_venue": 64,
-"obs_total": 0.6928571428571428,
-"obs_venue": 0.625,
-"odds": 1.64,
-"p_simple": 0.659337367548716,
-"same_bias": false,
-"sample": 70,
-"scope": "regulation",
-"shown": false,
-"side": "away",
-"value": -0.04976538290091004,
-"value_simple": -0.03152417759621673,
-"w": 0.15,
-"w_estimated": false,
-"w_matches": 0,
-"w_n": 0
-},
-{
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.45858864556566026,
 0.6793385751406507
@@ -10386,6 +11396,8 @@
 "kind": "team",
 "label": "Total Local FC · Menos de 3.5 (60 minutos (sin prórroga))",
 "line": 3.5,
+"min_odds_even": 1.96,
+"min_odds_value": 2.03,
 "mix": 0.5098989522737736,
 "model": 0.565993015158491,
 "n_total": 140,
@@ -10393,20 +11405,150 @@
 "obs_total": 0.6214285714285714,
 "obs_venue": 0.625,
 "odds": 1.86,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.6035697663302649,
+"player": null,
+"ref": null,
 "same_bias": true,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "under",
+"team": null,
 "value": -0.0515879487707811,
 "value_simple": -0.04110403519385608,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "total por equipo",
 "w_matches": 0,
 "w_n": 0
 },
 {
+"calc": "equipo+márgenes (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; «por cuántos goles se gana» corregido con un valor de liga de +0.41 (384 partidos, hasta el 20/12/2026)",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto; la tabla del modelo pone de más los partidos que acaban por un gol exacto",
+"ci90": [
+0.420022168098491,
+0.6562374663592793
+],
+"column": null,
+"cost": 0.051436670603765666,
+"diff": 0.03856841092022756,
+"failed_fun": [
+"portero sin confirmar",
+"cuota fuera de rango"
+],
+"failed_value": [
+"portero sin confirmar",
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"valor con promedio simple < 0"
+],
+"fair": 0.5783922740220941,
+"family": "spread",
+"family_ok": false,
+"hidden_reason": null,
+"house": "BetPlay",
+"kind": "team",
+"label": "Hándicap · Visita FC 1.5 (Con prórroga y penaltis)",
+"line": 1.5,
+"min_odds_even": 1.75,
+"min_odds_value": 1.8,
+"mix": 0.57260701238406,
+"model": 0.5398238631018666,
+"n_total": 140,
+"n_venue": 64,
+"obs_total": 0.6928571428571428,
+"obs_venue": 0.625,
+"odds": 1.64,
+"odds_at": "2027-01-20T15:00:00+00:00",
+"p_simple": 0.6172319808023625,
+"player": null,
+"ref": null,
+"same_bias": false,
+"sample": 70,
+"scope": "game",
+"shown": false,
+"side": "away",
+"team": null,
+"value": -0.06092449969014169,
+"value_simple": -0.041882102735819604,
+"w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
+"w_estimated": false,
+"w_family": "hándicap",
+"w_matches": 0,
+"w_n": 0
+},
+{
+"calc": "equipo+márgenes (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más; «por cuántos goles se gana» corregido con un valor de liga de +0.41 (384 partidos, hasta el 20/12/2026)",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto; la tabla del modelo pone de más los partidos que acaban por un gol exacto",
+"ci90": [
+0.420022168098491,
+0.6562374663592792
+],
+"column": null,
+"cost": 0.051436670603765666,
+"diff": 0.03856841092022756,
+"failed_fun": [
+"portero sin confirmar",
+"cuota fuera de rango"
+],
+"failed_value": [
+"portero sin confirmar",
+"modelo sin ventaja demostrada",
+"valor < 3 %",
+"familia sin prueba superada frente al mercado",
+"mínimo del intervalo ≤ mercado",
+"valor con promedio simple < 0"
+],
+"fair": 0.5783922740220941,
+"family": "spread",
+"family_ok": false,
+"hidden_reason": null,
+"house": "BetPlay",
+"kind": "team",
+"label": "Hándicap · Visita FC 1.5 (60 minutos (sin prórroga))",
+"line": 1.5,
+"min_odds_even": 1.75,
+"min_odds_value": 1.8,
+"mix": 0.57260701238406,
+"model": 0.5398238631018666,
+"n_total": 140,
+"n_venue": 64,
+"obs_total": 0.6928571428571428,
+"obs_venue": 0.625,
+"odds": 1.64,
+"odds_at": "2027-01-20T15:00:00+00:00",
+"p_simple": 0.6172319808023625,
+"player": null,
+"ref": null,
+"same_bias": false,
+"sample": 70,
+"scope": "regulation",
+"shown": false,
+"side": "away",
+"team": null,
+"value": -0.06092449969014169,
+"value_simple": -0.041882102735819604,
+"w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
+"w_estimated": false,
+"w_family": "hándicap",
+"w_matches": 0,
+"w_n": 0
+},
+{
+"calc": "equipo (sin portero)",
+"calc_name": "promedio de la temporada de cada equipo acercado al de la liga; lo reciente pesa más",
+"calc_why": "falta confirmar el portero titular: se calcula sin su efecto",
 "ci90": [
 0.12607488053104626,
 0.1648306371650415
@@ -10435,6 +11577,8 @@
 "kind": "team",
 "label": "1X2 · Empate (60 minutos (sin prórroga))",
 "line": null,
+"min_odds_even": 5.11,
+"min_odds_value": 5.37,
 "mix": 0.19586926028958593,
 "model": 0.1478824513280814,
 "n_total": 140,
@@ -10442,16 +11586,23 @@
 "obs_total": 0.22857142857142856,
 "obs_venue": 0.21875,
 "odds": 4.7,
+"odds_at": "2027-01-20T15:00:00+00:00",
 "p_simple": 0.1548269733061852,
+"player": null,
+"ref": null,
 "same_bias": false,
 "sample": 70,
 "scope": "regulation",
 "shown": false,
 "side": "draw",
+"team": null,
 "value": -0.07941447663894607,
 "value_simple": -0.07451858864438288,
 "w": 0.15,
+"w_brier_market": null,
+"w_brier_model": null,
 "w_estimated": false,
+"w_family": "ganador",
 "w_matches": 0,
 "w_n": 0
 }
