@@ -5,7 +5,9 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
+from sports.basketball import team_markets as TM
 from tests.test_nba_team_engine import PARAMS, league
 from tools import nba_team_check as check
 
@@ -44,10 +46,14 @@ def result(season, kept):
     return check.run(season, PARAMS, jobs=1, cache=kept, **SMALL)
 
 
-def test_lines_sit_on_half_points_around_what_today_model_expects():
+def test_lines_sit_on_half_points_around_a_centre_or_on_quantiles_of_earlier_games():
     assert check.ladder(224.3, "game", "total").tolist() == [214.5, 219.5, 224.5, 229.5, 234.5]
     assert check.ladder(-3.7, "h1", "margin").tolist() == [-7.5, -5.5, -3.5, -1.5, 0.5]
     assert check.ladder(27.9, "q1", "home").tolist() == [24.5, 26.5, 27.5, 29.5, 30.5]
+    earlier = np.arange(200.0, 241.0)                                     # 41 totales anteriores: 200, 201, ..., 240
+    assert check.quantile_lines(earlier, (0.3, 0.4, 0.5, 0.6, 0.7)).tolist() == [212.5, 216.5, 220.5, 224.5, 228.5]
+    assert check.quantile_lines(np.array([3.0, 3.0, 3.0, 4.0]), (0.3, 0.5, 0.7)).tolist() == [3.5]      # las repetidas, una vez
+    assert check.LADDERS == ("liga", "cuantiles")                         # las dos justas, por defecto
 
 
 def test_comparison_uses_the_same_games_and_gives_an_interval():
@@ -56,10 +62,34 @@ def test_comparison_uses_the_same_games_and_gives_an_interval():
     r = check.compare(rows, "a", "b", "logloss")
     assert (r["games"], r["a"], r["b"]) == (20, pytest.approx(0.7), pytest.approx(0.2))
     assert r["diff"] == pytest.approx(-0.5) and r["low"] == pytest.approx(-0.5) and r["high"] == pytest.approx(-0.5)
+    assert r["verdict"] == "mejor" and r["low_error"] == pytest.approx(0.0, abs=1e-12)
     noisy = pd.DataFrame({"game_id": np.arange(200) // 2, "logloss_a": 0.69,
                           "logloss_b": 0.69 + np.random.default_rng(1).normal(0.0, 0.1, 200)})
     r = check.compare(noisy, "a", "b", "logloss")
-    assert r["low"] < 0.0 < r["high"] and r["low"] < r["diff"] < r["high"]
+    assert r["low"] < 0.0 < r["high"] and r["low"] < r["diff"] < r["high"] and r["verdict"] == "sin diferencia"
+    assert check.compare(noisy, "b", "a", "logloss")["diff"] == pytest.approx(-r["diff"])
+    assert check.compare(rows, "b", "a", "logloss")["verdict"] == "peor"
+
+
+def test_no_conclusion_hangs_on_the_seed_of_the_resampling():
+    """Cada extremo del intervalo lleva su error de Monte Carlo; si el extremo queda a menos de 3 errores de 0, la
+    comparación es «al filo» y no se concluye nada. Con otra semilla el extremo se mueve lo que dice ese error."""
+    assert check.RESAMPLES >= 20000
+    rng = np.random.default_rng(4)
+    rows = pd.DataFrame({"game_id": np.arange(160) // 2, "logloss_a": 0.0, "logloss_b": rng.normal(0.0, 0.1, 160)})
+    first = check.compare(rows, "a", "b", "logloss", seed=7)
+    assert 0.0005 < first["high"] - first["low"] < 0.1 and 0.0 < first["high_error"] < (first["high"] - first["low"]) / 50
+    ends = np.array([check.compare(rows, "a", "b", "logloss", seed=k)["high"] for k in range(8)])
+    assert ends.std() < 3 * first["high_error"] and ends.std() > first["high_error"] / 3     # el error dicho es el que se ve
+    on_the_edge = rows.assign(logloss_b=rows["logloss_b"] - first["high"] - 0.5 * first["high_error"])   # extremo alto: −0,5 errores
+    edge = check.compare(on_the_edge, "a", "b", "logloss", seed=7)
+    assert edge["high"] < 0.0 and edge["verdict"] == "al filo"
+    other = [check.compare(on_the_edge, "a", "b", "logloss", seed=k) for k in range(8)]
+    assert {o["verdict"] for o in other} == {"al filo"}                  # con otra semilla puede cruzar el 0: no se concluye
+    clear = check.compare(rows.assign(logloss_b=rows["logloss_b"] - first["high"] - 10 * first["high_error"]), "a", "b", "logloss")
+    assert clear["verdict"] == "mejor"
+    text = check._gap(on_the_edge, "a", "b", "logloss")
+    assert "±" in text and "al filo" in text and "±" not in check._gap(rows.assign(logloss_b=rows["logloss_b"] - 1.0), "a", "b", "logloss")
 
 
 def test_each_game_is_predicted_only_with_earlier_games(season, result):
@@ -88,22 +118,55 @@ def test_several_jobs_give_the_same_walk(quick, monkeypatch):
 def test_rows_hold_every_market_the_same_lines_and_what_happened(season, result):
     lines, markets, games = result["lines"], result["markets"], result["games"]
     assert len(games) == 9 * 4 and games["start_utc"].min() == pd.Timestamp("2026-11-04 23:00")      # 15 previos y 28 ya predichos
-    assert len(markets) == len(games) * 7 * 4 and len(lines) == len(markets) * 5
+    assert set(markets["ladder"]) == {"liga", "cuantiles"} and set(lines["ladder"]) == {"liga", "cuantiles", "apuestas"}
+    assert len(markets) == len(games) * 7 * 4 * 2 and (lines["ladder"] == "liga").sum() == len(games) * 7 * 4 * 5
     assert set(lines["scope"]) == set(check.SCOPES) and set(lines["variable"]) == {"total", "margin", "home", "away"}
     g = games.iloc[-1]
-    mine = lines[lines["game_id"] == g["game_id"]].set_index(["scope", "variable"]).sort_index()
+    centred = lines[lines["ladder"] == "liga"]
+    mine = centred[centred["game_id"] == g["game_id"]].set_index(["scope", "variable"]).sort_index()
     assert (mine.loc[("game", "total"), "y"] == g["pts"] + g["opp_pts"]).all()
     assert (mine.loc[("q1", "margin"), "y"] == g["q1"] - g["opp_q1"]).all()
     assert (mine.loc[("h2", "home"), "y"] == g["q3"] + g["q4"]).all() and (mine.loc[("h2", "home"), "team_id"] == g["home_id"]).all()
     assert (mine.loc[("q3", "away"), "team_id"] == g["away_id"]).all() and mine.loc[("q3", "total"), "team_id"].isna().all()
     assert ((lines["line"] * 2) % 2 == 1).all() and (lines["hit"] == (lines["y"] > lines["line"])).all()
-    for model in ("liga", "hoy_repartido", "motor"):
+    for model in check.MODELS:
         assert lines[f"p_{model}"].between(0.0, 1.0).all() and lines[f"mean_{model}"].notna().all()
-    assert lines.loc[lines["scope"] != "game", "p_hoy"].isna().all() and lines.loc[lines["scope"] == "game", "p_hoy"].notna().all()
-    for model in ("liga", "hoy_repartido", "motor"):
         assert (markets[[f"logloss_{model}", f"brier_{model}", f"crps_{model}", f"abs_{model}"]] >= 0).all().all()
-    middle = lines.groupby(["game_id", "scope", "variable"])["p_hoy_repartido"].apply(lambda s: s.iloc[2])
-    assert middle.between(0.38, 0.62).all()                              # las líneas van centradas en lo que espera el modelo de hoy
+    middle = centred.groupby(["game_id", "scope", "variable"])[["line", "mean_liga"]].apply(lambda d: d.iloc[2])
+    assert (middle["line"] - middle["mean_liga"]).abs().max() <= 0.5      # las líneas van centradas en lo que espera la liga...
+    off = centred.groupby(["game_id", "scope", "variable"])[["line", "mean_hoy"]].apply(lambda d: d.iloc[2])
+    assert (off["line"] - off["mean_hoy"]).abs().max() > 2.0              # ...y no en lo que espera el modelo de hoy
+    both = markets.pivot_table(index=["game_id", "scope", "variable"], columns="ladder", values=["crps_motor", "abs_paso1"])
+    assert (both["crps_motor"]["liga"] == both["crps_motor"]["cuantiles"]).all()        # sin líneas: igual en las dos escaleras
+
+
+def test_quantile_lines_are_the_same_for_a_whole_day_and_come_from_earlier_games(season, result):
+    lines, games = result["lines"], result["games"]
+    last_day = games[games["day_start"] == games["day_start"].max()]
+    earlier = check.game_list(season, PARAMS.timezone)
+    earlier = earlier[earlier["start_utc"] < last_day["day_start"].iloc[0]]
+    for ladder, steps in (("cuantiles", (0.3, 0.4, 0.5, 0.6, 0.7)), ("apuestas", (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8))):
+        mine = lines[(lines["ladder"] == ladder) & lines["game_id"].isin(last_day["game_id"])]
+        h1 = mine[(mine["scope"] == "h1") & (mine["variable"] == "total")]
+        real = (earlier["q1"] + earlier["q2"] + earlier["opp_q1"] + earlier["opp_q2"]).to_numpy(float)
+        expected = np.unique(np.floor(np.quantile(real, steps)) + 0.5).tolist()
+        assert len(last_day) == 4 and all(h1[h1["game_id"] == g]["line"].tolist() == expected for g in last_day["game_id"])
+        margin = mine[(mine["scope"] == "game") & (mine["variable"] == "margin")]
+        real = (earlier["pts"] - earlier["opp_pts"]).to_numpy(float)
+        assert margin[margin["game_id"] == last_day["game_id"].iloc[0]]["line"].tolist() == np.unique(
+            np.floor(np.quantile(real, steps)) + 0.5).tolist()
+
+
+def test_what_happened_in_the_whole_game_counts_overtime(result):
+    """La casa paga el partido entero con prórroga; mitades y cuartos, sin ella."""
+    g = result["games"].iloc[0].copy()
+    g["pts"], g["opp_pts"] = g["pts_reg"] + 14.0, g["opp_pts_reg"] + 9.0
+    game = next(pd.DataFrame([g]).itertuples(index=False))
+    assert check._actual(game, "game", "total") == g["pts_reg"] + g["opp_pts_reg"] + 23.0
+    assert check._actual(game, "game", "margin") == g["pts_reg"] - g["opp_pts_reg"] + 5.0
+    assert check._actual(game, "game", "home") == g["pts_reg"] + 14.0 and check._actual(game, "game", "away") == g["opp_pts_reg"] + 9.0
+    assert check._actual(game, "h2", "total") == g["q3"] + g["q4"] + g["opp_q3"] + g["opp_q4"]
+    assert check._actual(game, "q4", "home") == g["q4"]
 
 
 def test_today_model_is_the_real_production_code(season, result):
@@ -127,7 +190,35 @@ def test_today_model_is_the_real_production_code(season, result):
     assert winner == pytest.approx(market_prob(p, "moneyline", "game", "home", None))
     total = mine[(mine["scope"] == "game") & (mine["variable"] == "total")]
     assert total["mean_hoy"].iloc[0] == pytest.approx(p.mu_h + p.mu_a, abs=1.5)
-    assert abs(total["line"].iloc[2] - total["mean_hoy"].iloc[0]) <= 0.5
+    # mitades y cuartos: hoy no tiene modelo; la referencia son sus medias y sus desviaciones cortadas a partes iguales
+    for scope, part in (("h1", 0.5), ("q3", 0.25)):
+        for variable, mean, sd in (("total", p.mu_h + p.mu_a, p.sd_total), ("margin", p.mu_h - p.mu_a, p.sd_margin),
+                                   ("away", p.mu_a, p.sd_total / np.sqrt(2))):
+            rows = mine[(mine["scope"] == scope) & (mine["variable"] == variable)]
+            assert rows["mean_hoy"].iloc[0] == pytest.approx(part * mean) and len(rows) >= 5
+            assert rows["p_hoy"].tolist() == pytest.approx(norm.sf((rows["line"] - part * mean) / (sd * np.sqrt(part))).tolist())
+
+
+def test_step_one_in_the_tool_is_the_entry_point_of_the_app(season, result):
+    """«paso 1» = las medias del modelo de hoy con la distribución del motor medida con lo anterior: lo mismo que entrega
+    `team_markets.around` con esos valores."""
+    g = result["games"].iloc[-1]
+    gid = int(g["game_id"])
+    hoy, paso1, motor = (result["projections"][name][gid] for name in ("hoy", "paso1", "motor"))
+    assert (paso1.mu_home, paso1.mu_away) == (hoy.mu_h, hoy.mu_a) and paso1.pace == motor.pace
+    assert (motor.mu_home, motor.mu_away) != (hoy.mu_h, hoy.mu_a)
+    before = season[pd.to_datetime(season["start_utc"]) < g["day_start"]]
+    settings = TM.Published(dataclasses.replace(paso1.params, **{k: getattr(motor.params, k) for k in check.STRENGTH}), "x", ("h1",), 1,
+                            hoy.k, hoy.half_life)
+    again = TM.around(hoy, before, int(g["home_id"]), int(g["away_id"]), g["day_start"], settings)
+    assert again.ok and again.pace == pytest.approx(paso1.pace) and (again.mu_home, again.mu_away) == (hoy.mu_h, hoy.mu_a)
+    for scope, variable, line in (("h1", "total", 110.5), ("q1", "margin", -1.5), ("game", "home", 112.5), ("q1", "away", 27.5)):
+        assert again.prob_over(scope, variable, line) == pytest.approx(paso1.prob_over(scope, variable, line))
+    assert not np.array_equal(paso1.params.cov_total, motor.params.cov_total)          # cada uno con sus propios errores
+    main = result["lines"][(result["lines"]["scope"] == "game") & result["lines"]["variable"].isin(["total", "margin"])]
+    assert (main["p_paso1"] == main["p_hoy"]).all() and (result["winner"]["p_paso1"] == result["winner"]["p_hoy"]).all()
+    team = result["lines"][(result["lines"]["scope"] == "game") & (result["lines"]["variable"] == "home")]
+    assert (team["p_paso1"] != team["p_hoy"]).any()                      # el total, el hándicap y el ganador no los toca
 
 
 def test_the_distribution_of_a_day_comes_from_earlier_days(season, result):
@@ -137,20 +228,65 @@ def test_the_distribution_of_a_day_comes_from_earlier_days(season, result):
         changed.loc[late, col] += 30.0
     changed.loc[late, ["pts", "pts_reg", "opp_pts", "opp_pts_reg"]] += 30.0
     again = check.run(changed, PARAMS, jobs=1, **SMALL)
-    seen = result["lines"]["start_utc"] < pd.Timestamp(CHANGE) + pd.Timedelta(days=1)
-    cols = ["game_id", "scope", "variable", "line", "p_liga", "p_hoy", "p_hoy_repartido", "p_motor"]
-    assert result["lines"].loc[seen, cols].equals(again["lines"].loc[seen, cols]) and seen.sum() == 7 * 4 * 28 * 5
-    after = (~seen) & (result["lines"]["scope"] == "q4") & (result["lines"]["variable"] == "total")
-    assert (again["lines"].loc[after, "mean_motor"].to_numpy() > result["lines"].loc[after, "mean_motor"].to_numpy()).all()
+    cols = ["game_id", "scope", "variable", "ladder", "line", "p_liga", "p_hoy", "p_paso1", "p_motor"]
+    seen = lambda d: d.loc[d["start_utc"] < pd.Timestamp(CHANGE) + pd.Timedelta(days=1), cols].reset_index(drop=True)  # noqa: E731
+    assert seen(result["lines"]).equals(seen(again["lines"]))            # ni las líneas ni las probabilidades
+    assert (seen(result["lines"])["ladder"] == "liga").sum() == 7 * 4 * 28 * 5
+    centred = lambda d: d[d["ladder"] == "liga"].reset_index(drop=True)  # noqa: E731
+    a, b = centred(result["lines"]), centred(again["lines"])
+    after = (a["start_utc"] >= pd.Timestamp(CHANGE) + pd.Timedelta(days=1)) & (a["scope"] == "q4") & (a["variable"] == "total")
+    assert (b.loc[after, "mean_motor"].to_numpy() > a.loc[after, "mean_motor"].to_numpy()).all()
+    periods = ["game_id", "scope", "p_home_paso1", "p_draw_paso1", "p_draw_liga", "p_home_hoy"]
+    early = result["periods"]["start_utc"] < pd.Timestamp(CHANGE) + pd.Timedelta(days=1)
+    assert result["periods"].loc[early, periods].equals(again["periods"].loc[early, periods]) and early.sum() == 28 * 6
+
+
+def test_period_winner_rows_follow_the_engine_and_what_happened(result):
+    periods, games = result["periods"], result["games"].set_index("game_id")
+    assert len(periods) == len(games) * 6 and set(periods["scope"]) == {"h1", "h2", "q1", "q2", "q3", "q4"}
+    r = periods[periods["scope"] == "q1"].iloc[-1]
+    g, p = games.loc[r["game_id"]], result["projections"]["paso1"][r["game_id"]]
+    assert r["outcome"] == ("home" if g["q1"] > g["opp_q1"] else "away" if g["q1"] < g["opp_q1"] else "draw")
+    for side in ("home", "draw", "away"):
+        assert r[f"p_{side}_paso1"] == pytest.approx(p.market_prob("match_3way", "q1", side, None))
+    assert r["logloss_paso1"] == pytest.approx(-np.log(r[f"p_{r['outcome']}_paso1"]))
+    won = r["outcome"] == "home"
+    expected = np.nan if r["outcome"] == "draw" else -np.log(p.market_prob("draw_no_bet", "q1", "home" if won else "away", None))
+    assert (np.isnan(r["dnb_paso1"]) and np.isnan(expected)) or r["dnb_paso1"] == pytest.approx(expected)
+    for model in check.MODELS:
+        assert (periods[[f"p_home_{model}", f"p_draw_{model}", f"p_away_{model}"]].sum(axis=1) - 1.0).abs().max() < 1e-9
+    hoy = result["projections"]["hoy"][r["game_id"]]                    # hoy, a partes iguales: un cuarto del margen y la mitad de su desviación
+    assert r["p_home_hoy"] == pytest.approx(norm.sf((0.5 - 0.25 * (hoy.mu_h - hoy.mu_a)) / (hoy.sd_margin * 0.5)))
+
+
+def test_where_the_user_bets_is_what_each_model_gives_70_or_more():
+    """Dos líneas de un partido y una de otro. El modelo da 80 % a «más de» en la primera (y pasó), 25 % en la segunda (da
+    75 % a «menos de», y fue más) y 60 % en la tercera (no entra: ningún lado llega a 70 %)."""
+    lines = pd.DataFrame([
+        dict(game_id=1, ladder="apuestas", scope="h1", variable="total", p_paso1=0.80, hit=True),
+        dict(game_id=1, ladder="apuestas", scope="h1", variable="total", p_paso1=0.25, hit=True),
+        dict(game_id=2, ladder="apuestas", scope="q1", variable="home", p_paso1=0.60, hit=False),
+        dict(game_id=2, ladder="cuantiles", scope="q1", variable="home", p_paso1=0.99, hit=False)])      # otra escalera: no cuenta
+    b = check.user_bets(lines, "paso1", ("h1", "q1"), ("total", "home"))
+    assert (b["n"], b["games"]) == (2, 1) and b["says"] == pytest.approx(0.775) and b["happens"] == pytest.approx(0.5)
+    assert b["low"] == pytest.approx(-0.275) and b["high"] == pytest.approx(-0.275)      # un solo partido: no hay con qué remuestrear
+    other = lines.assign(game_id=lines["game_id"] + 10, hit=[True, False, False, False])       # otro partido: acierta las dos
+    b = check.user_bets(pd.concat([lines, other], ignore_index=True), "paso1", ("h1", "q1"), ("total", "home"))
+    assert (b["n"], b["games"]) == (4, 2) and b["says"] == pytest.approx(0.775) and b["happens"] == pytest.approx(0.75)
+    assert b["low"] == pytest.approx(-0.275) and b["high"] == pytest.approx(0.225)       # de fallar las dos a acertar las dos
+    assert check.user_bets(lines, "paso1", ("q1",), ("home",))["n"] == 0
 
 
 def test_report_gives_every_family_with_its_interval(result, monkeypatch):
     monkeypatch.setattr(check, "RESAMPLES", 200)
     text = check.report(result, pd.Timestamp("2026-11-12"))
     for word in ("selección", "prueba", "todo", "cuartos: total", "mitades: margen", "partido: total por equipo", "ganador",
-                 "paliza", "posesiones", "calibración", "hoy repartido", "motor"):
+                 "paliza", "posesiones", "calibración", "paso 1", "motor", "escalera centrada en la liga",
+                 "escalera de cuantiles", "donde apuesta el usuario", "empate no apuesta", "1.ª mitad", "1.er cuarto",
+                 "paso 1 − liga", "paso 1 − hoy", "paso 1 − motor", "motor − hoy", "hoy − liga"):
         assert word in text, word
-    assert text.count("[") > 40 and not re.search(r"\bnan\b", text)
+    assert text.count("[") > 150 and not re.search(r"\bnan\b", text)
+    assert "hoy repartido" not in text and "ya mirados" in text           # todo lo de la tabla son partidos ya vistos
 
 
 def test_the_slow_parts_are_kept_between_runs(season, result, kept, monkeypatch):
@@ -193,6 +329,25 @@ def test_house_lines_are_scored_at_the_house_line_and_pushes_are_left_out(result
     assert h.loc["total", "p_hoy"] == pytest.approx(market_prob(result["projections"]["hoy"][gid], "total", "game", "over", total - 0.5))
     table = check.house_report(check.house_rows(result, house))
     assert "casa" in table and "ganador" in table
+
+
+def test_typical_values_come_for_the_engine_and_for_step_one(season, result):
+    import tomllib
+
+    engine, step_one = check.typical_values(season, result["means"], result["projections"]["hoy_all"], PARAMS)
+    assert engine.ot_games == 96 and step_one.ot_games == 96 and not np.array_equal(engine.cov_margin, step_one.cov_margin)
+    assert np.array_equal(engine.shares, step_one.shares) and engine.pace_sd == step_one.pace_sd
+    hoy = next(iter(result["projections"]["hoy"].values()))
+    text = check.typical_text(engine, step_one, "nba-simple-v3", len(result["means"]), ("game", "q1"), hoy.k, hoy.half_life)
+    back = tomllib.loads(text)
+    assert (back["published"]["k"], back["published"]["half_life_games"]) == (5.0, 10.0)
+    assert back["published"]["model"] == "nba-simple-v3" and back["published"]["games"] == len(result["means"]) == 64
+    assert np.array(back["published"]["cov_margin"]) == pytest.approx(step_one.cov_margin, abs=0.01)
+    assert np.array(back["quarters"]["cov_margin"]) == pytest.approx(engine.cov_margin, abs=0.01)
+    assert back["published"]["possessions_cov_total"] == pytest.approx(list(step_one.pace_cov_total), abs=0.01)
+    assert back["published"]["tie_ratio"] == pytest.approx(step_one.ot_tie_ratio, abs=1e-3)
+    assert back["overtime"]["tie_ratio"] == pytest.approx(engine.ot_tie_ratio, abs=1e-3)
+    assert back["published"]["shown_scopes"] == ["game", "q1"]
 
 
 def test_house_main_line_is_read_as_what_the_house_expects(result):
