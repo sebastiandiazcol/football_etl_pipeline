@@ -159,6 +159,62 @@ def test_same_match_in_both_samples_counts_once():
     assert len(rows) == 2 * 23 and DE.build(home, away, LEAGUE).mean("fouls")
 
 
+def test_who_has_more_leaves_ties_apart(pair):
+    e = DE.build(*pair, LEAGUE)
+    home, away, most = e.pmf("fouls", "ft", "home"), e.pmf("fouls", "ft", "away"), e.most("fouls")
+    assert most["draw"] == pytest.approx(float(home @ away))
+    assert most["home"] == pytest.approx(sum(home[k] * away[:k].sum() for k in range(len(home))))
+
+
+def test_shape_is_read_per_period_and_scope(pair):
+    fouls = {**DE.config()["fouls"], "narrow": {"ht_total": 1.5, "ft_team": 1.3}}
+    e = DE.build(*pair, LEAGUE, settings={"fouls": fouls})
+    k = np.arange(DE.SUPPORT + 1)
+    spread = lambda p: (p @ k ** 2 - (p @ k) ** 2) / (p @ k)  # noqa: E731  (varianza / media: 1 en Poisson)
+    assert spread(e.pmf("fouls", "ht", "total")) < 0.9 and spread(e.pmf("fouls", "ht", "home")) == pytest.approx(1.0, abs=1e-3)
+    assert spread(e.pmf("fouls", "ft", "home")) < 0.9 and spread(e.pmf("fouls", "ft", "total")) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_rows_give_each_side_its_venue_and_its_count(pair):
+    rows = DE._rows(*pair)
+    match = rows[rows["match"] == 1]                                      # el equipo 1 jugó en casa contra el 11
+    mine, rival = match[match["team"] == 1].iloc[0], match[match["team"] == 11].iloc[0]
+    assert bool(mine["home"]) and not bool(rival["home"])
+    assert mine["fouls"] == 14.0 and rival["fouls"] == 10.0 and mine["rival"] == 11 and rival["rival"] == 1
+
+
+def test_recent_matches_weigh_more():
+    away = sample(2, range(30, 42), 12, 12, first_match=100)
+    rising = DE.build(sample(1, range(10, 22), [8.0] * 6 + [16.0] * 6, 12), away, LEAGUE)
+    falling = DE.build(sample(1, range(10, 22), [16.0] * 6 + [8.0] * 6, 12), away, LEAGUE)
+    assert rising.own_mean["fouls"][0] > 12.5 > 11.5 > falling.own_mean["fouls"][0]
+    assert rising.mean("fouls")["home"] > falling.mean("fouls")["home"] + 0.2
+
+
+def test_friendlies_weigh_less_than_league_matches():
+    away = sample(2, range(30, 42), 12, 12, first_match=100)
+    fouls = [10.0, 20.0] * 6
+    league = DE.build(sample(1, range(10, 22), fouls, 12), away, LEAGUE)
+    mixed = DE.build(sample(1, range(10, 22), fouls, 12, tier=[LEAGUE, FRIENDLY] * 6), away, LEAGUE)   # los de 20 son amistosos
+    assert mixed.own_mean["fouls"][0] < league.own_mean["fouls"][0] - 0.5
+    assert mixed.mean("fouls")["home"] < league.mean("fouls")["home"] - 0.2
+
+
+def test_referee_ignores_friendlies():
+    cfg = {"referee_matches": 8.0, "level": {}}
+    friendly = referee_rows("Amistoso", 10, yellows=1.0, competition="Amistosos de clubes", others=0)
+    assert DE.referee_factor(friendly, "Amistoso", "yellow", cfg) == (1.0, 0)          # solo pitó amistosos: no se sabe nada de él
+    mixed = pd.concat([referee_rows("Liguero", 10, yellows=4.0), friendly], ignore_index=True)
+    assert DE.referee_factor(mixed, "Liguero", "yellow", cfg) == (pytest.approx(1.0), 10)   # los amistosos no bajan el promedio
+
+
+def test_referee_card_points_count_a_red_twice():
+    rows = referee_rows("Rojo", 10, yellows=4.0, reds=1.0)               # los otros 40 partidos: 4 amarillas y 0.2 rojas
+    overall = (10 * 6.0 + 40 * 4.4) / 50
+    factor, matches = DE.referee_factor(rows, "Rojo", "cards", {"referee_matches": 8.0, "level": {}})
+    assert matches == 10 and factor == pytest.approx((10 * 6.0 + 8 * overall) / (10 * overall + 8 * overall))
+
+
 def test_red_card_probability_follows_referee(pair):
     rate = DE.config()["red"]["rate"]
     assert DE.build(*pair, LEAGUE).red_card() == pytest.approx(1.0 - np.exp(-2.0 * rate))
@@ -170,7 +226,8 @@ def test_player_context_gives_today_and_usual(pair):
     e = DE.build(*pair, LEAGUE)
     ctx = e.player_context()
     assert ctx["home"]["fouls_today"] == pytest.approx(e.mean("fouls")["home"]) and ctx["home"]["fouls_usual"] == pytest.approx(14.0)
-    assert ctx["away"]["fouls_drawn_today"] == pytest.approx(e.mean("fouls")["home"]) and ctx["away"]["fouls_drawn_usual"] == pytest.approx(13.0)
+    assert ctx["away"]["fouls_drawn_today"] == pytest.approx(e.mean("fouls")["home"])
+    assert ctx["away"]["fouls_drawn_usual"] == pytest.approx(13.0)
     assert ctx["home"]["yellow_today"] == pytest.approx(e.mean("yellow")["home"])
     thin = DE.build(pair[0].tail(3).assign(rank_recent=[2, 1, 0]), pair[1], LEAGUE).player_context()
     assert thin["home"]["fouls_today"] is None and thin["away"]["yellow_today"] is None

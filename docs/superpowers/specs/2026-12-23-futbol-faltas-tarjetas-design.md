@@ -60,7 +60,7 @@ Los números son del periodo de elección. Se probaron unas 520 variantes en tot
 | A. El promedio de hoy por el factor del árbitro | Es producción | Punto de comparación |
 | B. Regresión con los últimos partidos de los dos equipos, árbitro frenado hacia el promedio y nivel por tipo de torneo | Faltas por equipo: −0,018 de puntaje frente a producción [−0,033; −0,003]. Tarjetas: −0,025 [−0,045; −0,007] frente a la regresión sola | **Candidata** |
 | C. Regresión con todos los partidos de la liga y un efecto por árbitro | Peor que B en faltas (2,683 a 2,711 contra 2,678) | No |
-| D. Árbitro comparado con el promedio de su competición, como hoy | Peor que compararlo con el promedio general: +0,008 [+0,003; +0,014] | No |
+| D. Árbitro comparado con el promedio de su competición, como hoy | Peor que compararlo con el promedio general: +0,008 [+0,003; +0,014] | No. El veredicto mostró que fue un error: el promedio general cuenta dos veces el nivel de la liga |
 | E. Amarillas y rojas por separado y luego sumar | Peor que contar los puntos directamente (1,761 contra 1,755) | No |
 | F. Parte del primer tiempo propia de cada equipo | El 1T mejora y el 2T empeora | No: una parte fija |
 | G. Binomial negativa | No gana en ninguna casilla. Más estrecha que Poisson gana en tres | Poisson, salvo esas tres |

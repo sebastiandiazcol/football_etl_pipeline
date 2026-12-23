@@ -118,10 +118,11 @@ def frame(n=40, seed=5):
             mean = 24.0 if scope == "total" else 12.0
             wrong = 18.0 if scope == "total" else 9.0
             most = {"home": 0.44, "draw": 0.12, "away": 0.44}
-            rows.append({"match_id": match, "date_key": 20260801 + match, "tier": 1 + match % 2, "family": "fouls", "period": "ft", "prior": 10,
-                         "home_id": 1, "away_id": 2, "scope": scope, "y": float(value),
+            rows.append({"match_id": match, "date_key": 20260801 + match, "tier": 1 + match % 2, "family": "fouls", "period": "ft",
+                         "prior": 10, "home_id": 1, "away_id": 2, "scope": scope, "y": float(value),
                          "mean_new": mean, "over_new": DC.over(count_pmf(mean)), "mean_old": wrong, "over_old": DC.over(count_pmf(wrong)),
-                         "mean_ref": mean, "over_ref": DC.over(count_pmf(mean)), "most_new": most, "most_old": {"home": 0.8, "draw": 0.1, "away": 0.1}})
+                         "mean_ref": mean, "over_ref": DC.over(count_pmf(mean)), "most_new": most,
+                         "most_old": {"home": 0.8, "draw": 0.1, "away": 0.1}})
     return pd.DataFrame(rows)
 
 
@@ -140,6 +141,25 @@ def test_line_rows_and_report_show_the_better_model():
     text = "\n".join(DC.team_report(lines, most, "prueba"))
     assert "fouls ft por equipo" in text and "fouls ft total del partido" in text and "quién tiene más" in text and "40" in text
     assert DC.line_rows(f.assign(over_old=None)).empty                         # sin producción no hay comparación
+
+
+def test_line_rows_count_only_strictly_more_than_the_line():
+    lines = DC.line_rows(frame())
+    exact = lines[lines["y"] == lines["line"] - 0.5]                           # justo el número de la línea: no es «más de»
+    assert len(exact) > 0 and (exact["hit"] == 0).all()
+    assert (lines["hit"] == (lines["y"] > lines["line"]).astype(float)).all()
+
+
+def test_most_rows_score_the_side_that_had_more():
+    most = {"home": 0.7, "draw": 0.1, "away": 0.2}
+    rows = [{"match_id": match, "date_key": 20260801, "tier": 1, "family": "fouls", "period": "ft", "prior": 10, "scope": scope,
+             "y": y, "most_new": most, "most_old": most}
+            for match, pair in enumerate(((14.0, 9.0), (8.0, 13.0), (11.0, 11.0))) for scope, y in zip(("home", "away"), pair)]
+    out = DC.most_rows(pd.DataFrame(rows)).set_index("match_id")
+    assert out.loc[0, "brier_new"] == pytest.approx(0.3 ** 2 + 0.1 ** 2 + 0.2 ** 2)   # cometió más el local, al que se daba 0.7
+    assert out.loc[1, "brier_new"] == pytest.approx(0.7 ** 2 + 0.1 ** 2 + 0.8 ** 2)   # cometió más el visitante
+    assert out.loc[2, "log_new"] == pytest.approx(-np.log(0.1))                        # iguales
+    assert (out["brier_old"] == out["brier_new"]).all()
 
 
 def test_player_report_groups_by_role():
@@ -173,22 +193,28 @@ def test_prediction_tables_have_what_is_needed_to_recompute():
     f = frame()
     players = pd.DataFrame({"match_id": [0, 39], "date_key": [20260801, 20260840], "tier": [1, 1], "team_id": [1, 2], "player_id": [7, 8],
                             "role": ["titular", "suplente"], "position": ["DEF", "MED"], "played": [20, 16], "prior_played": [30, 18],
-                            "expected_minutes": [85.0, 22.0], "fouls_committed": [2.0, 0.0], "fouls_received": [1.0, np.nan], "carded": [1.0, 0.0],
+                            "expected_minutes": [85.0, 22.0], "fouls_committed": [2.0, 0.0], "fouls_received": [1.0, np.nan],
+                            "carded": [1.0, 0.0],
                             "fouls_mean": [1.1, 0.4], "fouled_mean": [0.9, 0.3], "p_foul_1": [0.66, 0.31], "p_foul_2": [0.30, 0.06],
                             "p_card": [0.17, 0.05], "p_fouled_1": [0.58, 0.25], "p_fouled_2": [0.22, 0.04],
                             "p_foul_1_ref": [0.6, 0.3], "p_foul_2_ref": [0.25, 0.05], "p_card_ref": [0.15, 0.05], "p_fouled_1_ref": [0.5, 0.2],
-                            "p_fouled_2_ref": [0.2, 0.03], "p_foul_1_old": [0.7, np.nan], "p_foul_2_old": [0.35, np.nan], "p_card_old": [0.2, np.nan]})
+                            "p_fouled_2_ref": [0.2, 0.03], "p_foul_1_old": [0.7, np.nan], "p_foul_2_old": [0.35, np.nan],
+                            "p_card_old": [0.2, np.nan]})
     teams, people = DC.prediction_tables(f, players, cut=20260825)
     assert set(teams["part"]) == {"eleccion", "veredicto"} and (teams.loc[teams["date_key"] >= 20260825, "part"] == "veredicto").all()
     home = teams[(teams["scope"] == "home")].iloc[0]
     assert home["team_id"] == 1 and teams.loc[teams["scope"] == "total", "team_id"].isna().all()
-    assert {"match_id", "date_key", "team_id", "family", "period", "scope", "line", "p_old", "mean_old", "p_new", "mean_new", "p_ref", "mean_ref", "y", "hit"} <= set(teams.columns)
+    needed = {"match_id", "date_key", "team_id", "family", "period", "scope", "line", "p_old", "mean_old", "p_new", "mean_new",
+              "p_ref", "mean_ref", "y", "hit"}
+    assert needed <= set(teams.columns)
     # las líneas son las del informe: las de cada parte, no las del conjunto
     verdict = f[f["date_key"] >= 20260825]
-    assert sorted(teams.loc[(teams["part"] == "veredicto") & (teams["scope"] == "total"), "line"].unique()) == [k + 0.5 for k in DC.lines_for(verdict.loc[verdict["scope"] == "total", "y"])]
+    saved = teams.loc[(teams["part"] == "veredicto") & (teams["scope"] == "total"), "line"].unique()
+    assert sorted(saved) == [k + 0.5 for k in DC.lines_for(verdict.loc[verdict["scope"] == "total", "y"])]
     assert len(people) == 2 * len(DC.PLAYER_MARKETS)
     one = people[(people["player_id"] == 7) & (people["stat"] == "foul_2")].iloc[0]
-    assert one["line"] == 1.5 and one["p_new"] == 0.30 and one["p_old"] == 0.35 and one["y"] == 2.0 and one["hit"] == 1.0 and one["mean_new"] == 1.1
+    assert one["line"] == 1.5 and one["p_new"] == 0.30 and one["p_old"] == 0.35 and one["mean_new"] == 1.1
+    assert one["y"] == 2.0 and one["hit"] == 1.0
     missing = people[(people["player_id"] == 8) & (people["stat"] == "fouled_1")].iloc[0]
     assert np.isnan(missing["y"]) and np.isnan(missing["hit"])                  # dato que falta: vacío, no «no se dio»
 

@@ -60,6 +60,21 @@ def test_fewer_than_fifteen_matches_gives_no_probability():
     assert np.isfinite(r["foul_rate_p90"]) and "mínimo 15" in r["model"]
     assert result.pmf(7, "fouls") is None and result.prob_at_least(7, "fouls", 1) is None
     assert np.isfinite(row(PD.build(games(7, n=14), today(7), settings={"min_matches": 5}), 7)["p_foul_1"])
+    assert np.isfinite(row(PD.build(games(7, n=15), today(7)), 7)["p_foul_1"])                     # con 15 justos ya hay
+
+
+def test_only_matches_with_minutes_count_as_played():
+    """Estar en la lista sin pisar la cancha no es un partido jugado: 14 jugados y 6 en el banco no llegan al mínimo."""
+    bench = games(7, n=6, minutes=0, starter=0, fouls=np.nan, match_id=np.arange(6) + 700, rank_recent=np.arange(6) + 14)
+    unknown = games(7, n=3, minutes=np.nan, starter=0, match_id=np.arange(3) + 800, rank_recent=np.arange(3) + 20)
+    r = row(PD.build(pd.concat([games(7, n=14), bench, unknown]), today(7)), 7)
+    assert r["played"] == 14 and np.isnan(r["p_foul_1"]) and np.isnan(r["p_card"])
+    assert r["foul_rate_p90"] == pytest.approx(row(PD.build(games(7, n=14), today(7)), 7)["foul_rate_p90"])
+
+
+def test_minutes_beyond_ninety_count_as_ninety():
+    long, full = (row(PD.build(games(7, minutes=m, fouls=2.0), today(7)), 7) for m in (97, 90))
+    assert long["foul_rate_p90"] == pytest.approx(full["foul_rate_p90"]) and long["expected_minutes"] <= 90.0
 
 
 def test_substitute_plays_less_and_fouls_more_per_minute():
@@ -77,6 +92,10 @@ def test_without_lineup_mixes_starter_and_substitute():
     assert bench["p_foul_1"] < unknown["p_foul_1"] < start["p_foul_1"]
     assert unknown["role"] == "sin alineación" and "sin alineación" in unknown["model"]
     assert row(PD.build(history, None), 7)["p_foul_1"] == pytest.approx(unknown["p_foul_1"])     # sin tabla de hoy: todos los de la muestra
+    w = 0.5 ** (np.arange(20) / PD.config()["half_life"])                 # los 10 más recientes fueron de titular
+    share = (w[:10].sum() + 1.0) / (w.sum() + 2.0)
+    assert share > 0.5 and f"titular ({share:.0%})" in unknown["model"]
+    assert unknown["expected_minutes"] == pytest.approx(share * start["expected_minutes"] + (1 - share) * bench["expected_minutes"])
 
 
 def test_team_expectation_today_moves_the_rate():
@@ -118,6 +137,25 @@ def test_card_risk_grows_with_fouls_own_cards_and_the_match():
     assert t.loc[7, "card_risk_p90"] > 0
 
 
+def test_card_history_counts_reds_and_skips_unknown_matches():
+    clean = row(PD.build(games(7), today(7)), 7)
+    sent_off = row(PD.build(games(7, red_cards=[1.0] * 4 + [0.0] * 16), today(7)), 7)            # roja directa: también es tarjeta
+    assert sent_off["card_ratio"] > clean["card_ratio"]
+    booked = games(7, n=10, yellow=1.0)
+    unknown = games(7, n=10, yellow=np.nan, red_cards=np.nan, match_id=np.arange(10) + 500, rank_recent=np.arange(10) + 10)
+    with_gaps, alone = (row(PD.build(h, today(7)), 7) for h in (pd.concat([booked, unknown]), booked))
+    assert with_gaps["played"] == 20 and with_gaps["card_ratio"] == pytest.approx(alone["card_ratio"])   # sin dato no es «sin tarjeta»
+
+
+def test_card_uses_his_usual_fouls_not_todays_move():
+    """El partido de hoy entra en la tarjeta por las amarillas esperadas del equipo; sus faltas entran como él suele ser."""
+    quiet = {TEAM: {"yellow_today": 2.0}}
+    rough = {TEAM: {"yellow_today": 2.0, "fouls_today": 15.0, "fouls_usual": 12.0}}
+    a, b = (row(PD.build(games(7, fouls=2.0), today(7), ctx), 7) for ctx in (quiet, rough))
+    assert b["foul_rate_p90"] > a["foul_rate_p90"]
+    assert b["foul_ratio"] == pytest.approx(a["foul_ratio"]) and b["p_card"] == pytest.approx(a["p_card"])
+
+
 def test_goalkeeper_starts_from_his_own_position():
     r = row(PD.build(games(1, fouls=0.0, fouled=0.0, position=GK), today(1)), 1)
     assert r["position"] == "POR" and r["p_foul_1"] < 0.05 and r["p_card"] < 0.08
@@ -131,6 +169,8 @@ def test_distribution_and_probabilities_agree():
         assert pmf.sum() == pytest.approx(1.0, abs=1e-6)
         assert 1.0 - pmf[0] == pytest.approx(r[f"{col}_1"]) and 1.0 - pmf[:2].sum() == pytest.approx(r[f"{col}_2"])
         assert result.prob_at_least(7, stat, 3) == pytest.approx(1.0 - pmf[:3].sum())
+        short = result.pmf(7, stat, support=2)                              # la última casilla junta «2 o más»
+        assert short.sum() == pytest.approx(1.0) and short[-1] == pytest.approx(r[f"{col}_2"])
     assert result.pmf(7, "card") == pytest.approx([1.0 - r["p_card"], r["p_card"]])
     assert result.pmf(99, "fouls") is None
 
@@ -141,6 +181,21 @@ def test_each_team_uses_its_own_context_and_rows():
     ctx = {TEAM: {"fouls_today": 14.0, "fouls_usual": 12.0}, RIVAL: {"fouls_today": 10.0, "fouls_usual": 12.0}}
     t = PD.build(history, who, ctx).table.set_index("player_id")
     assert t.loc[7, "foul_rate_p90"] > t.loc[70, "foul_rate_p90"] and t.loc[70, "team_id"] == RIVAL
+
+
+def test_position_is_todays_or_else_the_most_recent():
+    history = games(7, position=[MID] * 10 + [DEF] * 10)                     # los 10 más recientes, de mediocampista
+    assert row(PD.build(history, today(7)), 7)["position"] == "MED"
+    assert row(PD.build(history, today(7).assign(position_name=DEF)), 7)["position"] == "DEF"
+
+
+def test_matches_with_another_team_do_not_count():
+    """Un traspasado aparece en las muestras de los dos equipos: para su equipo de hoy solo valen los partidos con él."""
+    here, there = games(7, fouls=1.0), games(7, fouls=4.0, team=RIVAL)
+    both, alone = (PD.build(h, today(7)) for h in (pd.concat([here, there]), here))
+    assert row(both, 7)["played"] == 20 and row(both, 7)["foul_rate_p90"] == pytest.approx(row(alone, 7)["foul_rate_p90"])
+    two = PD.build(pd.concat([here, there]), pd.concat([today(7), today(7, team=RIVAL)]))
+    assert two.prob_at_least(7, "fouls", 1, team_id=RIVAL) > two.prob_at_least(7, "fouls", 1, team_id=TEAM)
 
 
 def test_rank_comes_from_dates_when_missing():
