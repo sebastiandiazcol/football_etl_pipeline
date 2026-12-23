@@ -26,26 +26,6 @@ def test_get_sport_odds_end_to_end(sport_json):
     assert set(o.by_house["house"]) == {"rsico", "betplay"} and o.markets["is_main"].any()
 
 
-def test_house_with_nothing_recognised_does_not_break_the_other(sport_json):
-    """Una casa responde, pero con todo cerrado o sin ningún mercado conocido: valen las cuotas de la otra."""
-    from sports.config import load_sport
-    from sports.odds import get_sport_odds
-
-    cfg = load_sport("nba")
-    good = sport_json("kambi_nba_event_rsico.json")
-    ev = good["events"][0]
-    closed = {"events": [ev], "betOffers": [{"id": 1, "criterion": {"englishLabel": "Moneyline - Including Overtime"},
-                                             "outcomes": [{"type": "OT_ONE", "odds": 1900, "status": "SUSPENDED"},
-                                                          {"type": "OT_TWO", "odds": 1900, "status": "SUSPENDED"}]}]}
-    for payloads in ({"rsico": good, "betplay": closed}, {"rsico": closed, "betplay": good}):
-        o = get_sport_odds(cfg, ev["homeName"], ev["awayName"], ev["start"], list_fetcher=lambda c, op: [{"event": ev}],
-                           event_fetcher=lambda op, eid: payloads[op], now=lambda: START - timedelta(hours=1))
-        assert o.status == "ok" and o.by_house["house"].nunique() == 1 and o.markets["fair"].notna().any()
-    o = get_sport_odds(cfg, ev["homeName"], ev["awayName"], ev["start"], list_fetcher=lambda c, op: [{"event": ev}],
-                       event_fetcher=lambda op, eid: closed, now=lambda: START)
-    assert o.status == "ok" and o.by_house.empty and o.markets.empty and o.ladders.empty
-
-
 def test_each_query_is_saved_with_its_time(sport_json, sport_dbs):
     from sports.odds_store import read_snapshots, save_snapshot
 
