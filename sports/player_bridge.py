@@ -29,6 +29,11 @@ no quién es el jugador ni lo que hizo (`PLAYER_PROTECTED`, `STAT_PROTECTED`). `
 motor: el texto de versión de la cabecera (el modelo simple y, si alguna fila usa otro, su nombre), cuántas filas hizo
 cada modelo y, si el deporte declara `player_notes`, sus filas para «De dónde sale cada dato», sus avisos para la
 sección 3 y sus párrafos para la sección 9.
+
+`calculation` da el «Cálculo» de cada selección de jugador (columna y leyenda de las secciones 5 y 6) según el modelo
+que hizo la fila: «jugador» si el deporte no tiene motor, «jugador (motor)» o «jugador (respaldo)» con el motivo. El
+motor no tiene que hacer nada; si quiere su propio texto en la leyenda deja en sus filas `calc_name` (qué cálculo es)
+y `calc_why` (por qué ese), cortos e iguales para todas: la leyenda imprime una entrada por texto distinto.
 """
 from __future__ import annotations
 
@@ -47,6 +52,8 @@ PROTECTED = ("player_id", "team", "name", "family", "line", "kambi_line", "fair"
 PLAYER_PROTECTED = ("player_id", "team", "name", "is_home", "mark", "starter", "n_5", "n_15", "n_season")
 STAT_PROTECTED = ("label", "last5", "last10", "season")
 NO_BRIDGE = "este deporte no tiene motor de jugadores conectado"
+ENGINE_TAG, BACKUP_TAG = "jugador (motor)", "jugador (respaldo)"       # nombres cortos de la columna «Cálculo»
+ENGINE_WHY = "el motor de jugadores tiene los datos que pide de este jugador"
 _EXTRAS_REASON: Dict[str, str] = {}
 
 
@@ -55,11 +62,40 @@ def simple_name(cfg) -> str:
     return str(cfg.raw["dossier"]["model_version"])
 
 
+def simple_why(cfg, reason: str) -> str:
+    """El `why` de una fila que se queda con el modelo simple: la misma frase en todos los deportes."""
+    return f"{_simple_head(cfg)}{reason}."
+
+
+def _simple_head(cfg) -> str:
+    return f"Se usó el modelo simple ({simple_name(cfg)}): "
+
+
 def fallback(cfg, props: List[dict], reason: str) -> List[dict]:
     """Las filas tal como llegaron, a nombre del modelo simple y con el motivo."""
-    name = simple_name(cfg)
-    why = f"Se usó el modelo simple ({name}): {reason}."
+    name, why = simple_name(cfg), simple_why(cfg, reason)
     return [{**r, "model_name": name, "why": why} for r in props]
+
+
+def calculation(cfg, row: dict, simple: dict) -> dict:
+    """«Cálculo» de la selección de una línea de jugador (sección 10 del dossier): `calc` (nombre corto de la tabla),
+    `calc_name` (qué cálculo es) y `calc_why` (por qué ese y no otro), según el modelo que hizo la fila. `simple`:
+    esos tres textos del modelo simple del deporte.
+
+    - deporte sin motor declarado, o fila que no pasó por el puente: `simple` tal cual (es el único cálculo);
+    - fila que se quedó con el modelo simple: «jugador (respaldo)», el cálculo simple y el motivo de la fila;
+    - fila del motor: «jugador (motor)» y los textos que el motor deje en la fila (`calc_name`, `calc_why`); si no
+      deja ninguno, el nombre del modelo y una frase general. El `why` de la fila no se usa aquí: cuenta lo de ese
+      jugador y la leyenda sacaría una entrada por fila."""
+    name = row.get("model_name")
+    if not name or not cfg.raw["dossier"].get("player_bridge"):
+        return dict(simple)
+    if name == simple_name(cfg):
+        why, head = str(row.get("why") or "").strip(), _simple_head(cfg)
+        reason = (why[len(head):] if why.startswith(head) else why).rstrip(".")
+        return dict(calc=BACKUP_TAG, calc_name=simple["calc_name"], calc_why=f"modelo simple de respaldo: {reason}")
+    return dict(calc=ENGINE_TAG, calc_name=str(row.get("calc_name") or f"motor de jugadores {name}"),
+                calc_why=str(row.get("calc_why") or ENGINE_WHY))
 
 
 def apply(cfg, props: List[dict], pg, tg, view, extras=None) -> List[dict]:

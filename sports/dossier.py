@@ -521,6 +521,8 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
     about = dict(odds_at=utc_text(priced_at), **_team_calc(goalies), player=None, team=None)
     sides = bias_sides(mkts, float(c["same_bias"]))
     simple = _simple_projection(cfg, tg, proj, h, a)
+    from sports import player_bridge                    # el «Cálculo» de una fila de jugador lo dice el modelo que la hizo
+
     out = []
     for r in mkts:
         if r["model"] is None:
@@ -544,7 +546,7 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
                    n_total=r.get("n_season_lines", 0), obs_venue=ven, n_venue=r.get("n_venue", 0), ci90=r.get("ci90"),
                    sample=r["n"], **_weight_fields(cfg, weights, r["family"]), p_simple=r.get("p_simple"), same_bias=False, starter=r.get("starter"),
                    has_history=r.get("has_history"), exp_minutes=r.get("exp_minutes"),
-                   **{**about, **PLAYER_CALC, "player": r["name"], "team": r["team"]})
+                   **{**about, **player_bridge.calculation(cfg, r, PLAYER_CALC), "player": r["name"], "team": r["team"]})
         out.append({**sel, **classify(cfg, sel)})
     out = limit_candidates(out, cfg)
     return sorted(out, key=lambda x: (RANK[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))
