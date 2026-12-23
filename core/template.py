@@ -52,13 +52,17 @@ _SPORT = {
         search="""bajas y alineación, rotación por calendario, técnico,
    motivación y, si es al aire libre, lluvia y viento.""",
         facts="baja, titular, sede, aplazamiento",
-        opinions="estado del césped, ánimo, motivación"),
+        opinions="estado del césped, ánimo, motivación",
+        scenarios=""),                # la tabla de jugadores (sección 9) se explica sola; al resumen no le cabe una línea más
     "nba": dict(
         outside="noticias y contexto", model=_US_MODEL, unknown=_US_UNKNOWN, rules=_US_RULES,
         search="""bajas y quinteto titular, descansos y minutos
    limitados, traspasos y entrenador.""",
         facts="baja, titular, descanso, aplazamiento",
-        opinions="ánimo, motivación, pronósticos de prensa"),
+        opinions="ánimo, motivación, pronósticos de prensa",
+        scenarios="""
+- Este archivo no trae escenarios (qué pasa si un jugador no sale o falta un
+  compañero): un hecho así descarta la selección."""),
     "nhl": dict(
         outside="noticias y contexto",
         model=_US_MODEL + """
@@ -68,7 +72,12 @@ _SPORT = {
         search="""bajas y líneas, descansos, traspasos y
    entrenador. Confirma los porteros titulares.""",
         facts="baja, titular, portero, aplazamiento",
-        opinions="ánimo, motivación, pronósticos de prensa"),
+        opinions="ánimo, motivación, pronósticos de prensa",
+        scenarios="""
+- "Escenarios por portero" (sección 5): cada fila de equipo con cada pareja de
+  porteros que puede salir. Si cambia el titular, vale la columna de esa
+  pareja. No hay escenarios de jugadores (no sale, falta un compañero): esos
+  hechos descartan."""),
 }
 
 _TEXT = """Actúa como analista de apuestas escéptico. Analiza solo este partido.
@@ -94,7 +103,7 @@ CONTEXTO
   busques alternativas ahí ni entre las que fallan filtros.
 - "Qué confirmar" (sección 5): lo que debe cumplirse fuera del archivo, a qué
   filas afecta (V = CON VALOR, C = candidata, F = sección 6) y qué les pasa si
-  no se cumple.
+  no se cumple.{scenarios}
 - mezcla = w × modelo + (1 − w) × mercado. valor = mezcla × cuota − 1.
 - "Cuota mínima" de una fila: en CON VALOR, la más baja con la que conserva su
   valor; en candidatas, 1 ÷ mezcla (por debajo pierde de media).

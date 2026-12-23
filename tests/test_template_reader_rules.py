@@ -98,3 +98,15 @@ def test_header_prints_the_prompt_of_its_sport():
         lines = template.header(q, True, "A vs B", "v1", sport=sport)
         assert template.prompt(sport) in lines and template.PROMPT not in lines
         assert any("plantilla-7" in line for line in lines)
+
+
+def test_reader_is_told_which_scenarios_the_file_brings():
+    """Segunda parte: un hecho cambia de escenario solo si el archivo lo trae; cada deporte dice cuáles trae."""
+    for sport in ("football", "nba", "nhl"):
+        assert "la pasa al escenario que el archivo dé" in template.prompt(sport)
+    nhl = template.prompt("nhl")
+    assert '"Escenarios por portero" (sección 5)' in nhl and "falta un compañero" in nhl
+    nba = template.prompt("nba")
+    assert "no trae escenarios" in nba and "Escenarios por" not in nba
+    # Fútbol: la tabla de jugadores se explica sola y al resumen (60 KB) no le cabe una línea más
+    assert "Escenarios por" not in template.prompt("football")

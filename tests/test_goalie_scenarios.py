@@ -85,9 +85,10 @@ def test_the_table_goes_in_section_5_after_what_to_confirm(sport_json):
 
 def test_no_goalie_history_or_other_sport_no_scenarios(sport_json):
     plain = sport_dossier(sport_json, "nhl")                                 # sin historial de porteros
-    assert plain["json"]["scenarios"] == {"goalies": None} and "Escenarios por portero" not in plain["md"]
+    assert plain["json"]["scenarios"] == {"goalies": None} and "### Escenarios por portero" not in plain["md"]
     nba = sport_dossier(sport_json, "nba")
     assert nba["json"]["scenarios"] == {} and "Escenarios por portero" not in nba["md"]
+    assert "no trae escenarios" in nba["md"]                                 # y el prompt de NBA lo dice
 
 
 def test_what_to_confirm_points_at_the_scenarios(sport_json):
