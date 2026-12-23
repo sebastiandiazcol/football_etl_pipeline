@@ -105,6 +105,21 @@ def test_lineup_not_official_and_players_must_start():
     assert "no les sube la probabilidad" in unpublished.otherwise and "baja la confianza" not in unpublished.otherwise
 
 
+def test_a_player_who_ends_on_the_bench_goes_to_his_scenario_when_the_file_has_it():
+    """Segunda parte: con la tabla «Escenarios por jugador», ser suplente cambia de escenario; no jugar descarta."""
+    ana = _row("C1", "Ana Ruiz: 1+ tiros a puerta", kind="player", player="Ana Ruiz", team="Norte", exp_minutes=70)
+    eva = _row("C2", "Eva Gil: 2+ remates", kind="player", player="Eva Gil", team="Sur", exp_minutes=64)
+    both = _by_start(confirm.items(CFG, _tables(C=[ana, eva]), confirm.Facts(minutes_scenarios=("Ana Ruiz", "Eva Gil"))), "Que sea titular")
+    assert both.affects == ("C1", "C2")
+    assert both.otherwise == ("si queda de suplente: C1 y C2 pasan al valor «suplente» de «Escenarios por jugador» (sección 9); "
+                              "si no juega, se descarta")
+    one = _by_start(confirm.items(CFG, _tables(C=[ana, eva]), confirm.Facts(minutes_scenarios=("Ana Ruiz",))), "Que sea titular")
+    assert one.otherwise == ("si queda de suplente: C1 pasa al valor «suplente» de «Escenarios por jugador» (sección 9); si no "
+                             "juega, se descarta. Las demás se descartan si su jugador no es titular o tiene los minutos limitados")
+    none = _by_start(confirm.items(CFG, _tables(C=[ana, eva]), confirm.Facts()), "Que sea titular")
+    assert none.otherwise == "si no es titular o tiene los minutos limitados, su selección se descarta"
+
+
 def test_doubts_name_the_players_and_touch_every_row_that_can_be_chosen():
     doubts = [dict(team="Norte", player="Ana Ruiz"), dict(team="Norte", player="Eva Gil"), dict(team="Sur", player="Luz Paz")]
     player = _row("C2", "Ana Ruiz (Norte) · puntos más de 17.5", kind="player", player="Ana Ruiz", team="Norte", exp_minutes=33.0)

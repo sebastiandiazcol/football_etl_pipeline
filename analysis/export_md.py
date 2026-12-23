@@ -12,6 +12,7 @@ import pandas as pd
 from analysis import dossier as D
 from analysis import match_context as MC
 from analysis import player_games as PG
+from analysis import player_scenarios as PS
 from analysis import shot_profile as SP
 from analysis.selection_football import confirm_facts, football_cfg
 from core import absences, template
@@ -257,6 +258,26 @@ def _referee_calibration_section(result) -> str:
                         "### Calibración histórica del modelo", D._S(D._calibration_section, result).rstrip()]) + "\n"
 
 
+def player_scenarios(result) -> list:
+    """Sección 10, «titular, suplente»: los jugadores con cuota hoy (los de una selección impresa, primero) con sus minutos
+    y probabilidades como titular, como suplente y sin alineación publicada."""
+    value = getattr(result, "value", None)
+    keys = [] if value is None or value.empty else value["market_key"].astype(str).tolist()
+    printed = annotate(football_cfg(), getattr(result, "selections", None) or [])
+    return PS.rows(getattr(result, "players", None), keys, [s["player"] for s in printed if s.get("ref") and s.get("player")])
+
+
+def _player_scenarios_md(result) -> str:
+    return PS.markdown(player_scenarios(result))
+
+
+def _facts(result):
+    """Lo que hay que confirmar fuera del archivo, con los jugadores que tienen su escenario impreso."""
+    facts = confirm_facts(result)
+    facts.minutes_scenarios = tuple(r["player"] for r in player_scenarios(result)[:PS.LIMIT] if not r["official"])
+    return facts
+
+
 def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
     cfg = football_cfg()
     home, away = result.home.name, result.away.name
@@ -264,7 +285,7 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
     sels = getattr(result, "selections", None) or []
     if D._odds_ok(result):
         sel_body = "\n".join(selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro",
-                                             (getattr(result, "aux", None) or {}).get("weights"), confirm_facts(result)))
+                                             (getattr(result, "aux", None) or {}).get("weights"), _facts(result)))
     else:
         sel_body = ("## 5. Selecciones que PASAN\n\nSin cuotas de Rushbet / BetPlay para este partido: no hay selecciones "
                     "que evaluar.\n\n## 6. Fallan un solo filtro\n\nNinguna (sin cuotas).")
@@ -277,7 +298,8 @@ def build_markdown(result, player_cap: int = PLAYER_CAPS[0]) -> str:
         _consensus_section(result),
         "## 7. Comparación de equipos", _compare_section(result),
         "## 8. Últimos 10 partidos", _last_games_section(result),
-        "## 9. Jugadores", D._S(D._players_section, result, "completo", player_cap), _player_games_md(result),
+        "## 9. Jugadores", D._S(D._players_section, result, "completo", player_cap),
+        *filter(None, [D._S(_player_scenarios_md, result)]), _player_games_md(result),
         "## 10. Árbitro y calibración", _referee_calibration_section(result),
         f"_Todo lo demás (mercados completos, cuotas sin mapear, escaleras, conteos) está en `{JSON_NAME}`._",
     ]
@@ -301,7 +323,8 @@ def build_json(result) -> dict:
     data = D.build_json(result)
     sels = getattr(result, "selections", None) or []
     data["selections"] = D._jsonable(annotate(football_cfg(), sels))
-    data["confirm"] = confirm_items(football_cfg(), sels, confirm_facts(result)) if D._odds_ok(result) else []
+    data["confirm"] = confirm_items(football_cfg(), sels, _facts(result)) if D._odds_ok(result) else []
+    data["scenarios"] = {"players": D._jsonable(player_scenarios(result))}
     data["shot_profile"] = shot_profiles(result)
     data["match_context"] = D._jsonable(match_context_of(result))
     data["consensus"] = D._records(_consensus_table(result))

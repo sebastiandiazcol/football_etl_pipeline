@@ -30,6 +30,7 @@ OUTPUT_COLUMNS = [
     "goal_rate_p90", "carded_p90", "minutes_basis", "rival_factor_goals", "rival_factor_shots", "rival_factor_sot", "rival_factor_fouls",
     "rival_factor_cards", *[f"{c}_{b}" for c in PROB_COLUMNS for b in ("lo", "hi")],
     "shots_rate_p90", "sot_rate_p90", "foul_rate_p90", "card_rate_p90", "doubtful",
+    "minutes_starter", "minutes_sub", "minutes_history",
 ]
 
 # Tasa de gol: mezcla de goles y xG, encogida hacia un gol/90 típico de la posición (suelo: nadie queda en 0%).
@@ -114,6 +115,24 @@ def _poisson_at_least(lam: float, k: int) -> float:
     if k == 2:
         return 1.0 - np.exp(-lam) * (1.0 + lam)
     return float(gammainc(k, lam))
+
+
+def _prob_specs(row) -> tuple:
+    """(tipo, tasa por 90, ajuste por rival, ((columna, k), …)) de cada probabilidad de jugador."""
+    return (("shots", row["shots_rate_p90"], row["rival_factor_shots"], (("p_shot_1", 1), ("p_shot_2", 2), ("p_shot_3", 3))),
+            ("sot", row["sot_rate_p90"], row["rival_factor_sot"], (("p_sot_1", 1), ("p_sot_2", 2))),
+            ("goal", row["goal_rate_p90"], row["rival_factor_goals"], (("p_goal", 1),)),
+            ("foul", row["foul_rate_p90"], row["rival_factor_fouls"], (("p_foul_1", 1), ("p_foul_2", 2))),
+            ("card", row["card_rate_p90"], row["rival_factor_cards"], (("p_card", 1),)))
+
+
+def scenario_probs(row, minutes: float) -> Dict[str, float]:
+    """Las probabilidades de `PROB_COLUMNS` de un jugador si jugara `minutes` minutos: las tasas y el ajuste por rival de
+    su fila de `player_rates`, con la misma cuenta. NaN con menos de `MIN_APPS_FOR_PROPS` partidos o sin minutos."""
+    if not (row["apps"] >= MIN_APPS_FOR_PROPS and minutes > 0):
+        return {c: float("nan") for c in PROB_COLUMNS}
+    scale = minutes / 90.0
+    return {col: _poisson_at_least(rate * factor * scale, k) for _, rate, factor, outs in _prob_specs(row) for col, k in outs}
 
 
 def player_rates(
@@ -229,18 +248,21 @@ def player_rates(
             pw = part["w"].to_numpy(dtype=float)
             return min(90.0, float(np.sum(pw * part["minutes_played"].to_numpy(dtype=float)) / pw.sum())) if pw.sum() > 0 else float("nan")
 
+        # Las tres bases de minutos van siempre en la fila (escenarios titular / suplente / sin alineación); hoy se usa una.
         history = _mean_minutes(g)
-        row["expected_minutes"], row["minutes_basis"] = (history if np.isfinite(history) else 0.0), "estimado: historial"
+        started = g["is_starter"].fillna(0) > 0
+        as_starter, as_sub = _mean_minutes(g[started & (g["minutes_played"] > 0)]), _mean_minutes(g[~started])
+        row["minutes_history"] = history if np.isfinite(history) else 0.0
+        row["minutes_starter"] = max(as_starter, STARTER_MIN_MINUTES) if np.isfinite(as_starter) else STARTER_DEFAULT_MINUTES
+        row["minutes_sub"] = min(as_sub, SUB_MAX_MINUTES) if np.isfinite(as_sub) else SUB_DEFAULT_MINUTES
+        row["expected_minutes"], row["minutes_basis"] = row["minutes_history"], "estimado: historial"
         official = lineup_by_team.get(int(tid)) == "oficial"
         if int(tid) in teams_with_lineup:
-            started = g["is_starter"].fillna(0) > 0
             if int(pid) in probable_ids:
-                as_starter = _mean_minutes(g[started & (g["minutes_played"] > 0)])
-                row["expected_minutes"] = max(as_starter, STARTER_MIN_MINUTES) if np.isfinite(as_starter) else STARTER_DEFAULT_MINUTES
+                row["expected_minutes"] = row["minutes_starter"]
                 row["minutes_basis"] = "titular (alineación oficial)" if official else "estimado: titular probable"
             else:
-                as_sub = _mean_minutes(g[~started])
-                row["expected_minutes"] = min(as_sub, SUB_MAX_MINUTES) if np.isfinite(as_sub) else SUB_DEFAULT_MINUTES
+                row["expected_minutes"] = row["minutes_sub"]
                 row["minutes_basis"] = "suplente (alineación oficial)" if official else "estimado: suplente probable"
         team_recent = recent_ids.get(tid, set())
         played = (g["minutes_played"] > 0) | (g["minutes_played"].isna() & (g["is_starter"] > 0))     # titular sin minutos: jugó
@@ -259,12 +281,7 @@ def player_rates(
         row.update({f"{c}_{b}": float("nan") for c in PROB_COLUMNS for b in ("lo", "hi")})
         if row["apps"] >= MIN_APPS_FOR_PROPS and row["expected_minutes"] > 0:
             scale = row["expected_minutes"] / 90.0
-            specs = (("shots", row["shots_rate_p90"], row["rival_factor_shots"], (("p_shot_1", 1), ("p_shot_2", 2), ("p_shot_3", 3))),
-                     ("sot", row["sot_rate_p90"], row["rival_factor_sot"], (("p_sot_1", 1), ("p_sot_2", 2))),
-                     ("goal", row["goal_rate_p90"], row["rival_factor_goals"], (("p_goal", 1),)),
-                     ("foul", row["foul_rate_p90"], row["rival_factor_fouls"], (("p_foul_1", 1), ("p_foul_2", 2))),
-                     ("card", row["card_rate_p90"], row["rival_factor_cards"], (("p_card", 1),)))
-            for kind, rate, factor, outs in specs:
+            for kind, rate, factor, outs in _prob_specs(row):
                 lo, hi = _rate_interval(rate, exposure[kind] / 90.0)
                 for col, k in outs:
                     row[col] = _poisson_at_least(rate * factor * scale, k)

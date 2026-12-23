@@ -28,6 +28,7 @@ APPROX = "liquidación aproximada"     # marca de `analysis.selection_football` 
 GOALIE = "portero sin confirmar"      # motivo de `sports.hockey.goalies`
 CONFIRMED = "confirmado"
 GOALIE_TABLE = "«Escenarios por portero»"   # tabla de `sports.dossier` con cada pareja que puede salir
+PLAYER_TABLE = "«Escenarios por jugador»"   # tabla de `analysis.player_scenarios`: titular / suplente / sin alineación
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ class Facts:
     providers: int = 2                                      # proveedores de cuotas distintos
     saved_odds: bool = False                                # la consulta de ahora falló: son las últimas guardadas
     goalie_scenarios: Tuple[str, ...] = ()                  # filas impresas con su cálculo por pareja de porteros (NHL)
+    minutes_scenarios: Tuple[str, ...] = ()                 # jugadores con su fila titular / suplente impresa (fútbol)
     extra: List[Item] = field(default_factory=list)         # puntos propios del deporte
 
 
@@ -132,9 +134,15 @@ def items(cfg, tables: Dict[str, List[dict]], facts: Facts) -> List[Item]:
     if players:
         who = ", ".join(dict.fromkeys(f"{r['player']} ({r.get('team') or 'sin equipo'}, {float(r.get('exp_minutes') or 0):.0f} min)"
                                       for r in players))
+        known = [r for r in players if r["player"] in facts.minutes_scenarios]
+        bench = "si no es titular o tiene los minutos limitados, su selección se descarta"
+        if known:
+            bench = (f"si queda de suplente: {refs_text(_refs(known))} pasa{'n' if len(known) > 1 else ''} al valor «suplente» de "
+                     f"{PLAYER_TABLE} (sección 9); si no juega, se descarta"
+                     + (". Las demás se descartan si su jugador no es titular o tiene los minutos limitados"
+                        if len(known) < len(players) else ""))
         out.append(Item(f"Que sea titular y juegue los minutos que espera el archivo: {who}",
-                        "alineación oficial y parte de lesiones de su equipo", _refs(players),
-                        "si no es titular o tiene los minutos limitados, su selección se descarta"))
+                        "alineación oficial y parte de lesiones de su equipo", _refs(players), bench))
     people = _people(facts.doubts)
     if people and bet:
         out.append(Item(f"Que jueguen los que están en duda: {people}", "parte médico del equipo o prensa del día", _refs(bet),

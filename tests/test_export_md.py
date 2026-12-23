@@ -64,6 +64,49 @@ def test_what_to_confirm_is_in_section_5_and_in_the_json(fixture_json, fresh_dbs
         assert data["confirm"] == [] and "Nada que confirmar" in md
 
 
+def _with_priced_players(res, **lineup):
+    """La base de pruebas no trae mercados de jugador ni jugadores con 15 partidos: se ponen los de `test_player_scenarios`."""
+    import pandas as pd
+
+    from analysis import players as pl
+    from tests.test_player_scenarios import KEYS, _games
+
+    res.players = pl.player_rates(_games(), **lineup)
+    extra = [{**res.value.iloc[0].to_dict(), "market_key": k, "label": k} for k in KEYS if k.startswith("player.")]
+    res.value = pd.concat([res.value, pd.DataFrame(extra)], ignore_index=True)
+    return res
+
+
+def test_player_scenarios_go_in_section_9_while_the_lineup_is_not_official(fixture_json, fresh_dbs):
+    """Sección 10, segunda parte: titular / suplente / sin alineación de los jugadores con cuota hoy."""
+    from analysis.export_md import build_export
+
+    out = build_export(_with_priced_players(_result_odds(fixture_json, fresh_dbs)))
+    md = out["md"]
+    assert md.index("## 9. Jugadores") < md.index("### Escenarios por jugador") < md.index("### Últimos 10 partidos por jugador")
+    assert "| Fijo (T1) | sin alineación | 90/15/90 |" in md and len(md.encode("utf-8")) <= 60000
+    rows = out["json"]["scenarios"]["players"]
+    assert [r["player"] for r in rows] == ["Fijo", "Mixto"]
+    assert rows[1]["markets"][0]["market_key"] == "player.shots.mixto.2" and 0 < rows[1]["markets"][0]["sub"] < rows[1]["markets"][0]["starter"] < 1
+
+
+def test_no_player_scenario_table_once_the_lineup_is_official(fixture_json, fresh_dbs):
+    from analysis.export_md import build_export
+
+    res = _with_priced_players(_result_odds(fixture_json, fresh_dbs), probable_ids={1, 2}, lineup_by_team={1: "oficial"})
+    out = build_export(res)
+    assert "### Escenarios por jugador" not in out["md"]
+    assert [(r["player"], r["official"]) for r in out["json"]["scenarios"]["players"]] == [("Fijo", True), ("Mixto", True)]
+
+
+def test_without_priced_players_the_file_is_the_same_and_the_json_says_none(fixture_json, fresh_dbs):
+    from analysis.export_md import build_export
+
+    out = build_export(_result_odds(fixture_json, fresh_dbs))
+    assert "### Escenarios por jugador" not in out["md"] and out["json"]["scenarios"] == {"players": []}
+    assert "\n\n\n\n" not in out["md"]
+
+
 def test_compare_has_informative_shot_profile(fixture_json, fresh_dbs):
     """B2 paso 1: xG sin penaltis, xG por remate, xG por mitad, % en el área y ocasiones claras, con n; informativo."""
     from analysis.export_md import build_export
