@@ -3,6 +3,10 @@
 Fecha: 2026-12-23. Rama `nba-equipos`. No está conectado a la app y nada llega a `main` sin la aprobación del usuario. Los números están en
 `docs/superpowers/reports/2026-12-23-nba-equipos-medicion.md`.
 
+Segunda ronda, tras una revisión independiente: el dossier tendrá una sola fuente de medias del partido, el modelo publicado. Lo que se
+propone conectar es el **paso 1** (apartado 6): la distribución de este motor alrededor de esas medias. Las medias propias del motor (apartado
+4) quedan como referencia y como origen de las posesiones.
+
 ## 1. Pedido
 
 - Del usuario: exprimir los últimos 20 a 40 partidos de los dos equipos, con la matemática que haga falta, y apuntar a los mercados menos
@@ -46,7 +50,7 @@ Sin hacer: estilo de equipo por componentes (SVD) y bajas. Motivos en el informe
 
 Muestra: los últimos 40 partidos de cada uno de los dos equipos, con las dos filas de cada partido (así entran sus rivales, como efectos
 débiles). Peso de cada partido: `0.5^(partidos atrás / 15)`; si los dos equipos se enfrentaron, la media de los dos puestos. Solo la temporada
-en curso y solo partidos anteriores a la fecha pedida.
+en curso (la más reciente de toda la tabla, como en el modelo publicado) y solo partidos anteriores a la fecha pedida.
 
 Dos regresiones de conteos con `core.count_regression.fit_counts`:
 
@@ -70,10 +74,13 @@ Puntos esperados en 48 minutos = ritmo × puntos por posesión. Cada media lleva
   (varianza del total + varianza del margen) / 4.
 - Lo medido: los errores del margen de un cuarto y del siguiente van al revés (correlaciones de −0.04 a −0.15), así que el margen de 48
   minutos varía menos (14.2) que si los cuartos fueran independientes (16.6). Los del total van un poco a la par.
-- **Prórroga**, solo en el alcance «partido»: probabilidad de empate a 48 minutos según la normal; si hay prórroga, se suman sus puntos (23.2 de
-  media entre los dos equipos) y el margen final sale de quién la gana y por cuánto. Mitades y cuartos, sin prórroga.
+- **Prórroga**, solo en el alcance «partido»: la probabilidad de empate a 48 minutos es la de la normal por un cociente medido (hubo 17
+  empates en 424 partidos y la curva daba 11.4; con 10 empates «de liga» a cada lado, 1.26). Los empates de más salen de los finales por 1 o
+  2 puntos, que es donde faltan. Si hay prórroga, se suman sus puntos (23.2 de media entre los dos equipos) y el margen final sale de quién
+  la gana y por cuánto. Mitades y cuartos, sin prórroga.
 - **Paliza**: probabilidad de que algún equipo gane por 15 o más al acabar el tercer cuarto, con el margen de los tres primeros cuartos.
-- **Sorteos** (`draw`): partidos enteros con posesiones, puntos por cuarto de cada equipo y marcador final, coherentes con lo anterior.
+- **Sorteos** (`draw`): partidos enteros con posesiones, puntos por cuarto de cada equipo y marcador final. Dan lo mismo que las fórmulas,
+  también en la prórroga (una prueba lo compara con 400 000 sorteos).
 
 ### Valores típicos (`sports/basketball/team_typical.py`, `config/sports/nba_team.toml`)
 
@@ -89,37 +96,59 @@ Puntos esperados en 48 minutos = ritmo × puntos por posesión. Cada media lleva
 
 `project(team_game, home_id, away_id, as_of)` devuelve un `TeamProjection`:
 
-- `market_prob(family, scope, side, line)`: misma firma que el modelo de hoy. Familias: ganador (solo partido), hándicap, total y total de
-  cada equipo. Alcances: `game`, `regulation`, `h1`, `h2`, `q1` a `q4`.
+- `market_prob(family, scope, side, line)`: misma firma que el modelo de hoy. Familias: ganador (solo partido), hándicap, total, total de
+  cada equipo y, en mitades y cuartos, ganador con empate y «empate no apuesta». Alcances: `game`, `regulation`, `h1`, `h2`, `q1` a `q4`.
 - `moments`, `prob_over`, `blowout`, `draw`, `environment`.
 - `status`: `ok`, `muestra_insuficiente` (menos de 15 partidos de algún equipo: sin probabilidad), `sin_datos` o `sin_modelo`, siempre con
   `reason` y con el nombre del modelo. Un dato que falta deja fuera esa fila; nunca cuenta como cero.
 
-## 5. Cómo se mide (`tools/nba_team_check.py`)
+## 5. Cómo se mide (`tools/nba_team_check.py`, `tools/nba_shrink_check.py`)
 
 - Cada partido se predice con lo anterior al primer partido de su día (hora de Colombia): medias, separación entre equipos y dispersión.
-- Mismos partidos y mismas líneas para todos: cinco líneas de medio punto alrededor de lo que espera el modelo de hoy.
-- Referencias: promedio de la liga, el modelo de hoy con su propio código, las medias de hoy repartidas por cuartos y, donde hay cuota
-  guardada, la casa sin margen en sus propias líneas.
-- Log loss, Brier, CRPS y error absoluto; diferencias con intervalo del 90 % remuestreando partidos enteros 4 000 veces.
-- Todo se eligió con los partidos anteriores al 10 de diciembre. Los 82 posteriores se miraron una vez, con el motor cerrado.
-- Regla fijada antes de medir: en el partido entero el motor solo sustituye al modelo de hoy si es mejor con intervalo que no cruza el cero;
-  en mitades y cuartos (hoy sin modelo) se propone si se cumple lo que dice y no es peor que la liga.
+- Mismos partidos y mismas líneas para todos, en dos escaleras que no salen de ningún modelo comparado: medios puntos en los cuantiles 30 a
+  70 % de lo que pasó en los partidos anteriores, y cinco líneas alrededor de lo que espera el promedio de la liga. La primera versión las
+  centraba en lo que esperaba el modelo de hoy, y eso inflaba más de tres veces la ventaja del motor en el total por equipo.
+- Modelos: promedio de la liga; el modelo de hoy con su propio código (cortado a partes iguales para mitades y cuartos); el paso 1; el motor
+  con sus medias; y, donde hay cuota guardada, la casa sin margen en sus propias líneas.
+- Log loss, Brier, CRPS y error absoluto; diferencias con intervalo del 90 % remuestreando partidos enteros 20 000 veces, con el error de
+  Monte Carlo de cada extremo. Solo se dice «mejor» o «peor» si el intervalo se aparta del cero más de tres de esos errores; si no, «al filo».
+- «Donde apuesta el usuario»: lados a los que el modelo da 70 % o más, en líneas de los cuantiles 20 a 80 %; lo que dice contra lo que pasa.
+- Todo se eligió con los partidos anteriores al 10 de diciembre. Los 82 posteriores ya se han mirado tres veces; el siguiente veredicto sale
+  de partidos jugados después del 21 de diciembre (`--seen-until` los separa).
+- Regla fijada antes de medir: en el partido entero un modelo solo sustituye al de hoy si es mejor con intervalo que no cruza el cero; en
+  mitades y cuartos (hoy sin modelo) se propone si se cumple lo que dice y no es peor que la liga.
+- El freno del modelo publicado (paso 2) se mide aparte: se elige con la selección, con una sola cuenta escrita antes, y la prueba se abre
+  una vez y solo para el elegido.
 
-## 6. Para conectarlo (no hecho; lo decide el usuario)
+## 6. Lo que se conectaría: el paso 1 (no hecho; lo decide el usuario)
 
-Cambios que harían falta en archivos existentes, ninguno aplicado:
+`sports/basketball/team_markets.py`. Entra la proyección del modelo publicado (sus dos medias) y sale un `TeamProjection` con esas mismas
+medias y con la distribución de este motor medida sobre los errores del modelo publicado (bloque `[published]` de
+`config/sports/nba_team.toml`).
 
-1. `sports/dossier.py`: llamar a `team_engine.project` junto al modelo de hoy y usar sus probabilidades en mitades, cuartos, total por equipo y
-   total del partido. Si el motor no responde `ok`, usar el modelo de hoy y decirlo en el dossier.
-2. `sports/simple_model.py` (`market_prob`) no cambia: sigue dando ganador y hándicap.
-3. El motor de jugadores recibe `environment()` (o `draw()` si simula).
-4. `tools/nba_team_check.py --typical` cada cierto tiempo, para refrescar `config/sports/nba_team.toml`.
+- Publica: 1.ª mitad y 1.er cuarto (hándicap, total, total de cada equipo, ganador con empate, empate no apuesta) y, en el partido entero,
+  el total de cada equipo. Los alcances publicados están en `shown_scopes`; el resto se calcula y no se enseña.
+- No toca: ganador, hándicap y total del partido, que siguen saliendo de `sports.simple_model.market_prob`.
+- Si cambia la versión, el freno o la vida media del modelo publicado, no da probabilidades hasta que se mida otra vez
+  (`tools/nba_team_check.py --typical`).
+- Las posesiones esperadas son las de la regresión de ritmo del motor (el modelo publicado no las tiene).
+- Cada fila lleva el nombre `nba-simple-v3+nba-equipos-v1` y una frase que dice de dónde sale el número (`source`).
+
+Receta de los cambios en archivos que ya existen, y lo que debería usar la tarjeta en pantalla para dejar de discrepar con el dossier:
+`docs/superpowers/plans/2026-12-23-nba-equipos-paso1-cableado.md`.
+
+El **paso 2** (otro freno en el modelo publicado) es un cambio aparte y hoy no está demostrado: informe, apartado «Paso 2».
 
 ## 7. Riesgos
 
-- Una temporada y 82 partidos de prueba: las diferencias pequeñas no están resueltas.
-- Mezclar dos modelos en el partido entero (total del motor, hándicap de hoy) puede dar cifras que no cuadran entre sí por un punto. La
-  alternativa es usar el motor para todo el partido: en el hándicap empata en la prueba y va por delante en los 191 partidos.
+- Una temporada y 191 partidos, todos ya mirados: las diferencias pequeñas no están resueltas.
+- El motor y el modelo publicado discrepan 2.06 puntos de media en el margen del partido y dan otro favorito en 10 de 191. Por eso el
+  dossier no puede enseñar las medias de los dos; el paso 1 usa solo las publicadas.
+- El paso 1 no mejora a cortar los números de hoy a partes iguales en las líneas del centro, y en el total de la 1.ª mitad queda algo por
+  detrás. Lo que aporta es la anchura bien medida: el CRPS, el total por equipo donde apuesta el usuario y el hándicap del 1.er cuarto
+  (donde las partes iguales dicen 81 % y pasa 74 %).
+- En los totales de la 1.ª mitad y del 1.er cuarto no hay ventaja demostrada sobre el promedio de la liga; en los 82 partidos de prueba el
+  del 1.er cuarto salió peor que la liga.
+- Los empates de un periodo salen cortos (1.ª mitad: hubo 4.7 %, dice 3.2 %).
 - Segunda mitad y último cuarto se calculan sin prórroga, como los clasifica `sports/odds.py`; no se pudo comprobar en las reglas de la casa.
 - La probabilidad de paliza no distingue partidos: sirve como frecuencia general.

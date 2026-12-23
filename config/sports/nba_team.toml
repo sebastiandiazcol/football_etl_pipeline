@@ -1,5 +1,6 @@
 # Motor de equipos NBA (`sports/basketball/team_engine.py`). Todavía no está conectado a la app.
-# Cada valor dice cómo se midió. Los «valores típicos» (de [pace] a [overtime]) se vuelven a calcular con
+# Cada valor dice cómo se midió. Los «valores típicos» (de [pace] a [overtime], y el bloque [published] del paso 1) se
+# vuelven a calcular con
 #   python tools/nba_team_check.py --typical
 # Los de abajo salen de los 424 partidos de temporada regular del 2026-10-20 al 2026-12-21. Las comparaciones del informe
 # no los usan: allí cada partido se predice con valores medidos solo con partidos anteriores. Informe:
