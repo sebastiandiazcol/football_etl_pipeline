@@ -188,18 +188,17 @@ def get_sport_odds(cfg, home: str, away: str, start_utc, list_fetcher: Callable 
         return SportOdds("sin_partido")
     from sports import ladders
 
-    frames, responses, summaries = [], {}, {}
+    frames, rungs, responses, summaries = [], {}, {}, {}
     for op in houses:
         payload = event_fetcher(op, event["id"]) or {}
         if payload.get("betOffers"):
             responses[op] = payload
-            rungs, summaries[op] = ladders.read(cfg, payload, op)      # escalones «N+»: se guardan con lo demás
-            frames += [parse_event(cfg, payload, op), rungs]
+            frames.append(parse_event(cfg, payload, op))
+            rungs[op], summaries[op] = ladders.read_safe(cfg, payload, op)     # escalones «N+»: nunca rompen la consulta
     if not frames:
         return SportOdds("sin_respuesta", event["id"], event.get("name"))
     full = [f for f in frames if not f.empty]                # una tabla vacía cambia los tipos de las columnas al unir
-    by_house = devig(pd.concat(full or frames[:1], ignore_index=True))
-    rung = ladders.is_ladder(by_house["family"])
-    return SportOdds("ok", event["id"], event.get("name"), now(), main_lines(combine(by_house[~rung])), by_house,
-                     raw={"event": event, "responses": responses}, ladders=combine(by_house[rung]),
-                     ladder_summary=summaries)
+    two_sided = devig(pd.concat(full or frames[:1], ignore_index=True))        # igual que si no hubiera escaleras
+    by_house, rung_rows = ladders.attach(two_sided, rungs, summaries)          # los escalones van después, sin tocarlas
+    return SportOdds("ok", event["id"], event.get("name"), now(), main_lines(combine(two_sided)), by_house,
+                     raw={"event": event, "responses": responses}, ladders=rung_rows, ladder_summary=summaries)

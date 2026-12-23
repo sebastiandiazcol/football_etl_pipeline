@@ -1,0 +1,967 @@
+{
+ "_about": "Ofertas de un solo lado rotas o raras (revisión independiente del 23/12/2026 y algunas más), para poner encima de kambi_nba_event_<casa>.json. Ninguna puede cambiar los mercados de dos lados.",
+ "cases": {
+  "cuota como texto": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": "1500",
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "resultado vacio en oferta sin familia": [
+   {
+    "id": 9,
+    "criterion": {
+     "englishLabel": "Whatever - Including Overtime"
+    },
+    "outcomes": [
+     null
+    ]
+   }
+  ],
+  "resultados como diccionario": [
+   {
+    "id": 9,
+    "criterion": {
+     "englishLabel": "Whatever - Including Overtime"
+    },
+    "outcomes": {
+     "0": {
+      "type": "OT_YES"
+     }
+    }
+   }
+  ],
+  "resultado que es texto": [
+   {
+    "id": 9,
+    "criterion": {
+     "englishLabel": "Whatever - Including Overtime"
+    },
+    "outcomes": [
+     "x"
+    ]
+   }
+  ],
+  "resultado vacio en una escalera": [
+   {
+    "id": 9,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "outcomes": [
+     null
+    ],
+    "eventId": 1028754418
+   }
+  ],
+  "resultados como diccionario en una escalera": [
+   {
+    "id": 9,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "outcomes": {
+     "0": {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500
+     }
+    },
+    "eventId": 1028754418
+   }
+  ],
+  "sin resultados en una escalera": [
+   {
+    "id": 9,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "outcomes": [],
+    "eventId": 1028754418
+   },
+   {
+    "id": 10,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418
+   }
+  ],
+  "cuota como lista": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": [
+       1500
+      ],
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "cuota verdadero": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": true,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "cuota negativa o menor que uno": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": -1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "11+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 11000,
+      "odds": 500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "linea como texto": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": "10000",
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "linea ausente": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": null,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "linea que no es N por mil": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 9500,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 12000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "N cero y N negativo": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "0+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 0,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "-1+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": -1000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "numero dentro de otro numero": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "110+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "texto sin numero": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "X+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "To record a double-double - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 2000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "faltan claves": [
+   {
+    "outcomes": [
+     {
+      "type": "OT_YES"
+     }
+    ]
+   },
+   {
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "criterion": {
+     "englishLabel": "12+ Points Scored By The Player - Including Overtime"
+    },
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 12000,
+      "odds": 1500
+     }
+    ]
+   },
+   {
+    "id": 4,
+    "criterion": {},
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 5000,
+      "odds": 1500
+     }
+    ]
+   },
+   {}
+  ],
+  "criterion vacio": [
+   {
+    "id": 9,
+    "criterion": null,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 5000,
+      "odds": 1500
+     }
+    ]
+   }
+  ],
+  "id de oferta que no es un entero": [
+   {
+    "id": null,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": "abc",
+    "criterion": {
+     "englishLabel": "11+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 11000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 1.5,
+    "criterion": {
+     "englishLabel": "12+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 12000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "partido que no es un entero": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": "abc",
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "11+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": null,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 11000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "jugador que no es texto": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": {
+       "name": "x"
+      },
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "11+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 11000,
+      "odds": 1500,
+      "participant": 7,
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "criterion": {
+     "englishLabel": "12+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 12000,
+      "odds": 1500,
+      "participant": [
+       "a"
+      ],
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "estado que no es texto": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": null
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "11+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 11000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": 5
+     }
+    ]
+   }
+  ],
+  "misma id que un mercado de dos lados": [
+   {
+    "id": 2731421899,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "dos lados con texto de escalera": [
+   {
+    "id": 5,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     },
+     {
+      "type": "OT_NO",
+      "line": 10000,
+      "odds": 2400,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "mas de en vez de si": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_OVER",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "suspendida arriba, cerrada y cuota 1.00": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ],
+    "suspended": true
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "11+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 11000,
+      "odds": 1000,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "criterion": {
+     "englishLabel": "12+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 12000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "SUSPENDED"
+     }
+    ]
+   },
+   {
+    "id": 4,
+    "criterion": {
+     "englishLabel": "13+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 13000,
+      "odds": null,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 5,
+    "criterion": {
+     "englishLabel": "14+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 14000,
+      "odds": 0,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "textos que casi coinciden": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10 + Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "10+  Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "criterion": {
+     "englishLabel": "10+ Points By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 4,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player (Incl. OT)"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 5,
+    "criterion": {
+     "englishLabel": "Player 10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 6,
+    "criterion": {
+     "englishLabel": "2 Way 2+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 2000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 7,
+    "criterion": {
+     "englishLabel": "2+ Steals By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 2000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 8,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Some New Period"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "escalones buenos": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "10+ points scored by the player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000.0,
+      "odds": 1500,
+      "participant": "Luka Dončić",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "criterion": {
+     "englishLabel": "1+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 1000,
+      "odds": 1500,
+      "participant": "",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 4,
+    "criterion": {
+     "englishLabel": "11+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 11000,
+      "odds": 1500,
+      "participant": null,
+      "status": "OPEN"
+     }
+    ]
+   }
+  ],
+  "mismo escalon dos veces": [
+   {
+    "id": 1,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1500,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1700,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "criterion": {
+     "englishLabel": "10+ Points Scored By The Player - Including Overtime"
+    },
+    "eventId": 1028754418,
+    "outcomes": [
+     {
+      "type": "OT_YES",
+      "line": 10000,
+      "odds": 1900,
+      "participant": "Jugador Uno",
+      "status": "OPEN"
+     }
+    ]
+   }
+  ]
+ }
+}
