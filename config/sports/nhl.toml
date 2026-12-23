@@ -109,9 +109,12 @@ prop_stats = { player_sog = ["sog"], player_goal = ["goals"], player_points_1plu
 prop_labels = { player_sog = "tiros a puerta", player_goal = "anotará", player_points_1plus = "puntos (gol o asistencia)" }   # textos del resumen
 normal_props = []
 # Motor de patinadores (`sports/hockey/skater_engine.py`) por el puente común `sports/player_bridge.py`: pone su probabilidad,
-# intervalo, proyección y muestra en las líneas de tiros a puerta y puntos. Sin estas dos líneas, el modelo simple de siempre.
+# intervalo, proyección y muestra en las líneas de tiros a puerta y puntos, y su proyección de tiros, puntos y asistencias en
+# la tabla de jugadores (goles sigue con el modelo simple). Sin estas líneas, el modelo simple de siempre en todo.
 player_bridge = "sports.hockey.skater_bridge:with_engine"
 player_extras = "sports.hockey.skater_bridge:load_extras"   # la referencia de la liga guardada (`sports/hockey/league_store.py`)
+player_table = "sports.hockey.skater_bridge:players_table"  # una fuente por columna: la misma proyección que en las líneas
+player_notes = "sports.hockey.skater_bridge:notes"          # edad de la referencia junto a la fecha de los datos, aviso y método
 # 365scores omite el valor cuando es 0. Verificado el 2026-12-18 con los totales de equipo (nulo = 0):
 # tiros 1162/1168, golpes 1167/1168, bloqueos 1167/1168, robos 1159/1159; puntos = goles + asistencias siempre.
 # Se deduce el 0 solo en los partidos donde la suma de los jugadores cuadra con el total del equipo; si no, «sin dato».

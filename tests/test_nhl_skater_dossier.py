@@ -47,6 +47,7 @@ def world():
     w["wired"] = _dossier(CFG, w, two, extras)
     w["bare"] = _dossier(CFG, w, two, NO_REFERENCE)
     w["whole"] = _dossier(CFG, w, pg, extras)
+    w["old"] = _dossier(CFG, w, two, {"reference": reference, "age_days": 9})      # la misma referencia, con 9 días
     return w
 
 
@@ -194,8 +195,145 @@ def test_rows_without_the_columns_the_engine_needs_leave_todays_dossier_and_say_
     d, today = _dossier(CFG, world, pg, world["extras"]), _dossier(world["plain"], world, pg, None)
     strip = lambda rows: [{k: v for k, v in r.items() if k != "why"} for r in rows]  # noqa: E731
     assert len(today["json"]["props"]) == 38 and strip(d["json"]["props"]) == strip(today["json"]["props"])
-    assert d["md"] == today["md"]
-    assert all(r["model_name"] == SIMPLE and "faltan columnas en las filas de jugadores: position" in r["why"] for r in d["json"]["props"])
+    assert strip(d["json"]["players"]) == strip(today["json"]["players"])
+    for r in d["json"]["props"] + d["json"]["players"]:
+        assert r["model_name"] == SIMPLE and "faltan columnas en las filas de jugadores: position" in r["why"]
+    # el archivo es el de hoy más lo que el motor dice de sí mismo: que no se usó, y de cuándo es su referencia
+    rest = lambda md: [ln for ln in md.splitlines() if ln.strip() and "otor de patinadores" not in ln]  # noqa: E731
+    assert rest(d["md"]) == rest(today["md"])
+    assert "**Motor de patinadores.** No se usó en este archivo: todas las proyecciones de jugador salen del modelo simple" in d["md"]
+    assert "| Referencia de la liga (motor de patinadores) | cálculo propio con los partidos de toda la liga |" in d["md"]
+    assert d["json"]["meta"]["player_models"] == {SIMPLE: 38 + 21}
+
+
+# ----------------------------------------------------------------------------- tabla de jugadores y notas del motor
+
+def players_table(md: str) -> list:
+    """La tabla de jugadores de la sección 9 del archivo, fila por fila."""
+    text = md.split("## 9. Jugadores")[1].split("### Líneas de jugador de hoy")[0].splitlines()
+    table = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in text if ln.startswith("|")]
+    return [dict(zip(table[0], row)) for row in table[2:]]
+
+
+def alerts(md: str) -> list:
+    """Los avisos de la sección 3 que hablan de los jugadores."""
+    return [ln for ln in md.split("## 3. Alertas")[1].split("## 4.")[0].splitlines() if ln.startswith("- Jugadores:")]
+
+
+def test_nhl_declares_the_players_table_and_the_engines_notes():
+    from sports import player_bridge
+
+    d = CFG.raw["dossier"]
+    assert d["player_table"] == "sports.hockey.skater_bridge:players_table"
+    assert d["player_notes"] == "sports.hockey.skater_bridge:notes"
+    assert callable(player_bridge._load(d["player_table"])) and callable(player_bridge._load(d["player_notes"]))
+    nba = load_sport("nba").raw["dossier"]
+    assert not any("hockey" in str(nba.get(key, "")) for key in BRIDGE_KEYS)
+
+
+def test_the_players_table_takes_shots_points_and_assists_from_the_engine_and_goals_from_the_simple_model(world):
+    """«Una fuente por columna, con su nombre»: tiros, puntos y asistencias del motor donde el motor proyecta al jugador;
+    goles, el cálculo de siempre, y lo dice. Quién sale, sus minutos y lo que ya hizo no cambian."""
+    from sports.dossier import f
+
+    game = engine_game(world)
+    before = {p["player_id"]: p for p in world["today"]["json"]["players"]}
+    players, table = world["wired"]["json"]["players"], players_table(world["wired"]["md"])
+    assert [p["player_id"] for p in players] == list(before) and len(table) == len(players) == 21   # los mismos, en su orden
+    column = {c: next(k for k in table[0] if k.startswith(label + ":")) for c, label in CFG.raw["dossier"]["player_stats"]}
+    skaters = 0
+    for p, cells in zip(players, table):
+        old, mine = before[p["player_id"]], game.get(p["player_id"])
+        assert p["stats"]["goals"]["proj"] == old["stats"]["goals"]["proj"] and p["stats"]["goals"]["model_name"] == SIMPLE
+        assert (p["exp_minutes"], p["n_5"], p["mark"]) == (old["exp_minutes"], old["n_5"], old["mark"])
+        assert cells["Jugador"] == p["name"] and cells[column["goals"]].startswith(f(old["stats"]["goals"]["proj"]) + " · ")
+        if mine is None:                                                      # el portero: todo como hoy, y lo dice
+            assert p["model_name"] == cells["Modelo usado"] == SIMPLE and p["why"].startswith(f"Se usó el modelo simple ({SIMPLE}): ")
+            assert all(p["stats"][c].get("proj") == old["stats"][c].get("proj") for c in column)
+            continue
+        skaters += 1
+        assert p["model_name"] == cells["Modelo usado"] == JOINT
+        assert "Asistencias, Puntos y Tiros a puerta: motor de patinadores" in p["why"]
+        assert f"Goles: modelo simple ({SIMPLE})" in p["why"]
+        for stat in ("sog", "points", "assists"):
+            s = p["stats"][stat]
+            assert s["proj"] == pytest.approx(mine[stat].mean, abs=1e-12) and s["model_name"] == JOINT
+            assert cells[column[stat]].startswith(f(mine[stat].mean) + " · ")
+            assert (s["last5"], s["last10"], s["season"]) == tuple(old["stats"][stat][k] for k in ("last5", "last10", "season"))
+    assert skaters == 19
+    moved = [abs(p["stats"]["sog"]["proj"] - before[p["player_id"]]["stats"]["sog"]["proj"]) for p in players
+             if p["player_id"] in game and before[p["player_id"]]["stats"]["sog"].get("proj") is not None]
+    assert len(moved) >= 15 and max(moved) > 0.05                              # no es el número de antes con otro nombre
+
+
+def test_a_player_never_shows_two_numbers_for_the_same_statistic(world):
+    """La proyección de una línea de «Líneas de jugador de hoy» es la misma que la de ese jugador en la tabla, con el
+    mismo modelo: con la referencia, sin ella, con la liga entera y con la referencia vieja."""
+    for key in ("today", "wired", "bare", "whole", "old"):
+        table = {p["player_id"]: p for p in world[key]["json"]["players"]}
+        rows = world[key]["json"]["props"]
+        assert len(rows) == 38
+        for r in rows:
+            s = table[r["player_id"]]["stats"][STAT[r["family"]]]
+            assert (r["proj"] is None and s["proj"] is None) or s["proj"] == pytest.approx(r["proj"], abs=1e-12), (key, r["name"])
+            assert key == "today" or s["model_name"] == r["model_name"]
+
+
+def test_the_dossier_names_both_models_and_says_how_old_the_league_reference_is(world):
+    """La edad de la referencia sale junto a la fecha de los datos («De dónde sale cada dato»); la cabecera nombra el
+    modelo de los mercados del partido y el de los jugadores; la versión del deporte no cambia."""
+    md, meta = world["wired"]["md"], world["wired"]["json"]["meta"]
+    row = next(ln for ln in md.splitlines() if ln.startswith("| Referencia de la liga (motor de patinadores) |"))
+    assert "partidos hasta el 02/11/2026 (hace 1 día); 192 partidos de 16 equipos" in row
+    assert md.index("### De dónde sale cada dato") < md.index(row) < md.index("## 3. Alertas")
+    assert alerts(md) == []                                                    # menos de 7 días: sin aviso
+    head = next(ln for ln in md.splitlines() if ln.startswith("Versión del modelo:"))
+    assert head.startswith(f"Versión del modelo: {SIMPLE}; jugadores: {JOINT}.")
+    assert meta["model_version"] == SIMPLE and meta["player_models"] == {JOINT: 38 + 19, SIMPLE: 2}
+    method = next(ln for ln in md.split("## 9. Jugadores")[1].splitlines() if ln.startswith("**Motor de patinadores.**"))
+    assert f"Asistencias, Puntos y Tiros a puerta salen del motor de patinadores ({JOINT}) en 19 de 21 jugadores" in method
+    assert f"Goles sale siempre del modelo simple ({SIMPLE})" in method
+    assert "Referencia de la liga (motor de patinadores)" not in world["today"]["md"]
+    assert "Motor de patinadores" not in world["today"]["md"]
+
+
+def test_a_league_reference_older_than_a_week_is_still_used_and_the_dossier_says_its_age(world):
+    """«Age alone never switches the model off; beyond 7 days the dossier says how old it is.»"""
+    old, wired = world["old"], world["wired"]
+    assert alerts(old["md"]) == ["- Jugadores: la referencia de la liga del motor de patinadores tiene 9 días (partidos hasta "
+                                 "el 02/11/2026; compara con «Datos hasta»). Se sigue usando: la actualización diaria la refresca."]
+    assert "partidos hasta el 02/11/2026 (hace 9 días)" in old["md"]
+    for a, b in zip(old["json"]["props"], wired["json"]["props"]):
+        assert a["model_name"] == b["model_name"] == JOINT and a["model"] == b["model"] and a["proj"] == b["proj"]
+        assert "la referencia de la liga tiene 9 días" in a["why"] and "la referencia de la liga tiene" not in b["why"]
+    assert [p["stats"]["sog"]["proj"] for p in old["json"]["players"]] == [p["stats"]["sog"]["proj"] for p in wired["json"]["players"]]
+
+
+def test_without_the_league_reference_the_table_and_the_notes_say_so(world):
+    game = engine_game(world, reference=False)
+    md, players = world["bare"]["md"], world["bare"]["json"]["players"]
+    assert ("| Referencia de la liga (motor de patinadores) | sin dato | no hay referencia de la liga guardada: el motor de "
+            "patinadores usa su modelo simple |") in md
+    assert alerts(md) == [f"- Jugadores: no hay referencia de la liga guardada. El motor de patinadores usa su modelo simple "
+                          f"({P.name}/simple): cada estadística se acerca sola a la media de su posición en estos dos equipos."]
+    assert {p["model_name"] for p in players} == {f"{P.name}/simple", SIMPLE}
+    for p in players:
+        if p["player_id"] in game:
+            assert p["stats"]["sog"]["proj"] == pytest.approx(game[p["player_id"]]["sog"].mean, abs=1e-12)
+            assert p["stats"]["sog"]["model_name"] == f"{P.name}/simple"
+
+
+def test_the_players_table_with_two_team_rows_equals_the_whole_league_except_who_changed_team(world):
+    two = {p["player_id"]: p for p in world["wired"]["json"]["players"]}
+    whole = {p["player_id"]: p for p in world["whole"]["json"]["players"]}
+    assert set(two) == set(whole) and L.TRADED in two
+    for pid, p in two.items():
+        for stat in ("sog", "points", "assists"):
+            a, b = p["stats"][stat]["proj"], whole[pid]["stats"][stat]["proj"]
+            if pid == L.TRADED:
+                assert abs(a - b) > 1e-6                                      # el límite conocido: solo sus partidos con el equipo de ahora
+            else:
+                assert (a is None and b is None) or a == pytest.approx(b, abs=1e-9)
 
 
 # ----------------------------------------------------------------------------- de la base al archivo (lo que hace la app)
