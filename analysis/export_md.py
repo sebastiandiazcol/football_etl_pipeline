@@ -19,7 +19,7 @@ from core.quality import Quality
 from sports.dossier import annotate, confirm_items, selection_block
 
 MAX_BYTES = 60_000
-PLAYER_CAPS = (40, 25, 15, 8)
+PLAYER_CAPS = (40, 35, 30, 25, 20, 15, 12, 10, 8)      # jugadores de la sección 9: el tope más alto que quepa en MAX_BYTES
 LAST_GAMES = 10
 JSON_NAME = "datos_completos.json"
 

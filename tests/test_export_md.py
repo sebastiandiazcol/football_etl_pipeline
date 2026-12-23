@@ -116,3 +116,21 @@ def test_compare_has_half_and_discipline_table(fixture_json, fresh_dbs):
     for row in ("Goles 1T a favor", "Córners 2T en contra", "Faltas recibidas", "Amarillas del rival"):
         assert f"| {row} |" in comp
     assert "Goles 1T a favor" in out["json"]["shot_profile"]["halves"]["home"]
+
+
+def test_export_keeps_as_many_players_as_fit_under_the_limit(monkeypatch):
+    """El recorte a 60 KB quita jugadores de pocos en pocos: se queda con el tope más alto que cabe."""
+    from analysis import export_md as E
+
+    asked = []
+
+    def fake(result, cap=E.PLAYER_CAPS[0]):
+        asked.append(cap)
+        return "x" * (55_200 + 200 * cap)                    # 25 jugadores: 60 200 (no cabe); 20: 59 200 (cabe)
+
+    monkeypatch.setattr(E, "build_markdown", fake)
+    monkeypatch.setattr(E, "build_json", lambda result: {})
+    monkeypatch.setattr(E.D, "dossier_filenames", lambda result: {"md": "a.md"})
+    out = E.build_export(object())
+    assert asked[0] == 40 and asked[-1] == 20 and len(out["md"]) == 59_200
+    assert list(E.PLAYER_CAPS) == sorted(E.PLAYER_CAPS, reverse=True) and E.PLAYER_CAPS[-1] == 8 and E.MAX_BYTES == 60_000
