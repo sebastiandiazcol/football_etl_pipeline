@@ -23,6 +23,7 @@ PRIOR = 0.25 / 0.15 ** 2                # varianza de un resultado sí/no entre 
 EVIDENCE = Path(__file__).resolve().parents[1] / "config" / "w_evidence.csv"
 SUM_COLUMNS = ["sport", "family", "day", "source", "n", "matches", "sxy", "sxx", "se_model", "se_market"]
 ROW_COLUMNS = ["family", "match_id", "known_at", "model", "fair", "y"]
+PERIOD_GROUP = "por periodo"            # NBA/NHL: mercados de equipo de una mitad, un cuarto o un período
 
 
 class Weight(NamedTuple):
@@ -48,12 +49,16 @@ def mix(model: float, market: float, w: float) -> float:
     return w * model + (1.0 - w) * market
 
 
-def group(sport: str, family: Optional[str], market_key: Optional[str] = None) -> str:
-    """Familia de mercado para calcular w: la misma en el registro, en la prueba histórica y en el partido de hoy."""
+def group(sport: str, family: Optional[str], market_key: Optional[str] = None, scope: Optional[str] = None) -> str:
+    """Familia de mercado para calcular w: la misma en el registro, en la prueba histórica y en el partido de hoy.
+    NBA/NHL: con `scope` de una mitad, un cuarto o un período, el mercado de equipo va a su propio grupo: ni usa el peso de
+    la familia del partido entero ni lo mueve. Sin `scope`, como siempre (fútbol agrupa por `market_key`)."""
     fam = str(family or "")
     if sport != "football":
         if fam.startswith("player"):
             return "jugadores"
+        if scope is not None and scope not in ("game", "regulation"):
+            return PERIOD_GROUP
         return {"moneyline": "ganador", "match_3way": "ganador", "spread": "hándicap", "total": "total"}.get(fam, "total por equipo")
     key = str(market_key or "")
     if key.startswith("player."):

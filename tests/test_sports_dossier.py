@@ -65,6 +65,29 @@ def _nba(sport_json):
     return tg, build_dossier(load_sport("nba"), _view(10, 1), tg, pg, _odds(sport_json, "nba"), now=NOW)
 
 
+def test_half_and_quarter_rows_do_not_take_the_weight_of_the_whole_game(sport_json):
+    """Con un peso medido para «total» y «hándicap» del partido, las filas de mitad y de cuarto siguen con el de su grupo
+    (sin historial: el de por defecto)."""
+    from core import mixing
+    from sports.config import load_sport
+    from sports.dossier import build_dossier
+
+    tg = nba_synthetic(days=60).assign(season_num=87)
+    tg = tg.assign(start_utc=pd.to_datetime(tg.start_utc) + pd.Timedelta(days=30))
+    pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
+    measured = {"total": mixing.Weight(0.60, 300, 40, True, 0.20, 0.25), "hándicap": mixing.Weight(0.45, 300, 40, True, 0.20, 0.25),
+                "total por equipo": mixing.Weight(0.30, 300, 40, True, 0.20, 0.25)}
+    rows = build_dossier(load_sport("nba"), _view(10, 1), tg, pg, _odds(sport_json, "nba"), now=NOW, weights=measured)["json"]["markets"]
+    game = {r["family"]: r["w"] for r in rows if r["scope"] == "game"}
+    assert (game["total"], game["spread"], game["team_total_home"]) == (0.60, 0.45, 0.30)
+    periods = [r for r in rows if r["scope"] in ("h1", "q1")]
+    assert {r["family"] for r in periods} >= {"total", "spread", "team_total_home"}
+    assert all(r["w"] == mixing.DEFAULT_W for r in periods)
+    own = {**measured, mixing.PERIOD_GROUP: mixing.Weight(0.05, 250, 35, True, 0.20, 0.21)}
+    rows = build_dossier(load_sport("nba"), _view(10, 1), tg, pg, _odds(sport_json, "nba"), now=NOW, weights=own)["json"]["markets"]
+    assert all(r["w"] == 0.05 for r in rows if r["scope"] in ("h1", "q1")) and next(r["w"] for r in rows if r["scope"] == "game" and r["family"] == "total") == 0.60
+
+
 def test_no_metric_without_n(sport_json):
     for _, d in (_nhl(sport_json), _nba(sport_json)):
         j = d["json"]

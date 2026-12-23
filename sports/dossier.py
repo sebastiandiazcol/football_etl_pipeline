@@ -426,7 +426,7 @@ def market_rows(cfg, proj, odds, home: str, away: str, weights: Optional[dict] =
             if model is not None:
                 ci = market_interval(proj, r.family, r.scope, r.side, line)
         fair = None if _missing(r.fair) else float(r.fair)
-        w = mixing.weight_for(weights, mixing.group(cfg.key, r.family))
+        w = mixing.weight_for(weights, mixing.group(cfg.key, r.family, scope=r.scope))
         mix = mixing.mix(model, fair, w.w) if model is not None and fair is not None else None
         rows.append(dict(family=r.family, market=ODDS_MARKETS[r.family].format(home=home, away=away), scope=r.scope,
                          scope_text=_scope_text(r.scope, r.includes_ot, r.includes_so), side=r.side,
@@ -488,8 +488,8 @@ def prop_label(cfg, family: str) -> str:
     return str((cfg.raw["dossier"].get("prop_labels") or {}).get(family, family))
 
 
-def _weight_fields(cfg, weights: Optional[dict], family: str) -> dict:
-    group = mixing.group(cfg.key, family)
+def _weight_fields(cfg, weights: Optional[dict], family: str, scope: Optional[str] = None) -> dict:
+    group = mixing.group(cfg.key, family, scope=scope)
     w = mixing.weight_for(weights, group)
     return dict(w=w.w, w_n=w.n, w_matches=w.matches, w_estimated=w.estimated, family_ok=w.beats_market,
                 w_family=mixing.LABELS.get(group, group), w_brier_model=w.brier_model, w_brier_market=w.brier_market)
@@ -531,7 +531,7 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
         sel = dict(kind="team", family=r["family"], side=r["side"], scope=r["scope"],
                    line=r["line"], label=f"{r['market']} · {r['side_text']}{line} ({r['scope_text']})", model=r["model"],
                    fair=r["fair"], odds=r["best_odds"], house=r["best_house"], p_simple=ps, ci90=r["ci90"],
-                   sample=r["n"], **_weight_fields(cfg, weights, r["family"]), same_bias=favours(r, sides), **obs, **about)
+                   sample=r["n"], **_weight_fields(cfg, weights, r["family"], r["scope"]), same_bias=favours(r, sides), **obs, **about)
         out.append({**sel, **classify(cfg, sel)})
     for r in props:
         if r["model"] is None or r["fair"] is None or r["best_odds"] is None:

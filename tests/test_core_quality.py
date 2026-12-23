@@ -111,6 +111,20 @@ def test_market_groups(sport, family, key, expected):
     assert mixing.group(sport, family, key) == expected
 
 
+def test_markets_by_half_quarter_or_period_have_their_own_group():
+    """Con su propio grupo no usan el peso de la familia del partido entero ni, ya liquidados, lo mueven."""
+    assert mixing.PERIOD_GROUP not in {mixing.group("nba", f) for f in ("moneyline", "spread", "total", "team_total_home", "player_points")}
+    for sport, family, scope in (("nba", "total", "h1"), ("nba", "spread", "q1"), ("nba", "team_total_home", "h1"),
+                                 ("nba", "match_3way", "q1"), ("nhl", "total", "p1"), ("nhl", "moneyline", "p2")):
+        assert mixing.group(sport, family, scope=scope) == mixing.PERIOD_GROUP, (sport, family, scope)
+    # el partido entero (con prórroga o los 60 minutos) y los jugadores siguen en el grupo de siempre
+    for sport, family, scope, expected in (("nba", "total", "game", "total"), ("nhl", "total", "regulation", "total"),
+                                           ("nhl", "match_3way", "regulation", "ganador"), ("nba", "spread", None, "hándicap"),
+                                           ("nba", "player_points", "q1", "jugadores"), ("nba", "team_total_away", "game", "total por equipo")):
+        assert mixing.group(sport, family, scope=scope) == expected, (sport, family, scope)
+    assert mixing.group("football", "goles", "ht.ou.0.5.over", scope="h1") == "total"        # fútbol agrupa por su clave, como antes
+
+
 def test_family_needs_sample_and_error_not_above_market():
     good = mixing.weights("nba", "2027-01-01", history=_hist(50, 6, 0.6))["total"]
     assert good.beats_market
