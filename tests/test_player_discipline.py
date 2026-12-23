@@ -469,3 +469,117 @@ def test_player_tables_show_fouls_received_and_the_model_of_each_row():
     screen = _format_players(after).set_index("player_id")
     assert screen.loc[7, new[2]] == "jugador + partido (16)" and screen.loc[8, new[2]] == "—"
     assert screen.loc[7, new[0]] not in ("", "—") and _format_players(before).set_index("player_id").loc[7, new[2]] == "fórmula anterior"
+
+
+# ----------------------------------------------------------------- los tres papeles (titular / suplente / sin alineación) y «Cálculo»
+def _three_roles():
+    """El 7 alterna titular (90) y suplente (25) y ve amarilla en la mitad de sus partidos; el 8 es titular fijo."""
+    from analysis import players as plr
+
+    mixed = raw(7, yellow=[1.0, 0.0] * 8)
+    mixed.loc[mixed.index[1::2], ["minutes_played", "is_starter"]] = [25.0, 0.0]
+    history = pd.concat([mixed, raw(8), raw(9, n=10), raw(70, team=RIVAL)])
+    context = {TEAM: {"yellow_today": 2.4}, RIVAL: {"yellow_today": 1.8}}
+    return history, context, lambda **kw: plr.player_rates(history, 6.0, **kw)
+
+
+def test_inside_the_analysis_each_player_carries_his_card_in_the_three_roles():
+    """La tabla «Escenarios por jugador» repite cada probabilidad con otros minutos; la tarjeta de este modelo no sale de unos
+    minutos sino de un papel, así que la fila trae su número de titular, de suplente («si entra») y sin alineación. El de hoy
+    es uno de los tres, y el «titular» de un archivo sin alineación es el del archivo con ese jugador de titular."""
+    from analysis import player_scenarios as ps
+
+    history, context, rates = _three_roles()
+    table = lambda **kw: PD.for_match(rates(**kw), history, context).set_index("player_id")  # noqa: E731
+    plain, lined, benched = table(), table(probable_ids={7}), table(probable_ids={8})
+    assert [key for key, _ in PD.SCENARIO_ROLES] == [key for key, _, _ in ps.BASES]          # las mismas tres bases, con el mismo nombre
+    cols = [f"p_card_{key}" for key, _ in PD.SCENARIO_ROLES]
+    for t in (lined, benched):                                                               # no dependen de la alineación de hoy
+        assert t.loc[7, cols].astype(float).to_numpy() == pytest.approx(plain.loc[7, cols].astype(float).to_numpy(), abs=1e-12)
+    assert plain.loc[7, "p_card"] == plain.loc[7, "p_card_history"] and plain.loc[70, "p_card"] == plain.loc[70, "p_card_history"]
+    assert lined.loc[7, "p_card"] == lined.loc[7, "p_card_starter"] and lined.loc[8, "p_card"] == lined.loc[8, "p_card_sub"]
+    assert benched.loc[7, "p_card"] == benched.loc[7, "p_card_sub"] and benched.loc[70, "p_card"] == benched.loc[70, "p_card_history"]
+    assert plain.loc[7, "p_card_sub"] < plain.loc[7, "p_card_history"] < plain.loc[7, "p_card_starter"]
+    solo = lambda starter: PD.build(history, today(7, starter=starter), context).table.iloc[0]["p_card"]  # noqa: E731
+    assert plain.loc[7, cols].astype(float).to_numpy() == pytest.approx([solo(True), solo(False), solo(None)], abs=1e-12)
+    assert plain.loc[9, cols].isna().all() and np.isnan(plain.loc[9, "p_card"])              # 10 partidos: sin número en ninguna base
+    assert lined.loc[7, "card_model"] == "jugador + partido" and lined.loc[7, "discipline_played"] == 16
+
+
+def test_the_scenario_table_takes_the_card_of_each_role_from_this_model():
+    """En «Escenarios por jugador» la base de hoy dice lo mismo que la tabla de jugadores: la tarjeta de cada papel es la de este
+    modelo y los demás mercados siguen con su cuenta. Con la tabla de antes (modelo apagado o caído), todo como estaba."""
+    from analysis import player_scenarios as ps
+    from analysis.odds import normalize_player
+
+    history, context, rates = _three_roles()
+    before = rates(probable_ids={8})                                                         # hoy el 7 es suplente
+    after = PD.for_match(before, history, context)
+    name = normalize_player("Jugador 7")
+    keys = [f"player.card.{name}.1", f"player.shots.{name}.1"]
+    new, old = ps.rows(after, keys)[0], ps.rows(before, keys)[0]
+    assert new["player"] == "Jugador 7" and new["today"] == "sub"
+    a = after.set_index("player_id").loc[7]
+    by = lambda rows: {m["column"]: m for m in rows["markets"]}  # noqa: E731
+    card_new, card_old = by(new)["p_card"], by(old)["p_card"]
+    assert [card_new[k] for k in ("starter", "sub", "history")] == [a["p_card_starter"], a["p_card_sub"], a["p_card_history"]]
+    assert card_new[new["today"]] == a["p_card"] and card_new["by_role"] is True
+    assert card_old["sub"] == pytest.approx(a["p_card_simple"]) and card_old["by_role"] is False     # la fórmula anterior, por minutos
+    assert by(new)["p_shot_1"] == by(old)["p_shot_1"] and by(new)["p_shot_1"]["by_role"] is False
+    text, text_old = ps.markdown([new]), ps.markdown([old])
+    note = "Recibe tarjeta: la del modelo de jugadores en cada papel, no la misma tasa con otros minutos; de suplente, «si entra»."
+    assert note in text and note not in text_old
+    assert f"{a['p_card_starter'] * 100:.0f}/{a['p_card_sub'] * 100:.0f}/{a['p_card_history'] * 100:.0f}" in text
+
+
+def test_a_base_without_minutes_has_no_card_either():
+    """Si en una base la cuenta de siempre no da número (0 minutos esperados en ese papel), la tarjeta tampoco lo da ahí."""
+    from analysis import player_scenarios as ps
+    from analysis.odds import normalize_player
+
+    history, context, rates = _three_roles()
+    after = PD.for_match(rates(), history, context)
+    after.loc[after["player_id"] == 8, "minutes_sub"] = 0.0
+    row = ps.rows(after, [f"player.card.{normalize_player('Jugador 8')}.1"])[0]
+    assert row["markets"][0]["sub"] is None and row["markets"][0]["starter"] is not None
+
+
+def test_the_selection_row_says_which_card_model_it_used_and_why():
+    """Columna «Cálculo» de las selecciones: la fila de tarjeta de un jugador lleva el nombre de su modelo y por qué fue ese; las
+    demás filas de jugador, y la tarjeta que quedó con la fórmula anterior, el texto de siempre."""
+    from analysis.selection_football import calculation
+
+    row = dict(card_model="jugador + partido", minutes_basis="titular (alineación oficial)", discipline_played=16)
+    full = calculation("player.card.nueve.1", {}, row)
+    assert full["calc"] == "tarjeta: jugador + partido"
+    assert "acercadas a las de su posición" in full["calc_name"] and "se esperan de su equipo hoy" in full["calc_name"]
+    assert full["calc_why"] == "hay cálculo de su equipo para hoy; minutos: titular (alineación oficial)"
+    simpler = calculation("player.card.nueve.1", {}, {**row, "card_model": "jugador", "minutes_basis": "estimado: suplente probable"})
+    assert simpler["calc"] == "tarjeta: jugador" and "su equipo hoy" not in simpler["calc_name"]
+    assert simpler["calc_why"] == ("falta el cálculo de su equipo para hoy: es el siguiente más simple; "
+                                   "minutos: estimado: suplente probable, «si entra»")
+    unknown = calculation("player.card.nueve.1", {}, {**row, "card_model": "jugador + partido (sin posición)"})
+    assert unknown["calc"] == "tarjeta: jugador + partido (sin posición)" and "promedio de todos los jugadores" in unknown["calc_name"]
+    assert len({full["calc"], simpler["calc"], unknown["calc"], calculation("player.shots.nueve.2", {}, row)["calc"]}) == 4
+    usual = calculation("player.shots.nueve.2", {}, row)
+    assert usual == dict(calc="jugador", calc_name="tasa del jugador por 90 minutos × sus minutos esperados hoy",
+                         calc_why="minutos: titular (alineación oficial)")
+    old = {"minutes_basis": "estimado: historial", "card_model": None}                       # modelo apagado o caído
+    assert calculation("player.card.nueve.1", {}, old) == calculation("player.shots.nueve.2", {}, old)
+    assert PD.calculation("fouls", row) is None and PD.calculation("card", {}) is None
+
+
+def test_the_card_selection_row_carries_its_own_calculation():
+    from analysis.selection_football import selection_rows
+    from tests.test_dossier_scope import football_result
+
+    result = football_result()
+    sot = result.value[result.value["market_key"] == "player.sot.nueve.1"].iloc[0].to_dict()
+    card = {**sot, "market_key": "player.card.nueve.1", "label": "Nueve recibe tarjeta", "prob": 0.21, "p05": 0.17, "p95": 0.25,
+            "fair_market": 0.18, "odd": 4.5, "opinion": "Nueve: tarjeta"}
+    result.value = pd.concat([result.value, pd.DataFrame([card])], ignore_index=True)
+    result.players = result.players.assign(card_model=["jugador + partido", "jugador"], discipline_played=[16.0, 9.0])
+    rows = {r["market_key"]: r for r in selection_rows(result)}
+    assert rows["player.card.nueve.1"]["calc"] == "tarjeta: jugador + partido"
+    assert rows["player.card.nueve.1"]["calc_why"].endswith("minutos: titular (alineación oficial)")
+    assert rows["player.sot.nueve.1"]["calc"] == "jugador" and rows["count.cards_total.3.5.over"]["calc"] == "promedio"

@@ -56,6 +56,8 @@ ANALYSIS_COLUMNS = (("p_card", "p_card"), ("p_card_lo", "p_card_lo"), ("p_card_h
                     ("fouled_rate_p90", "fouled_rate_p90"), ("discipline_played", "played"), ("card_match_factor", "card_match_factor"),
                     ("card_model", "card_model"), ("fouled_model", "fouled_model"))
 MATCH_MODEL, PLAYER_MODEL, NO_POSITION = "jugador + partido", "jugador", " (sin posición)"
+# Los tres papeles de «Escenarios por jugador» (`analysis.player_scenarios.BASES`): la fila trae `p_card_<clave>` de cada uno
+SCENARIO_ROLES = (("starter", True), ("sub", False), ("history", None))
 
 
 def config() -> dict:
@@ -270,12 +272,15 @@ def for_match(players: pd.DataFrame, players_raw: Optional[pd.DataFrame], contex
     `p_card_simple`. Se añaden `p_fouled_1`, `p_fouled_2` con su banda, `fouled_rate_p90`, el modelo usado en cada una
     (`card_model`, `fouled_model`) y los partidos con minutos que lo sostienen (`discipline_played`). Las faltas cometidas no
     se tocan. Papel de hoy: si su equipo tiene alineación, titular o suplente («si entra»); si no, mezcla de los dos.
+    La tarjeta va además en los tres papeles (`p_card_starter`, `p_card_sub`, `p_card_history`), para «Escenarios por jugador».
     `players_raw`: las filas de `loaders.load_players` de la muestra; `context`: `DisciplineEngine.player_context()`."""
     out = players.copy()
     out["p_card_simple"] = out["p_card"] if "p_card" in out.columns else np.nan
     for name, _ in ANALYSIS_COLUMNS:
         if name not in out.columns:
             out[name] = None if name.endswith("_model") else np.nan
+    for key, _ in SCENARIO_ROLES:
+        out[f"p_card_{key}"] = np.nan
     if out.empty:
         return out
     eligible = np.array([plr.gets_probability(a, m) for a, m in zip(out["apps"], out["expected_minutes"])], bool)
@@ -283,10 +288,36 @@ def for_match(players: pd.DataFrame, players_raw: Optional[pd.DataFrame], contex
         return out
     who = out[eligible]
     with_lineup = set(out.loc[out["probable_starter"].astype(bool), "team_id"].astype(int))
-    today = pd.DataFrame({"player_id": who["player_id"].astype(int).to_numpy(), "team_id": who["team_id"].astype(int).to_numpy(),
-                          "starter": [bool(s) if int(t) in with_lineup else None for s, t in zip(who["probable_starter"], who["team_id"])]})
-    table = build(players_raw, today, context, settings).table
-    for name, source in ANALYSIS_COLUMNS:                              # `build` devuelve las filas en el orden pedido
+    roles, n = [role for _, role in SCENARIO_ROLES], len(who)
+    today = pd.DataFrame({"player_id": np.tile(who["player_id"].astype(int).to_numpy(), len(roles)),
+                          "team_id": np.tile(who["team_id"].astype(int).to_numpy(), len(roles)),
+                          "starter": [role for role in roles for _ in range(n)]})
+    every = build(players_raw, today, context, settings).table         # `build` devuelve las filas en el orden pedido: n por papel
+    mine = [bool(s) if int(t) in with_lineup else None for s, t in zip(who["probable_starter"], who["team_id"])]
+    table = every.iloc[[roles.index(role) * n + i for i, role in enumerate(mine)]]
+    for name, source in ANALYSIS_COLUMNS:
         out[name] = out[name].astype(object) if name.endswith("_model") else out[name].astype(float)
         out.loc[eligible, name] = table[source].to_numpy()
+    for i, (key, _) in enumerate(SCENARIO_ROLES):
+        out.loc[eligible, f"p_card_{key}"] = every["p_card"].to_numpy()[i * n:(i + 1) * n]
     return out
+
+
+CALC_COLUMN = {"card": "card_model"}                                   # tipo de mercado de jugador -> columna con su modelo
+
+
+def calculation(kind: str, row: dict) -> Optional[Tuple[str, str, str]]:
+    """Para la columna «Cálculo» de las selecciones: (nombre corto, qué cálculo es, por qué ese) del mercado de jugador `kind`
+    («card») si su número lo puso este modelo; None si no (otro mercado, o la fila quedó con la fórmula anterior)."""
+    model = row.get(CALC_COLUMN[kind]) if kind in CALC_COLUMN else None
+    if not isinstance(model, str):
+        return None
+    with_match = model.startswith(MATCH_MODEL)
+    towards = "al promedio de todos los jugadores (posición desconocida)" if model.endswith(NO_POSITION) else "a las de su posición"
+    name = (f"riesgo de tarjeta del jugador con sus tarjetas y sus faltas, acercadas {towards}"
+            + (", y con las tarjetas que se esperan de su equipo hoy" if with_match else ""))
+    why = "hay cálculo de su equipo para hoy" if with_match else "falta el cálculo de su equipo para hoy: es el siguiente más simple"
+    basis = str(row.get("minutes_basis") or "").strip()
+    if basis:
+        why += f"; minutos: {basis}" + (", «si entra»" if "suplente" in basis else "")
+    return f"tarjeta: {model}", name, why

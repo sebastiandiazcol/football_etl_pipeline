@@ -43,6 +43,23 @@ def _num(x) -> Optional[float]:
     return None if x is None or (isinstance(x, float) and math.isnan(x)) else float(x)
 
 
+def _own(r: dict, col: str, key: str) -> Optional[float]:
+    """La probabilidad `col` en la base `key` si la fila ya la trae calculada para ese papel (`p_card_starter`…): la de un
+    modelo que no es «tasa × minutos», como la tarjeta de `analysis.player_discipline`. None si no la trae."""
+    x = pd.to_numeric(r.get(f"{col}_{key}"), errors="coerce")
+    return None if pd.isna(x) else float(x)
+
+
+def _cells(r: dict, col: str, probs: dict) -> dict:
+    """Probabilidad de `col` en cada base y `by_role`: si son las de un modelo por papel. Donde la cuenta de siempre no da
+    número (0 minutos esperados en esa base), tampoco se da."""
+    usual = {key: _num(probs[key][col]) for key, _, _ in BASES}
+    own = {key: _own(r, col, key) for key, _, _ in BASES}
+    if any(v is None for v in own.values()):
+        return dict(by_role=False, **usual)
+    return dict(by_role=True, **{key: own[key] if usual[key] is not None else None for key in usual})
+
+
 def rows(players: Optional[pd.DataFrame], market_keys: Iterable[str], first: Iterable[str] = ()) -> List[dict]:
     """Una fila por jugador disponible con cuota hoy: sus minutos en las tres bases y, de cada mercado suyo con cuota, la
     probabilidad con cada una. Orden: los de `first` (jugadores de una selección impresa) y después de más a menos minutos
@@ -63,8 +80,7 @@ def rows(players: Optional[pd.DataFrame], market_keys: Iterable[str], first: Ite
         if norm not in priced or not r.get("available", True) or today is None:
             continue
         probs = {key: scenario_probs(r, float(r[col])) for key, _, col in BASES}
-        markets = [dict(market_key=priced[norm][(kind, str(n))], label=_short(label), column=col,
-                        **{key: _num(probs[key][col]) for key, _, _ in BASES})
+        markets = [dict(market_key=priced[norm][(kind, str(n))], label=_short(label), column=col, **_cells(r, col, probs))
                    for col, kind, n, label in PROP_MARKETS if (kind, str(n)) in priced[norm]]
         if not any(m[key] is not None for m in markets for key, _, _ in BASES):
             continue                                                    # sin partidos suficientes: no hay probabilidad
@@ -89,10 +105,13 @@ def markdown(found: List[dict]) -> str:
         return ""
     names = {key: name for key, name, _ in BASES}
     cols = [(col, _short(label)) for col, _, _, label in PROP_MARKETS if any(m["column"] == col for r in shown for m in r["markets"])]
+    by_role = [label for col, label in cols if any(m["column"] == col and m.get("by_role") for r in shown for m in r["markets"])]
     lines = [TITLE, "",
              f"Jugadores con cuota hoy (hasta {LIMIT}) sin alineación oficial. Celdas: titular/suplente/sin alineación (minutos "
              "esperados; lo demás, probabilidad en %). Mismas tasas y ajuste por rival de la tabla de arriba: solo cambian los minutos. "
-             "«Hoy» = la base que usa el archivo. Con la alineación oficial vale la que corresponda; si no es convocado, se descarta.", "",
+             "«Hoy» = la base que usa el archivo. Con la alineación oficial vale la que corresponda; si no es convocado, se descarta."
+             + (f" {', '.join(by_role)}: la del modelo de jugadores en cada papel, no la misma tasa con otros minutos; de suplente, "
+                "«si entra»." if by_role else ""), "",
              "| " + " | ".join(["Jugador", "Hoy", "Minutos", *[label for _, label in cols]]) + " |", "|" + "---|" * (3 + len(cols))]
     for r in shown:
         by = {m["column"]: m for m in r["markets"]}
