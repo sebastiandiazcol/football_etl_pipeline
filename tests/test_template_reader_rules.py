@@ -19,7 +19,7 @@ def _flat(text: str) -> str:
 
 
 def test_version_and_football_prompt_stay_the_default():
-    assert template.VERSION == "plantilla-7"
+    assert template.VERSION == "plantilla-8"
     assert template.PROMPT == template.prompt("football") == template.prompt()
     assert len({template.prompt(s) for s in SPORTS}) == 3
 
@@ -74,7 +74,7 @@ def test_structure_of_the_template_is_kept(sport):
 def test_reader_is_told_what_each_row_says_and_what_to_confirm(sport):
     p = _flat(template.prompt(sport))
     assert '"Cálculo"' in p and '"Muestra"' in p and '"Familia: w (muestra)"' in p
-    assert '"por defecto"' in p and '"mercado mejor"' in p and "menos probado" in p
+    assert '"por defecto"' in p and '"sin prueba"' in p and "menos probado" in p and '"mercado mejor"' not in p
     assert '"Qué confirmar"' in p and "V = CON VALOR, C = candidata, F = sección 6" in p
     assert "La sección 6 no es para elegir" in p
 
@@ -97,7 +97,20 @@ def test_header_prints_the_prompt_of_its_sport():
     for sport in ("nba", "nhl"):
         lines = template.header(q, True, "A vs B", "v1", sport=sport)
         assert template.prompt(sport) in lines and template.PROMPT not in lines
-        assert any("plantilla-7" in line for line in lines)
+        assert any("plantilla-8" in line for line in lines)
+
+
+@pytest.mark.parametrize("sport", SPORTS)
+def test_reader_is_told_that_a_family_without_proof_gets_no_value_label(sport):
+    """La regla de `core.validation.gate`, con las palabras del archivo: sin prueba frente al mercado no hay valor."""
+    p = _flat(template.prompt(sport))
+    assert "Solo sale en familias de mercado que han pasado la prueba frente al mercado" in p
+    assert '"sin prueba" = no la ha pasado: ninguna de sus filas puede ser CON VALOR, pague lo que pague' in p
+    assert '"sin prueba" en esa celda = ninguna cuota le da valor' in p
+    assert "que sea menor no basta" in p
+    step = p.split("6. Si CON VALOR está vacía")[1].split("VALE LA PENA =")[0]
+    assert "ninguna familia ha pasado la prueba frente al mercado" in step
+    assert '"Hoy no hay apuesta con valor: no apostar"' in step
 
 
 def test_reader_is_told_which_scenarios_the_file_brings():

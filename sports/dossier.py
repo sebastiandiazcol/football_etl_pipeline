@@ -869,7 +869,8 @@ def _sel_rows(rows: List[dict], failed: bool, tz: str = "America/Bogota") -> str
         fails = r["failed_fun"] if r["column"] is None else r["failed_value"]
         cells = [r.get("ref") or "—", r["label"], f(r["odds"], 2), r["house"], _when(r, tz), r["column"] or "ninguna",
                  r.get("calc") or SIN, pct(r["model"]), _ci_text(r.get("ci90")), _sample_text(r), pct(r["fair"]), _w_text(r),
-                 pct(r["mix"]), f(r.get("min_odds_value"), 2), f"{pct(r.get('obs_total'))} ({r.get('n_total', 0)})",
+                 pct(r["mix"]), f(r.get("min_odds_value"), 2) if r.get("family_ok") else NO_PROOF,
+                 f"{pct(r.get('obs_total'))} ({r.get('n_total', 0)})",
                  f"{pct(r.get('obs_venue'))} ({r.get('n_venue', 0)})", _pp(r["value"]), _pp(r.get("value_simple")),
                  _pp(r["cost"])]
         if opta:
@@ -897,11 +898,14 @@ def _sample_text(r: dict) -> str:
     return SIN if _missing(r.get("sample")) else f"{r['sample']:g}"
 
 
+NO_PROOF, PROOF = "sin prueba", "prueba superada"       # la familia frente al mercado: `core.validation.gate`
+
+
 def _w_text(r: dict) -> str:
-    """Familia de mercado de la fila, su peso y cómo le ha ido contra la casa («por defecto» = sin medir)."""
+    """Familia de mercado de la fila, su peso («por defecto» = sin medir) y si la familia ha pasado la prueba frente al
+    mercado (`family_ok`); sin ella ninguna de sus filas puede llevar etiqueta de valor."""
     text = mixing.Weight(r["w"], int(r.get("w_n") or 0), int(r.get("w_matches") or 0), bool(r.get("w_estimated"))).text
-    if r.get("w_estimated"):
-        text = f"{text[:-1]}; {'modelo igual o mejor' if r.get('family_ok') else 'mercado mejor'})"
+    text = f"{text[:-1]}; {PROOF if r.get('family_ok') else NO_PROOF})"
     return f"{r['w_family']}: {text}" if r.get("w_family") else text
 
 
@@ -934,11 +938,13 @@ def _legend(cfg, tables: Dict[str, List[dict]]) -> List[str]:
         return []
     cv = cfg.raw["selection"]["con_valor"]
     L = ["«Hora» = la de esa cuota (Colombia) · «Cálculo» = con qué se calculó «Modelo» (abajo, cuál es y por qué) · «Muestra» = "
-         "partidos detrás de «Modelo» · «Familia: w (muestra)» = historial de esa familia de mercado contra la casa, sin separar "
-         "periodos («por defecto» = sin medir o con pocas selecciones; «mercado mejor» = la casa acertó más) · Cuota mínima: en "
+         "partidos detrás de «Modelo» · «Familia: w (muestra)» = peso del modelo en esa familia de mercado, sin separar periodos "
+         f"(«por defecto» = sin medir o con pocas selecciones), y si ha pasado la prueba frente al mercado: «{NO_PROOF}» = la "
+         "familia no ha pasado la prueba frente al mercado y ninguna de sus filas puede llevar etiqueta de valor · Cuota mínima: en "
          f"CON VALOR y sección 6, la más baja con la que el valor llega a su umbral ({cv['min_value'] * 100:g} %; "
          f"{cv['min_value_main'] * 100:g} % si paga más de {cv['max_odds']:.2f} en ganador, empate, hándicap o total), sin contar otros "
-         "filtros; en candidatas, 1 ÷ mezcla · en candidatas, valor = «Resultado medio por 100»."]
+         f"filtros; en una familia sin prueba ninguna cuota da etiqueta de valor y la celda dice «{NO_PROOF}»; en candidatas, "
+         "1 ÷ mezcla · en candidatas, valor = «Resultado medio por 100»."]
     calcs: Dict[tuple, list] = {}                          # (qué es, por qué) -> nombres cortos que lo comparten
     for r in rows:
         if r.get("calc") and r["calc"] not in calcs.setdefault((r.get("calc_name"), r.get("calc_why")), []):

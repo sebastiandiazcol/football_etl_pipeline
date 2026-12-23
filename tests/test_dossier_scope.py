@@ -4,6 +4,10 @@
 con el de 480b2b1 daba lo mismo salvo el último decimal de 99 números de NHL, 2,2e-16 como mucho):
 las selecciones de fútbol y los `datos_completos.json` de NBA y NHL de los datos de prueba. Todo lo que hay ahí debe seguir
 igual; solo pueden aparecer campos nuevos. Para reescribirlo a propósito: DOSSIER_SCOPE_WRITE=1 (y explicar por qué cambió).
+
+Cambio a propósito (rama `validacion-conexion`): en las 62 filas que fallaban el filtro de familia, el texto del filtro pasó
+de «familia sin error ≤ mercado en 200+ selecciones» a «familia sin prueba superada frente al mercado» (la regla nueva de
+`core.validation.gate`). Solo se cambió ese texto en el archivo, a mano; ningún número ni columna se movió.
 """
 import json
 import os

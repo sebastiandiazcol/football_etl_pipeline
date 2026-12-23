@@ -130,9 +130,9 @@ def test_candidates_table_has_time_interval_calculation_sample_and_family_record
         assert f"| {col} |" in head, col
     line = next(x for x in text.splitlines() if x.startswith("| C1 |"))
     assert "1T: B menos de 0.5" in line and "| 06/12 09:30 |" in line and "| 66–83 % |" in line and "| goles 1T |" in line
-    assert "| 20 |" in line and "| total por equipo: 0.15 (n=0, 0 partidos, por defecto) |" in line
+    assert "| 20 |" in line and "| total por equipo: 0.15 (n=0, 0 partidos, por defecto; sin prueba) |" in line
     other = next(x for x in text.splitlines() if x.startswith("| C2 |"))
-    assert "| total: 0.15 (n=546, 155 partidos; mercado mejor) |" in other and "| 1.85 |" in other and "| 48–61 % |" in other
+    assert "| total: 0.15 (n=546, 155 partidos; sin prueba) |" in other and "| 1.85 |" in other and "| 48–61 % |" in other
 
 
 def test_value_and_failing_tables_have_time_calculation_sample_and_minimum_price():
@@ -147,9 +147,25 @@ def test_value_and_failing_tables_have_time_calculation_sample_and_minimum_price
             assert f"| {col} |" in head, col
     value = next(x for x in text.splitlines() if x.startswith("| V1 |"))
     assert "Gana A" in value and "| 1.81 |" in value and "| 06/12 09:30 |" in value and "| goles+xG |" in value
-    assert "| ganador: 0.50 (n=546, 155 partidos; modelo igual o mejor) |" in value
+    assert "| ganador: 0.50 (n=546, 155 partidos; prueba superada) |" in value
     failing = next(x for x in text.splitlines() if x.startswith("| F1 |"))
     assert "Falla costo" in failing and "costo > 8 %" in failing and "| 20 |" in failing
+    # la familia de F1 no ha pasado la prueba frente al mercado: ninguna cuota le da etiqueta de valor
+    assert "| total: 0.15 (n=546, 155 partidos; sin prueba) |" in failing
+    cell = lambda head, line: dict(zip((h.strip() for h in head.split("|")), (c.strip() for c in line.split("|"))))  # noqa: E731
+    assert cell(heads[1], failing)["Cuota mínima (valor ≥ umbral)"] == "sin prueba"
+    assert cell(heads[0], value)["Cuota mínima (valor ≥ umbral)"] == "1.81"
+
+
+def test_legend_says_that_a_family_without_proof_gets_no_value_label():
+    from sports.dossier import selection_block
+
+    text = "\n".join(selection_block(CFG, _sels()))
+    legend = " ".join(text[:text.index("Mercados revisados")].split())
+    assert "«sin prueba» = la familia no ha pasado la prueba frente al mercado" in legend
+    assert "ninguna de sus filas puede llevar etiqueta de valor" in legend
+    assert "en una familia sin prueba ninguna cuota da etiqueta de valor" in legend
+    assert "mercado mejor" not in text and "modelo igual o mejor" not in text
     assert "Falla dos" not in text and "Oculta" not in text
 
 

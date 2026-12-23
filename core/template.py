@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
 
-VERSION = "plantilla-7"
+VERSION = "plantilla-8"
 NO_ODDS_LINE = "INFORMATIVO, SIN CUOTAS"
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "sports"
 
@@ -88,13 +88,15 @@ CONTEXTO
 - De dónde sale cada dato y de cuándo es: tabla al final de la sección 2.
 {model}
 - Cada fila de la sección 5 dice con qué se calculó ("Cálculo", explicado bajo
-  las reglas), con cuántos partidos ("Muestra") y cómo le ha ido a su familia
-  de mercado contra la casa ("Familia: w (muestra)"): "por defecto" = sin
-  medir; "mercado mejor" = la casa acertó más. En esas filas el número del
-  modelo es el menos probado: dilo como riesgo.
+  las reglas), con cuántos partidos ("Muestra") y si su familia de mercado ha
+  pasado la prueba frente al mercado ("Familia: w (muestra)"): "por defecto" =
+  w sin medir; "sin prueba" = no la ha pasado: ninguna de sus filas puede ser
+  CON VALOR, pague lo que pague. En esas filas el número del modelo es el
+  menos probado: dilo como riesgo.
 - El archivo NO sabe: {unknown}.
-- CON VALOR = posible ventaja. Que salga vacía es normal y correcto: ese día no
-  hay apuesta con valor.
+- CON VALOR = posible ventaja. Solo sale en familias de mercado que han pasado
+  la prueba frente al mercado (la regla está escrita en la sección 5). Que
+  salga vacía es normal y correcto: ese día no hay apuesta con valor.
 - CANDIDATA = solo diversión, sin valor: lo que menos pierde en cada tramo de
   cuota. A la larga deja lo que dice "Resultado medio por 100". Que sea
   probable no la hace rentable. Dos candidatas pueden ir en sentidos
@@ -106,11 +108,13 @@ CONTEXTO
   no se cumple.{scenarios}
 - mezcla = w × modelo + (1 − w) × mercado. valor = mezcla × cuota − 1.
 - "Cuota mínima" de una fila: en CON VALOR, la más baja con la que conserva su
-  valor; en candidatas, 1 ÷ mezcla (por debajo pierde de media).
+  valor; en candidatas, 1 ÷ mezcla (por debajo pierde de media). "sin prueba"
+  en esa celda = ninguna cuota le da valor: su familia no ha pasado la prueba.
 - La tabla de w y Brier de la sección 5 sale de una prueba histórica con el
   modelo actual, más lo ya liquidado. Si el Brier del modelo es mayor que el
-  del mercado, en esa familia el mercado acierta más. El historial por versión
-  solo cuenta lo publicado por la app.
+  del mercado, en esa familia el mercado acierta más; que sea menor no basta:
+  cuenta si la familia pasó la prueba. El historial por versión solo cuenta
+  lo publicado por la app.
 {rules}
 - "Informativo" = no entra al modelo. "Sin dato" no es 0.
 - Rushbet y BetPlay son un solo proveedor. bwin es otro.
@@ -140,9 +144,10 @@ PASOS
    nunca suben una probabilidad.
 5. Comprueba mezcla, valor y costo. Un costo muy negativo (el mercado supera
    por más de 3 % a 1/cuota) es un error de datos: descarta esa fila.
-6. Si CON VALOR está vacía o ninguna de sus filas queda en pie, tu primera
-   frase sobre apuestas es "Hoy no hay apuesta con valor: no apostar". Luego,
-   un veredicto por selección:
+6. Si CON VALOR está vacía (ninguna familia ha pasado la prueba frente al
+   mercado, o ninguna fila cumple los demás filtros) o ninguna de sus filas
+   queda en pie, tu primera frase sobre apuestas es "Hoy no hay apuesta con
+   valor: no apostar". Luego, un veredicto por selección:
    VALE LA PENA = está en CON VALOR, sin hechos en contra, y la casa paga ahora
    al menos su cuota mínima.
    NO APOSTAR = CON VALOR que ahora paga menos que su cuota mínima; un hecho

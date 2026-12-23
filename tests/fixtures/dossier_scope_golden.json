@@ -193,7 +193,7 @@
 "failed_fun": [],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0"
 ],
@@ -243,7 +243,7 @@
 "failed_fun": [],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0"
 ],
@@ -291,7 +291,7 @@
 "failed_fun": [],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "liquidación aproximada"
@@ -340,7 +340,7 @@
 "failed_fun": [],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0",
@@ -390,7 +390,7 @@
 "failed_fun": [],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0",
@@ -440,7 +440,7 @@
 "failed_fun": [],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0"
 ],
@@ -493,7 +493,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos"
 ],
 "fair": 0.52,
@@ -590,7 +590,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "sin intervalo",
 "costo > 8 %",
 "valor con promedio simple < 0",
@@ -645,7 +645,7 @@
 "failed_value": [
 "muestra menor de 15 partidos",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "costo > 8 %",
 "observado ≤ 1/cuota",
@@ -700,7 +700,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "costo > 8 %",
 "valor con promedio simple < 0"
@@ -2478,7 +2478,7 @@
 "failed_fun": [],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -2524,7 +2524,7 @@
 "MISMO SESGO"
 ],
 "failed_value": [
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "MISMO SESGO"
 ],
@@ -2569,7 +2569,7 @@
 "MISMO SESGO"
 ],
 "failed_value": [
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "MISMO SESGO"
 ],
@@ -2614,7 +2614,7 @@
 "MISMO SESGO"
 ],
 "failed_value": [
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "MISMO SESGO"
 ],
@@ -2660,7 +2660,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "valor con promedio simple < 0",
 "MISMO SESGO"
@@ -2706,7 +2706,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "MISMO SESGO"
@@ -2753,7 +2753,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
@@ -2801,7 +2801,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
@@ -2848,7 +2848,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
@@ -2895,7 +2895,7 @@
 ],
 "failed_value": [
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
@@ -5170,7 +5170,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -5215,7 +5215,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -5260,7 +5260,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -5305,7 +5305,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -5350,7 +5350,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -5395,7 +5395,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -5440,7 +5440,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
@@ -5486,7 +5486,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -5531,7 +5531,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
@@ -5577,7 +5577,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
@@ -5625,7 +5625,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "valor con promedio simple < 0",
 "MISMO SESGO"
@@ -5672,7 +5672,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0",
@@ -5720,7 +5720,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "diferencia > 15 puntos",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0",
@@ -5768,7 +5768,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "valor con promedio simple < 0",
 "MISMO SESGO"
 ],
@@ -5814,7 +5814,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "MISMO SESGO"
@@ -5861,7 +5861,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "MISMO SESGO"
@@ -5908,7 +5908,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0"
 ],
@@ -5954,7 +5954,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0"
 ],
@@ -6000,7 +6000,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "cuota fuera de rango"
@@ -6047,7 +6047,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "cuota fuera de rango"
@@ -6094,7 +6094,7 @@
 "failed_value": [
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "cuota fuera de rango"
@@ -8260,7 +8260,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8308,7 +8308,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8356,7 +8356,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8404,7 +8404,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8452,7 +8452,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8500,7 +8500,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8548,7 +8548,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8596,7 +8596,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8644,7 +8644,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8692,7 +8692,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0"
@@ -8741,7 +8741,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "valor con promedio simple < 0",
 "MISMO SESGO"
 ],
@@ -8789,7 +8789,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "MISMO SESGO"
@@ -8838,7 +8838,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0",
@@ -8888,7 +8888,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "observado ≤ 1/cuota",
 "valor con promedio simple < 0",
@@ -8938,7 +8938,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "cuota fuera de rango"
@@ -8987,7 +8987,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "MISMO SESGO"
@@ -9036,7 +9036,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "cuota fuera de rango"
@@ -9085,7 +9085,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0"
 ],
@@ -9133,7 +9133,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0"
 ],
@@ -9181,7 +9181,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "MISMO SESGO"
@@ -9230,7 +9230,7 @@
 "portero sin confirmar",
 "modelo sin ventaja demostrada",
 "valor < 3 %",
-"familia sin error ≤ mercado en 200+ selecciones",
+"familia sin prueba superada frente al mercado",
 "mínimo del intervalo ≤ mercado",
 "valor con promedio simple < 0",
 "cuota fuera de rango"
