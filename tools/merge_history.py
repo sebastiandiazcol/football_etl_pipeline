@@ -32,6 +32,7 @@ for _s in ("nba", "nhl"):
     KEYS.update({f"{_s}_team_game": ("game_id", "team_id"), f"{_s}_player_game": ("game_id", "player_id"),
                  f"{_s}_team": ("team_id",), f"{_s}_availability": ("game_id", "player_id", "fetched_at"),
                  f"{_s}_prediction_log": ("created_at", "game_id", "family", "scope", "side", "line"),
+                 f"{_s}_player_prediction_log": ("created_at", "game_id", "player_id", "family", "side", "line"),
                  f"{_s}_odds_snapshot": ("fetched_at", "game_id", "house", "offer_id", "family", "scope", "side", "line",
                                          "participant")})
 SETTLED = ("prediction_log", "selection_log")

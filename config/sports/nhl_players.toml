@@ -1,0 +1,89 @@
+# config/sports/nhl_players.toml
+# Motor de patinadores NHL (`sports/hockey/skater_engine.py`). Todavía NO está conectado a la app.
+# Cada número se eligió mirando solo el primer 60 % de los partidos evaluables (validación: 196 partidos,
+# 2026-10-31 a 2026-12-03) y se comprobó después en el 40 % final. Medición completa:
+# docs/superpowers/reports/2026-12-23-nhl-jugadores-medicion.md. Para repetirla: tools/nhl_skater_check.py.
+
+name = "nhl-patinadores-v1"
+
+[window]
+max_games = 40       # últimos partidos de cada jugador que cuentan. Viene del pedido del usuario (20 a 40); no se pudo
+                     # medir: la temporada guardada tiene como mucho 36 partidos por jugador.
+min_games = 15       # «Menos de 15 partidos: sin probabilidad» (jugador y cada uno de los dos equipos). Regla del usuario.
+
+[minutes]
+half_life_games = 5.0   # minutos esperados = media de sus partidos anteriores donde el último pesa 1 y cada 5 partidos
+                        # atrás pesa la mitad. Error medio 1,85 min contra 1,89 del método de hoy; con 3, 5 u 8 partidos
+                        # la probabilidad empata (diferencias de log loss menores de 0,0002).
+
+[joint]
+# Estadísticas que se contraen JUNTAS (tasa por minuto de cada una). Con el jugada a jugada entran los tiros que no
+# fueron a puerta, los que bloqueó un rival, las pérdidas y los intentos en superioridad. Frente a contraer cada
+# estadística sola, en validación: tiros a puerta -0,0025 de log loss, bloqueos -0,0016, puntos -0,0061, golpes -0,0016.
+components_pbp = ["sog", "missed", "blocked_att", "goals", "assists", "blocks", "hits", "giveaways_pbp", "takeaways", "pp_attempts"]
+# Sin jugada a jugada (lo que hay en Gold): puntos -0,0046 y golpes -0,0019, pero tiros a puerta -0,0001 y bloqueos -0,0007.
+components_box = ["sog", "goals", "assists", "blocks", "hits", "takeaways"]
+use_minutes = true   # los minutos por partido entran al conjunto: quien juega más suele producir más por minuto.
+                     # Con ellos, golpes -0,0010 y bloqueos -0,0005 más; en el resto empata.
+rank = 2             # la relación entre estadísticas se resume en 2 rasgos del jugador más lo propio de cada una.
+                     # Media de los 6 mercados: rango 2 -0,0035; rango 3 -0,0034; sin resumir -0,0031. 0 = sin resumir.
+min_minutes = 100.0  # minutos jugados para que un jugador cuente al medir cómo varían las tasas entre jugadores. No se afinó.
+min_players = 30     # jugadores así que hacen falta por posición; con menos se usa la contracción simple. No se afinó.
+min_teams = 16       # equipos distintos que debe traer una tabla para medir en ella cómo son las posiciones de la liga.
+                     # Con menos (por ejemplo, solo los dos equipos del partido) hace falta la referencia de la liga
+                     # guardada; sin ella, contracción simple y se dice. Es una protección, no se afinó: la liga tiene 32
+                     # equipos y en todos los días medidos la tabla traía los 32.
+rate_floor = 0.1     # ninguna tasa baja del 10 % de la media de la posición (evita medias negativas). No se afinó.
+
+[simple]
+# Contracción simple (cada estadística sola): minutos que «pesa» la media de la posición. Es el modelo de reserva.
+# Elegidos entre 30, 60, 120, 240 y 480 por log loss en validación (goles 480 y asistencias 240 no se afinaron).
+k_minutes = { sog = 240.0, blocks = 240.0, points = 240.0, assists = 240.0, goals = 480.0, hits = 30.0 }
+
+[context]
+# Entorno del partido: qué factores mueven lo esperado del equipo respecto de lo que suele hacer.
+#   "opponent" = lo que el rival de hoy suele conceder, acercado a la media de la liga con `opponent_k` partidos.
+#   "home"     = diferencia de la liga entre jugar en casa y fuera.
+# Medido en validación sobre la contracción simple: goles del rival -0,0019 [-0,0032; -0,0005] en puntos; tiros que
+# le bloquean al rival y sede -0,0012 [-0,0023; -0,0001] en bloqueos. En tiros a puerta y golpes no mejoró (lista vacía).
+opponent_k = 20.0    # entre 5, 10, 20 y 40: con 10 o 20 empata; 20 por ser el más prudente.
+factors = { goals = ["opponent"], blocks = ["opponent", "home"], sog = [], hits = [], pp_chances = [] }
+
+[dispersion]
+# Varianza del conteo = media + alfa × media². 0 = Poisson. Un alfa por mercado y posición (F delanteros, D defensas),
+# estimado por máxima verosimilitud con TODAS las unidades de validación de ese mercado y posición (`fit_dispersion`),
+# nunca por jugador. Solo se usa si la verosimilitud mejora más que su error típico entre partidos; si no, 0.
+# Para repetirlo: tools/nhl_skater_check.py --dispersion. Estimados (mejora por unidad / error): tiros a puerta F 0,058
+# (0,0025 / 0,0012) y D 0,019 (0,0002 / 0,0005, no pasa); bloqueos F 0,130 (0,0010 / 0,0008) y D 0,101 (0,0039 / 0,0021);
+# golpes F 0,070 (0,0024 / 0,0013) y D 0,109 (0,0032 / 0,0020); puntos, asistencias y goles no pasan en ninguna posición.
+sog = { F = 0.06, D = 0.0 }
+blocks = { F = 0.13, D = 0.10 }
+hits = { F = 0.07, D = 0.11 }
+points = { F = 0.0, D = 0.0 }
+goals = { F = 0.0, D = 0.0 }
+assists = { F = 0.0, D = 0.0 }
+
+[markets]
+# Qué mercados quedan validados para mostrarse cuando el motor se conecte (`display`) y cuáles se calculan pero se
+# guardan (`held_back`). El motor calcula siempre los seis y cada proyección dice en cuál de las dos listas está.
+# Decisión del coordinador del 2026-12-23, tras la revisión independiente. Los números son la diferencia de log loss
+# en los 137 partidos de prueba con su intervalo del 90 %; entre paréntesis, solo con la caja de Gold (lo que usará la nube).
+display = [
+    "sog",      # tiros a puerta: mejora al modelo de hoy (el `player_props` real) -0,0058 [-0,0091; -0,0025] (caja -0,0056 [-0,0083; -0,0028])
+    "points",   # puntos, 1 o más: mejora al modelo de hoy (el `player_props` real) -0,0108 [-0,0157; -0,0060] (caja -0,0092 [-0,0139; -0,0046])
+    "assists",  # asistencias, 1 o más: mejora a la fórmula de hoy sobre una columna que hoy no es mercado -0,0096 [-0,0142; -0,0051] (caja -0,0086 [-0,0131; -0,0043])
+]
+held_back = [
+    "blocks",   # bloqueos: hoy no hay modelo con que comparar, empata con la contracción simple -0,0021 [-0,0043; +0,0000] y promete de más (dice 66 %, pasa 59 %)
+    "hits",     # golpes: hoy no hay modelo con que comparar; a la simple le gana por -0,0021 [-0,0031; -0,0012] pero promete de más (dice 65 %, pasa 60 %)
+    "goals",    # «anotará»: mejora a la fórmula de hoy -0,0087 [-0,0125; -0,0052], pero el mercado sigue oculto en la app hasta que el usuario lo apruebe
+]
+
+[lines]
+# Líneas usuales de cada mercado para la medición (la casa da una por jugador). «Anotará» (goles 0.5) sigue oculto.
+sog = [1.5, 2.5, 3.5]
+blocks = [0.5, 1.5, 2.5]
+points = [0.5]
+assists = [0.5]
+hits = [0.5, 1.5, 2.5, 3.5]
+goals = [0.5]
