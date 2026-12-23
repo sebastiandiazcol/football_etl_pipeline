@@ -42,9 +42,11 @@ sog_p3 = 0.0391
 # partidos acaban por un gol (48,7 % contra 43,4 % en los 362 partidos anteriores al 2026-12-04): no cuenta los goles
 # a portería vacía. No se toca quién gana ni el empate a 60 minutos; de las victorias en 60 minutos, la parte «por dos
 # o más» se mueve lo que se equivocó el propio modelo en los partidos ya jugados de la temporada (un número para toda
-# la liga; al final de la selección valía +0,375 en logit: de 65 % a 73 % de las victorias).
+# la liga; al final de la selección valía +0,35 en logit: la tabla publicada decía 65 % de las victorias, el motor
+# 72 %, y pasó en el 72 %).
 # Medido en los 196 partidos de selección frente a la tabla publicada: hándicap ±1,5 −0,0012 [−0,0067, +0,0043]
-# (empate); «partido de un gol» dice 41,7 % y pasa 43,4 % (la tabla publicada decía 48,8 %). Entra por lo segundo.
+# (empate); «partido de un gol» dice 41,7 % y pasa 43,4 % (la tabla publicada decía 48,7 %). Entra por lo segundo.
+# Cuadra juntando los dos lados; por lado hereda lo que el modelo publicado cree del local (ver el informe).
 # También se probaron y no entraron: pendiente además del desplazamiento (igual), parte fija de la liga (igual),
 # corregir también «por tres o más» (peor en ±2,5) y la capa de portería vacía por marcador (se pasa: dice 37,8 %).
 shift_prior_sd = 1.0         # cuánto se deja mover la corrección con pocos partidos (desviación del punto de partida 0)
