@@ -158,3 +158,19 @@ def test_player_evidence_restarts_with_this_calculation():
     log = pd.DataFrame([{**row, "match_id": i, "family": f, "market_key": k, "model_version": v} for i, (f, k, v) in enumerate(keys)])
     kept = T.evidence_rows(log)
     assert list(kept["match_id"]) == [1, 3] and list(kept["family"]) == ["jugadores", "corners"]      # la de la versión nueva y los córners
+
+
+def test_the_referee_switch_also_rules_what_reaches_the_players(match, monkeypatch):
+    """«Ajustar por árbitro» apagado es apagado en todas partes: tampoco entra en lo que se espera de cada equipo hoy."""
+    from analysis import discipline_engine as DE
+
+    seen, real = [], DE.build
+
+    def spy(home, away, tier, referee=None, referee_rows=None, settings=None):
+        seen.append(referee)
+        return real(home, away, tier, referee, referee_rows, settings)
+
+    monkeypatch.setattr(DE, "build", spy)
+    for flag in (True, False):
+        _run(match, _settings(manual_referee="Juez", adjust_referee=flag), competition_name=LEAGUE_NAME)
+    assert seen == ["Juez", None]

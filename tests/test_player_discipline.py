@@ -293,6 +293,19 @@ def test_known_history_gives_known_fouls_received_probabilities():
     assert r["p_fouled_1"] == pytest.approx(0.7504, abs=5e-4) and r["p_fouled_2"] == pytest.approx(0.4485, abs=5e-4)
 
 
+def test_known_history_gives_known_bands():
+    """La banda es el intervalo del 90 % de la tasa propia (Gamma con eventos + 0,5 y los partidos que la sostienen), pasada por
+    los mismos minutos y la misma distribución que el número central.
+    Recibidas: tasa 1,6833 con 24 partidos detrás: de 1,2908 a 2,1649 por 90; con la binomial negativa de forma 6,
+    1 o más va de 0,6663 a 0,8213 y 2 o más de 0,3377 a 0,5619. (Con Poisson el extremo bajo daría 0,7000.)
+    Tarjeta: su tasa de tarjetas 0,225 con 40 partidos detrás: de 0,1265 a 0,3768; el riesgo se mueve con la raíz de ese
+    cambio (0,3623 a 0,6254 por 90) y P(tarjeta) va de 0,2901 a 0,4453."""
+    r = row(PD.build(gold_history(), today(7), GOLD_MATCH, settings=gold()), 7)
+    assert (r["p_fouled_1_lo"], r["p_fouled_1_hi"]) == pytest.approx((0.6663, 0.8213), abs=5e-4)
+    assert (r["p_fouled_2_lo"], r["p_fouled_2_hi"]) == pytest.approx((0.3377, 0.5619), abs=5e-4)
+    assert (r["p_card_lo"], r["p_card_hi"]) == pytest.approx((0.2901, 0.4453), abs=5e-4)
+
+
 def test_known_history_gives_known_fouls_committed_probabilities():
     """tasa = (40 + 8 x 1,2 x 11/12) / (20 + 8) x 1,2 = 2,0914 por 90; Poisson con 90 % a 90 minutos y 10 % a 45:
     P(1 o más) = 0,8537 y P(2 o más) = 0,5845."""

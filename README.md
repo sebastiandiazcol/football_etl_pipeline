@@ -125,7 +125,7 @@ portería vacía como dato y cuotas históricas.
 | **Resumen** | Tiles honestos ("Sin datos suficientes" cuando falta), ranking de **señales** (mercados entre 55% y 85%, una línea por mercado y como mucho 3 por familia) con barra de intervalo 90% y nivel Alta/Media/Baja, top de **océanos azules** (una fila por opinión) y estado de las cuotas, advertencias de la muestra |
 | **Cuotas y valor** | Tabla única con probabilidad del modelo, intervalo, cuota, casa, probabilidad de mercado sin margen, ventaja, EV, EV pesimista, opinión, cuarto de Kelly (una por opinión) y bandera (Valor firme, Valor posible, Sin intervalo, Revisar, Sin valor); aviso de distancia al mercado; filtros y gráfico modelo vs. mercado; elección manual del partido de la casa |
 | **Mercados** | Selector de familia (resultado, goles, hándicap, mitades, córners, tiros a puerta, remates, faltas, tarjetas) y de período (completo, 1T, 2T): gráfico "escalera" de más/menos con banda del modelo y puntos de mercado, más la tabla; matriz de marcadores y Descanso/Final |
-| **Jugadores** | Tasas por 90 minutos ponderadas, props (1+, 2+ y 3+ remates; 1+ y 2+ a puerta; gol, falta, tarjeta) con minutos esperados, disponibilidad según bajas, mapa de tiros con xG, goles vs xG |
+| **Jugadores** | Tasas por 90 minutos ponderadas, props (1+, 2+ y 3+ remates; 1+ y 2+ a puerta; gol, falta, tarjeta, 1+ y 2+ faltas recibidas) con minutos esperados y el modelo usado en cada fila, disponibilidad según bajas, mapa de tiros con xG, goles vs xG |
 | **Rendimiento** | Timeline de goles y xG por partido con atípicos marcados y media móvil ponderada, distribuciones, radar comparado, lista de atípicos con motivo, splits local/visitante y por mitad |
 | **Contexto** | Bajas, dudas y alineación probable (nombres) con su impacto, árbitro y su factor, liga y corrección entre ligas, H2H, rivales y su fuerza, descanso entre partidos |
 | **Combinadas** | Presets con **probabilidad conjunta exacta** (misma matriz de marcadores) y constructor manual |
@@ -157,6 +157,7 @@ como máximo 5 apuestas con su riesgo principal y decir "no apostar" cuando nada
 - **Remates, tiros a puerta y córners por equipo, en partidos de liga**: regresión de conteos (`core/count_regression.py`, `analysis/count_engine.py`) con los últimos partidos de los dos equipos y nada más. Cada partido da dos filas (quién ataca, contra quién, sede); la regresión separa el ataque y la defensa de cada equipo que aparece, los acerca al promedio cuando hay pocos datos (freno 25) y pesa cada partido con `0.5^(partidos atrás / 12)`. Tres valores típicos salen de `config/sports/football.toml`, medidos con `tools/count_engine_check.py`: ventaja de local, parte del partido que ocurre en el 1T y dispersión (Binomial Negativa solo si predijo mejor que Poisson partidos no vistos). El total del partido es Poisson. En copas y torneos europeos, o con menos de 8 partidos con el dato, se usa el promedio de abajo y el paquete lo dice.
 - **Faltas, tarjetas y lo que no pasa por la regresión**: media ponderada de lo que hace un equipo y lo que recibe el otro; Binomial Negativa cuando varianza > 1.1 × media, si no Poisson; total = convolución.
 - **Remates y tiros a puerta por jugador**: tasa por 90 minutos con vida media de 12 partidos, acercada a la de su posición (270 minutos de freno), × minutos esperados × lo que el equipo espera hoy frente a su media. Con menos de 15 partidos no hay probabilidad.
+- **Tarjeta y faltas recibidas por jugador** (`analysis/player_discipline.py`): tasa propia por 90 minutos, acercada a la de su posición tanto más cuantos menos partidos con minutos tiene, y movida por lo que se espera de su equipo hoy, rival y árbitro incluidos (`analysis/discipline_engine.py`, que solo se usa para esto: en faltas y tarjetas por equipo no mejoró al promedio). Una entrada de suplente cuenta sus minutos más unos fijos; los minutos de hoy son un abanico de casos, no un número; para un suplente la probabilidad es «si entra». Reciben número los mismos jugadores que en las demás probabilidades de jugador. Cada fila dice el modelo usado: «jugador + partido», o «jugador» si falta el cálculo del equipo. Las faltas cometidas siguen con la fórmula anterior. La casa no vende faltas recibidas por jugador: son informativas. Medición: `docs/superpowers/reports/2026-12-23-futbol-faltas-tarjetas-medicion.md`.
 - **Intervalos**: bootstrap de 400 remuestreos con las líneas de conteo fijadas por el estimador puntual (en la regresión, el mismo remuestreo de partidos en su forma lineal); el valor mostrado es siempre el puntual y la banda P05–P95 lo rodea. Nivel **Alta** (n efectivo de Kish ≥ 8, ancho ≤ 12 puntos, acuerdo entre variantes ≤ 10), **Media** (n ≥ 5, ancho ≤ 20), **Baja**.
 - **Partido ya jugado**: se excluye de la muestra y solo se usan partidos anteriores a su fecha (análisis "como se veía antes").
 - **Fuerza del rival**: últimos 15 resultados de cada rival (solo marcadores), caché 7 días, ajuste acotado a [0.6, 1.6].
@@ -199,6 +200,8 @@ analysis/
   confidence.py             # tabla larga de mercados, bootstrap, niveles, ranking de señales
   parlays.py                # probabilidad conjunta de combinadas
   players.py                # tasas por 90, minutos esperados, props
+  player_discipline.py      # tarjeta y faltas recibidas por jugador: tasa propia, posición y partido de hoy
+  discipline_engine.py      # faltas y amarillas esperadas de cada equipo hoy (contexto de la tarjeta por jugador)
   match_info.py             # árbitro, bajas, dudas, alineación probable
   odds.py                   # cuotas de Rushbet / BetPlay (JSON público), emparejamiento, mapeo de mercados, margen
   value.py                  # modelo vs. mercado: EV, EV pesimista, Kelly, banderas, océanos azules
@@ -233,6 +236,7 @@ tools/prepare_match.py      # asistente CLI
 tools/data_quality_report.py  # calidad de los datos guardados, en una tabla (solo lee)
 tools/push_store.py         # sube a la base compartida lo que ya está en este PC
 tools/count_engine_check.py # regresión de conteos contra el promedio, en partidos ya jugados (solo lee)
+tools/discipline_check.py   # tarjeta y faltas por jugador y por equipo contra la fórmula anterior, en partidos ya jugados (solo lee)
 tests/                      # pytest + fixtures reales de la API + humo de Streamlit
 ```
 

@@ -1,7 +1,7 @@
 # analysis/player_discipline.py
 """Faltas cometidas, faltas recibidas y tarjeta de cada jugador, con sus últimos partidos.
 
-Tres ideas, medidas con `tools/discipline_check.py` en partidos que el cálculo no había visto:
+Tres ideas, medidas con `tools/discipline_check.py` en partidos ya jugados, cada uno calculado solo con lo anterior a su día:
 - La tasa del jugador por 90 minutos se acerca a la de su posición tanto más cuanto menos ha jugado (`prior_strength`: cuántos
   partidos completos pesa la posición). Una entrada de suplente cuenta sus minutos más unos fijos (`substitute_minutes`):
   el que entra juega el final del partido, descuento incluido, que es donde más faltas y tarjetas hay.
@@ -18,9 +18,13 @@ de las demás probabilidades de jugador. Con pocos partidos jugados el número s
 `config/sports/football_discipline.toml`.
 Todas las probabilidades son «si juega» en el papel indicado (titular, suplente, o mezcla si no hay alineación).
 
-RESULTADO (2026-12-23, 108 partidos no vistos, jugadores con 15 o más partidos): la tarjeta mejora a producción (Brier
-0,1052 a 0,1010); las faltas cometidas empatan; las faltas recibidas no existían y mejoran al promedio de la posición. En
-habituales que entran de suplentes las faltas salen altas (dice 33 %, pasó 21 %). No está conectado al análisis.
+RESULTADO (2026-12-23, segunda ronda; filas que el análisis publica, de jugadores que jugaron). Con los partidos de antes del
+28 de noviembre, que sirvieron para elegir (347 filas, 31 partidos), la tarjeta empata con la fórmula anterior en Brier (0,1127 a
+0,1111) y la mejora en pérdida logarítmica. En los de después (2.113 filas, 110 partidos; ya se leyeron varias veces y no valen
+como veredicto): tarjeta 0,1152 a 0,1113 [-0,0055; -0,0023], de lo que un tercio lo daría también un freno más fuerte en la
+fórmula anterior; 1 o más faltas recibidas 0,2156 a 0,2107 [-0,0078; -0,0020] contra la fórmula anterior aplicada a esa
+estadística, y 2 o más empata. Las faltas cometidas de este módulo empatan con las de producción: se calculan y no se muestran.
+Conectado al análisis en `analysis.pipeline._player_discipline`.
 Informe: docs/superpowers/reports/2026-12-23-futbol-faltas-tarjetas-medicion.md
 """
 from __future__ import annotations
@@ -69,7 +73,7 @@ def _tail(mean: np.ndarray, k: int, shape: float) -> np.ndarray:
 class PlayerDiscipline:
     table: pd.DataFrame                                                           # una fila por jugador de hoy (`TABLE_COLUMNS`)
     mixes: Dict[Tuple[int, int], Dict[str, Tuple[np.ndarray, np.ndarray]]] = field(default_factory=dict)
-    typical: dict = field(default_factory=dict)                                   # mixes: (equipo, jugador) -> estadística -> (pesos, medias)
+    typical: dict = field(default_factory=dict)                        # mixes: (equipo, jugador) -> estadística -> (pesos, medias)
 
     def _mix(self, player_id: int, stat: str, team_id: Optional[int]):
         for (team, player), by_stat in self.mixes.items():
@@ -213,9 +217,10 @@ def build(history: Optional[pd.DataFrame], today: Optional[pd.DataFrame] = None,
                 row[f"p_{name}_{k}"] = float(weights @ _tail(means[stat], k, float(c[stat].get("shape", 0.0))))
         row["p_card"] = float(weights @ _tail(means["card"], 1, 0.0))
         # Banda del 90 %: lo segura que es su propia tasa, por los partidos que la sostienen (los que pesa su posición incluidos)
+        shape = float(c["fouled"].get("shape", 0.0))
         for side, edge in zip(("lo", "hi"), plr._rate_interval(rate["fouled"], support["fouled"])):
             for k in (1, 2):
-                row[f"p_fouled_{k}_{side}"] = float(weights @ _tail(means["fouled"] * edge / rate["fouled"], k, float(c["fouled"].get("shape", 0.0))))
+                row[f"p_fouled_{k}_{side}"] = float(weights @ _tail(means["fouled"] * edge / rate["fouled"], k, shape))
         for side, edge in zip(("lo", "hi"), plr._rate_interval(plain["card"], support["card"])):
             row[f"p_card_{side}"] = float(weights @ _tail(means["card"] * (edge / plain["card"]) ** card["card_power"], 1, 0.0))
         mixes[(team, player)] = {stat: (weights, means[stat]) for stat in STATS}
@@ -234,7 +239,7 @@ def build(history: Optional[pd.DataFrame], today: Optional[pd.DataFrame] = None,
 
 
 MODEL_COLUMN = "Modelo de tarjeta y recibidas (partidos con minutos)"
-MODEL_LEGEND = ("P(tarjeta) y faltas recibidas salen del modelo de jugadores medido en partidos no vistos: la tasa propia del "
+MODEL_LEGEND = ("P(tarjeta) y faltas recibidas salen del modelo de jugadores, medido en partidos ya jugados: la tasa propia del "
                 "jugador, acercada a la de su posición tanto más cuantos menos partidos con minutos tiene (el número entre "
                 "paréntesis de la columna Modelo), y movida por lo que se espera de su equipo hoy, rival y árbitro incluidos: "
                 "«jugador + partido». Sin el cálculo del equipo queda «jugador» (el siguiente más simple, sin el ajuste de hoy); "

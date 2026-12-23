@@ -1,6 +1,7 @@
 # Faltas y tarjetas en fútbol, equipos y jugadores — diseño
 
-Fecha: 2026-12-23. Rama `futbol-faltas-tarjetas`. Nada de esto está conectado a la app ni publicado: primero los números.
+Fecha: 2026-12-23, con una segunda ronda el mismo día tras una revisión independiente. Rama `futbol-faltas-tarjetas`.
+La tarjeta y las faltas recibidas por jugador quedaron conectadas al análisis en esta rama (sección 8); nada está publicado.
 Los resultados completos están en `docs/superpowers/reports/2026-12-23-futbol-faltas-tarjetas-medicion.md`.
 
 ## 1. Pedido
@@ -33,7 +34,11 @@ Base guardada el 2026-12-22: 777 partidos, 703 con faltas, 36.653 filas de jugad
   que Poisson; las faltas, un poco más.
 - 168 árbitros con 4 partidos guardados cada uno, en promedio: lo que se sabe de cada árbitro es poco.
 - Con los mismos equipos, en copa hay 20 % menos amarillas que en liga, y en amistosos, 63 % menos. En faltas no cambia.
-- Un suplente comete 1,58 veces las faltas por minuto de un titular y es amonestado 1,88 veces.
+- Un suplente comete 1,59 veces las faltas por minuto de un titular y es amonestado 1,90 veces. Buena parte es la mezcla
+  de posiciones: dentro de una misma posición son 1,36 a 1,41 en faltas. Comparando a cada jugador consigo mismo (1.275
+  jugadores con los dos papeles), lo que mejor describe los datos no es un multiplicador sino unos minutos de más por
+  entrada: 6,4 en faltas cometidas, 4,0 en recibidas y 18,1 en tarjeta. El que entra juega el final del partido,
+  descuento incluido, que los minutos guardados no cuentan.
 - Las tarjetas suben y bajan por meses (puntos de tarjeta por equipo en los partidos medidos: octubre 2,11; noviembre
   2,32; diciembre 1,94).
 - bwin: «total de tarjetas» en 55 partidos de diciembre y «habrá roja» en 48. Nada de faltas ni de jugadores.
@@ -48,6 +53,10 @@ Base guardada el 2026-12-22: 777 partidos, 703 con faltas, 36.653 filas de jugad
 - Error Brier y pérdida logarítmica en líneas cercanas a lo habitual; diferencias con intervalo del 90 % remuestreando
   partidos enteros (4.000 veces).
 - Regla: algo entra solo si mejora a producción en el veredicto con un intervalo que no cruza el cero.
+- Segunda ronda: los partidos desde el 28 de noviembre ya los leyeron tres partes (quien hizo el modelo, el revisor y el
+  coordinador) y dejaron de valer como veredicto: son una «mirada posterior». Lo que se eligió en la segunda ronda (la
+  forma de los suplentes y la fuerza del freno de la fórmula anterior) se eligió solo con partidos anteriores a esa fecha
+  y con reglas escritas antes de mirar el resultado.
 
 ## 5. Alternativas
 
@@ -79,6 +88,9 @@ Los números son del periodo de elección. Se probaron unas 520 variantes en tot
 | F. Tarjeta: solo su tasa propia de tarjetas | 0,3848 contra 0,3860 del promedio de la posición | Superada por G |
 | G. Tarjeta: riesgo de la posición, por sus faltas, por sus tarjetas, por las amarillas que se esperan de su equipo hoy | 0,3814, ajustando con unos partidos y probando en otros | **Candidata** |
 | H. Árbitro y local en la tarjeta del jugador | No añaden nada una vez está el equipo | No |
+| I. Suplentes: multiplicador fijo por minuto (1,58 / 1,42 / 1,88), medido entre jugadores distintos | Puesto encima del promedio de la posición cuenta dos veces la mezcla de posiciones: en la elección decía 29,3 % de recibir falta y pasó 26,0 % | Reemplazado en la segunda ronda |
+| J. Suplentes: minutos añadidos por entrada, medidos dentro de cada jugador | Describe los datos mucho mejor que un multiplicador (ganancia de verosimilitud en faltas 65,7 contra 28,4; en tarjeta 47,2 contra 33,7) y en la elección acierta el nivel: 26,4 % dicho, 26,0 % ocurrido | **Elegido** |
+| K. Fórmula anterior de faltas cometidas con freno más fuerte (1.800 minutos en vez de 270) | En la elección mejora; en la mirada posterior empeora: +0,0029 [+0,0008; +0,0051] | No: la fórmula anterior queda como estaba |
 
 Matemática más pesada (estado oculto en el tiempo, estructura de bajo rango) no se llegó a ajustar: con 20 a 40
 partidos por equipo y 4 por árbitro, casi todo lo que distingue a un equipo en tarjetas es azar, y el freno fuerte ya
@@ -104,13 +116,21 @@ hace el trabajo. Queda dicho como no probado.
 
 - **Faltas cometidas**: tasa por 90 minutos «de titular». Sus faltas con peso por recencia, más el promedio de su
   posición contado como 8 partidos completos. Se ajusta a cuánto comete su equipo y a lo que se espera hoy contra este
-  rival. Si hoy es suplente, 1,58 veces por minuto.
-- **Faltas recibidas**: igual, con freno de 4 partidos y el contexto del rival (cuántas faltas se espera que cometa).
+  rival. Una entrada de suplente cuenta sus minutos más 6,4, en su historial y hoy. Se calcula y se mide, pero no se
+  muestra: en faltas cometidas se queda la fórmula anterior.
+- **Faltas recibidas**: igual, con freno de 4 partidos, 4,0 minutos añadidos por entrada de suplente y el contexto del
+  rival (cuántas faltas se espera que cometa).
 - **Tarjeta**: riesgo por 90 minutos = el de su posición × (sus faltas / las de su posición)^0,46 × (sus tarjetas / las
-  de su posición)^0,45 × (amarillas esperadas de su equipo hoy / las típicas)^0,91.
+  de su posición)^0,45 × (amarillas esperadas de su equipo hoy / las típicas)^0,91. Una entrada de suplente cuenta sus
+  minutos más 18,1.
 - **Minutos**: no un número, sino un abanico: los que él ha jugado en ese papel (titular o suplente) más los típicos de
   su posición. Las probabilidades son «si juega»: como titular, como suplente, o mezcla si no hay alineación.
-- Menos de 15 partidos jugados en la muestra: sin probabilidad. Cada fila dice qué modelo se usó y por qué.
+- No tiene mínimo propio. A quién se le da número lo decide `analysis.players.gets_probability`, el mismo sitio de las
+  demás probabilidades de jugador: 15 partidos de la muestra en la lista de su equipo, haya jugado o no, y minutos
+  esperados hoy. Con pocos partidos jugados el número se acerca al de su posición; sin posición conocida, al promedio de
+  todos los jugadores.
+- Cada fila dice qué modelo se usó: «jugador + partido»; «jugador» si falta el cálculo del equipo (el siguiente más
+  simple); «(sin posición)» si se acercó al promedio general. Entre paréntesis, los partidos con minutos que lo sostienen.
 
 Todos los valores están en `config/sports/football_discipline.toml`, cada uno con cómo se midió.
 
@@ -118,26 +138,35 @@ Todos los valores están en `config/sports/football_discipline.toml`, cada uno c
 
 | Pieza | En partidos no vistos | Qué se propone |
 |---|---|---|
-| Tarjeta por jugador | Mejora a producción | Que entre |
-| Faltas recibidas por jugador | Mercado nuevo; mejor que el promedio de la posición | Que entre como mercado nuevo |
-| Faltas cometidas por jugador | Empata con producción | Decisión del usuario: una sola fórmula para los tres o dejar la de hoy |
+| Tarjeta por jugador | Mejora a la fórmula anterior en las filas que hoy tienen número; cerca de la mitad de esa mejora la daría un freno más fuerte en la fórmula anterior | Conectada |
+| Faltas recibidas por jugador | Mejor que la fórmula anterior aplicada a esa estadística en 1 o más; empata en 2 o más | Conectadas como dos columnas; la casa no las vende |
+| Faltas cometidas por jugador | Empata con producción | Se queda la fórmula anterior, con una nota: de 70 % para arriba sale unos 5 puntos alta |
 | Faltas y tarjetas por equipo, mitades, quién tiene más | No mejora; en tarjetas tiende a peor | Queda fuera |
 | Roja en el partido | Empata | Queda fuera |
 
-## 8. Qué habría que tocar para conectarlo (no se hizo)
+## 8. Cómo quedó conectado (segunda ronda, solo en esta rama)
 
-1. `analysis/pipeline.py`, donde hoy se llama `player_rates`: construir `discipline_engine.build` con las dos muestras,
-   el tipo de torneo, el árbitro y sus partidos anteriores, y pasar `player_context()` a `player_discipline.build`
-   junto con las filas de jugador y la alineación. Reemplazar `p_card` y añadir `p_fouled_1` y `p_fouled_2`. El motor de
-   equipos se usa solo por dentro, como contexto: así se midió. Sin él (mirado después del veredicto) la tarjeta sigue
-   mejorando a producción, con cerca de un tercio menos de ganancia; sería la conexión más simple.
-2. Se midió con hasta 40 partidos por equipo. Con los 20 de la app pasan menos jugadores el mínimo de 15 y no está medido.
-3. `analysis/players.py` (`player_market_rows`): filas de mercado para faltas recibidas.
-4. `analysis/dossier.py` y `analysis/export_md.py`: mostrar el texto de `model` y aclarar que la probabilidad es «si juega».
-5. `config/sports/football.toml`: nueva versión del modelo; la cuenta de selecciones de tarjeta por jugador empieza de cero.
+1. `analysis/players.py`: `gets_probability(apps, expected_minutes)` es el único sitio que decide a quién se le publica
+   probabilidad; lo usan la fórmula anterior y el modelo nuevo. La fórmula anterior no cambió.
+2. `analysis/pipeline.py`: después de `player_rates`, `_player_discipline` arma `discipline_engine.build` con las mismas
+   muestras del análisis (los 20 partidos de la app), el tipo de torneo y el árbitro con sus partidos anteriores, y pasa
+   `player_context()` (por id de equipo) a `player_discipline.for_match`. Esa función devuelve la misma tabla con
+   `p_card` reemplazada (la anterior queda en `p_card_simple`), `p_fouled_1`, `p_fouled_2`, sus bandas y el modelo de
+   cada fila. El motor de equipos se usa solo por dentro, como contexto. Se apaga con `AnalysisSettings.player_discipline`.
+3. Si falta un dato se usa el siguiente modelo más simple y se dice: sin el cálculo de los equipos (por ejemplo, un rival
+   con pocos partidos guardados), modelo «jugador» y un aviso en el análisis; si el modelo nuevo falla entero, la fórmula
+   anterior y otro aviso. Un contexto que no trae ninguno de los dos equipos de hoy es un error, no un silencio.
+4. `analysis/dossier.py` y `ui/page_players.py`: dos columnas de faltas recibidas, la columna del modelo y la leyenda. El
+   bloque de selección (`sports/dossier.py`) no se tocó: recibe la tarjeta nueva por las filas de mercado de siempre.
+5. Faltas recibidas no tiene filas de mercado ni emparejamiento de cuotas: en las respuestas guardadas de la casa no hay
+   ningún mercado de faltas recibidas por jugador (sí de faltas cometidas, remates, tiros a puerta y tarjeta).
+6. `config/sports/football.toml`: versión `futbol-v9`; la familia de jugadores empieza su evidencia de cero.
+7. `tools/discipline_check.py` mide lo que sale del análisis real, en las filas que el análisis publica.
 
 ## 9. Qué no promete
 
 - No dice nada sobre ganarle a la casa: no hay cuotas pasadas de faltas ni de jugadores.
 - El motor de equipos no pasó la prueba. Volver a intentarlo pide más partidos con historia larga y un árbitro comparado
   dentro de su liga, no más ajustes con los datos de hoy: ya no quedan partidos sin mirar para comprobarlos.
+- Lo mismo vale para los jugadores: la mirada posterior ya no es un veredicto limpio. La prueba que falta es la de los
+  partidos que se jueguen desde ahora, que la app registra y liquida sola.
