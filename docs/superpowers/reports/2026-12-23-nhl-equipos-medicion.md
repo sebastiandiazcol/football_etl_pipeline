@@ -371,7 +371,7 @@ De la segunda ronda, todo con la selección:
 | Márgenes: corregir también «por tres o más» | peor en ±2.5 |
 | Márgenes: parte fija de la liga | −0.0002: igual |
 | Márgenes: capa de portería vacía por marcador | +0.0002 y se pasa (dice 37.8 % de partidos de un gol; pasa 43.4 %) |
-| Reajustar cuánto se acerca la media a la liga (k) | la pendiente medida, 1.18 [0.96, 1.41], incluye el 1: no se tocó |
+| Reajustar cuánto se acerca la media a la liga (k) | la pendiente medida, 1.183 [0.955, 1.409], incluye el 1: no se tocó |
 | Entorno: añadir `blocks` y `hits` | por jugador, igual que el entorno por defecto del otro motor (+0.0004 y +0.0018): no se añadieron |
 
 - La idea que ganó en fútbol (regresión con los últimos partidos de los dos equipos) aquí empató. El promedio de
