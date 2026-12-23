@@ -110,6 +110,7 @@ def _render_projection(cfg: SportConfig, view: dict) -> None:
 def _render_odds(cfg: SportConfig, view: dict) -> None:
     """Cuotas Kambi del partido por jugar. Cada consulta se guarda con su hora."""
     from sports import odds as sodds
+    from sports.ladders import saved_text
     from sports.odds_store import price_label, save_snapshot
 
     if view.get("status_group") != 2 or not view.get("start_utc"):
@@ -147,7 +148,7 @@ def _render_odds(cfg: SportConfig, view: dict) -> None:
     window = float(cfg.odds.get("closing_window_minutes", 15))
     when = pd.Timestamp(o.fetched_at).tz_convert(cfg.timezone).strftime("%d/%m %H:%M")
     st.caption(f"Rushbet y BetPlay = una referencia · {price_label(o.fetched_at, view['start_utc'], window)} "
-               f"({when}, Colombia) · {saved} cuotas guardadas · cada mercado dice si incluye prórroga.")
+               f"({when}, Colombia) · {saved_text(saved, o.ladder_summary)} · cada mercado dice si incluye prórroga.")
 
 
 def _render_export(cfg: SportConfig, view: dict) -> None:
@@ -156,6 +157,7 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
     import zipfile
 
     from sports.dossier import to_json
+    from sports.ladders import saved_text
 
     if view.get("status_group") != 2 or not view.get("start_utc"):
         return
@@ -235,7 +237,7 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
     c3.download_button("Ambos (ZIP)", buf.getvalue(), file_name=d["filenames"]["md"].replace(".md", ".zip"),
                        mime="application/zip", width="stretch", key="sp_dl_zip")
     pr = res["progress"]
-    st.caption(f"Resumen {len(md.encode('utf-8')) / 1024:.0f} KB · {res['saved_odds']} cuotas guardadas · "
+    st.caption(f"Resumen {len(md.encode('utf-8')) / 1024:.0f} KB · {saved_text(res['saved_odds'], res['odds'].ladder_summary)} · "
                f"{res['saved_predictions']} predicciones registradas · prueba B: {pr['games_settled']} de "
                f"{pr['target']} partidos con predicción, cuota y resultado ({pr['games_logged']} con predicción), "
                f"versión del modelo {pr['version']}; cada versión cuenta aparte y, si exportas varias veces, "

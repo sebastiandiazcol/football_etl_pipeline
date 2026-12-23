@@ -346,6 +346,24 @@ def test_capture_summary_names_what_was_left_out(sport_json):
     assert summary_text(same) == "escaleras Rushbet y BetPlay: 3 escalones guardados"          # misma lectura: juntas
 
 
+def test_screen_text_says_what_the_saved_count_holds(sport_json):
+    """Para las dos leyendas de la pantalla: sin escaleras, lo de siempre; con escaleras, cuántas de las cuotas
+    guardadas son escalones y cuántos escalones no se guardaron, sumando las casas, con cada motivo."""
+    from sports.ladders import saved_text
+
+    cfg, o = _odds(sport_json)
+    assert saved_text(31, o.ladder_summary) == ("31 cuotas guardadas (16 son escalones «N+» de jugador; sin guardar 30 "
+                                                "escalones: 16 iguales en las dos casas, 14 sin modelo)")
+    nothing = {"offers": 0, "stored": 0, "skipped": {}, "by_family": {}}
+    for none in (None, {}, {"rsico": nothing}):
+        assert saved_text(45, none) == "45 cuotas guardadas"                          # NHL, o NBA sin escaleras: igual que hoy
+    assert saved_text(0, o.ladder_summary) == "0 cuotas guardadas"                   # no se guardó nada: nada que contar
+    stored = {"rsico": {"offers": 3, "stored": 3, "skipped": {}, "by_family": {"player_points": 3}}}
+    assert saved_text(10, stored) == "10 cuotas guardadas (3 son escalones «N+» de jugador)"
+    failed = dict(stored, betplay=dict(nothing, failed="TypeError: x"))
+    assert saved_text(10, failed) == "10 cuotas guardadas (3 son escalones «N+» de jugador; escaleras sin leer por un fallo)"
+
+
 def test_capture_log_line_carries_the_ladder_summary(sport_json, sport_dbs, monkeypatch):
     """La línea que escribe la captura de cierre dice cuántos escalones guardó y qué escaleras dejó fuera."""
     import sports.odds as sodds

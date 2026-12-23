@@ -246,3 +246,23 @@ def summary_text(summaries: Optional[Dict[str, dict]]) -> str:
         if summary.get("offers") or summary.get("failed"):
             groups.setdefault(_describe(summary), []).append(HOUSES.get(house, house))
     return "; ".join(f"escaleras {' y '.join(houses)}: {text}" for text, houses in groups.items())
+
+
+def saved_text(saved: int, summaries: Optional[Dict[str, dict]]) -> str:
+    """Para la pantalla: «N cuotas guardadas» y, si la casa vende escaleras, qué hay dentro de esa cuenta: cuántas son
+    escalones y cuántos escalones no se guardaron (sumando las casas), con cada motivo. Sin escaleras, lo de siempre."""
+    text = f"{saved} cuotas guardadas"
+    read_ = [s for s in (summaries or {}).values() if s.get("offers") or s.get("failed")]
+    if not saved or not read_:
+        return text
+    left: Dict[str, int] = {}
+    for summary in read_:
+        for reason, names in summary["skipped"].items():
+            left[reason] = left.get(reason, 0) + sum(names.values())
+    parts = [f"{sum(s['stored'] for s in read_)} son escalones «N+» de jugador"]
+    if left:
+        reasons = ", ".join(f"{n} {reason}" for reason, n in sorted(left.items(), key=lambda item: (-item[1], item[0])))
+        parts.append(f"sin guardar {sum(left.values())} escalones: {reasons}")
+    if any(s.get("failed") for s in read_):
+        parts.append("escaleras sin leer por un fallo")
+    return f"{text} ({'; '.join(parts)})"
