@@ -169,12 +169,20 @@ def test_confirmed_absence_removes_the_player_and_shares_his_minutes():
     assert short[102].stats["reb"].mean > usual[102].stats["reb"].mean
 
 
-def test_list_of_available_players_works_like_the_absences():
+def test_full_list_of_who_plays_fills_the_240_minutes():
     pg, tg = league()
-    by_absence = project(pg, tg, ctx=context(absent=frozenset({101})))
+    usual = project(pg, tg)
+    everyone = project(pg, tg, ctx=context(playing={1: frozenset(range(101, 110))}))
+    assert everyone[105].minutes == pytest.approx(usual[105].minutes)           # juegan todos: nada que repartir
+    pg = pg[~((pg["player_id"] == 101) & (pg["game_id"] % 2 == 0))]              # el 101 se pierde la mitad de los partidos
     by_list = project(pg, tg, ctx=context(playing={1: frozenset(range(102, 110))}))
+    by_absence = project(pg, tg, ctx=context(absent=frozenset({101})))
     assert sorted(p for p in by_list if p < 200) == list(range(102, 110))
-    assert by_list[105].minutes == pytest.approx(by_absence[105].minutes)
+    assert sum(p.minutes for p in by_list.values() if p.team_id == 1) == pytest.approx(240.0)
+    # solo "el 101 es baja": se reparte lo que venía jugando contando sus ausencias (menos de 36), no hasta llenar 240
+    shared = sum(p.minutes for p in by_absence.values() if p.team_id == 1) - 204.0
+    assert 10.0 < shared < 30.0
+    assert "lista confirmada" in by_list[102].stats["reb"].why and "ausencias" in by_absence[102].stats["reb"].why
 
 
 def test_player_not_seen_in_the_last_team_games_is_not_projected():

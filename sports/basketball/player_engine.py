@@ -8,7 +8,8 @@ qué, partidos usados e intervalos.
 Cómo se arma cada número (cada pieza se quedó solo si predijo mejor partidos no vistos; ver el informe de medición):
 
 1. Minutos esperados: 0.7 × media reciente (vida media de 2 partidos) + 0.3 × media de la ventana, en escala de 48 minutos.
-   Si se confirman ausencias, sus minutos se reparten entre los presentes según el margen de cada uno.
+   Si se confirman bajas, lo que venían jugando se reparte entre los presentes según el margen de cada uno; si se da la
+   lista completa de quién juega, sus minutos se ajustan para llenar los 240 del partido.
 2. Los minutos no se saben: se usan 20 escenarios (nodos) medidos de la historia, más abiertos cuanto menos juega el jugador.
 3. Tasa por minuto de cada pieza (rebotes, asistencias, triples intentados, dobles, libres) encogida hacia la tasa de su
    posición. Triples = intentos × acierto, con el acierto encogido hacia el de la liga.
@@ -96,8 +97,8 @@ class GameContext:
     blowout_prob: Optional[float] = None                # probabilidad de paliza; sin motor de equipos, vacío
     rest_days: Mapping[int, Optional[int]] = field(default_factory=dict)   # días desde su último partido (1 = jugó ayer)
     b2b: Mapping[int, Optional[bool]] = field(default_factory=dict)
-    absent: frozenset = frozenset()                     # bajas confirmadas (player_id)
-    playing: Optional[Mapping[int, frozenset]] = None   # por equipo: lista confirmada de disponibles
+    absent: frozenset = frozenset()                     # bajas confirmadas (player_id); el resto, como de costumbre
+    playing: Optional[Mapping[int, frozenset]] = None   # por equipo: lista COMPLETA de quién juega (manda sobre `absent`)
     team_factors: Mapping[Tuple[int, str], float] = field(default_factory=dict)   # (equipo, pieza) -> multiplicador
     source: str = "datos guardados"
 
@@ -316,13 +317,16 @@ def _project_team(pg, tg, ctx: GameContext, par: PlayerParams, positions: Mappin
     roster = _roster(pg, window, team_id, par)
     listed = ctx.playing.get(team_id) if ctx.playing else None
     if listed is not None:
-        absent = set(roster) - set(listed)
+        # lista completa de quién juega: sus minutos tienen que llenar el partido entero
         available = [p for p in roster if p in listed]
+        expected = np.array([roster[p]["expected"] for p in available])
+        spare, told = REGULATION - float(expected.sum()), "lista confirmada de quién juega"
     else:
+        # solo bajas: se reparte lo que los ausentes venían jugando (contando como 0 los partidos que ya se perdieron)
         absent = set(ctx.absent) & set(roster)
         available = [p for p in roster if p not in absent and roster[p]["last"] >= len(window) - par.candidate_games]
-    expected = np.array([roster[p]["expected"] for p in available])
-    spare = float(sum(roster[p]["usual"] for p in absent))
+        expected = np.array([roster[p]["expected"] for p in available])
+        spare, told = float(sum(roster[p]["usual"] for p in absent)), "ausencias confirmadas del equipo"
     minutes = pm.share_spare(expected, spare, par.ceiling) if len(available) else expected
     factors: Dict[str, Tuple[float, str]] = {}
     for piece in PIECES:
@@ -334,7 +338,7 @@ def _project_team(pg, tg, ctx: GameContext, par: PlayerParams, positions: Mappin
             factors[piece] = (found.value, found.note)
     out = []
     for player_id, final, usual in zip(available, minutes, expected):
-        notes = [f"ausencias confirmadas del equipo: {final - usual:+.1f} min"] if absent and spare > 0 else []
+        notes = [f"{told}: {final - usual:+.1f} min"] if spare else []
         out.append(_project_player(player_id, roster[player_id], float(final), par, positions.get(player_id), factors, notes))
     return sorted(out, key=lambda p: -p.minutes)
 

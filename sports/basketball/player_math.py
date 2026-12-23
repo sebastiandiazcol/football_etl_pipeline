@@ -54,7 +54,7 @@ def share_spare(expected, spare: float, ceiling: float) -> np.ndarray:
     room = e * np.clip(float(ceiling) - e, 1.0, None)
     if not spare or room.sum() <= 0:
         return e.copy()
-    return np.clip(e + float(spare) * room / room.sum(), 0.0, None)
+    return np.clip(e + float(spare) * room / room.sum(), 0.0, None)        # `spare` negativo: sobran jugadores, se recorta
 
 
 def support_size(mean: float) -> int:

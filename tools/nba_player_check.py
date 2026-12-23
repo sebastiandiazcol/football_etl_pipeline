@@ -2,15 +2,17 @@
 """Motor de jugadores NBA (`sports/basketball/player_engine.py`) contra el modelo de hoy, en partidos ya descargados.
 
 Uso:  python tools/nba_player_check.py --data <carpeta con gold.db, y si están silver.db y odds.db>
-          [--cut "2026-12-11 00:30"] [--jobs 4] [--cache <carpeta>] [--scenario strict|known] [--out tabla.csv]
+          [--cut "2026-12-11 00:30"] [--jobs 4] [--cache <carpeta>] [--scenario strict|absences|lineup] [--out tabla.csv]
           [--max-games 40] [--limit 0] [--typical] [--only-selection]
 
 Cada partido con 15 partidos previos de los dos equipos se predice dos veces, solo con partidos de días anteriores y sin
 llamar a internet: con el código real de producción (`sports.dossier.players` y `player_props`) y con el motor nuevo, en
 las MISMAS líneas (la de la casa donde `odds.db` la tiene; si no, la línea central del modelo de hoy y sus dos vecinas).
 Imprime log loss y Brier de "más de" por mercado (menos es mejor), la diferencia con intervalo 90 % por remuestreo de
-partidos enteros, la calibración y el error de minutos, antes y después de la fecha de corte. `--scenario known` supone
-sabido quién no juega (en los datos es un hecho posterior al partido: es un techo, no una medida de uso real).
+partidos enteros, la calibración y el error de minutos, antes y después de la fecha de corte. Escenarios: `strict` (nada
+del partido: la comparación principal), `absences` (se le dicen al motor las bajas de la tabla `availability` de Silver) y
+`lineup` (se le dice exactamente quién jugó). Los dos últimos usan datos que aquí se conocieron después del partido: son
+techos de lo que da confirmar las bajas o la alineación, no una medida de uso real.
 `--typical` imprime los valores típicos que van en `config/sports/nba_players.toml`, medidos antes del corte.
 La parte lenta es producción (unos 3 s por partido); con `--cache` se guarda y la segunda corrida tarda segundos.
 """
@@ -65,12 +67,15 @@ def load_tables(data_dir) -> dict:
         tg = pd.read_sql("select * from team_game", gold, parse_dates=["start_utc"])
         pg = pd.read_sql("select * from player_game", gold, parse_dates=["start_utc"])
     tg["day"], pg["day"] = local_day(tg["start_utc"]), local_day(pg["start_utc"])
-    positions, names, house = {}, {}, pd.DataFrame()
+    positions, names, house, out_list = {}, {}, pd.DataFrame(), {}
     if (folder / "silver.db").exists():
         with _read_only(folder / "silver.db") as silver:
             seen = pd.read_sql("select player_id, formation, count(*) n from player_stat where formation is not null "
                                "group by 1, 2", silver)
             names = pd.read_sql("select team_id, name from team", silver).set_index("team_id")["name"].to_dict()
+            if silver.execute("select count(*) from sqlite_master where name = 'availability'").fetchone()[0]:
+                listed = pd.read_sql("select game_id, player_id from availability", silver)
+                out_list = {int(g): set(rows["player_id"].astype(int)) for g, rows in listed.groupby("game_id")}
         seen = seen.sort_values("n").drop_duplicates("player_id", keep="last")
         positions = dict(zip(seen["player_id"].astype(int), seen["formation"].astype(str)))
     if (folder / "odds.db").exists():
@@ -79,7 +84,7 @@ def load_tables(data_dir) -> dict:
                                 "and side = 'over'", odds)
         house = house[house["fetched_at"] == house.groupby("game_id")["fetched_at"].transform("max")]
         house = house.drop_duplicates(["game_id", "participant", "family"])
-    return dict(tg=tg, pg=pg, positions=positions, names=names, house=house)
+    return dict(tg=tg, pg=pg, positions=positions, names=names, house=house, out_list=out_list)
 
 
 def eligible_games(tg: pd.DataFrame, min_games: int) -> pd.DataFrame:
@@ -178,15 +183,24 @@ def production_rows(game, tg_prev: pd.DataFrame, pg_prev: pd.DataFrame, actual: 
     return out
 
 
+def scenario_inputs(scenario: str, game, actual: pd.DataFrame, out_list: dict) -> tuple:
+    """Qué se le cuenta al motor sobre quién juega: (bajas, lista de quién juega por equipo). `strict`: nada."""
+    if scenario == "strict":
+        return frozenset(), None
+    if scenario == "absences":                                      # la lista de bajas guardada para ese partido
+        return frozenset(out_list.get(int(game.game_id), ())), None
+    if scenario == "lineup":                                        # exactamente quién jugó: el techo
+        return frozenset(), {int(team): frozenset(int(p) for p in actual.index[actual["team_id"] == team])
+                             for team in (game.home_id, game.away_id)}
+    raise ValueError(f"escenario desconocido: {scenario}")
+
+
 def engine_rows(rows: list, game, tg_prev: pd.DataFrame, pg_prev: pd.DataFrame, positions: dict, params: pe.PlayerParams,
-                scenario: str, played: set) -> list:
+                absent=frozenset(), playing=None) -> list:
     """Añade a cada fila lo que dice el motor nuevo en esa misma línea, y la referencia trivial (media de la posición)."""
     pair = [int(game.home_id), int(game.away_id)]
-    absent = ()
-    if scenario == "known":                                         # hecho posterior al partido: techo de "confirmar bajas"
-        absent = set(pg_prev[pg_prev["team_id"].isin(pair) & (pg_prev["seconds"] > 0)]["player_id"].astype(int)) - played
     ctx = pe.default_context(tg_prev, pair[0], pair[1], game.start_utc, game_id=int(game.game_id), absent=absent,
-                             max_games=params.max_games)
+                             playing=playing, max_games=params.max_games)
     projected = {p.player_id: p for p in pe.project_game(pg_prev, tg_prev, ctx, params, positions)}
     out = []
     for row in rows:
@@ -231,7 +245,8 @@ def _shard(job: tuple) -> list:
             rows = production_rows(game, tg_prev, pg_prev, actual, tables["names"], tables["house"])
             if saved is not None:
                 saved.write_bytes(pickle.dumps(rows))
-        out.extend(engine_rows(rows, game, tg_prev, pg_prev, tables["positions"], params, scenario, set(actual.index)))
+        absent, playing = scenario_inputs(scenario, game, actual, tables["out_list"])
+        out.extend(engine_rows(rows, game, tg_prev, pg_prev, tables["positions"], params, absent, playing))
     return out
 
 
@@ -427,7 +442,7 @@ def main() -> int:
     ap.add_argument("--cut", default=DEFAULT_CUT, help="fecha UTC que separa selección de prueba")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--cache", default=None, help="carpeta donde guardar las filas de producción (lo lento)")
-    ap.add_argument("--scenario", choices=("strict", "known"), default="strict")
+    ap.add_argument("--scenario", choices=("strict", "absences", "lineup"), default="strict")
     ap.add_argument("--max-games", type=int, default=0, help="otro tope de partidos hacia atrás (0 = el del archivo)")
     ap.add_argument("--limit", type=int, default=0, help="solo los últimos N partidos elegibles (prueba rápida)")
     ap.add_argument("--out", default=None, help="guardar la tabla de predicciones (.csv o .pkl)")
@@ -448,8 +463,9 @@ def main() -> int:
         else:
             with open(args.out, "w", encoding="utf-8", newline="") as fh:
                 rows.to_csv(fh, index=False, lineterminator="\n")
-    if args.scenario == "known":
-        print("ESCENARIO 'known': se supone sabido quién no juega. En los datos eso se conoce después del partido: es un techo.")
+    if args.scenario != "strict":
+        print(f"ESCENARIO '{args.scenario}': al motor se le dice quién no juega. En estos datos eso se supo después del partido: "
+              "es un techo, no una medida de uso real.")
     print(report(rows, args.cut, only_selection=args.only_selection))
     return 0
 

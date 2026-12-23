@@ -93,6 +93,19 @@ def test_minutes_history_expects_from_earlier_games_only():
     assert len(last) == 1 and last["expected"].iloc[0] == pytest.approx(36.0)   # lo esperado no vio ese partido
 
 
+def test_scenarios_decide_what_the_engine_is_told_about_who_plays():
+    game = types.SimpleNamespace(game_id=900, home_id=1, away_id=2)
+    actual = pd.DataFrame(dict(team_id=[1, 1, 2]), index=[101, 102, 201])
+    listed = {900: {103, 205}, 901: {101}}
+    assert check.scenario_inputs("strict", game, actual, listed) == (frozenset(), None)        # nada del partido
+    assert check.scenario_inputs("absences", game, actual, listed) == (frozenset({103, 205}), None)
+    assert check.scenario_inputs("absences", types.SimpleNamespace(game_id=7, home_id=1, away_id=2), actual, listed)[0] == frozenset()
+    absent, playing = check.scenario_inputs("lineup", game, actual, listed)
+    assert absent == frozenset() and playing == {1: frozenset({101, 102}), 2: frozenset({201})}
+    with pytest.raises(ValueError):
+        check.scenario_inputs("otra", game, actual, listed)
+
+
 def test_engine_rows_score_the_same_lines_and_know_the_absences_only_when_told():
     pg, tg = with_final_game()
     game = types.SimpleNamespace(game_id=900, home_id=1, away_id=2, start_utc=pd.Timestamp("2026-12-19 23:00:00"))
@@ -100,14 +113,16 @@ def test_engine_rows_score_the_same_lines_and_know_the_absences_only_when_told()
     rows = [dict(player_id=101, stat="reb", line=8.5), dict(player_id=102, stat="pra", line=30.5),
             dict(player_id=999, stat="reb", line=3.5)]
     played = set(pg[pg["game_id"] == 900]["player_id"])
-    strict = check.engine_rows(rows, game, tg_prev, pg_prev, {101: "PG"}, params(), "strict", played - {103})
+    strict = check.engine_rows(rows, game, tg_prev, pg_prev, {101: "PG"}, params())
     expected = project(pg_prev, tg_prev, ctx=GameContext(home_id=1, away_id=2, start_utc=game.start_utc), positions={101: "PG"})
     assert strict[0]["p_new"] == pytest.approx(expected[101].stats["reb"].prob_over(8.5))
     assert strict[0]["mean_new"] == pytest.approx(expected[101].stats["reb"].mean) and strict[0]["model_new"] == "prueba"
     assert 0.0 < strict[0]["p_pos"] < 1.0 and strict[1]["p_pos"] is None
     assert strict[2]["p_new"] is None                                           # jugador que el motor no proyecta
-    known = check.engine_rows(rows, game, tg_prev, pg_prev, {}, params(), "known", played - {103})
-    assert known[0]["min_new"] > strict[0]["min_new"] and strict[0]["min_new"] == pytest.approx(36.0)
+    short = check.engine_rows(rows, game, tg_prev, pg_prev, {}, params(), absent=frozenset({103}))
+    assert short[0]["min_new"] > strict[0]["min_new"] and strict[0]["min_new"] == pytest.approx(36.0)
+    lineup = check.engine_rows(rows, game, tg_prev, pg_prev, {}, params(), playing={1: frozenset(played - {103})})
+    assert lineup[0]["min_new"] == pytest.approx(short[0]["min_new"])           # en esta liga de prueba las dos reglas coinciden
 
 
 def test_report_shows_both_windows_and_the_coverage():
