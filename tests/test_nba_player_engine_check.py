@@ -1,10 +1,12 @@
 # tests/test_nba_player_engine_check.py
 """Herramienta que mide el motor de jugadores NBA contra el modelo de hoy (`tools/nba_player_check.py`)."""
+import sqlite3
 import types
 
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import poisson
 
 from sports.basketball.player_engine import GameContext
 from tests.test_nba_player_engine import LINES, league, params, project
@@ -188,3 +190,102 @@ def test_report_shows_the_cuts_and_the_rows_only_the_engine_covers():
     assert "20 minutos o más: los ocho" in text and "menos de 20 minutos: reb" in text
     assert "solo el motor da probabilidad en 40 filas de 40 jugador-partido" in text
     assert "diferencia +" in text or "diferencia -" in text
+
+
+# ----------------------------------------------------------------------------- producción de verdad, tandas y recorrido
+
+def varied(finals=1):
+    """La liga de prueba con números que cambian de un partido a otro (el modelo de hoy necesita varianza) y uno o dos
+    partidos finales 1 contra 2, en días seguidos."""
+    pg, tg = with_final_game()
+    if finals == 2:
+        day = pd.Timestamp("2026-12-20 23:00:00")
+        tg = pd.concat([tg, tg[tg["game_id"] == 900].assign(game_id=901, start_utc=day)], ignore_index=True)
+        pg = pd.concat([pg, pg[pg["game_id"] == 900].assign(game_id=901, start_utc=day)], ignore_index=True)
+        tg["day"], pg["day"] = check.local_day(tg["start_utc"]), check.local_day(pg["start_utc"])
+    even = (pg["game_id"] % 2 == 0).astype(float)
+    pg["reb"], pg["ast"], pg["fgm"], pg["pts"] = pg["reb"] + 2 * even, pg["ast"] + even, pg["fgm"] + even, pg["pts"] + 2 * even
+    return pg, tg
+
+
+def final_game(tg, game_id=900):
+    row = tg[(tg["game_id"] == game_id) & (tg["is_home"] == 1)].iloc[0]
+    return types.SimpleNamespace(game_id=game_id, home_id=int(row["team_id"]), away_id=int(row["opp_id"]),
+                                 start_utc=row["start_utc"], day=row["day"])
+
+
+def data_folder(tmp_path, pg, tg):
+    """Carpeta con un `gold.db` como el del proyecto, hecho con la liga de prueba."""
+    with sqlite3.connect(tmp_path / "gold.db") as gold:
+        tg.drop(columns="day").to_sql("team_game", gold, index=False)
+        pg.drop(columns="day").to_sql("player_game", gold, index=False)
+    return tmp_path
+
+
+def test_production_rows_score_todays_real_model_on_the_lines_around_its_centre():
+    pg, tg = varied()
+    game = final_game(tg)
+    tg_prev, pg_prev = tg[tg["day"] < game.day], pg[pg["day"] < game.day]
+    actual = pg[(pg["game_id"] == 900) & (pg["player_id"] != 109)].set_index("player_id")      # el 109 no jugó
+    house = pd.DataFrame([dict(game_id=900, participant="J101", family="player_rebounds", line=7.5)])
+    rows = pd.DataFrame(check.production_rows(game, tg_prev, pg_prev, actual, {}, house))
+    assert 109 not in set(rows["player_id"]) and {101, 108, 201, 209} <= set(rows["player_id"])   # sin jugar no hay apuesta
+    assert set(rows["stat"]) == {"reb", "ast", "fg3m", "pts", "pra", "pr", "pa", "ra"}
+    own = rows[rows["player_id"] == 101].set_index(["stat", "kind"])
+    for stat, normal in (("ast", False), ("fg3m", False), ("pts", True), ("ra", True)):
+        centre = check.central_line(own.loc[(stat, "mid"), "mean_prod"], normal)
+        assert [own.loc[(stat, kind), "line"] for kind in ("lo", "mid", "hi")] == [centre - 1, centre, centre + 1]
+        said = [own.loc[(stat, kind), "p_prod"] for kind in ("lo", "mid", "hi")]
+        assert said[0] > said[1] > said[2] and abs(said[1] - 0.5) == min(abs(p - 0.5) for p in said)
+    assert own.loc[("reb", "house"), "line"] == 7.5 and own.loc[("reb", "mid"), "line"] == 9.5    # la de la casa, además
+    for kind in ("house", "lo", "mid", "hi"):                                    # conteos: Poisson de la media de hoy
+        row = own.loc[("reb", kind)]
+        assert row["p_prod"] == pytest.approx(poisson.sf(np.floor(row["line"]), row["mean_prod"]))
+    hi = own.loc[("ast", "hi")]
+    assert (hi["y"], hi["line"], hi["over"]) == (7.0, 7.5, 0.0)                  # 7 asistencias no pasan de 7.5
+    assert own.loc[("ast", "mid"), "over"] == 1.0 and own.loc[("pra", "mid"), "y"] == 25.0 + 11.0 + 7.0
+    assert (rows["over"] == (rows["y"] > rows["line"]).astype(float)).all()
+    assert own["games_prod"].eq(15).all() and own["discarded"].isna().all()
+    assert own["min_prod"].iloc[0] == pytest.approx(36.0) and own["min_real"].iloc[0] == pytest.approx(36.0)
+
+
+def test_shard_gives_both_models_only_earlier_days_and_only_the_two_teams_players(tmp_path, monkeypatch):
+    pg, tg = varied()
+    folder = data_folder(tmp_path, pg, tg)
+    seen = {}
+
+    def fake_production(game, tg_prev, pg_prev, actual, names, house):
+        seen.update(game=game, tg=tg_prev, pg=pg_prev, actual=actual)
+        return [dict(game_id=900, start_utc=game.start_utc, team_id=1, player_id=101, stat="reb", family="player_rebounds",
+                     line=8.5, kind="mid", y=9.0, over=1.0, p_prod=0.5, mean_prod=9.0, games_prod=15, discarded=None,
+                     p_simple=0.5, min_prod=36.0, min_real=36.0)]
+
+    monkeypatch.setattr(check, "production_rows", fake_production)
+    out = check._shard((str(folder), [900], None, "strict", params()))
+    day = seen["game"].day
+    assert seen["tg"]["day"].max() < day and seen["pg"]["day"].max() < day       # ni el partido ni nada de su día
+    assert len(seen["tg"]) == 80 and set(seen["tg"]["team_id"]) > {1, 2}         # equipos: toda la liga
+    assert set(seen["pg"]["team_id"]) == {1, 2} and len(seen["pg"]) == 2 * 20 * 9   # jugadores: solo los dos equipos
+    assert set(seen["actual"].index) == set(pg[pg["game_id"] == 900]["player_id"])
+    assert len(out) == 1 and out[0]["p_prod"] == 0.5 and out[0]["games_new"] == 20
+    assert out[0]["p_new"] == pytest.approx(project(pg[pg["game_id"] != 900], tg[tg["game_id"] != 900])[101].stats["reb"].prob_over(8.5))
+
+
+def test_run_gives_the_same_table_with_one_or_two_processes_and_reuses_the_cache(tmp_path, monkeypatch):
+    pg, tg = varied(finals=2)
+    folder, cache = data_folder(tmp_path, pg, tg), tmp_path / "cache"
+    one = check.run(folder, jobs=1, cache=cache, params=params())
+    assert sorted(one["game_id"].unique()) == [900, 901] and one["p_prod"].notna().all() and one["p_new"].notna().all()
+    order = one[["start_utc", "game_id", "player_id", "stat", "line"]]
+    assert order.equals(order.sort_values(["start_utc", "game_id", "player_id", "stat", "line"]).reset_index(drop=True))
+    assert len(list(cache.glob("prod_*.pkl"))) == 2
+    two = check.run(folder, jobs=2, params=params())                             # dos procesos, sin guardar nada
+    pd.testing.assert_frame_equal(one, two)
+
+    def broken(*args, **kwargs):
+        raise AssertionError("con las filas guardadas no se vuelve a llamar a producción")
+
+    monkeypatch.setattr(check, "production_rows", broken)
+    pd.testing.assert_frame_equal(one, check.run(folder, jobs=1, cache=cache, params=params()))
+    last = check.run(folder, jobs=1, cache=cache, params=params(), limit=1)
+    assert sorted(last["game_id"].unique()) == [901] and len(last) == (one["game_id"] == 901).sum()

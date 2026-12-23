@@ -247,3 +247,61 @@ def test_repository_parameters_load_and_are_consistent():
     assert set(par.rival_columns) <= {"reb", "ast", "fg3m", "fg2m", "ftm"}
     pg, tg = league()
     assert project_game(pg, tg, context())[0].stats["reb"].model == "nba-jugadores-v1"     # sin parámetros: los del repositorio
+
+
+# ----------------------------------------------------------------------------- roturas que antes no se notaban
+
+def test_minutes_scenarios_come_from_the_bucket_of_the_expected_minutes():
+    pg, tg = league()
+    pg.loc[pg["player_id"] == 107, "seconds"] = 60.0 * 20                        # justo en el corte de 20 minutos
+    out = project(pg, tg)
+    assert out[101].minutes_nodes == pytest.approx(36.0 * np.array([0.8, 1.0, 1.2]))      # tramo de los que juegan mucho
+    assert out[109].minutes_nodes == pytest.approx(14.0 * np.array([0.5, 1.0, 1.5]))      # tramo de los que juegan poco
+    assert out[107].minutes_nodes == pytest.approx(20.0 * np.array([0.8, 1.0, 1.2]))      # el corte cae en el tramo de arriba
+    assert spread(out[109].stats["reb"].pmf) > spread(out[101].stats["reb"].pmf) * out[109].stats["reb"].mean / out[101].stats["reb"].mean
+
+
+def test_points_mean_counts_each_basket_once():
+    pg, tg = league()
+    stats = project(pg, tg)[101].stats                                           # 20 partidos: 720 minutos
+    threes = (160 + 30 * 0.15) / (720 + 30) * (60 + 200 * 0.35) / (160 + 200)    # intentos por acierto
+    twos = (100 + 60 * 0.12) / (720 + 60)                                        # dobles = canastas menos triples
+    free = (80 + 60 * 0.07) / (720 + 60)
+    assert stats["pts"].mean == pytest.approx(36.0 * (3 * threes + 2 * twos + free))
+    assert stats["pts"].mean == pytest.approx(3 * stats["fg3m"].mean + 36.0 * (2 * twos + free))
+
+
+def test_recent_games_weigh_more_in_the_expected_minutes():
+    pg, tg = league()
+    pg.loc[(pg["player_id"] == 101) & (pg["game_id"] >= 117), "seconds"] = 60.0 * 20     # sus 3 últimos: 20 minutos
+    player = project(pg, tg)[101]
+    assert player.minutes == pytest.approx(pm.expected_minutes(np.array([36.0] * 17 + [20.0] * 3), 2.0, 0.7))
+    assert player.minutes < 33.6 < pm.expected_minutes(np.array([20.0] * 3 + [36.0] * 17), 2.0, 0.7)     # 33.6: media simple
+
+
+def test_probability_starts_exactly_at_15_games():
+    for games, status in ((14, "muestra_insuficiente"), (15, "ok")):
+        pg, tg = league(n=games)
+        player = project(pg, tg)[101]
+        assert player.status == status and player.games == games
+        assert (player.stats["reb"].pmf is not None) == (status == "ok")
+
+
+def test_overtime_game_does_not_inflate_the_expected_minutes():
+    pg, tg = league()
+    pg.loc[pg["game_id"] == 119, "seconds"] *= 265.0 / 240.0                     # el último fue a prórroga: todos juegan más
+    tg.loc[tg["game_id"] == 119, "minutes"] = 265.0
+    player = project(pg, tg)[101]
+    assert player.minutes == pytest.approx(36.0)                                 # en escala de 48 minutos sigue en 36
+    assert player.stats["reb"].mean == pytest.approx((180 + 120 * 0.17) / (720 + 36 * 25 / 240 + 120) * 36.0)
+
+
+def test_games_outside_the_model_are_ignored():
+    pg, tg = league()
+    day = pd.Timestamp("2026-12-10")
+    friendly_p = pg[pg["game_id"] == 119].assign(game_id=950, start_utc=day, in_model=0, reb=40.0, seconds=60.0 * 5)
+    friendly_t = tg[tg["game_id"] == 119].assign(game_id=950, start_utc=day, in_model=0)
+    before = project(pg, tg)[101]
+    after = project(pd.concat([pg, friendly_p]), pd.concat([tg, friendly_t]))[101]
+    assert after.games == 20 and after.minutes == pytest.approx(before.minutes)
+    assert after.stats["reb"].mean == pytest.approx(before.stats["reb"].mean)
