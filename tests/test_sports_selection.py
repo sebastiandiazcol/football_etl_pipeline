@@ -93,6 +93,21 @@ def test_same_bias_sides():
     assert favours(dict(family="team_total_home", side="over"), {"winner": None, "total": "over"})
 
 
+def test_same_bias_of_the_total_is_set_only_by_rows_of_the_whole_game():
+    """Una fila de mitad o de cuarto con modelo no fija el lado sobreestimado del total: lo fija el partido (con prórroga o
+    los 60 minutos del hockey), venga en el orden que venga."""
+    from core.selection import bias_sides
+
+    half = dict(family="total", scope="h1", side="over", model=0.70, fair=0.50)
+    game = dict(family="total", scope="game", side="over", model=0.40, fair=0.52)
+    assert bias_sides([half], 0.08) == {"winner": None, "total": None}
+    assert bias_sides([half, game], 0.08) == {"winner": None, "total": "under"}
+    assert bias_sides([game, half], 0.08) == {"winner": None, "total": "under"}
+    sixty = dict(family="total", scope="regulation", side="over", model=0.62, fair=0.50)
+    assert bias_sides([dict(family="total", scope="p1", side="over", model=0.30, fair=0.50), sixty], 0.08)["total"] == "over"
+    assert bias_sides([dict(family="moneyline", scope="q1", side="home", model=0.80, fair=0.50)], 0.08)["winner"] is None
+
+
 def test_observed_team_rates_total_and_venue():
     from sports.config import load_sport
     from core.selection import observed_team

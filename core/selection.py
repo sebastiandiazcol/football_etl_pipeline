@@ -246,7 +246,8 @@ def limit_candidates(sels: List[dict], cfg) -> List[dict]:
 
 
 def bias_sides(rows: List[dict], limit: float) -> Dict[str, Optional[str]]:
-    """Lado sobreestimado por el modelo en ganador (moneyline, partido completo) y total (línea principal)."""
+    """Lado sobreestimado por el modelo en ganador (moneyline, partido completo) y total (línea principal del partido: con
+    prórroga o tiempo reglamentario; una fila de mitad, cuarto o período no lo fija)."""
     out: Dict[str, Optional[str]] = {"winner": None, "total": None}
     for r in rows:
         m, fr = _num(r.get("model")), _num(r.get("fair"))
@@ -254,7 +255,8 @@ def bias_sides(rows: List[dict], limit: float) -> Dict[str, Optional[str]]:
             continue
         if r["family"] == "moneyline" and r.get("scope") == "game" and r["side"] == "home" and abs(m - fr) > limit:
             out["winner"] = "home" if m > fr else "away"
-        if r["family"] == "total" and r["side"] == "over" and out["total"] is None and abs(m - fr) > limit:
+        whole = r.get("scope") in ("game", "regulation")
+        if r["family"] == "total" and whole and r["side"] == "over" and out["total"] is None and abs(m - fr) > limit:
             out["total"] = "over" if m > fr else "under"
     return out
 
