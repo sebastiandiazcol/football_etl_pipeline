@@ -1103,8 +1103,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           f"- Descanso: back-to-back local {_yn(proj.b2b_h)}, visitante {_yn(proj.b2b_a)}"
           + ("" if "b2b" in proj.features else " (informativo: este modelo no lo usa)") + ".",
           "- Viajes y husos horarios: " + SIN + " (tabla de sedes pendiente).", "",
-          *template.sources(_source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref) + pn.get("sources", []),
-                            cfg.key)]
+          *template.sources(_source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref) + pn.get("sources", []), cfg.key)]
     # 3. alertas
     from sports.freshness import banner
 
