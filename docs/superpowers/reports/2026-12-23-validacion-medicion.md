@@ -43,14 +43,15 @@ diferencia puede ser azar.
   actuales de NBA y NHL) usando solo lo anterior a su inicio, y se comparó con la última cuota de bwin sin margen. Una
   selección por mercado. Fútbol: 199 partidos y 1468 selecciones; NBA: 191 y 649; NHL: 333 y 990.
 - **Registro de la app**: lo que la app guardó de verdad desde el 19/12 (apartado 9).
-- **Evidencia para el veredicto** = prueba histórica + registro, cada partido una sola vez, como la cuenta la app.
+- **Evidencia para el veredicto** = prueba histórica + registro, las dos fuentes que suma la app, con cada partido una
+  sola vez.
 - **Familias**: las mismas de la app (`core.mixing.group`): ganador, hándicap, total, ambos marcan, córners…
 - **Dinero**: la prueba histórica no guarda qué habría enseñado la app, así que las apuestas son las que haría el
   modelo solo (su probabilidad × cuota > 1), una unidad cada una, al último precio de bwin y a la apertura. «Contra el
   cierre» = cuota de apertura × probabilidad del cierre sin margen − 1: positiva querría decir que se apostó a mejor
   precio que el final.
-- Las filas guardadas el 21/12, que son las que lee hoy la app (`config/w_evidence.csv`), dan el mismo veredicto: 6
-  familias examinadas y ninguna pasa. En fútbol son de un modelo anterior: 155 partidos en vez de 199.
+- Las filas guardadas el 21/12, de las que sale el archivo que lee hoy la app (`config/w_evidence.csv`), dan el mismo
+  veredicto: 6 familias examinadas y ninguna pasa. En fútbol son de un modelo anterior: 155 partidos en vez de 199.
 
 ## 3. Prueba histórica contra bwin
 
