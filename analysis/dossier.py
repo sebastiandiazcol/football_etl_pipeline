@@ -22,6 +22,7 @@ import pandas as pd
 
 from analysis import count_engine as ce
 from analysis import models as m
+from analysis import player_discipline as pdis
 from analysis import players as plr
 from analysis import summaries as sm
 from analysis import tracking
@@ -570,7 +571,8 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
                 r.total_shots_p90, r.shots_on_target_p90, r.goals_p90, r.xg_p90, r.key_passes_p90, r.fouls_committed_p90,
                 r.yellow_cards_p90)), _num(r.rating_mean, 1),
             _pct(r.p_shot_1), _pct(r.p_shot_2), _pct(r.p_shot_3), _pct(r.p_sot_1), _pct(r.p_sot_2), _goal_text(r), _pct(r.p_foul_1),
-            _pct(r.p_card), _factor_text(r), estado,
+            _pct(r.p_card), _pct(getattr(r, "p_fouled_1", None)), _pct(getattr(r, "p_fouled_2", None)), pdis.model_text(r),
+            _factor_text(r), estado,
         ])
     return (notes + f"Con menos de {MIN_RATE_MINUTES} minutos en la muestra no se da tasa. "
             "Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
@@ -580,11 +582,13 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
             "que no figura sus minutos como suplente; si no es la oficial, los minutos dicen «estimado». Bajas, sancionados y no "
             "convocados (deducidos solo con alineación oficial) quedan en 0 minutos y sin probabilidades. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "
             "(nadie queda en 0%); entre paréntesis, el intervalo 90% según los minutos jugados. Ajuste rival = factor aplicado a goles / remates / "
-            "tiros a puerta / faltas / tarjetas por el rival y la sede de hoy (1.00 = sin cambio). P(tarjeta) = amarilla o roja.\n\n" + _md_table(
+            "tiros a puerta / faltas / tarjetas por el rival y la sede de hoy (1.00 = sin cambio); en tarjetas, con el modelo «jugador + partido», "
+            "es lo que las amarillas esperadas de su equipo hoy mueven su riesgo frente a un equipo típico. P(tarjeta) = amarilla o roja. "
+            + pdis.MODEL_LEGEND + "\n\n" + _md_table(
         ["Jugador", "Equipo", "Pos.", "PJ", "Titular", "Min", "Min esperados", "Remates/90", "Tiros a puerta/90", "Goles/90", "xG/90",
          "Pases clave/90", "Faltas/90", "Amarillas/90", "Valoración", "P(≥1 remate)", "P(≥2 remates)", "P(≥3 remates)",
-         "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)", "P(gol)", "P(≥1 falta)", "P(tarjeta)",
-         "Ajuste rival (gol / remate / tiro a puerta / falta / tarjeta)", "Estado"], rows))
+         "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)", "P(gol)", "P(≥1 falta)", "P(tarjeta)", "P(≥1 falta recibida)",
+         "P(≥2 faltas recibidas)", pdis.MODEL_COLUMN, "Ajuste rival (gol / remate / tiro a puerta / falta / tarjeta)", "Estado"], rows))
 
 
 def _goal_text(r) -> str:
@@ -596,6 +600,8 @@ def _goal_text(r) -> str:
 
 def _factor_text(r) -> str:
     vals = [getattr(r, f"rival_factor_{k}", np.nan) for k in ("goals", "shots", "sot", "fouls", "cards")]
+    own = pd.to_numeric(getattr(r, "card_match_factor", None), errors="coerce")       # la tarjeta con el modelo de jugadores
+    vals[-1] = float(own) if pd.notna(own) else vals[-1]
     return "—" if not all(np.isfinite(v) for v in vals) else " / ".join(f"{v:.2f}" for v in vals)
 
 

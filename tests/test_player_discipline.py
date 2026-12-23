@@ -421,3 +421,35 @@ def test_inside_the_analysis_an_empty_table_stays_empty():
 
     empty = plr.player_rates(pd.DataFrame(), 6.0)
     assert PD.for_match(empty, pd.DataFrame()).empty
+
+
+def test_player_tables_show_fouls_received_and_the_model_of_each_row():
+    """El dossier y la pantalla: faltas recibidas, el modelo usado en cada fila con sus partidos con minutos, y en el ajuste de
+    tarjeta lo que de verdad movió el número. Con la tabla de antes (modelo apagado o caído) no se rompe nada y se dice."""
+    from types import SimpleNamespace
+
+    from analysis import players as plr
+    from analysis.dossier import _players_section
+    from ui.page_players import PROP_COLUMNS, _format_players
+
+    history = pd.concat([raw(7, fouled=2.0), raw(8, n=10), raw(70, team=RIVAL)])
+    before = plr.player_rates(history, 6.0, team_factors={TEAM: {"goals": 1.1, "shots": 1.2, "sot": 1.3, "fouls": 0.9, "cards": 0.8}})
+    after = PD.for_match(before, history, {TEAM: {"yellow_today": 2.4, "fouls_drawn_today": 12.0, "fouls_drawn_usual": 11.0}})
+    new = ("P(≥1 falta recibida)", "P(≥2 faltas recibidas)", "Modelo de tarjeta y recibidas (partidos con minutos)")
+    for table in (after, before):
+        md = _players_section(SimpleNamespace(players=table, match_info=None))
+        header = next(line for line in md.splitlines() if line.startswith("| Jugador"))
+        assert all(f"| {col} |" in header and col in PROP_COLUMNS and col in _format_players(table).columns for col in new)
+        n = len(header.split("|"))
+        assert all(len(line.split("|")) == n for line in md.splitlines() if line.startswith("| "))
+    line = lambda md, player: next(x for x in md.splitlines() if x.startswith(f"| Jugador {player} "))  # noqa: E731
+    md = _players_section(SimpleNamespace(players=after, match_info=None))
+    factor = (2.4 / PD.config()["typical_team_yellow"]) ** PD.config()["card"]["team_power"]
+    assert "| jugador + partido (16) |" in line(md, 7) and f"1.10 / 1.20 / 1.30 / 0.90 / {factor:.2f} |" in line(md, 7)
+    assert "| jugador (16) |" in line(md, 70) and "| — |" in line(md, 8)                # al rival no le llegó el partido; el 8 no tiene número
+    assert "«si entra»" in md and "jugador + partido" in md.split("| Jugador")[0]       # la leyenda explica los modelos
+    old = _players_section(SimpleNamespace(players=before, match_info=None))
+    assert "| fórmula anterior |" in line(old, 7) and "1.10 / 1.20 / 1.30 / 0.90 / 0.80 |" in line(old, 7)
+    screen = _format_players(after).set_index("player_id")
+    assert screen.loc[7, new[2]] == "jugador + partido (16)" and screen.loc[8, new[2]] == "—"
+    assert screen.loc[7, new[0]] not in ("", "—") and _format_players(before).set_index("player_id").loc[7, new[2]] == "fórmula anterior"

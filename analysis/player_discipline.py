@@ -44,12 +44,12 @@ PMF_SUPPORT = 15
 TABLE_COLUMNS = ["player_id", "team_id", "position", "role", "played", "starts", "expected_minutes", "foul_rate_p90", "fouls_mean",
                  "p_foul_1", "p_foul_2", "fouled_rate_p90", "fouled_mean", "p_fouled_1", "p_fouled_2", "card_risk_p90", "p_card",
                  "foul_ratio", "card_ratio", "team_cards_ratio", "card_model", "fouled_model", "model",
-                 "p_card_lo", "p_card_hi", "p_fouled_1_lo", "p_fouled_1_hi", "p_fouled_2_lo", "p_fouled_2_hi"]
+                 "p_card_lo", "p_card_hi", "p_fouled_1_lo", "p_fouled_1_hi", "p_fouled_2_lo", "p_fouled_2_hi", "card_match_factor"]
 # Lo que `for_match` pone en la tabla de jugadores del análisis: (columna allí, columna de `TABLE_COLUMNS`)
 ANALYSIS_COLUMNS = (("p_card", "p_card"), ("p_card_lo", "p_card_lo"), ("p_card_hi", "p_card_hi"),
                     ("p_fouled_1", "p_fouled_1"), ("p_fouled_1_lo", "p_fouled_1_lo"), ("p_fouled_1_hi", "p_fouled_1_hi"),
                     ("p_fouled_2", "p_fouled_2"), ("p_fouled_2_lo", "p_fouled_2_lo"), ("p_fouled_2_hi", "p_fouled_2_hi"),
-                    ("fouled_rate_p90", "fouled_rate_p90"), ("discipline_played", "played"),
+                    ("fouled_rate_p90", "fouled_rate_p90"), ("discipline_played", "played"), ("card_match_factor", "card_match_factor"),
                     ("card_model", "card_model"), ("fouled_model", "fouled_model"))
 MATCH_MODEL, PLAYER_MODEL, NO_POSITION = "jugador + partido", "jugador", " (sin posición)"
 
@@ -206,7 +206,8 @@ def build(history: Optional[pd.DataFrame], today: Optional[pd.DataFrame] = None,
                "starts": int(started.sum()), "expected_minutes": float(weights @ mins),
                "foul_rate_p90": rate["fouls"], "fouls_mean": float(weights @ means["fouls"]),
                "fouled_rate_p90": rate["fouled"], "fouled_mean": float(weights @ means["fouled"]), "card_risk_p90": rate["card"],
-               "foul_ratio": foul_ratio, "card_ratio": card_ratio, "team_cards_ratio": team_ratio}
+               "foul_ratio": foul_ratio, "card_ratio": card_ratio, "team_cards_ratio": team_ratio,
+               "card_match_factor": float(team_ratio ** card["team_power"])}     # lo que el partido de hoy multiplica su riesgo
         for stat, name in PREFIX.items():
             for k in (1, 2):
                 row[f"p_{name}_{k}"] = float(weights @ _tail(means[stat], k, float(c[stat].get("shape", 0.0))))
@@ -230,6 +231,27 @@ def build(history: Optional[pd.DataFrame], today: Optional[pd.DataFrame] = None,
         row["model"] = f"{head}, {today_text}; {role_text}"
         rows.append(row)
     return PlayerDiscipline(table=pd.DataFrame(rows, columns=TABLE_COLUMNS), mixes=mixes, typical=c)
+
+
+MODEL_COLUMN = "Modelo de tarjeta y recibidas (partidos con minutos)"
+MODEL_LEGEND = ("P(tarjeta) y faltas recibidas salen del modelo de jugadores medido en partidos no vistos: la tasa propia del "
+                "jugador, acercada a la de su posición tanto más cuantos menos partidos con minutos tiene (el número entre "
+                "paréntesis de la columna Modelo), y movida por lo que se espera de su equipo hoy, rival y árbitro incluidos: "
+                "«jugador + partido». Sin el cálculo del equipo queda «jugador» (el siguiente más simple, sin el ajuste de hoy); "
+                "«(sin posición)» = se acerca al promedio de todos los jugadores; «fórmula anterior» = este modelo no se aplicó. "
+                "Para un suplente la probabilidad es «si entra» al partido. Las faltas recibidas no tienen mercado en la casa: "
+                "son informativas.")
+
+
+def model_text(row) -> str:
+    """Modelo usado en la tarjeta y en las faltas recibidas de una fila de la tabla del análisis, con los partidos con minutos
+    que lo sostienen. «fórmula anterior» si este modelo no se aplicó y la fila tiene número; «—» si no lo tiene."""
+    get = row.get if isinstance(row, dict) else (lambda key: getattr(row, key, None))
+    card, fouled, played = get("card_model"), get("fouled_model"), pd.to_numeric(get("discipline_played"), errors="coerce")
+    if isinstance(card, str):
+        n = f" ({int(played)})" if pd.notna(played) else ""
+        return f"{card}{n}" if card == fouled else f"tarjeta: {card}; recibidas: {fouled}{n}"
+    return "fórmula anterior" if pd.notna(pd.to_numeric(get("p_card"), errors="coerce")) else "—"
 
 
 def for_match(players: pd.DataFrame, players_raw: Optional[pd.DataFrame], context: Optional[Dict[int, dict]] = None,
