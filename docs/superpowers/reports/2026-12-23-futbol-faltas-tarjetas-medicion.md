@@ -43,7 +43,9 @@ Cómo leerlo:
   resto de la tabla de jugadores queda idéntico.
 - Los porteros ya no salen con 0.0 %. Los suplentes suben: su número pasa a ser «si entra al partido».
 - La leyenda de la tabla explica los modelos, dice que las faltas recibidas no se venden y lleva la nota sobre la zona
-  alta de las faltas cometidas.
+  alta de las faltas cometidas. También aclara que en un suplente conviven dos formas de contar: la tarjeta y las faltas
+  recibidas son «si entra»; las demás columnas usan los minutos esperados, que ya cuentan que puede no entrar. Por eso
+  un suplente con 5 minutos esperados puede tener 3 % de cometer falta y 22 % de recibirla.
 - Versión del modelo: `futbol-v9`. La evidencia de la familia de jugadores frente a la casa empieza de cero.
 - El análisis tarda 0.2 segundos más (1.25 → 1.46 en este partido, sin remuestreo).
 
@@ -476,8 +478,10 @@ De esta ronda:
    falla. Si está mal: ese caso raro sale 0.0013 peor de lo que podría.
 9. **Producción se corrió con el árbitro limitado a sus partidos anteriores.** Tal como está publicada, al analizar un
    partido pasado usa también ese partido y los siguientes. Si está mal: el «antes» saldría algo mejor de lo medido.
-10. **Los suplentes llevan la probabilidad «si entra».** Si la casa da por perdida la apuesta de un suplente que no
-    entra, esos números están inflados para apostar. En titulares no cambia nada.
+10. **Los suplentes llevan la probabilidad «si entra»** en tarjeta y faltas recibidas; las demás columnas siguen con
+    los minutos esperados de producción. No se convirtió una forma en la otra: cuál sirve para apostar depende de si la
+    casa anula la apuesta cuando el jugador no entra, y eso no se pudo comprobar. Si la casa la da por perdida, esos
+    números están inflados para apostar. En titulares no cambia nada.
 11. **Equipos (primera ronda):** el veredicto se leyó con 8 o más partidos antes por equipo, no 15; el árbitro se
     comparó con el promedio general, y eso contó dos veces el nivel de la liga; las tarjetas de torneos europeos van al
     nivel de la liga.

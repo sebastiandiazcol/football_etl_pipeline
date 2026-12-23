@@ -462,6 +462,7 @@ def test_player_tables_show_fouls_received_and_the_model_of_each_row():
     assert "| jugador (16) |" in line(md, 70) and "| — |" in line(md, 8)                # al rival no le llegó el partido; el 8 no tiene número
     legend = md.split("| Jugador")[0]
     assert "«si entra»" in legend and "jugador + partido" in legend                     # la leyenda explica los modelos
+    assert "las demás probabilidades de la fila usan los minutos esperados" in legend   # dos formas de contar al suplente
     assert "P(≥1 falta) de 70 % o más ha salido unos 5 puntos alta" in legend           # medido: la fórmula de faltas cometidas no cambia
     old = _players_section(SimpleNamespace(players=before, match_info=None))
     assert "| fórmula anterior |" in line(old, 7) and "1.10 / 1.20 / 1.30 / 0.90 / 0.80 |" in line(old, 7)
