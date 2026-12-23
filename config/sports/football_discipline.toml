@@ -1,0 +1,93 @@
+# Faltas y tarjetas de fútbol: equipos (analysis/discipline_engine.py) y jugadores (analysis/player_discipline.py).
+# Todo lo de aquí se midió con tools/discipline_check.py en la base guardada el 2026-12-22, usando solo los partidos
+# ANTERIORES al 2026-11-28 (periodo de elección). «--typical» vuelve a medir los valores típicos; el informe está en
+# docs/superpowers/reports/2026-12-23-futbol-faltas-tarjetas-medicion.md
+#
+# Primera ronda: los 104 partidos desde el 2026-11-28 se leyeron una sola vez como veredicto, con todo ya fijado.
+#   - [teams]: NO mejora a producción (faltas empata; tarjetas tiende a peor). Sus mercados no deben mostrarse.
+#     Se conserva porque la tarjeta del jugador usa lo que este cálculo espera del equipo hoy.
+#   - [players]: la tarjeta por jugador mejora a producción; faltas cometidas empata.
+# Segunda ronda, tras una revisión independiente: en [players] se quitó el mínimo propio de partidos y los multiplicadores
+#   de suplente pasaron a ser minutos añadidos (`substitute_minutes`), elegido otra vez solo con partidos anteriores al
+#   2026-11-28. Los partidos posteriores ya estaban leídos: para los jugadores son una mirada más, no un veredicto.
+#   La tarjeta y las faltas recibidas (columnas informativas: la casa no las vende) quedaron conectadas al análisis.
+
+[teams]
+min_matches = 8               # partidos con el dato que necesita cada equipo (igual que count_engine); con 15 quedan 63 partidos para medir
+half_life = 12                # cada 12 partidos hacia atrás un partido pesa la mitad; de 6 a 24 da casi lo mismo
+
+[teams.fouls]
+ridge = 35.0                  # freno de «comete» y «le cometen»: cuántas faltas pesa el promedio de los dos equipos; de 25 a 50 da lo mismo
+home_edge = 0.0               # log(local / visitante): 0,005 en 703 partidos, o sea ninguna ventaja
+first_half = 0.475            # parte de las faltas que cae en el 1T (1.070 filas de equipo); por equipo no mejora
+referee_matches = 17.0        # el árbitro pesa como si ya tuviera 17 partidos «promedio»: en faltas casi no cambia nada (-0,003, sin certeza)
+level = { cup = 1.0, international = 1.0, friendly = 1.0 }     # mismos equipos, copa o Europa contra liga: 1,03, o sea nada
+narrow = { ht_total = 1.5 }   # el total de faltas del 1T es más estrecho que Poisson (2,439 contra 2,469 de puntaje logarítmico)
+
+[teams.cards]
+# «Tarjetas» = amarilla 1 + roja 2, como en producción y como liquida bwin.
+ridge = 80.0                  # freno fuerte: en tarjetas casi todo lo que distingue a un equipo es azar; de 40 a 160 da lo mismo
+home_edge = -0.06             # el local recibe 6 % menos tarjetas que el visitante (log de local / visitante)
+first_half = 0.329            # parte de los puntos de tarjeta que cae en el 1T
+referee_matches = 8.0         # el árbitro pesa como si ya tuviera 8 partidos «promedio» (de 4 a 16 da parecido).
+                              # OJO: en el veredicto este factor perjudicó (compara al árbitro con el promedio general y
+                              # cuenta dos veces el nivel de su liga). Un valor enorme, como 1e9, lo apaga.
+level = { cup = 0.77, international = 1.0, friendly = 0.36 }   # mismos equipos: en copa 23 % menos (19 equipos, 42 partidos); amistosos 64 % menos;
+                                                               # torneos europeos 0,94 (24 equipos, 113 partidos): no se distingue de 1
+narrow = {}                   # Poisson en todo: ni más estrecha ni binomial negativa ganan
+
+[teams.yellow]
+ridge = 80.0
+home_edge = -0.06
+first_half = 0.342
+referee_matches = 8.0
+level = { cup = 0.80, international = 1.0, friendly = 0.37 }
+narrow = { ft_team = 1.3, 2h_team = 1.3 }   # amarillas de un equipo: más estrechas que Poisson (1,622 contra 1,631); el total del partido, Poisson
+
+[teams.red]
+rate = 0.088                  # rojas por equipo y partido oficial
+referee_matches = 45.0        # unas 8 rojas «promedio» de peso: el árbitro mueve poco (-0,004 [-0,008; -0,0002])
+
+[players]
+# A quién se le da probabilidad lo decide un solo sitio, el mismo de las demás probabilidades de jugador
+# (`analysis.players.gets_probability`: 15 partidos en la muestra y minutos esperados). Aquí, con pocos partidos jugados
+# la tasa se acerca a la de su posición.
+half_life = 12                # de 6 a infinito da lo mismo
+minutes_prior = 5.0           # cuántos partidos pesan los minutos típicos de su posición y papel frente a los suyos (de 2 a 20, igual)
+typical_team_fouls = 11.55    # faltas de un equipo en un partido oficial
+typical_team_yellow = 1.96    # amarillas de un equipo en un partido de liga
+context_clip = [0.6, 1.6]     # tope de «lo que su equipo espera hoy / lo que viene haciendo»
+
+[players.fouls]
+prior_strength = 8.0          # el promedio de la posición pesa como 8 partidos completos (producción usa 3); con 4 o 20 predice peor
+# Una entrada de suplente cuenta sus minutos MÁS estos: juega el final del partido, descuento incluido, que el reloj guardado
+# no cuenta. Medido comparando a cada jugador consigo mismo (titular contra suplente) en 16.681 filas de 536 partidos
+# anteriores al 2026-11-28: +6,4 minutos [5,2 a 7,6]. La forma anterior (multiplicar por 1,58) mezclaba posiciones y
+# en esos mismos partidos decía 3 puntos de más.
+substitute_minutes = 6.4
+rate = { POR = 0.010, DEF = 1.002, MED = 1.188, DEL = 1.163, other = 1.062 }     # faltas por 90 minutos de un titular
+shape = 0.0                   # 0 = Poisson: con los minutos como mezcla la binomial negativa no añade nada (±0,0001)
+
+[players.fouled]
+prior_strength = 4.0          # las faltas recibidas distinguen más al jugador: menos freno (con 8 o 12 predice peor)
+substitute_minutes = 4.0      # +4,0 minutos [2,9 a 5,1], medido igual
+rate = { POR = 0.165, DEF = 0.744, MED = 1.177, DEL = 1.432, other = 1.108 }
+shape = 6.0                   # binomial negativa: con Poisson «1 o más» salía 2,2 puntos por encima de lo que pasa
+
+[players.card]
+prior_strength = 20.0         # freno de la tasa propia de tarjetas (10, 20 o 40 dan lo mismo)
+substitute_minutes = 18.1     # +18,1 minutos [14,0 a 23,4], medido igual: las tarjetas se concentran al final del partido
+rate = { POR = 0.027, DEF = 0.185, MED = 0.181, DEL = 0.146, other = 0.156 }     # partidos con tarjeta por 90 minutos de un titular
+# Riesgo por 90 minutos = exp(base de la posición) x (sus faltas / las de su posición)^foul_power
+#                         x (sus tarjetas / las de su posición)^card_power x (amarillas que se esperan de su equipo hoy / típicas)^team_power
+# Ajustado por máxima verosimilitud con 6.413 filas de jugador de 307 partidos del periodo de elección («--typical»):
+# pérdida logarítmica 0,3801 contra 0,3857 del promedio de la posición.
+base = { POR = -3.297, DEF = -1.461, MED = -1.569, DEL = -1.783, other = -1.60 }     # other: sin filas para ajustarlo; promedio de DEF, MED y DEL
+foul_power = 0.46             # quien comete el doble de faltas que su posición tiene 38 % más riesgo
+card_power = 0.45             # sus propias tarjetas, ya frenadas hacia la posición
+team_power = 0.91             # casi proporcional a las amarillas que se esperan de su equipo hoy
+
+[players.minutes]
+# Minutos de quien juega, por posición y papel: deciles (5 %, 15 %, … 95 %) de 16.865 filas de jugador.
+starter = { POR = [90, 90, 90, 90, 90, 90, 90, 90, 90, 90], DEF = [52, 70, 84, 90, 90, 90, 90, 90, 90, 90], MED = [45, 61, 68, 75, 82, 90, 90, 90, 90, 90], DEL = [45, 60, 64, 70, 74, 80, 86, 90, 90, 90], other = [45, 61, 68, 74, 86, 90, 90, 90, 90, 90] }
+substitute = { POR = [3, 8, 11, 15, 19, 22, 26, 30, 34, 45], DEF = [2, 7, 10, 14, 17, 21, 26, 31, 39, 45], MED = [3, 8, 11, 15, 19, 23, 26, 30, 34, 45], DEL = [4, 8, 12, 16, 19, 23, 26, 29, 33, 45], other = [3, 8, 11, 15, 19, 23, 26, 30, 34, 45] }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from analysis import player_discipline as pdis
 from analysis.players import MIN_APPS_FOR_PROPS
 from ui import charts, components, theme
 
@@ -14,12 +15,14 @@ PROP_COLUMNS = {
     "key_passes_p90": "Pases clave/90", "fouls_committed_p90": "Faltas/90", "yellow_cards_p90": "Amarillas/90",
     "P(≥1 remate)": "P(≥1 remate)", "P(≥2 remates)": "P(≥2 remates)", "P(≥3 remates)": "P(≥3 remates)",
     "P(≥1 tiro a puerta)": "P(≥1 tiro a puerta)", "P(≥2 tiros a puerta)": "P(≥2 tiros a puerta)", "P(gol)": "P(gol)",
-    "P(≥1 falta)": "P(≥1 falta)", "P(≥2 faltas)": "P(≥2 faltas)", "P(amarilla)": "P(amarilla)", "Estado": "Estado",
+    "P(≥1 falta)": "P(≥1 falta)", "P(≥2 faltas)": "P(≥2 faltas)", "P(amarilla)": "P(amarilla)",
+    "P(≥1 falta recibida)": "P(≥1 falta recibida)", "P(≥2 faltas recibidas)": "P(≥2 faltas recibidas)",
+    pdis.MODEL_COLUMN: pdis.MODEL_COLUMN, "Estado": "Estado",
 }
 HELP = (
     "Tasas cada 90 minutos ponderadas por recencia. Props con Poisson usando los minutos esperados del jugador en sus "
     f"últimas apariciones. Con menos de {MIN_APPS_FOR_PROPS} partidos en la muestra no se da probabilidad. Las bajas "
-    "reportadas por la API quedan como 'No disponible'."
+    "reportadas por la API quedan como 'No disponible'. " + pdis.MODEL_LEGEND
 )
 
 
@@ -45,6 +48,9 @@ def _format_players(p: pd.DataFrame) -> pd.DataFrame:
     out["P(≥1 falta)"] = out["p_foul_1"].map(theme.fmt_pct)
     out["P(≥2 faltas)"] = out["p_foul_2"].map(theme.fmt_pct)
     out["P(amarilla)"] = out["p_card"].map(theme.fmt_pct)
+    for k, name in ((1, "P(≥1 falta recibida)"), (2, "P(≥2 faltas recibidas)")):
+        out[name] = out[f"p_fouled_{k}"].map(theme.fmt_pct) if f"p_fouled_{k}" in out.columns else "—"
+    out[pdis.MODEL_COLUMN] = [pdis.model_text(r) for r in p.itertuples(index=False)]
     out["Estado"] = [_status(r) for r in p.itertuples(index=False)]
     return out
 

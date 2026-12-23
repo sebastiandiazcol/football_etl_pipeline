@@ -20,6 +20,7 @@ import pandas as pd
 from analysis import confidence as conf
 from analysis import context as ctx
 from analysis import count_engine as ce
+from analysis import discipline_engine as dsc
 from analysis import extras as ex
 from analysis import league as lg
 from analysis import loaders
@@ -27,6 +28,7 @@ from analysis import match_info as mi
 from analysis import observed as obs
 from analysis import odds as od
 from analysis import parlays as pl
+from analysis import player_discipline as pdis
 from analysis import players as plr
 from analysis import referee as rf
 from analysis import robust
@@ -44,6 +46,9 @@ SMALL_SAMPLE_N_EFF = 5.0
 RED_CARD_CLIP = (0.02, 0.6)
 MOVEMENT_COLUMNS = ["market_key", "house", "first_odd", "last_odd", "change_pct"]
 NON_LEAGUE_STRENGTH_WARNING = "Rivales de copa o de otra división no se ajustan por fuerza"
+PLAYER_DISCIPLINE_FALLBACK = "Tarjeta por jugador con la fórmula anterior y sin faltas recibidas: falló el modelo nuevo (ver el registro)"
+PLAYER_DISCIPLINE_NO_MATCH = ("{what} por jugador sin el ajuste del partido de hoy (modelo «jugador», el siguiente más simple): "
+                              "no salió el cálculo de faltas y amarillas de los equipos")
 
 
 class InsufficientDataError(Exception):
@@ -72,6 +77,7 @@ class AnalysisSettings:
     adjust_absences: bool = False        # descuenta de los goles esperados la producción de los jugadores de baja
     log_prediction: bool = True          # registro de predicciones (programado + match_id)
     count_engine: bool = True            # tiros, tiros a puerta y córners por regresión; False = promedio ponderado
+    player_discipline: bool = True       # tarjeta y faltas recibidas por jugador con su modelo; False = fórmula anterior
     # Perfil del apostador (prompt del paquete, tope de monto y, más adelante, la sección de candidatas)
     target_min_prob: float = val.TARGET_MIN_PROB
     target_odd_min: float = val.TARGET_ODD_MIN
@@ -349,6 +355,12 @@ def run_analysis(
         unavailable = unavailable | mi.not_called_up_ids(match_info, known)
     players = plr.player_rates(players_raw, settings.half_life, unavailable, probable, team_factors=team_factors,
                                doubtful_ids=doubtful, lineup_by_team=lineup_by_team)
+    discipline_notes: List[str] = []
+    if settings.player_discipline and not players.empty:
+        players, discipline_notes = _guard(
+            "tarjeta y faltas recibidas por jugador",
+            lambda: _player_discipline(settings, players, players_raw, home_sample, away_sample, tier, referee),
+            lambda: (players, [PLAYER_DISCIPLINE_FALLBACK]))
     prop_rows = plr.player_market_rows(players)
     if not prop_rows.empty:
         markets = pd.concat([markets, prop_rows], ignore_index=True, sort=False)
@@ -478,6 +490,7 @@ def run_analysis(
         warnings.append(
             f"Árbitro {referee['name'] or 'manual'}: tarjetas ×{factors['cards']:.2f}, faltas ×{factors['fouls']:.2f}, "
             f"expulsión ×{factors['reds']:.2f} ({factors['source']}, n = {factors['n']})")
+    warnings += discipline_notes
     if match_info is None or not match_info.get("has_lineups"):
         warnings.append("Sin información de bajas ni alineación probable")
     stats_missing_n = int((pd.to_numeric(home_sample.get("stats_missing", 0), errors="coerce").fillna(0) == 1).sum()
@@ -624,6 +637,29 @@ def _guard(what: str, fn: Callable, default: Callable):
     except Exception:  # noqa: BLE001 - un bloque accesorio nunca rompe el análisis
         log.exception("Fallo en el bloque '%s' del análisis; se usa el valor vacío", what)
         return default()
+
+
+def _player_discipline(settings: AnalysisSettings, players: pd.DataFrame, players_raw: pd.DataFrame, home_sample: pd.DataFrame,
+                       away_sample: pd.DataFrame, tier: int, referee: dict) -> tuple:
+    """(tabla de jugadores con la tarjeta y las faltas recibidas de `analysis.player_discipline`, avisos).
+
+    Lo que se espera de cada equipo hoy sale del motor de faltas y tarjetas (`analysis.discipline_engine`) con las mismas
+    muestras del análisis y el árbitro. Si ese motor falla o no le alcanza la muestra, los jugadores quedan con el modelo
+    sin partido y se avisa."""
+    def expected_today() -> dict:
+        rows = rf._rows()                                      # un partido pasado solo ve árbitros de días anteriores
+        if settings.before_date is not None:
+            rows = rows[pd.to_numeric(rows["date_key"], errors="coerce") < int(pd.Timestamp(settings.before_date).strftime("%Y%m%d"))]
+        if settings.exclude_match_id is not None:
+            rows = rows[pd.to_numeric(rows["match_id"], errors="coerce") != int(settings.exclude_match_id)]
+        name = referee.get("name") if settings.adjust_referee else None
+        return dsc.build(home_sample, away_sample, tier, name, rows).player_context()
+
+    out = pdis.for_match(players, players_raw, _guard("faltas y amarillas esperadas de cada equipo", expected_today, lambda: None))
+    alone = [what for what, col in (("Tarjeta", "card_model"), ("faltas recibidas", "fouled_model"))
+             if out[col].notna().any() and not out[col].dropna().str.startswith(pdis.MATCH_MODEL).all()]
+    notes = [PLAYER_DISCIPLINE_NO_MATCH.format(what=" y ".join(alone).capitalize())] if alone else []
+    return out, notes
 
 
 def _default_league(competition_name: Optional[str], settings: AnalysisSettings) -> dict:
