@@ -222,6 +222,10 @@ def test_shots_follow_team_strength_and_carry_model_and_sample(result, params):
     home, away = result.shots["home"], result.shots["away"]
     assert home.mean > 28 > away.mean                                # el 10 tira más que el 1
     assert home.n >= 15 and away.n >= 15 and home.dispersion == params["dispersion"]["sog"]
+    assert params["dispersion"]["attempts"] != params["dispersion"]["sog"] != params["dispersion"]["pp_chances"]
+    for side in ("home", "away"):                                       # cada mercado, su propia forma de abrirse
+        assert result.attempts[side].dispersion == params["dispersion"]["attempts"]
+        assert result.pp_chances[side].dispersion == params["dispersion"]["pp_chances"]
     assert home.model == "nhl-equipos-v1" and 0 < home.over(27.5) < 1
     assert result.attempts["home"].mean > home.mean and result.pp_chances["home"].mean == pytest.approx(3.0, abs=0.5)
 
@@ -294,12 +298,18 @@ def test_only_games_before_as_of_are_used(data, cfg, params):
     cut = pd.Timestamp(tg["start_utc"].min()) + pd.Timedelta(days=25)
     later = tg.copy()
     after = later["start_utc"] >= cut
-    later.loc[after, ["sog", "opp_sog", "goals_reg", "opp_goals_reg", "att", "opp_att", "p1", "opp_p1"]] = 99.0
+    seen = ["sog", "att", "pp_opps", "p1", "p2", "p3", "sog_p1", "sog_p2", "sog_p3", "goals_reg", "goals_final"]
+    later.loc[after, seen + [f"opp_{c}" for c in seen]] = 99.0          # todo lo que el motor lee, cambiado después del corte
     a = predict(cfg, params, tg, pg, 10, 1, cut, walk=pd.DataFrame())
     b = predict(cfg, params, later, pg, 10, 1, cut, walk=pd.DataFrame())
     assert a.shots["home"].mean == pytest.approx(b.shots["home"].mean) and a.goals.mu_a == pytest.approx(b.goals.mu_a)
     assert a.attempts["away"].mean == pytest.approx(b.attempts["away"].mean)
-    assert a.period_goals[1] == pytest.approx(b.period_goals[1])
+    assert all(a.period_goals[p] == pytest.approx(b.period_goals[p]) for p in (1, 2, 3))
+    for side in ("home", "away"):
+        assert "nivel" in a.pp_chances[side].note                       # el nivel reciente de la liga está en uso…
+        assert a.pp_chances[side].mean == pytest.approx(b.pp_chances[side].mean)           # …y no mira el futuro
+        for period in (1, 2, 3):
+            assert a.period_shots[period][side].mean == pytest.approx(b.period_shots[period][side].mean)
 
 
 def test_fewer_than_15_games_means_no_probability(data, cfg, params):
@@ -311,6 +321,21 @@ def test_fewer_than_15_games_means_no_probability(data, cfg, params):
     assert r.status == "muestra_insuficiente" and "15" in r.reason
     assert r.shots == {} and r.margins is None and goal_prob(r, "total", "p1", "over", 1.5) is None
     assert r.environment()["status"] == "muestra_insuficiente" and r.environment()["shots"] is None
+
+
+def test_each_statistic_needs_its_own_15_games(data, cfg, params):
+    """Un equipo puede tener 40 partidos y solo 10 con jugada a jugada: los intentos no salen de 10 partidos."""
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    thin = tg.copy()
+    old = thin["start_utc"] < _as_of(tg) - pd.Timedelta(days=11)
+    thin.loc[old, ["att", "opp_att"]] = np.nan                           # solo quedan intentos en los últimos 10 partidos
+    r = predict(cfg, params, thin, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert r.status == "ok" and r.shots["home"].mean > 0 and r.shots["home"].n >= 15
+    for side in ("home", "away"):
+        assert r.attempts[side].mean is None and r.attempts[side].n == 10
+        assert "menos de 15 partidos" in r.attempts[side].note
 
 
 def test_missing_play_by_play_leaves_attempts_empty_and_says_so(data, cfg, params):
@@ -355,6 +380,41 @@ def test_period_goals_split_the_game_mean_by_league_shares(result):
     assert result.period_goals[1][0] < result.period_goals[2][0]            # 30 % contra 35 % en los datos inventados
 
 
+def test_each_period_gets_its_own_share_of_the_goals(data, cfg, params):
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    rng = np.random.default_rng(3)
+    uneven = tg.copy()                                                   # 15 %, 30 % y 55 % de los goles en cada periodo
+    split = {int(g): rng.multinomial(int(d["goals_reg"].sum()), [0.15, 0.30, 0.55]) for g, d in uneven.groupby("game_id")}
+    for i, col in enumerate(("p1", "p2", "p3")):
+        uneven[col] = uneven["game_id"].map(lambda g, i=i: float(split[int(g)][i])) / 2.0
+    r = predict(cfg, params, uneven, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    share = [float(uneven[c].sum() / uneven["goals_reg"].sum()) for c in ("p1", "p2", "p3")]
+    assert share[0] < 0.2 < share[1] < 0.4 < share[2]
+    for i, p in enumerate((1, 2, 3)):
+        assert r.period_goals[p] == pytest.approx((r.goals.mu_h * share[i], r.goals.mu_a * share[i]))
+
+
+def test_league_shares_and_levels_ignore_games_outside_the_model(data, cfg, params):
+    """La pretemporada está guardada con `in_model` 0: no entra en las partes por periodo ni en el nivel de la liga."""
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    friendly = tg[tg["start_utc"] >= _as_of(tg) - pd.Timedelta(days=10)].copy()         # amistosos recientes, fuera del modelo
+    friendly["game_id"] += 100000
+    friendly["in_model"] = 0
+    friendly[["p1", "opp_p1", "sog_p1", "opp_sog_p1"]] = 50.0
+    friendly[["pp_opps", "opp_pp_opps"]] = 20.0
+    both = pd.concat([tg, friendly], ignore_index=True)
+    a = predict(cfg, params, tg, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    b = predict(cfg, params, both, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert all(a.period_goals[p] == pytest.approx(b.period_goals[p]) for p in (1, 2, 3))
+    for side in ("home", "away"):
+        assert a.pp_chances[side].mean == pytest.approx(b.pp_chances[side].mean)
+        assert a.period_shots[1][side].mean == pytest.approx(b.period_shots[1][side].mean)
+
+
 def test_period_markets_have_probabilities_where_production_has_none(result):
     from sports.hockey.team_engine import goal_prob
     from sports.simple_model import market_prob
@@ -379,7 +439,11 @@ def three_way(result, period):
 def test_period_shots_are_a_share_of_the_game_shots(result, params):
     parts = [result.period_shots[p]["home"] for p in (1, 2, 3)]
     assert sum(x.mean for x in parts) == pytest.approx(result.shots["home"].mean, rel=1e-6)
-    assert parts[2].dispersion == params["dispersion"]["sog_p3"] and 0 < parts[0].over(8.5) < 1
+    assert 0 < parts[0].over(8.5) < 1
+    assert len({params["dispersion"][f"sog_p{p}"] for p in (1, 2, 3)}) == 3
+    for side in ("home", "away"):
+        for p in (1, 2, 3):                                             # cada periodo con su propia dispersión
+            assert result.period_shots[p][side].dispersion == params["dispersion"][f"sog_p{p}"]
     game = result.shots["home"]
     for x in parts:                                                     # el error de la media se reparte igual que la media
         assert x.mean_se / x.mean == pytest.approx(game.mean_se / game.mean)
