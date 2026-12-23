@@ -315,7 +315,7 @@ def test_a_family_with_a_new_calculation_does_not_inherit_old_evidence():
     assert list(T.evidence_rows(log)["family"]) == ["corners", "corners", "total", "total"]
     assert list(T.evidence_rows(log.drop(columns="model_version"))["family"]) == ["total", "total"]
     d = football_cfg().raw["dossier"]
-    assert set(d["evidence_since"]) == {"corners", "shots", "sot", "jugadores"}
+    assert set(d["evidence_since"]) == {"corners", "shots", "sot", "jugadores", "ht_ft", "both_halves", "goal_both_halves"}
     assert all(T.version_number(v) <= T.version_number(d["model_version"]) for v in d["evidence_since"].values())
 
 
