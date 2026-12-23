@@ -85,35 +85,35 @@ def render_export(result) -> None:
 def _render_odd_calculator(result) -> None:
     components.section("Comparar con una cuota que tengas", help="Para cuotas de otras casas o mercados que Rushbet y BetPlay no ofrecen: ingrésala para ver si paga más que la cuota justa del modelo.")
     default_prob = float(result.signals["prob"].iloc[0]) if result.signals is not None and not result.signals.empty else 0.6
-    col1, col2, col3 = st.columns(3)
+    col1, col2 = st.columns(2)
     with col1:
         user_odd = st.number_input("Cuota de la casa", min_value=1.01, max_value=100.0, value=round(max(1.01, 1 / default_prob), 2), step=0.05, key="ev_odd")
     with col2:
         user_prob = st.number_input("Probabilidad del modelo (%)", min_value=0.1, max_value=100.0, value=round(default_prob * 100, 1), step=0.5, key="ev_prob")
-    with col3:
-        bank = st.number_input("Banca total", min_value=1.0, value=1000.0, step=50.0, key="ev_bank")
-    kind, text = ev_message(user_odd, user_prob / 100.0, bank)
+    kind, text = ev_message(user_odd, user_prob / 100.0)
     {"success": st.success, "error": st.error, "info": st.info}[kind](text)
 
 
 EV_EQUAL = 0.005  # |EV| menor que medio punto: la cuota es prácticamente la justa
 
 
-def ev_message(user_odd: float, p: float, bank: float):
+NO_STAKE = ("Aquí no se sugiere monto: solo lo hay, en la pestaña «Cuotas y valor», para familias de mercado que han pasado la "
+            "prueba frente al mercado.")
+
+
+def ev_message(user_odd: float, p: float):
     """(tipo, texto) de la calculadora. La cuota justa se muestra con 3 decimales para que no parezca igual a la de la
-    casa cuando solo lo es al redondear."""
+    casa cuando solo lo es al redondear. Compara con el modelo solo y no sabe de qué familia es el mercado: no sugiere
+    monto (la regla de `core.validation.gate`: sin familia aprobada no hay monto)."""
     fair = 1.0 / p if p > 0 else float("inf")
     ev = p * user_odd - 1.0
     edge = p - 1.0 / user_odd
-    b = user_odd - 1.0
-    kelly = max((b * p - (1 - p)) / b, 0.0) if b > 0 else 0.0
     if abs(ev) < EV_EQUAL:
         return "info", (f"La cuota ({user_odd:.2f}) es prácticamente igual a la justa ({fair:.3f}): valor esperado "
                         f"{ev * 100:+.1f}%, sin ventaja real.")
     if ev > 0:
         return "success", (f"La cuota ({user_odd:.2f}) paga más que la justa ({fair:.3f}): valor esperado {ev * 100:+.1f}%, "
-                           f"ventaja {edge * 100:+.1f} puntos. Un cuarto de Kelly sugiere {kelly * 25:.1f}% de la banca "
-                           f"({bank * kelly * 0.25:.2f}).")
+                           f"ventaja {edge * 100:+.1f} puntos según el modelo solo. " + NO_STAKE)
     return "error", f"La cuota ({user_odd:.2f}) paga menos que la justa ({fair:.3f}): valor esperado {ev * 100:+.1f}%. Sin ventaja."
 
 
