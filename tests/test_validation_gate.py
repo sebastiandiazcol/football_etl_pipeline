@@ -145,9 +145,48 @@ def test_a_match_logged_on_two_days_counts_once():
     assert (w.n, w.matches) == (4, 1)
 
 
+def test_several_lines_of_one_game_count_as_one_result():
+    """Tres líneas vecinas del mismo partido (más de 219.5, 220.5 y 221.5) son casi la misma apuesta. Al juzgar la
+    ventaja cuentan como UN resultado: repetir tres veces cada partido no mueve el veredicto; tres partidos distintos sí."""
+    from scipy.stats import t as student
+
+    wave = 0.002 + 0.02 * np.where(np.arange(240) % 2 == 0, 1.0, -1.0)                # sxy de 240 partidos
+    one = V.gate(_sums("nba", "total", wave, n=1), "2028-01-15").iloc[0]               # una línea por partido
+    three = V.gate(_sums("nba", "total", 3 * wave, n=3), "2028-01-15").iloc[0]         # la misma, tres veces en cada partido
+    apart = V.gate(_sums("nba", "total", np.repeat(wave, 3), n=1), "2028-01-15").iloc[0]   # las mismas filas como 720 partidos
+    assert (one["matches"], one["n"]) == (240, 240) and (three["matches"], three["groups"], three["n"]) == (240, 240, 720)
+    assert three["diff"] == pytest.approx(one["diff"]) and three["se"] == pytest.approx(one["se"], rel=1e-9)
+    assert three["p"] == pytest.approx(one["p"], rel=1e-9) and 0.03 < one["p"] < 0.12
+    assert apart["matches"] == 720 and apart["se"] == pytest.approx(one["se"] / np.sqrt(3), rel=0.05) and apart["p"] < one["p"] / 8
+    # el suelo de 200 selecciones se alcanza con 80 partidos de tres líneas: la prueba es la de 80 resultados
+    few = V.gate(_sums("nba", "total", 3 * wave[:80], n=3), "2028-01-15").iloc[0]
+    wrong = V.gate(_sums("nba", "total", np.repeat(wave[:80], 3), n=1), "2028-01-15").iloc[0]
+    assert bool(few["examined"]) and (few["matches"], few["groups"], few["n"]) == (80, 80, 240)
+    assert few["p"] == pytest.approx(student.cdf(few["diff"] / few["se"], 79)) and few["se"] > 1.6 * wrong["se"] and few["p"] > 2 * wrong["p"]
+
+
+def test_rows_of_one_game_become_one_unit_before_anything_is_judged():
+    rng = np.random.default_rng(3)
+    games, lean = np.arange(1, 81), rng.normal(0, 0.06, 80)
+    y = (rng.uniform(size=80) < 0.5 + lean).astype(float)
+    line = lambda shift: pd.DataFrame(dict(family="total", match_id=games, model=0.5 + shift + lean, fair=0.5 + shift, y=y,  # noqa: E731
+                                           known_at=pd.Timestamp("2026-12-01", tz="UTC") + pd.to_timedelta(np.arange(80) // 4, unit="D")))
+    rows = pd.concat([line(-0.03), line(0.0), line(0.03)], ignore_index=True)          # tres líneas vecinas por partido
+    sums = mixing.daily_sums("nba", rows, "registro")
+    assert len(sums) == 80 and sums["n"].eq(3).all() and sums["matches"].eq(1).all()
+    t = V.gate(sums, "2027-06-01").iloc[0]
+    assert (t["matches"], t["groups"], t["n"]) == (80, 80, 240) and bool(t["examined"])
+    w = mixing.weights("nba", "2027-06-01", live=rows, history=pd.DataFrame(columns=mixing.SUM_COLUMNS))["total"]
+    assert (w.n, w.matches) == (240, 80)
+    m = V.mixture_sums(sums)                                                           # la cuenta a mano, por partido
+    by_game = m["diff"].to_numpy() / 3.0
+    assert t["se"] == pytest.approx(by_game.std(ddof=1) / np.sqrt(80), rel=0.03)       # error entre 80 partidos, no entre 240 filas
+
+
 def test_the_rule_is_said_in_plain_words():
     text = V.rule_text()
     assert "200" in text and "30" in text and "día 1 de cada mes" in text and "5 %" in text and "fútbol, NBA y NHL" in text
+    assert "Varias líneas de un mismo partido cuentan como un solo resultado" in text
     hist = pd.concat([_sums("nba", "ganador", CLEAR), _sums("nba", "total", NO_EDGE, first_id=100)])
     assert "Hoy la cumple: ganador." in V.rule_text(mixing.weights("nba", "2026-10-15", history=hist))
     assert "Hoy no la cumple ninguna familia" in V.rule_text(mixing.weights("nba", "2026-09-20", history=hist))

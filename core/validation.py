@@ -377,8 +377,9 @@ def rule_text(weights: Optional[dict] = None) -> str:
     cumplen hoy."""
     text = (f"Qué debe demostrar una familia de mercados para que sus selecciones puedan llevar etiqueta de valor: tener "
             f"{MIN_SELECTIONS} o más selecciones ya liquidadas con cuota, de {MIN_MATCHES} o más partidos distintos, y que en ellas la "
-            "mezcla de modelo y mercado se haya equivocado menos que el mercado solo, por más de lo que explica la suerte. Se "
-            "comprueba el día 1 de cada mes con lo jugado hasta entonces y el veredicto vale todo el mes. La prueba es más exigente "
+            "mezcla de modelo y mercado se haya equivocado menos que el mercado solo, por más de lo que explica la suerte. Varias "
+            "líneas de un mismo partido cuentan como un solo resultado cuando se juzga esa ventaja: lo que la demuestra son partidos, "
+            "no líneas. Se comprueba el día 1 de cada mes con lo jugado hasta entonces y el veredicto vale todo el mes. La prueba es más exigente "
             "cuantas más familias se examinan en el deporte, para que en un año entero el riesgo de dar por buena alguna familia que "
             f"no lo es, entre fútbol, NBA y NHL, no pase del {ALPHA * 100:g} %. Sin esa prueba no hay etiqueta de valor ni monto sugerido.")
     if weights is None:
