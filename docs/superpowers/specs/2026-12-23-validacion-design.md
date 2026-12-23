@@ -1,7 +1,9 @@
-# Sección 9: cuándo una familia de mercados se gana «CON VALOR» — diseño
+# Sección 9: cuándo una familia de mercados se gana la etiqueta de valor — diseño
 
-Fecha: 2026-12-23. Rama `validacion`. Son módulos nuevos, una herramienta y un informe; nada está conectado a la app y
-nada llega a `main` sin la aprobación del usuario. Las mediciones están en
+Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` ce890dd (futbol-v8). La regla está construida y conectada
+en esa rama. El usuario decidió hoy que se publica cuando esté construida, revisada por un tercero y con las pruebas en
+verde, y que la misma regla gobierna «CON VALOR», las banderas «Valor firme» / «Valor posible» de fútbol y el monto
+sugerido de la pestaña «Cuotas y valor». Las mediciones están en
 `docs/superpowers/reports/2026-12-23-validacion-medicion.md`.
 
 ## 1. Pedido
@@ -15,138 +17,136 @@ Sección 9 de la especificación del usuario:
   obtener más apuestas.»
 - «Corrige por la cantidad de mercados revisados.»
 
-## 2. Lo que había (código publicado, 480b2b1)
+## 2. Lo que había (publicado hasta ce890dd)
 
-- La regla vive en `core/mixing.py:36-39` (`Weight.beats_market`): la familia pasa si tiene 200+ selecciones, 30+
-  partidos y el Brier del modelo es **igual o menor** que el del mercado sobre las mismas filas. No hay intervalo ni
-  prueba: un empate pasa y una diferencia de 0.0001 a favor también.
-- Los 30 partidos sí cuentan para la etiqueta (entran por `estimated`, `core/mixing.py:96`), aunque el texto del filtro
-  solo dice «200+ selecciones» (`core/selection.py:22`).
-- Los partidos se suman por día y por fuente (`core/mixing.py:80` y `:91`): un partido que estuviera en la prueba
-  histórica y en el registro contaría dos veces. Hoy no hay ninguno repetido.
-- La evidencia son dos fuentes sumadas: `config/w_evidence.csv` (prueba histórica contra la última cuota de bwin,
-  `tools/market_backtest.py`) y el registro de la app. El archivo guarda sumas por día, no por partido.
-- Brier por familia sin intervalo (`analysis/tracking.py:645-659`); log loss y calibración solo globales
-  (`analysis/tracking.py:631-640`); retorno sin intervalo (`analysis/tracking.py:595`); diferencia contra el cierre sin
-  intervalo (`core/settle.py:240-254`). El único remuestreo de partidos enteros compara dos modelos entre sí, no con el
-  mercado (`tools/count_engine_check.py:57-64`).
-- Nada corrige por la cantidad de mercados revisados. `sports/dossier.py:785` solo escribe «Mercados revisados: N».
-- Cronología: `core/mixing.py:101-111` solo usa evidencia de días anteriores al partido y la prueba histórica calcula
-  cada partido con lo anterior (`tools/market_backtest.py:40-120`). Dos reservas: los ajustes del modelo se eligieron
-  mirando esta misma temporada, y la prueba usa los partidos anteriores tal como están guardados hoy.
+- La puerta de «CON VALOR» era `core/mixing.py` (`Weight.beats_market`): 200+ selecciones, 30+ partidos y Brier del
+  modelo **igual o menor** que el del mercado. Sin prueba ni intervalo: un empate pasaba y una diferencia de 0.0001
+  también. Con datos inventados sin ninguna ventaja, cada familia lucía la etiqueta la mitad de los días.
+- Fútbol tenía una segunda etiqueta fuera de toda regla de familia: «Valor firme» / «Valor posible», con un monto
+  sugerido (un cuarto de Kelly), en `analysis/value.py` y en el dossier.
+- Un partido que estuviera en el archivo de la prueba histórica y en el registro de la app contaba dos veces.
+- Nada corregía por la cantidad de familias examinadas ni por mirar el veredicto todos los días.
+- La cronología sí se cumplía: cada partido de la prueba histórica se calcula con lo anterior a su inicio
+  (`tools/market_backtest.py`) y el peso de un partido solo usa evidencia de días anteriores.
 
-## 3. Alternativas
+## 3. La regla
 
-Los estudios con datos inventados (donde se sabe la verdad) están en `tools/validation_study.py`.
+**Qué se juzga.** La etiqueta de valor dice que «mezcla × cuota − 1» es real, y la mezcla es
+`w × modelo + (1 − w) × mercado sin margen`. Así que lo que se pone a prueba es la mezcla, tal como la app la usó cada
+día: con el peso `w` que tenía ese día, ajustado solo con partidos de días anteriores (0.15 hasta que la familia llega
+a 200 selecciones y 30 partidos; después, el que sale de su evidencia). Por cada partido se suma, entre sus
+selecciones, error de la mezcla − error del mercado (Brier). Negativo = la mezcla se equivocó menos.
 
-**Cómo decidir si la diferencia con el mercado es azar.** Veces que cada variante da por bueno un modelo que no es
-mejor que el mercado, en el peor de seis casos (20 000 repeticiones); debería ser 5 % y 0.5 %:
+**Cuándo pasa una familia.** Las cinco condiciones a la vez:
 
-| Variante | 30 partidos | 60 partidos | 300 partidos | Decisión |
-|---|---|---|---|---|
-| Percentil del remuestreo (la más simple) | 6.39 % y 1.10 % | 5.93 % y 0.83 % | 5.45 % y 0.60 % | No: con pocos partidos se equivoca el doble de lo que dice |
-| Remuestreo «studentizado» | 6.42 % y 0.94 % | 6.09 % y 0.87 % | 5.54 % y 0.66 % | No: más complicada y no lo arregla |
-| t de Student con el error del remuestreo | 5.41 % y 0.50 % | 5.33 % y 0.57 % | 5.23 % y 0.55 % | **Sí** |
+1. 200 o más selecciones ya liquidadas con cuota, de 30 o más partidos distintos. Son los suelos del usuario y no se
+   tocan.
+2. La mezcla se equivocó menos que el mercado (un empate no pasa).
+3. Esa diferencia no se explica por suerte: prueba de un solo lado; el error típico sale de sortear partidos enteros
+   10 000 veces (semilla fija) y el p es el de la t de Student con (partidos − 1) grados de libertad.
+4. El p, corregido por las familias examinadas en ese deporte (Holm), no supera 0.139 % = 5 % / 12 revisiones / 3
+   deportes.
+5. El veredicto se fija el día 1 de cada mes (UTC) con lo jugado hasta el día anterior y vale todo el mes.
 
-**Cómo corregir por las familias examinadas.** Ocho familias del tamaño de las de hoy, 2000 repeticiones:
+**Por qué 0.139 %.** El 5 % es el riesgo de todo un año: la probabilidad de que alguna familia sin ventaja, de
+cualquiera de los tres deportes, llegue a lucir la etiqueta en alguna de las 12 revisiones. Cada revisión gasta una
+doceava parte y cada deporte un tercio de ella; dentro del deporte el reparto entre familias es el de Holm. La suma de
+las partes no puede pasar del 5 % (cota de la unión), y la simulación lo confirma (informe §5).
 
-| Regla | Ninguna tiene ventaja: alguna etiqueta falsa | Todas algo peores que el mercado: alguna etiqueta falsa | Una tiene ventaja real de 0.010: la encuentra / alguna falsa | Decisión |
-|---|---|---|---|---|
-| Regla de hoy | 99.4 % (4 familias de media) | 78.0 % | 100 % / 98.6 % | Es una moneda al aire por familia |
-| Prueba sin corregir | 32.6 % | 6.9 % | 94.2 % / 28.7 % | No: una de cada tres veces regala una etiqueta |
-| Holm | 4.7 % | 0.5 % | 76.8 % / 4.6 % | **Sí** |
-| Benjamini-Hochberg | 5.0 % | 0.5 % | 77.5 % / 7.5 % | No: no gana casi nada y deja pasar más falsas (hasta 9.4 %) |
-| Contracción de las ventajas hacia cero | 5.1 % | 1.3 % | 46.9 % / 6.6 % | No: encuentra menos y es la más difícil de explicar |
+**Varias líneas de un partido cuentan como un resultado.** Las filas se suman por partido antes de juzgar nada
+(`core.mixing.daily_sums`) y lo que se sortea son partidos. Tres líneas vecinas del total de un partido (229.5, 230.5,
+231.5) ayudan a llegar a las 200 selecciones, pero para la prueba son un solo resultado.
 
-Otras opciones descartadas:
+**Las dos etiquetas obedecen.** Sin familia aprobada no hay «CON VALOR» en ningún deporte (`core/selection.py`), y en
+fútbol la fila que habría sido «Valor firme» o «Valor posible» pasa a la bandera nueva **«Sin prueba»**, sin monto
+(`analysis/value.py`, `_apply_gate`). El monto sugerido queda en cero en toda fila de una familia sin aprobar. La
+bandera «Sin prueba» se guarda en el registro igual que antes se guardaba el valor: así se podrá medir más adelante qué
+devolvieron esas filas. La calculadora de «comparar con una cuota» de la página de exportar, que sugería un cuarto de
+Kelly con el modelo solo y sin saber la familia, ya no sugiere monto (`ui/page_export.py`).
 
-- Exigir a la vez Brier y log loss: más duro sin que la especificación lo pida, y en el log loss una sola fila extrema
-  decide. El log loss se enseña al lado, con su intervalo.
-- Probar la mezcla en vez del modelo (¿el modelo añade algo a la cuota?): es una regla más fácil que la de hoy, que
-  pide que el modelo solo iguale o gane al mercado. «No cambies filtros» lo impide. Se enseña como información
-  («peso», informe §6).
-- Dividir el 5 % entre todas las familias que la app conoce (unas 20), tengan muestra o no: más simple de conectar,
-  porque no necesita la evidencia de los otros deportes, pero más dura (0.25 % en vez de 0.83 %). Queda como salida
-  si leer los tres deportes a la vez resulta incómodo.
+**Evidencia: cada partido una vez.** La evidencia de un deporte = archivo de la prueba histórica
+(`config/w_evidence.csv`) + registro de la app de ese deporte. Si un partido está en los dos, vale la fila del
+registro, que es lo que la app dijo de verdad antes del partido (`core.mixing.evidence`). El archivo guarda ahora una
+fila por familia, día y partido; las filas antiguas sin partido (las de fútbol, que regenera el líder) se siguen
+leyendo: se juzgan por días y ahí el registro sustituye al día entero de esa familia.
 
-**Dentro de un dossier (el mejor de N mercados).**
+**La frase del dossier** es una sola función, `core.validation.rule_text` (la leen los dos dossiers por
+`core.mixing.rule_text`), para que el texto no se repita ni se contradiga.
 
-| Opción | Costo | Decisión |
-|---|---|---|
-| No corregir | El valor del elegido está inflado; medido en el informe §8 | No |
-| Restar la suerte esperada del mejor de N, con el intervalo que el modelo ya calcula | Supone mercados independientes: como se mueven juntos, corrige de más (lado prudente) | **Sí** |
-| Ajustar el valor con lo que devolvieron de verdad las selecciones mostradas | Hacen falta cientos de dossiers liquidados; hay 2 | Cuando haya registro |
-| Pedir el intervalo del modelo a un nivel más alto según N | Con 200 mercados casi nada pasaría; no medido | No |
+**El mejor de N mercados** (`core.validation.adjusted_value`) no decide nada: en NBA quita de más (revisión
+independiente: entre un 30 y un 36 % de más). La función y sus pruebas se conservan y el informe la enseña como
+información (informe §12).
 
-## 4. Decisiones
+## 4. Alternativas y por qué no
 
-1. **Tabla por familia** (`core.validation.family_table`): partidos distintos, selecciones, Brier y log loss de modelo
-   y mercado sobre las mismas filas (un lado por mercado), calibración (lo que el modelo dice de su favorito contra lo
-   que pasa), retorno y diferencia contra el cierre. Todos los intervalos son del 90 % y salen de remuestrear partidos
-   enteros (10 000 veces, semilla fija). Con menos de 10 partidos no se da intervalo.
-2. **Prueba de la familia**: pregunta de un solo lado, «¿el Brier del modelo es menor que el del mercado más allá del
-   azar?». p = t de Student (partidos − 1 grados de libertad) de la diferencia entre su error típico; el error típico
-   sale del mismo remuestreo. Decide el Brier, que es la medida de la regla de hoy y está acotado.
-3. **Corrección entre familias**: se examinan juntas todas las familias de los tres deportes con 200+ selecciones y 30+
-   partidos (hoy 6), y se aplica Holm al 5 %: riesgo total de dar alguna etiqueta a una familia sin ventaja.
-4. **Regla propuesta** (`core.validation.family_tests`, columna `passes`) = la regla de hoy **y** p corregido ≤ 5 %.
-   Nunca es más fácil que la de hoy. Los umbrales 200 y 30 y los demás filtros no se tocan.
-5. **Dentro del dossier** (`core.validation.adjusted_value`): valor corregido = valor − cuota × w × desviación del
-   modelo × suerte esperada del mejor de N. La desviación sale del intervalo del 90 % que el modelo ya da
-   ((p95 − p05) / 3.29); N son los lados con cuota revisados en ese dossier; la suerte esperada es la media del mayor
-   de N ruidos (10 → 1.54; 100 → 2.51; 300 → 2.88). La etiqueta pediría el umbral de valor sobre el valor corregido.
-6. **Mirar todos los días** no se corrige. La parte de los días con etiqueta falsa se mantiene en su nivel; lo que sube
-   es la probabilidad de lucirla algún día de la temporada (medido: 5.6 % por familia sin ventaja). Si llega a
-   importar, el remedio es revisar el veredicto solo cada cierto número de partidos nuevos.
-7. La evidencia de la app puede seguir guardada como sumas: `core.validation.evidence_table` da el mismo veredicto con
-   una fila por familia y partido (selecciones y los dos errores sumados). Probado: mismos números que con las filas.
+| Decisión | Alternativas | Medido | Elegida |
+|---|---|---|---|
+| Cómo saber si la diferencia es suerte | Percentil del remuestreo; remuestreo «studentizado»; t de Student con el error del remuestreo | Veces que dan por bueno un modelo que no es mejor, a un nivel del 0.5 % y con 30 partidos: 1.10 %, 0.94 % y 0.50 % (informe §14) | t de Student |
+| Corrección entre familias | Sin corregir; Holm; Benjamini-Hochberg; contracción de las ventajas hacia cero | Alguna etiqueta falsa con 8 familias sin ventaja: 32.6 %, 4.7 %, 5.0 %, 5.1 %; BH deja pasar hasta 9.4 % cuando hay ventajas reales | Holm |
+| Qué se compara con el mercado | El modelo solo; la mezcla que usa la app | El modelo solo casi nunca gana a la cuota aunque le añada algo; la mezcla gana si el modelo añade lo suficiente (mejor peso > la mitad del peso usado). Misma tasa de etiquetas falsas, mucha más potencia (informe §6) | La mezcla (fallo del líder) |
+| Cuántas veces se mira el veredicto | Cada vez que llega un partido, al 5 %; el día 1 de cada mes gastando el 5 % entero cada vez; el día 1 de cada mes repartiendo el 5 % entre 12; cada trimestre entre 4 | Alguna etiqueta falsa: 29.6 % mirando a diario (seis familias, medido por la revisión independiente); en un año con 11 familias en el límite, 44.15 % sin repartir, 2.05 % mensual repartido y 2.38 % trimestral (informe §5) | Mensual con el riesgo repartido: igual de segura que la trimestral y la etiqueta llega antes |
+| Reparto entre deportes | Un solo Holm con las familias de los tres deportes; un tercio del riesgo por deporte y Holm dentro | La app de un deporte no lee el registro de los otros dos: con un Holm global contaría familias de menos y la cuenta del 5 % dejaría de cuadrar | Por deporte |
+| Familias con la etiqueta apagada por configuración (jugadores de NBA y NHL) | No cuentan hasta que se encienden; cuentan siempre | Si no contaran, encender el interruptor cuando la prueba «ya se ve bien» sería elegir después de mirar | Cuentan siempre |
+| Suelos con líneas casi repetidas | Dejar 200 selecciones / 30 partidos; pedir más partidos | Familia sin ventaja con 7 líneas vecinas en 30 partidos: 0.137 % de etiquetas falsas en la primera revisión contra el 0.139 % permitido (informe §7) | Los suelos quedan como los escribió el usuario |
 
-Lo que se fijó antes de mirar los resultados por familia: filas, medida que decide, nivel, familias examinadas, las
-tres correcciones a comparar y la prueba del mejor de N. Un solo cambio después, decidido solo con datos inventados:
-el p por percentil (primera opción) se cambió por la t de Student, porque el percentil regalaba etiquetas con pocos
-partidos.
+Decisiones que se apartan de lo que el líder dio por defecto, con su coste:
 
-## 5. Cambios que harían falta para que la app use la regla (no hechos)
+- **Reparto por deporte en vez de un Holm entre los tres.** Coste: un deporte con pocas familias examinadas tiene el
+  listón algo más bajo que con el Holm global, y uno con muchas, algo más alto; el tercio de un deporte que no puede
+  dar etiquetas no se aprovecha. Alternativa si se prefiere el Holm global: pasar a `core.mixing.weights` el registro
+  de los otros dos deportes.
+- **Las familias apagadas cuentan.** Coste: familias que hoy no pueden llevar etiqueta suben el listón de las demás de
+  su deporte (con dos familias más, hasta 8 puntos menos de potencia a los tres meses y hasta 5.5 a los seis:
+  informe §6).
+- **30 grupos independientes para examinar.** Además de los suelos, la prueba pide 30 partidos (o 30 días, en la
+  evidencia antigua guardada por día) porque con menos el error típico es demasiado incierto para un listón tan
+  exigente. Con la evidencia por partido coincide con el suelo de 30 partidos del usuario.
 
-| Archivo, función | Comportamiento nuevo | Pruebas que cambian |
-|---|---|---|
-| `core/mixing.py`: `SUM_COLUMNS`, `daily_sums` | Una fila por familia, día **y partido** (columna `match_id`); `matches` deja de sumarse por día | `tests/test_core_quality.py` (`_hist` y las que leen las sumas) |
-| `core/mixing.py`: `_fit` | Partidos = `match_id` distintos (arregla el doble conteo entre fuentes) | `tests/test_core_quality.py`, caso nuevo con un partido en las dos fuentes |
-| `core/mixing.py`: `Weight`, `weights` | `Weight` gana `p_holm`; `weights` arma `evidence_table` + `family_tests` con las sumas de los **tres** deportes anteriores al día del partido; `beats_market` añade `p_holm ≤ 0.05` | `tests/test_core_quality.py::test_family_needs_sample_and_error_not_above_market`: la familia «buena» debe además ganar con claridad; caso nuevo: gana por poco y no pasa |
-| `tools/market_backtest.py`: escritura de `config/w_evidence.csv` | Regenerar el archivo con el modelo de hoy y el formato nuevo (el de fútbol es del modelo del 21/12) | Las del archivo de evidencia, si las hay |
-| `core/selection.py`: `FAMILY_NOTE` | «familia sin ventaja demostrada sobre el mercado (200+ selecciones, 30+ partidos)» | `tests/test_sports_selection.py:31` (texto) |
-| `core/selection.py`: `classify` | Recibe `n_markets`; devuelve `value_adjusted`; nuevo motivo de fallo «valor corregido por N mercados < 3 %» | `tests/test_sports_selection.py`, `tests/test_selection_football.py`: caso nuevo con N grande |
-| `sports/dossier.py:512`, `:524` y `analysis/selection_football.py:197` | Clasificar en dos pasadas: primero contar los lados con cuota (N), luego `classify` con ese N | `tests/test_sports_selection.py`, `tests/test_selection_football.py` |
-| `sports/dossier.py:768-785` (`selection_block`) y los textos equivalentes de fútbol | Explicar la regla nueva; la tabla de familias gana «p corregido» y «¿demostrada?»; «Mercados revisados: N» dice cuánto se resta | Las pruebas de texto del dossier |
+## 5. Qué cambió en el código
 
-Notas para conectar:
+| Archivo | Cambio |
+|---|---|
+| `core/validation.py` | `gate` (la regla), `mixture_sums`, `checkpoint`, `look_verdict`, `proven`, `rule_text`; además la tabla por familia de la sección 9 (`family_table`), las correcciones comparadas y `adjusted_value` |
+| `core/mixing.py` | Sumas por familia, día y partido (`match_id`); `evidence` (archivo + registro, cada partido una vez, gana el registro); `fitted_w`; `Weight.proven` y `beats_market` = la prueba superada; `rule_text` |
+| `core/selection.py` | Motivo «familia sin prueba superada frente al mercado» |
+| `analysis/value.py`, `analysis/tracking.py` | Bandera «Sin prueba», sin monto; el lado que se registra no cambia |
+| `analysis/dossier.py`, `sports/dossier.py` | La frase de la regla (una llamada) y la leyenda de la bandera nueva |
+| `ui/components.py`, `ui/page_value.py`, `ui/page_ladders.py`, `DATA_DICTIONARY.md` | Textos de la bandera nueva y del monto |
+| `ui/page_export.py` | La calculadora de «comparar con una cuota» ya no sugiere monto |
+| `config/w_evidence.csv` | NBA y NHL con una fila por partido (mismas sumas por día que lo publicado); fútbol tal como lo publicó el líder con futbol-v8 |
+| `tools/validation_report.py` | Tablas de la sección 9, veredicto con la regla conectada, aperturas incoherentes descartadas |
+| `tools/validation_season.py` | Riesgo de un año y potencia, con datos inventados y con las filas reales |
+| `tools/validation_study.py` | Estudios de una sola mirada (tamaño de la prueba, correcciones) |
 
-- **Orden.** Regenerar `config/w_evidence.csv` hará que ganador de NBA pase de 200 selecciones de golpe (tiene 191 y
-  se juegan unos 6 partidos al día). Con la regla de hoy la familia pasaría el filtro si su Brier sigue por debajo del
-  de bwin, por poco que sea. La regla nueva debería conectarse antes de regenerar el archivo, o a la vez.
-- `core/validation.py` importa los umbrales de `core/mixing.py`; si `mixing` lo llama, la importación va dentro de la
-  función (o los dos umbrales se mudan) para no hacer un círculo.
-- El veredicto necesita la evidencia de los tres deportes a la vez. El archivo ya trae los tres; el registro de los
-  otros dos deportes no llega hoy a `weights`. Mientras no llegue, una familia de otro deporte que solo alcance la
-  muestra gracias a su registro no contaría como examinada: la corrección sería algo menor de lo debido durante ese
-  tiempo.
-- Costo medido: el veredicto de todas las familias tarda 1.1 s con 10 000 remuestreos y 0.3 s con 2000 (1433 filas de
-  sumas). Conviene calcularlo una vez por día.
-- Sin cambiar el formato del archivo también funciona: remuestreando días en vez de partidos el p sale casi igual en
-  las seis familias examinadas (0.857 contra 0.846; 0.903 y 0.903; 0.764 y 0.718; 0.999 y 0.999; 0.890 y 0.894; 0.990 y
-  0.994). Es válido, pero la especificación pide partidos y el formato por partido además arregla el doble conteo.
+Pruebas: `tests/test_validation.py`, `test_validation_gate.py`, `test_validation_season.py`,
+`test_validation_report.py`, `test_validation_study.py`, y casos nuevos en `test_value.py`, `test_tracking.py`,
+`test_sports_selection.py`, `test_dossier.py`, `test_core_quality.py` y `test_fix_wave_ui.py`.
 
-## 6. Fuera de alcance
+Coste en la app: pesos y veredicto de un deporte tardan unos 0.2 s por análisis (unos 2 s la primera vez, mientras se
+cargan las librerías).
 
-- No se toca ningún modelo ni ningún umbral de `config/sports/*.toml`.
-- No se corrige por mirar el veredicto todos los días (decisión 6).
-- La corrección del dossier no se pudo comprobar en el tamaño real (200–300 mercados): la prueba histórica trae entre
-  6 y 13 lados por partido y el registro, 2 partidos liquidados.
+## 6. Límites
 
-## 7. Qué no promete
+- El 5 % es de un año de revisiones (12) y tres deportes. Cada año nuevo vuelve a gastar otro 5 %.
+- La prueba sortea partidos, no meses. Si toda la evidencia de una familia es de un mes raro (total de NBA en
+  diciembre: el «más de» salió 9.8 puntos porcentuales más de lo que decía la cuota), ese «clima» mueve todas las filas
+  a la vez y la prueba no lo ve como una sola observación. Hoy ese efecto es de 0.3 errores típicos; el listón pide
+  unos 3.3.
+- Regenerar el archivo de evidencia con otro modelo es volver a mirar los mismos partidos, y esas miradas no están en
+  la cuenta de 12. No se debe elegir la versión del modelo por su veredicto aquí.
+- El peso `w` se sigue ajustando por selecciones (no se tocó: «el peso conserva la estimación de hoy»): tres líneas
+  vecinas pesan como tres. Hoy apenas influye porque el freno del ajuste domina.
+- La prueba histórica no es una prueba limpia: los ajustes de los modelos se eligieron con esta misma temporada.
+- Pasar la prueba no es ganar dinero: compara con bwin sin margen y el usuario apuesta en Rushbet o BetPlay con margen.
+- Las aperturas de bwin que guarda 365Scores tienen un defecto conocido (a veces pegadas al lado contrario, sobre todo
+  en el total de NHL). Solo afectan a la columna «apertura contra el cierre» del informe, que las descarta (informe §8).
 
-- Pasar la prueba no es ganar dinero. La prueba compara el acierto del modelo con el de bwin sin margen; el usuario
-  apuesta en Rushbet o BetPlay, con su margen. Por eso la tabla enseña también retorno y diferencia contra el cierre.
-- La prueba histórica no es una prueba limpia: los ajustes del modelo se eligieron con esta misma temporada.
-- Con las muestras de hoy la prueba solo vería ventajas grandes (0.010 a 0.060 de Brier según la familia). Una ventaja
-  pequeña, de 0.005, necesitaría entre 700 y 5900 partidos (informe §7).
+## 7. Vecinos conocidos (no se diseñó para ellos)
+
+- Otra rama va a registrar y liquidar filas de jugadores en NBA y NHL. Llegarán a 200 selecciones en días. Su etiqueta
+  está apagada por configuración, pero cuentan entre las examinadas (apartado 4).
+- Otra rama dará grupo propio a las filas de primera mitad y primer cuarto de NBA (`core.mixing.group`), que serán
+  solo informativas. Cuando lleguen a los suelos serán familias examinadas de más en NBA.
+- Las filas de fútbol del archivo de evidencia las regenera el líder (hoy, con futbol-v8). Este código no da por
+  finales esas filas.
+- `README.md` (lo edita el líder) lista las banderas de fútbol en dos sitios y le falta «Sin prueba».
