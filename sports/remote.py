@@ -330,3 +330,25 @@ def read_player_games(cfg: SportConfig, team_ids: Iterable[int], strict: bool = 
     marks = ", ".join(f":t{i}" for i in range(len(ids)))
     return _merged(cfg, "player_game", f"SELECT * FROM {{t}} WHERE team_id IN ({marks})",
                    {f"t{i}": t for i, t in enumerate(ids)}, ["game_id", "player_id"], strict)
+
+
+def read_all_player_games(cfg: SportConfig, columns: Optional[Iterable[str]] = None, strict: bool = False) -> pd.DataFrame:
+    """Todo `player_game`: base externa más Gold local. Es la lectura grande de la tabla: para lo que necesita la liga
+    entera (la referencia de la liga de NHL), no para cada análisis. Con `columns`, de la base externa solo se piden
+    esas (más las claves y la fecha); una que el Gold local no tenga queda nula."""
+    from sports.storage import get_engines
+
+    names = None if columns is None else list(dict.fromkeys(["game_id", "player_id", "start_utc", *columns]))
+    if names is not None and not all(str(c).isidentifier() for c in names):
+        raise ValueError(f"nombres de columna no válidos: {names}")
+    parts = [_read_remote(cfg, "player_game", f"SELECT {'*' if names is None else ', '.join(names)} FROM {{t}}", None, strict)]
+    local = get_engines(cfg.key).gold
+    if inspect(local).has_table("player_game"):
+        df = pd.read_sql(text("SELECT * FROM player_game"), local)
+        parts.append(df if names is None else df.reindex(columns=names))
+    parts = [p for p in parts if p is not None and not p.empty]
+    if not parts:
+        return pd.DataFrame()
+    df = pd.concat(parts, ignore_index=True).drop_duplicates(["game_id", "player_id"], keep="last")
+    df["start_utc"] = pd.to_datetime(df["start_utc"], errors="coerce")
+    return df.reset_index(drop=True)

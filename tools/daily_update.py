@@ -100,6 +100,12 @@ def run(sports=SPORTS) -> int:
         print(f"{key.upper()}: {res.get('days')} días revisados, faltaban {res.get('missing')}, "
               f"bajados {res.get('downloaded')}, sin datos completos {res.get('failed')}, "
               f"peticiones {client.count}" + (f", detenida: {safe_text(res['stopped'])}" if res.get("stopped") else ""))
+        if key == "nhl":                                    # lo que el motor de patinadores toma de toda la liga
+            from sports.hockey import league_store
+
+            ok, said = league_store.daily(cfg)
+            print(f"NHL: referencia de la liga {safe_text(said)}")
+            code = code if ok else 1
     return code
 
 
