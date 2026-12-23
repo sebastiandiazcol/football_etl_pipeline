@@ -412,6 +412,8 @@ def test_a_truncated_row_excludes_that_player_only(sport_json):
     assert set(kept.player_id) == {56845316} and set(kept.rule) == {"truncated_row"}
     assert len(kept) == int(pg.loc[bad, STATS].notna().sum().sum()) == len(STATS)
     assert kept.set_index("stat").value[["fga", "fgm", "seconds"]].tolist() == [5.0, 1.0, 1218.0]
+    # sin esa fila los jugadores ya no suman el equipo en nada (tampoco en lo que antes cuadraba): la fila del equipo lo dice
+    assert "players" in tg2.loc[tg2.team_id == 1315, "quality_flags"].iloc[0].split(",")
 
 
 def test_one_wrong_cell_excludes_that_cell_only(sport_json):

@@ -47,9 +47,11 @@ def _scoped(cfg, official: bool, marked: bool = True) -> Dict[str, str]:
 
     def _players_differ(stat: str, team: str, where: str, op: str = "<>", plus: str = "0") -> str:
         """Equipos y partidos donde algún jugador trae el dato, la suma (más `plus`) no da el total del equipo (nulo suma
-        0) y ese descuadre no tiene ya su marca."""
+        0) y ese descuadre no tiene ya su marca: la de esa estadística, o la de una fila de jugador que falta o quedó
+        excluida entera (entonces ese equipo no suma en nada, y se sabe por qué)."""
         unmarked = ("" if not marked else " AND NOT EXISTS (SELECT 1 FROM data_check d WHERE d.game_id = t.game_id AND "
-                    f"d.team_id = t.team_id AND d.stat = '{stat}' AND d.\"check\" IN ('players_sum', 'players_above_team'))")
+                    f"d.team_id = t.team_id AND ((d.stat = '{stat}' AND d.\"check\" IN ('players_sum', 'players_above_team')) "
+                    "OR d.\"check\" IN ('truncated_row', 'missing_player_row')))")
         return (f"SELECT COUNT(*) FROM (SELECT game_id, team_id, SUM({stat}) s FROM player_game GROUP BY 1, 2) p "
                 f"JOIN team_game t USING (game_id, team_id) WHERE {where} AND p.s IS NOT NULL AND p.s + {plus} {op} {team}{unmarked}")
 

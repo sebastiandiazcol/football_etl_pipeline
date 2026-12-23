@@ -382,7 +382,9 @@ def apply_marks(tg: pd.DataFrame, pg: pd.DataFrame, marks: pd.DataFrame,
     separadas por comas; nulo si no hay) y, si `exclude`, con lo que las marcas excluyen en nulo; y la tabla
     `excluded_value` con cada casilla que quedó nula, su valor original, la regla y los números (`KEPT_COLUMNS`).
     Una marca de equipo que excluye cubre a todos los jugadores de ese equipo y partido; una que solo avisa (porque el
-    culpable ya está señalado, o no hay nada que quitar) se anota en la fila del equipo y no toca a los jugadores."""
+    culpable ya está señalado, o no hay nada que quitar) se anota en la fila del equipo y no toca a los jugadores.
+    `players` en la fila del equipo quiere decir que sus filas de jugador no son el equipo completo: falta la de un
+    jugador o una quedó excluida entera."""
     tg, pg = tg.copy(), pg.copy()
     team_flags = defaultdict(set)                                  # (partido, equipo) -> marcas de la fila del equipo
     wide_flags, wide_why = defaultdict(set), defaultdict(dict)     # (partido, equipo) -> todos sus jugadores
@@ -404,6 +406,7 @@ def apply_marks(tg: pd.DataFrame, pg: pd.DataFrame, marks: pd.DataFrame,
             player = (int(m.game_id), int(m.player_id))
             if m.stat == "row":
                 own_flags[player].add("row")
+                team_flags[key].add("players")    # sin esa fila los jugadores ya no suman el equipo en nada
                 if m.excluded:
                     row_why[player].append(reason)
                 continue

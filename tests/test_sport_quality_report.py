@@ -112,6 +112,18 @@ def test_a_marked_mismatch_no_longer_counts_as_a_mismatch(sport_dbs, sport_json)
     assert d["Casillas de equipo excluidas (períodos)"] == 0 and d["Marcas en data_check: falta la fila de un jugador"] == 0
 
 
+def test_an_excluded_row_explains_every_mismatch_of_its_team_game(nba):
+    """Una fila de jugador excluida entera (incompleta) deja a su equipo sin sumar también en lo que antes cuadraba. Eso
+    no es un descuadre nuevo sin vigilar: la marca de la fila lo explica, igual que cuando falta la fila de un jugador."""
+    gone = "UPDATE player_game SET pts = NULL, pf = NULL WHERE player_id = 67210274"
+    d = nba(gone)[OFFICIAL]
+    assert d["Jugadores distintos del equipo: puntos"] == 1 and d["Jugadores distintos del equipo: faltas"] == 1
+    for check in ("truncated_row", "missing_player_row"):
+        d = nba("DELETE FROM data_check", "INSERT INTO data_check (game_id, team_id, player_id, stat, \"check\", detail, excluded) "
+                f"VALUES (4812554, 1311, 67210274, 'row', '{check}', 'x', 1)")[OFFICIAL]
+        assert d["Jugadores distintos del equipo: puntos"] == 0 and d["Jugadores distintos del equipo: faltas"] == 0, check
+
+
 def test_an_unmarked_mismatch_still_counts(nba):
     """Si el descuadre no tiene marca (los controles no lo vieron), el informe lo cuenta: es su trabajo comprobarlo por
     su cuenta."""
