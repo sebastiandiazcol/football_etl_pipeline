@@ -153,6 +153,22 @@ def test_walk_never_uses_the_day_it_predicts_or_later(world):
     assert not np.allclose(a.loc[later, "conjunto"], b.loc[later, "conjunto"])
 
 
+def test_game_context_never_uses_the_day_it_predicts_or_later(world):
+    """El entorno del partido sale de la tabla de EQUIPOS: cambiar ahí un día y los siguientes no puede mover nada
+    de lo que se predijo hasta ese día (la prueba de arriba solo cambia la tabla de jugadores y no lo vería)."""
+    tg, changed_from = world["tg"].copy(), 3700
+    tg.loc[tg["game_id"] >= changed_from, ["goals_final", "blocks"]] *= 3.0   # lo que mueve el entorno: goles y bloqueos
+    again = check.engine_walk(world["table"], tg, world["games"], world["ok"], PARAMS)
+    key = ["game_id", "team_id", "player_id", "stat"]
+    a, b = world["walk"].set_index(key)["mult"], again.set_index(key)["mult"]
+    assert a.ne(1.0).any()                                                    # el entorno mueve algo: la prueba mira algo real
+    seen = a.index.get_level_values("game_id") <= changed_from + 99           # hasta el día cambiado, lo cambiado no se ha visto
+    pd.testing.assert_series_equal(a[seen], b[seen])
+    later = a.index.get_level_values("game_id") >= changed_from + 100
+    moved = a.index.get_level_values("stat").isin(["points", "assists", "goals", "blocks"])
+    assert not np.allclose(a[later & moved], b[later & moved])
+
+
 def test_every_model_is_measured_on_the_same_units_and_the_report_names_each_market(world):
     u = world["units"]
     assert set(check.MODELS) <= set(u.columns) and u["y"].notna().all() and (u["fold"] != "previo").all()

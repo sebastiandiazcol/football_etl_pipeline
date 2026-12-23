@@ -80,16 +80,21 @@ def test_a_related_statistic_lends_strength():
     assert busy[0] > alone[0] > quiet[0]
 
 
-def test_prior_recovers_the_population_and_low_rank_keeps_each_variance():
-    rng = np.random.default_rng(3)
-    n = 600
-    level = rng.gamma(8.0, 1.0 / 8.0, n)                                     # un solo rasgo mueve las dos tasas
+def one_trait_population(n=600, seed=3):
+    """Jugadores inventados donde UN rasgo mueve dos tasas (0,10 y 0,05 por minuto) y los minutos van por su lado."""
+    rng = np.random.default_rng(seed)
+    level = rng.gamma(8.0, 1.0 / 8.0, n)
     rates = np.column_stack([0.10 * level, 0.05 * level])
     minutes = rng.uniform(300, 900, n)
     games = np.full(n, 30.0)
     counts = rng.poisson(rates * minutes[:, None]).astype(float)
     per_game = minutes / games
     minutes_sq = games * (per_game ** 2 + 4.0)                               # cada jugador varía 2 minutos de un partido a otro
+    return counts, minutes, games, minutes_sq
+
+
+def test_prior_recovers_the_population_and_low_rank_keeps_each_variance():
+    counts, minutes, games, minutes_sq = one_trait_population()
     full = SE.fit_prior(counts, minutes, games, minutes_sq, ("a", "b"), use_minutes=True, rank=None, min_minutes=100, min_players=30)
     assert full.mean[:2] == pytest.approx([0.10, 0.05], rel=0.03) and full.minutes_var == pytest.approx(4.0, rel=0.05)
     true_var = np.array([0.10, 0.05]) ** 2 / 8.0
@@ -98,6 +103,25 @@ def test_prior_recovers_the_population_and_low_rank_keeps_each_variance():
     low = SE.fit_prior(counts, minutes, games, minutes_sq, ("a", "b"), use_minutes=True, rank=1, min_minutes=100, min_players=30)
     assert np.diag(low.cov) == pytest.approx(np.diag(full.cov)) and np.linalg.eigvalsh(low.cov).min() > -1e-12
     assert SE.fit_prior(counts[:20], minutes[:20], games[:20], minutes_sq[:20], ("a", "b"), min_players=30) is None
+
+
+def test_low_rank_smooths_the_relations_between_statistics_but_keeps_them():
+    """Resumir en pocos rasgos no puede borrar lo que une a las estadísticas: sin eso el conjunto no hace nada."""
+    counts, minutes, games, minutes_sq = one_trait_population()
+    for rank in (1, 2):
+        low = SE.fit_prior(counts, minutes, games, minutes_sq, ("a", "b"), use_minutes=True, rank=rank, min_minutes=100, min_players=30)
+        assert low.cov[0, 1] / np.sqrt(low.cov[0, 0] * low.cov[1, 1]) > 0.85          # las dos tasas siguen yendo juntas
+
+
+def test_at_the_configured_rank_a_related_statistic_still_lends_strength(table):
+    """Con el rango del archivo de parámetros y por el camino real (tabla -> motor): dos jugadores con los mismos tiros
+    a puerta y minutos; el que además intenta muchos tiros (fallados y bloqueados) recibe una media más alta."""
+    busy = player_rows(910, 2.0, 18.0, n=20, missed=3.0, blocked_att=3.0)
+    quiet = player_rows(911, 2.0, 18.0, n=20)
+    e = SE.SkaterEngine(pd.concat([table, busy, quiet], ignore_index=True), P)
+    a, b = e.project(910)["sog"], e.project(911)["sog"]
+    assert P.rank == 2 and a.model == b.model == f"{P.name}/conjunto-jugadas"
+    assert a.expected_minutes == pytest.approx(b.expected_minutes) and a.mean > 1.03 * b.mean
 
 
 # ----------------------------------------------------------------------------- tabla -> proyección
