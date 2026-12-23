@@ -136,9 +136,12 @@ def test_even_strength_goals_count_overtime(sport_dbs, sport_json):
     assert r.pp_goals == 2 and r.ev_goals == 3
 
 
-# ----------------------------------------------------------------------------- la hoja del portero
+# ----------------------------------------------------------------------------- lo que hace el portero
 
-def _goalie_case(team=None, events=()):
+PART = ["goalie_goals", "goalie_assists", "goalie_sog", "goalie_giveaways"]
+
+
+def _goalie_case(team=None, events=(), goalie=None):
     """Local (10): dos patinadores y el portero 9, cuya hoja no trae goles, asistencias, tiros ni pérdidas."""
     home = dict(game_id=1, team_id=10, opp_id=20, is_home=True, went_so=0, goals_final=3.0, opp_goals_final=1.0, assists=4.0,
                 sog=30.0, giveaways=5.0)
@@ -148,7 +151,7 @@ def _goalie_case(team=None, events=()):
     pg = pd.DataFrame([
         dict(game_id=1, team_id=10, player_id=1, is_goalie=False, goals=2.0, assists=2.0, points=4.0, sog=20.0, giveaways=3.0),
         dict(game_id=1, team_id=10, player_id=2, is_goalie=False, goals=1.0, assists=2.0, points=3.0, sog=10.0, giveaways=2.0),
-        dict(game_id=1, team_id=10, player_id=9, is_goalie=True, **nothing),
+        dict(game_id=1, team_id=10, player_id=9, is_goalie=True, **{**nothing, **(goalie or {})}),
         dict(game_id=1, team_id=20, player_id=3, is_goalie=False, goals=1.0, assists=2.0, points=3.0, sog=25.0, giveaways=4.0),
         dict(game_id=1, team_id=20, player_id=8, is_goalie=True, **nothing)])
     pbp = pd.DataFrame([dict(game_id=1, type_name=t, competitor_num=n, player_ids=json.dumps(ids)) for t, n, ids in events],
@@ -156,51 +159,52 @@ def _goalie_case(team=None, events=()):
     return pd.DataFrame([{**home, **(team or {})}, away]), pg, pbp
 
 
-def _goalie(pg, player_id=9):
-    return pg[pg.player_id == player_id].iloc[0]
+def _part(tg, pg, pbp, team_id=10):
+    from sports.hockey.gold import goalie_part
+
+    return goalie_part(tg, pg, pbp).set_index("team_id").loc[team_id, PART].tolist()
 
 
-def test_goalie_assist_and_giveaway_come_from_the_play_by_play():
-    """Al equipo le sobran una asistencia y una pérdida respecto a sus jugadores, y el jugada a jugada dice que son del
-    portero: se copian a su fila y cada casilla queda marcada. Un evento del rival con este portero no cuenta."""
-    from sports.hockey.gold import goalie_lines
+def test_goalie_part_comes_from_the_play_by_play():
+    """La hoja del portero solo trae paradas, tiros en contra y tiempo, pero el total del equipo sí cuenta sus
+    asistencias y sus pérdidas. Lo que hizo según el jugada a jugada va en columnas propias del equipo; las filas de
+    jugador no se tocan. Un evento del rival donde figura este portero (le tiran, le marcan) no es suyo."""
+    from sports.hockey.gold import goalie_part
 
-    tg, pg, pbp = _goalie_case(dict(assists=5.0, giveaways=6.0),
-                               [("Goal", 1, [1, 2, 9]), ("Giveaway", 1, [9]), ("Shot", 2, [3, 9]), ("Goal", 2, [3, 9])])
-    out, marks = goalie_lines(tg, pg, pbp)
-    g = _goalie(out)
-    assert (g.assists, g.giveaways, g.points) == (1, 1, 1) and pd.isna(g.goals) and pd.isna(g.sog)
-    assert sorted((m["player_id"], m["stat"], m["check"], m["excluded"]) for m in marks) == [
-        (9, "assists", "goalie_from_pbp", False), (9, "giveaways", "goalie_from_pbp", False)]
-    assert out[out.player_id != 9].equals(pg[pg.player_id != 9]) and pd.isna(_goalie(pg).assists)
+    tg, pg, pbp = _goalie_case(events=[("Goal", 1, [1, 2, 9]), ("Giveaway", 1, [9]), ("Shot", 2, [3, 9]), ("Goal", 2, [3, 9])])
+    before = pg.copy()
+    part = goalie_part(tg, pg, pbp)
+    assert list(part.columns) == ["game_id", "team_id"] + PART and len(part) == 2
+    assert _part(tg, pg, pbp) == [0, 1, 0, 1]
+    assert _part(tg, pg, pbp, 20) == [0, 0, 0, 0]          # hay jugada a jugada y su portero no hizo nada: 0 contado
+    assert pg.equals(before)
 
 
 def test_goalie_goal_is_a_goal_and_a_shot():
-    """Gol a portería vacía del portero (único jugador propio del evento; llega sin tipo): gol, tiro a puerta y punto."""
-    from sports.hockey.gold import goalie_lines
-
-    tg, pg, pbp = _goalie_case(dict(goals_final=4.0, sog=32.0), [(None, 1, [9]), ("Shot", 1, [9, 8])])
-    g = _goalie(goalie_lines(tg, pg, pbp)[0])
-    assert (g.goals, g.sog, g.points) == (1, 2, 1) and pd.isna(g.assists)
+    """Gol a portería vacía del portero (único jugador propio del evento; llega sin tipo): gol y tiro a puerta."""
+    tg, pg, pbp = _goalie_case(events=[(None, 1, [9]), ("Shot", 1, [9, 8])])
+    assert _part(tg, pg, pbp) == [1, 0, 2, 0]
 
 
-def test_goalie_events_are_used_only_if_they_close_the_gap():
-    """Si lo que dice el jugada a jugada no explica justo la diferencia, no se toca nada: lo decide el control de sumas."""
-    from sports.hockey.gold import goalie_lines
+def test_goalie_part_is_unknown_without_play_by_play():
+    """Sin jugada a jugada de ese partido no se sabe qué hizo el portero: nulo, nunca 0."""
+    tg, pg, pbp = _goalie_case()
+    assert all(pd.isna(v) for v in _part(tg, pg, pbp))
+    other = pd.DataFrame([dict(game_id=2, type_name="Giveaway", competitor_num=1, player_ids="[9]")])   # jugadas de otro partido
+    assert all(pd.isna(v) for v in _part(tg, pg, other))
+    assert all(pd.isna(v) for v in _part(tg, pg[pg.team_id == 20], _goalie_case(events=[("Giveaway", 1, [9])])[2]))   # sin filas de jugador
 
-    for team in (dict(assists=6.0), {}):                    # faltan dos y el portero tiene una; o no falta ninguna
-        tg, pg, pbp = _goalie_case(team, [("Goal", 1, [1, 2, 9])])
-        out, marks = goalie_lines(tg, pg, pbp)
-        assert marks == [] and out.equals(pg)
-    tg, pg, pbp = _goalie_case(dict(goals_final=4.0, went_so=1), [(None, 1, [9])])     # el cuarto gol es el de la tanda
-    assert goalie_lines(tg, pg, pbp)[1] == []
-    tg, pg, pbp = _goalie_case(dict(assists=5.0))                                       # sin jugada a jugada
-    assert goalie_lines(tg, pg, pbp)[1] == []
+
+def test_goalie_part_does_not_repeat_what_his_sheet_already_has():
+    """Si un día la hoja del portero trae el dato, ya está en las filas de jugador: no se cuenta otra vez."""
+    tg, pg, pbp = _goalie_case(events=[("Goal", 1, [1, 2, 9]), ("Giveaway", 1, [9])], goalie=dict(assists=1.0))
+    goals, assists, sog, giveaways = _part(tg, pg, pbp)
+    assert pd.isna(assists) and (goals, sog, giveaways) == (0, 0, 1)
 
 
 def test_goalie_assist_end_to_end(sport_dbs, sport_json):
-    """De punta a punta: el equipo tiene una asistencia más que sus jugadores y es del portero. Nadie pierde sus
-    asistencias; la del portero aparece en su fila y queda anotada en `data_check`."""
+    """De punta a punta: el equipo tiene una asistencia más que sus jugadores y es del portero. Queda en `goalie_assists`
+    del equipo, la fila del portero sigue como la mandó la fuente, nadie pierde sus asistencias y no hay nada que marcar."""
     pbp = sport_json("NHL_4774892_pbp.json")
     goal = next(m for m in pbp["Messages"] if m.get("TypeName") == "Goal" and m.get("CompetitorNum") == 1)
     goal["Players"].append({"PID": 63981016})
@@ -209,11 +213,18 @@ def test_goalie_assist_end_to_end(sport_dbs, sport_json):
         next(s for s in st["statistics"] if s["name"] == "Asistencias" and s["competitorId"] == 6420)["value"] = "6"
 
     _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json", pbp=pbp, mutate=one_more)
+    tg = _gold(sport_dbs).set_index("team_id")
+    assert tg.loc[6420, PART].tolist() == [0, 1, 0, 1] and tg.loc[6393, PART].tolist() == [0, 0, 0, 0]   # la pérdida ya venía en el partido real
+    assert tg.loc[6420, "assists"] == 6 and tg.quality_flags.isna().all()
     pg = _gold(sport_dbs, "player_game")
     woll = pg[pg.player_id == 63981016].iloc[0]
     skaters = pg[(pg.team_id == 6420) & (pg.is_goalie == 0)]
-    assert (woll.assists, woll.points, woll.giveaways, woll.quality_flags) == (1, 1, 1, "assists,giveaways")   # la pérdida ya venía en el partido real
-    assert skaters.assists.sum() == 5 and skaters.assists.notna().all() and skaters.quality_flags.isna().all()
-    checks = pd.read_sql("select * from data_check", sport_dbs("nhl").gold)
-    assert sorted((c.player_id, c.stat, c.check, c.excluded) for c in checks.itertuples()) == [
-        (63981016, "assists", "goalie_from_pbp", 0), (63981016, "giveaways", "goalie_from_pbp", 0)]
+    assert pd.isna(woll.assists) and pd.isna(woll.giveaways) and pd.isna(woll.points) and woll.saves == 25
+    assert skaters.assists.sum() == 5 and skaters.assists.notna().all() and pg.quality_flags.isna().all()
+    assert pd.read_sql("select * from data_check", sport_dbs("nhl").gold).empty
+
+
+def test_goalie_part_is_null_without_play_by_play_end_to_end(sport_dbs, sport_json):
+    _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json")
+    tg = _gold(sport_dbs)
+    assert tg[PART].isna().all().all()

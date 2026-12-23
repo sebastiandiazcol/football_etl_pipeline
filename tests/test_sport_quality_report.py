@@ -111,17 +111,30 @@ def test_excluded_statistics_no_longer_count_as_a_mismatch(sport_dbs, sport_json
 def test_healthy_nhl_game_and_what_does_not_add_up(nhl):
     d = nhl()[OFFICIAL]
     assert (d["Partidos"], d["Jugadores (nulo = 0) distintos del equipo: tiros a puerta"], d["Jugadores (nulo = 0) distintos del equipo: asistencias"]) == (1, 0, 0)
-    assert d["Jugadores (nulo = 0) distintos del equipo: pérdidas"] == 0 and d["Marcas en data_check: dato del portero tomado del jugada a jugada"] == 1
+    # el portero local perdió un disco: su hoja no lo trae, el equipo sí lo cuenta y el jugada a jugada lo explica
+    assert d["Jugadores (nulo = 0) distintos del equipo: pérdidas"] == 1 and d["Jugadores + portero distintos del equipo: pérdidas"] == 0
+    assert d["Del portero según el jugada a jugada: pérdidas"] == 1 and d["Del portero según el jugada a jugada: goles"] == 0
+    assert d["Porteros con goles, asistencias, tiros o pérdidas en su hoja"] == 0 and d["Marcas en data_check: todas"] == 0
     assert d["Intentos de tiro: media por equipo y partido"] == 57.5 and d["Partidos sin jugada a jugada"] == 0
     assert d["Equipos con un número de patinadores distinto de 18"] == 0 and d["Paradas + goles en contra distinto de tiros en contra"] == 0
     d = nhl("UPDATE player_game SET sog = COALESCE(sog, 0) + 1 WHERE player_id = (SELECT MIN(player_id) FROM player_game WHERE is_goalie = 0 AND team_id = 6420)",
-            "UPDATE player_game SET giveaways = NULL WHERE is_goalie = 1",
+            "UPDATE team_game SET goalie_giveaways = 0 WHERE team_id = 6420",
             "UPDATE team_game SET saves = saves - 1 WHERE team_id = 6393",
             "UPDATE team_game SET sog = 0 WHERE team_id = 6393",
             "DELETE FROM player_game WHERE player_id = (SELECT MAX(player_id) FROM player_game WHERE is_goalie = 0 AND team_id = 6393)")[OFFICIAL]
-    assert d["Jugadores (nulo = 0) distintos del equipo: tiros a puerta"] == 2 and d["Jugadores (nulo = 0) distintos del equipo: pérdidas"] == 1
+    assert d["Jugadores (nulo = 0) distintos del equipo: tiros a puerta"] == 2 and d["Jugadores + portero distintos del equipo: tiros a puerta"] == 2
+    assert d["Jugadores (nulo = 0) distintos del equipo: pérdidas"] == 1 and d["Jugadores + portero distintos del equipo: pérdidas"] == 1
     assert d["Paradas + goles en contra distinto de tiros en contra"] == 1 and d["Equipos con un número de patinadores distinto de 18"] == 1
     assert d["Hoja de equipo con 0 tiros (vacía, guardada como 0)"] == 1
+
+
+def test_nhl_base_from_before_has_no_goalie_part(nhl, capsys):
+    """Antes no existían las columnas `goalie_*`: esas filas salen «no existía»; las demás se cuentan igual."""
+    nhl(*[f"ALTER TABLE team_game DROP COLUMN goalie_{s}" for s in ("goals", "assists", "sog", "giveaways")])
+    assert report.main(["--data", DATA_DIR, "--before", DATA_DIR, "--sport", "nhl"]) == 0
+    out = capsys.readouterr().out
+    assert "| Jugadores + portero distintos del equipo: pérdidas | no existía | no existía |" in out
+    assert "| Jugadores (nulo = 0) distintos del equipo: pérdidas | 1 | 1 |" in out
 
 
 def test_reads_a_base_from_before_and_writes_nothing(nba, capsys):

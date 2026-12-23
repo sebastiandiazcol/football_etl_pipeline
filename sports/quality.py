@@ -11,13 +11,14 @@ control que falló y los números que no cuadran. `apply_marks` anota las marcas
 - períodos que no suman el marcador final: quedan nulos los períodos, nunca el marcador.
 
 Hay marcas que solo avisan y no anulan nada (`excluded` falso): partido sin jugadores o sin hoja de equipo, minutos
-del equipo que no dan la duración del partido, jugador repetido, paradas que no cuadran con los tiros en contra, o un
-dato del portero tomado del jugada a jugada (`sports/hockey/gold.py`).
+del equipo que no dan la duración del partido, jugador repetido o paradas que no cuadran con los tiros en contra.
 
 Nunca se toca `in_model` ni el marcador: sacar un partido entero bajaría la muestra del equipo y la app lo leería
 como «muestra incompleta» (`analysis/sample_guard.py`). Lo que es así por definición no se marca: las pérdidas del
-equipo en NBA incluyen las «de equipo», y en NHL el total del equipo incluye las pérdidas del portero y las
-penalizaciones de banquillo; ahí solo se marca si los jugadores suman MÁS que el equipo.
+equipo en NBA incluyen las «de equipo» y en NHL el total del equipo incluye las penalizaciones de banquillo; ahí solo
+se marca si los jugadores suman MÁS que el equipo. En NHL el total del equipo incluye además lo que hace el portero
+(goles, asistencias, tiros a puerta, pérdidas), que su hoja no trae: se suma lo que dice el jugada a jugada (columnas
+`goalie_*` de `team_game`, `sports/hockey/gold.py`) y, con ese dato, la suma debe ser exacta.
 """
 from __future__ import annotations
 
@@ -35,6 +36,8 @@ NBA_SUMS = {k: k for k in ("pts", "fgm", "fga", "fg3m", "fg3a", "ftm", "fta", "o
 NBA_AT_MOST = {"tov": "tov"}
 NHL_SUMS = {"goals": "_goals", "assists": "assists", "sog": "sog", "hits": "hits", "blocks": "blocks", "takeaways": "takeaways"}
 NHL_AT_MOST = {"giveaways": "giveaways", "pim": "pim"}
+# lo que hace el portero y su hoja no trae -> columna del equipo con el conteo del jugada a jugada (nulo si no se sabe)
+NHL_GOALIE_PART = {"goals": "goalie_goals", "assists": "goalie_assists", "sog": "goalie_sog", "giveaways": "goalie_giveaways"}
 # columnas del jugador que se calculan con otra: si una queda nula, la otra también
 LINKED = {"oreb": ("reb",), "dreb": ("reb",), "goals": ("points",), "assists": ("points",), "seconds": ("usage",),
           "fga": ("usage",), "fta": ("usage",), "tov": ("usage",)}
@@ -88,8 +91,11 @@ def _period_marks(tg: pd.DataFrame, periods: Optional[pd.DataFrame], score: str)
     return out
 
 
-def _sum_marks(tg: pd.DataFrame, pg: pd.DataFrame, sums: Dict[str, str], at_most: Dict[str, str]) -> List[dict]:
-    """Jugadores contra equipo. Un nulo del jugador suma 0 (NHL omite los ceros). Sin total del equipo no se compara."""
+def _sum_marks(tg: pd.DataFrame, pg: pd.DataFrame, sums: Dict[str, str], at_most: Dict[str, str],
+               extra: Optional[Dict[str, str]] = None) -> List[dict]:
+    """Jugadores contra equipo. Un nulo del jugador suma 0 (NHL omite los ceros). Sin total del equipo no se compara.
+    `extra`: estadística -> columna del equipo con la parte de los porteros que su hoja no trae; se suma a los jugadores
+    y, donde se conoce, la suma debe ser exacta aunque la estadística sea de las de «como mucho»."""
     if not _has(pg, KEYS) or not _has(tg, KEYS):
         return []
     stats = [s for s in list(sums) + list(at_most) if s in pg.columns]
@@ -104,10 +110,13 @@ def _sum_marks(tg: pd.DataFrame, pg: pd.DataFrame, sums: Dict[str, str], at_most
         if team_col not in m.columns:
             continue
         team, mine = pd.to_numeric(m[team_col], errors="coerce"), m[f"p_{stat}"].astype(float)
-        bad = team.notna() & ((mine != team) if equal else (mine > team))
-        for gid, tid, t, p in zip(m.loc[bad, "game_id"], m.loc[bad, "team_id"], team[bad], mine[bad]):
-            out.append(mark(gid, tid, None, stat, "players_sum" if equal else "players_above_team",
-                             f"equipo {t:g}, jugadores {p:g}", True))
+        part = _num(m, (extra or {}).get(stat, ""), np.nan)
+        exact = part.notna() | equal
+        total = mine + part.fillna(0.0)
+        bad = team.notna() & ((total != team) & exact | (total > team))
+        for gid, tid, t, p, g, e in zip(m.loc[bad, "game_id"], m.loc[bad, "team_id"], team[bad], mine[bad], part[bad], exact[bad]):
+            out.append(mark(gid, tid, None, stat, "players_sum" if e else "players_above_team",
+                             f"equipo {t:g}, jugadores {p:g}" + (f", porteros {g:g}" if pd.notna(g) and g else ""), True))
     return out
 
 
@@ -212,13 +221,14 @@ def nba_marks(tg: pd.DataFrame, pg: pd.DataFrame, periods: Optional[pd.DataFrame
 
 
 def nhl_marks(tg: pd.DataFrame, pg: pd.DataFrame, periods: Optional[pd.DataFrame], tolerance_s: float = 60.0) -> pd.DataFrame:
-    """Marcas de NHL: períodos + prórroga + tanda = final, jugadores suman el equipo (un nulo del patinador suma 0),
-    tiempo en hielo válido, 18 patinadores, paradas coherentes, jugadores repetidos y partidos sin jugadores."""
+    """Marcas de NHL: períodos + prórroga + tanda = final, jugadores (+ lo del portero según el jugada a jugada) suman el
+    equipo (un nulo del patinador suma 0), tiempo en hielo válido, 18 patinadores, paradas coherentes, jugadores
+    repetidos y partidos sin jugadores."""
     team = tg
     if _has(tg, ["goals_final", "opp_goals_final"]):
         goals, against = pd.to_numeric(tg["goals_final"], errors="coerce"), pd.to_numeric(tg["opp_goals_final"], errors="coerce")
         team = tg.assign(_goals=goals - ((_num(tg, "went_so").fillna(0) > 0) & (goals > against)).astype(int))
-    rows = (_period_marks(tg, periods, "goals_final") + _sum_marks(team, pg, NHL_SUMS, NHL_AT_MOST)
+    rows = (_period_marks(tg, periods, "goals_final") + _sum_marks(team, pg, NHL_SUMS, NHL_AT_MOST, NHL_GOALIE_PART)
             + _nhl_ice_time(tg, pg, tolerance_s) + _nhl_saves(tg) + _duplicate_players(pg) + _missing_players(tg, pg)
             + _missing_sheet(tg, "sog"))
     return frame(rows)

@@ -11,8 +11,9 @@
   el 23/12/2026 se sumaban además los bloqueos del rival y los bloqueados contaban dos veces. Nulo sin jugada a jugada.
 - Una hoja de equipo con 0 tiros a puerta en un partido terminado es una hoja vacía de la fuente: se deja en nulo.
 - La hoja del portero solo trae paradas, tiros en contra y tiempo. Sus goles, asistencias, tiros a puerta y pérdidas
-  sí están en el total del equipo y en el jugada a jugada: `goalie_lines` los copia a su fila cuando explican justo
-  la diferencia entre el equipo y sus jugadores, y deja cada casilla copiada anotada en `data_check`.
+  sí están en el total del equipo y en el jugada a jugada: `goalie_part` los cuenta en columnas propias del equipo
+  (`goalie_goals`, `goalie_assists`, `goalie_sog`, `goalie_giveaways`). Así jugadores + portero = equipo, y la fila
+  del portero queda como la mandó la fuente. Nulo sin jugada a jugada.
 - Al final pasan los controles de `sports/quality.py`: lo que no cuadra se guarda en la tabla `data_check` y en la
   columna `quality_flags`, y esa estadística queda nula en los jugadores de ese equipo y partido.
 - goalie_pulled_s = 3600 − minutos en hielo de todos los porteros del equipo, en partidos sin prórroga y solo si es
@@ -21,7 +22,7 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Tuple
+from typing import Dict
 
 import numpy as np
 import pandas as pd
@@ -39,7 +40,8 @@ PLAYER_KEYS = ("goals", "assists", "points", "sog", "hits", "blocks", "pim", "gi
                "shots_against", "save_pct", "toi")
 GOALIE_CATEGORY = 2
 REGULATION_S = 3600
-GOALIE_STATS = ("goals", "assists", "sog", "giveaways")     # lo que la hoja del portero no trae y el equipo sí cuenta
+# lo que la hoja del portero no trae y el equipo sí cuenta -> columna del equipo con lo que dice el jugada a jugada
+GOALIE_PART = {"goals": "goalie_goals", "assists": "goalie_assists", "sog": "goalie_sog", "giveaways": "goalie_giveaways"}
 
 
 def _ensure(df: pd.DataFrame, cols) -> pd.DataFrame:
@@ -75,46 +77,28 @@ def _goalie_events(tg: pd.DataFrame, pg: pd.DataFrame, pbp: pd.DataFrame) -> Dic
     return out
 
 
-def goalie_lines(tg: pd.DataFrame, pg: pd.DataFrame, pbp: pd.DataFrame) -> Tuple[pd.DataFrame, List[dict]]:
-    """Completa la fila del portero con lo que su hoja no trae (goles, asistencias, tiros a puerta, pérdidas) y el
-    jugada a jugada sí. Solo si explica justo lo que le falta a la suma de los jugadores para llegar al total del
-    equipo; si no, no toca nada y el control de sumas dirá que no cuadra. Devuelve la tabla y una marca por casilla."""
+def goalie_part(tg: pd.DataFrame, pg: pd.DataFrame, pbp: pd.DataFrame) -> pd.DataFrame:
+    """Por equipo y partido, lo que hicieron sus porteros según el jugada a jugada y su hoja no trae: goles, asistencias,
+    tiros a puerta y pérdidas (`GOALIE_PART`). Es un conteo de jugadas: 0 si el partido tiene jugada a jugada y el
+    portero no hizo nada de eso. Nulo si no se sabe (partido sin jugada a jugada o sin filas de jugador) o si la hoja
+    del portero ya trae ese dato, que entonces ya está en las filas de jugador. No toca ninguna fila de jugador."""
+    out = tg[["game_id", "team_id"]].copy()
+    for col in GOALIE_PART.values():
+        out[col] = np.nan
     if pbp is None or not len(pbp) or not len(pg) or any(c not in pg.columns for c in ("game_id", "team_id", "player_id", "is_goalie")):
-        return pg, []
-    events = _goalie_events(tg, pg, pbp)
-    if not events:
-        return pg, []
-    so_bonus = (tg["went_so"].astype(bool) & (tg["goals_final"] > tg["opp_goals_final"])).astype(int)
-    totals = tg.assign(goals=tg["goals_final"] - so_bonus).set_index(["game_id", "team_id"])
-    pg = pg.copy()
-    row_of = {(g, p): i for i, (g, p) in enumerate(zip(pg["game_id"], pg["player_id"]))}
-    marks: List[dict] = []
-    for stat in GOALIE_STATS:
-        if stat not in pg.columns or stat not in totals.columns:
-            continue
-        col = pg.columns.get_loc(stat)
-        team_total = pd.to_numeric(totals[stat], errors="coerce")
-        players = pg.groupby(["game_id", "team_id"])[stat].sum(min_count=0)
-        by_team: Dict[tuple, Dict[int, int]] = {}
-        for (gid, team, pid, s), n in events.items():
-            if s == stat:
-                by_team.setdefault((gid, team), {})[pid] = n
-        for (gid, team), mine in by_team.items():
-            total, have = team_total.get((gid, team)), float(players.get((gid, team), 0.0))
-            if total is None or pd.isna(total) or total - have <= 0 or sum(mine.values()) != total - have:
-                continue
-            if any(pd.notna(pg.iat[row_of[(gid, pid)], col]) for pid in mine):       # su hoja sí lo trajo: no se mezcla
-                continue
-            for pid, n in mine.items():
-                pg.iat[row_of[(gid, pid)], col] = float(n)
-                marks.append(quality.mark(gid, team, pid, stat, "goalie_from_pbp",
-                                          f"{n} tomado del jugada a jugada: la hoja del portero no lo trae "
-                                          f"(equipo {total:g}, jugadores {have:g})", False))
-    if all(c in pg.columns for c in ("goals", "assists", "points")):                 # puntos = goles + asistencias
-        for i in {row_of[(m["game_id"], m["player_id"])] for m in marks if m["stat"] in ("goals", "assists")}:
-            pg.iat[i, pg.columns.get_loc("points")] = float(np.nansum([pg.iat[i, pg.columns.get_loc("goals")],
-                                                                      pg.iat[i, pg.columns.get_loc("assists")]]))
-    return pg, marks
+        return out
+    counts: Dict[tuple, int] = {}
+    for (gid, team, _pid, stat), n in _goalie_events(tg, pg, pbp).items():
+        counts[(gid, team, stat)] = counts.get((gid, team, stat), 0) + n
+    with_pbp = set(pbp["game_id"].unique())
+    goalies = pg[pg["is_goalie"].astype(bool)]
+    known = set(zip(goalies["game_id"], goalies["team_id"]))
+    for stat, col in GOALIE_PART.items():
+        has = goalies[pd.to_numeric(goalies[stat], errors="coerce").notna()] if stat in goalies.columns else goalies.iloc[:0]
+        in_sheet = set(zip(has["game_id"], has["team_id"]))
+        out[col] = [float(counts.get((g, t, stat), 0)) if g in with_pbp and (g, t) in known and (g, t) not in in_sheet else np.nan
+                    for g, t in zip(out["game_id"], out["team_id"])]
+    return out
 
 
 def build_nhl_gold(cfg: SportConfig) -> Dict[str, int]:
@@ -177,11 +161,11 @@ def build_nhl_gold(cfg: SportConfig) -> Dict[str, int]:
         tg["goalie_pulled_s"] = pulled.where((pulled > 0) & tg["_starter_toi"].notna() & (~tg["went_ot"].astype(bool)))
         tg = tg.drop(columns=["_g_toi", "_starter_toi"])
         pg = pg.merge(tg[["game_id", "team_id", "in_model", "start_utc"]], on=["game_id", "team_id"], how="left")
-        pg, filled = goalie_lines(tg, pg, pbp)
     else:
         tg["starting_goalie_id"], tg["goalie_pulled_s"] = np.nan, np.nan
-        pg, filled = pd.DataFrame(columns=["game_id", "team_id", "player_id", "name", "is_goalie", "started", "toi_s"]), []
+        pg = pd.DataFrame(columns=["game_id", "team_id", "player_id", "name", "is_goalie", "started", "toi_s"])
     tg = add_rest(tg, read_silver(eng.silver, "schedule_game"), read_silver(eng.silver, "schedule_coverage"))
-    marks = pd.concat([quality.frame(filled), quality.marks_for(cfg, tg, pg, periods)], ignore_index=True)
+    tg = tg.merge(goalie_part(tg, pg, pbp), on=["game_id", "team_id"], how="left")
+    marks = quality.marks_for(cfg, tg, pg, periods)
     tg, pg = quality.apply_marks(tg, pg, marks, exclude=quality.excludes(cfg))
     return write_gold(eng.gold, {"team_game": tg, "player_game": pg, "data_check": marks})

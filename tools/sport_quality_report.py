@@ -31,16 +31,16 @@ CHECKS = {"periods_sum": "períodos no suman el final", "players_sum": "jugadore
           "team_points": "marcador contra los tiros del equipo", "team_minutes": "minutos del equipo",
           "player_minutes": "minutos de un jugador", "roster_size": "número de patinadores",
           "saves_identity": "paradas contra tiros en contra", "duplicate_player": "jugador repetido",
-          "missing_players": "partido sin jugadores", "missing_sheet": "partido sin estadísticas de equipo",
-          "goalie_from_pbp": "dato del portero tomado del jugada a jugada"}
+          "missing_players": "partido sin jugadores", "missing_sheet": "partido sin estadísticas de equipo"}
+NHL_GOALIE = ("goals", "assists", "sog", "giveaways")      # lo que hace el portero y su hoja no trae (`goalie_*` del equipo)
 _SO_WIN = "(CASE WHEN t.went_so = 1 AND t.goals_final > t.opp_goals_final THEN 1 ELSE 0 END)"
 _SO_LOSS = "(CASE WHEN t.went_so = 1 AND t.opp_goals_final > t.goals_final THEN 1 ELSE 0 END)"
 
 
-def _players_differ(stat: str, team: str, where: str, op: str = "<>") -> str:
-    """Equipos y partidos donde algún jugador trae el dato y la suma no da el total del equipo (nulo suma 0)."""
+def _players_differ(stat: str, team: str, where: str, op: str = "<>", plus: str = "0") -> str:
+    """Equipos y partidos donde algún jugador trae el dato y la suma (más `plus`) no da el total del equipo (nulo suma 0)."""
     return (f"SELECT COUNT(*) FROM (SELECT game_id, team_id, SUM({stat}) s FROM player_game GROUP BY 1, 2) p "
-            f"JOIN team_game t USING (game_id, team_id) WHERE {where} AND p.s IS NOT NULL AND p.s {op} {team}")
+            f"JOIN team_game t USING (game_id, team_id) WHERE {where} AND p.s IS NOT NULL AND p.s + {plus} {op} {team}")
 
 
 def _scoped(cfg, official: bool) -> Dict[str, str]:
@@ -89,9 +89,14 @@ def _scoped(cfg, official: bool) -> Dict[str, str]:
         q["Sin dato: ritmo (pace)"] = f"SELECT COUNT(*) FROM team_game t WHERE {t} AND pace IS NULL"
         q["Jugadores sin posición"] = f"SELECT COUNT(*) FROM player_game p WHERE {p} AND position_group IS NULL"
     else:
+        team = {stat: f"t.goals_final - {_SO_WIN}" if stat == "goals" else f"t.{stat}" for stat in NHL_STATS}
         for stat, label in NHL_STATS.items():
-            team = f"t.goals_final - {_SO_WIN}" if stat == "goals" else f"t.{stat}"
-            q[f"Jugadores (nulo = 0) distintos del equipo: {label}"] = _players_differ(stat, team, t)
+            q[f"Jugadores (nulo = 0) distintos del equipo: {label}"] = _players_differ(stat, team[stat], t)
+        for stat in NHL_GOALIE:
+            q[f"Jugadores + portero distintos del equipo: {NHL_STATS[stat]}"] = _players_differ(
+                stat, team[stat], t, plus=f"COALESCE(t.goalie_{stat}, 0)")
+        for stat in NHL_GOALIE:
+            q[f"Del portero según el jugada a jugada: {NHL_STATS[stat]}"] = f"SELECT SUM(goalie_{stat}) FROM team_game t WHERE {t}"
         q["Minutos de penalización: los jugadores suman más que el equipo"] = _players_differ("pim", "t.pim", t, ">")
         q["Paradas + goles en contra distinto de tiros en contra"] = (
             f"SELECT COUNT(*) FROM team_game t WHERE {t} AND saves + opp_goals_final - {_SO_LOSS} <> shots_against")
@@ -106,8 +111,9 @@ def _scoped(cfg, official: bool) -> Dict[str, str]:
         q["Patinadores con tiros a puerta en 0 (la fuente omite el 0)"] = (
             f"SELECT COUNT(*) FROM player_game p WHERE {p} AND COALESCE(is_goalie, 0) = 0 AND sog = 0")
         q["Patinadores sin dato de tiros a puerta"] = f"SELECT COUNT(*) FROM player_game p WHERE {p} AND COALESCE(is_goalie, 0) = 0 AND sog IS NULL"
-        q["Porteros con asistencias, goles o pérdidas en su fila"] = (
-            f"SELECT COUNT(*) FROM player_game p WHERE {p} AND is_goalie = 1 AND (assists IS NOT NULL OR goals IS NOT NULL OR giveaways IS NOT NULL)")
+        q["Porteros con goles, asistencias, tiros o pérdidas en su hoja"] = (
+            f"SELECT COUNT(*) FROM player_game p WHERE {p} AND is_goalie = 1 AND "
+            "(goals IS NOT NULL OR assists IS NOT NULL OR sog IS NOT NULL OR giveaways IS NOT NULL)")
     marks = f"FROM data_check d JOIN team_game t USING (game_id, team_id) WHERE {t}"
     q["Marcas en data_check: todas"] = f"SELECT COUNT(*) {marks}"
     for check, label in CHECKS.items():

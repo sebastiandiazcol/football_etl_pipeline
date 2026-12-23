@@ -146,13 +146,31 @@ def test_nhl_shootout_goal_is_not_a_player_goal():
 
 
 def test_nhl_team_may_exceed_players_in_giveaways_and_penalty_minutes():
-    """Las pérdidas del portero y las penalizaciones de banquillo están en el total del equipo y no en ningún patinador."""
+    """Las penalizaciones de banquillo están en el total del equipo y en ningún jugador. Las pérdidas del portero también,
+    y sin jugada a jugada no se sabe cuántas fueron: ahí solo se marca si los jugadores suman MÁS que el equipo."""
     from sports.quality import nhl_marks
 
     per = _periods(5, home=(1, 1, 1), away=(0, 1, 0), prefix="p")
     assert nhl_marks(pd.DataFrame([_nhl_team(giveaways=7.0, pim=6.0)]), _nhl_players(), per).empty
+    assert nhl_marks(pd.DataFrame([_nhl_team(giveaways=7.0, goalie_giveaways=np.nan)]), _nhl_players(), per).empty
     marks = nhl_marks(pd.DataFrame([_nhl_team(giveaways=3.0)]), _nhl_players(), per)
     assert _marks(marks) == [(5, 1, None, "giveaways")] and marks.iloc[0]["check"] == "players_above_team"
+
+
+def test_nhl_goalie_part_counts_towards_the_team_total():
+    """El total del equipo incluye lo que hizo el portero, que su hoja no trae: se suma lo que dice el jugada a jugada
+    (columnas `goalie_*` del equipo). Con ese dato la suma tiene que ser exacta, también en pérdidas."""
+    from sports.quality import nhl_marks
+
+    per = _periods(5, home=(1, 1, 1), away=(0, 1, 0), prefix="p")
+    known = dict(goalie_goals=0.0, goalie_assists=1.0, goalie_sog=1.0, goalie_giveaways=2.0)
+    ok = _nhl_team(assists=5.0, sog=7.0, giveaways=6.0, **known)
+    assert nhl_marks(pd.DataFrame([ok]), _nhl_players(), per).empty
+    marks = nhl_marks(pd.DataFrame([{**ok, "giveaways": 7.0, "sog": 6.0}]), _nhl_players(), per)       # falta una pérdida; sobra un tiro
+    assert _marks(marks, "players_sum") == [(5, 1, None, "giveaways"), (5, 1, None, "sog")]
+    assert marks.set_index("stat").loc["giveaways", "detail"] == "equipo 7, jugadores 4, porteros 2"
+    goal = _nhl_team(goals_final=4.0, sog=7.0, saves=20.0, goalie_goals=1.0, goalie_assists=0.0, goalie_sog=1.0, goalie_giveaways=1.0)
+    assert nhl_marks(pd.DataFrame([goal]), _nhl_players(), _periods(5, home=(1, 2, 1), away=(0, 1, 0), prefix="p")).empty
 
 
 def test_nhl_roster_goalie_time_duplicates_and_saves():
@@ -248,10 +266,11 @@ def test_gold_of_a_clean_fixture_has_no_marks(sport_dbs, sport_json):
     gold = sport_dbs("nhl").gold
     checks = pd.read_sql("select * from data_check", gold)
     pg = pd.read_sql("select * from player_game", gold)
-    # lo único anotado: la pérdida del portero local, que su hoja no trae y se toma del jugada a jugada; nada se excluye
-    assert [(c.player_id, c.stat, c.check, c.excluded) for c in checks.itertuples()] == [(63981016, "giveaways", "goalie_from_pbp", 0)]
-    assert pg[pg.is_goalie == 0].quality_flags.isna().all() and pg[pg.is_goalie == 0].sog.notna().any()
-    assert pd.read_sql("select quality_flags from team_game", gold).quality_flags.isna().all()
+    tg = pd.read_sql("select * from team_game", gold).set_index("team_id")
+    # la pérdida del portero local no está en su hoja: va en `goalie_giveaways` del equipo y con ella todo cuadra
+    assert checks.empty and pg.quality_flags.isna().all() and tg.quality_flags.isna().all()
+    assert tg.loc[6420, "goalie_giveaways"] == 1 and tg.loc[6393, "goalie_giveaways"] == 0
+    assert pg[pg.is_goalie == 1].giveaways.isna().all() and pg[pg.is_goalie == 0].sog.notna().any()
 
 
 def test_exclusion_can_be_switched_off_in_config(sport_dbs, sport_json, monkeypatch):
@@ -286,11 +305,11 @@ def test_usage_goes_with_the_shots_it_is_made_of():
 
 
 def test_a_mark_that_does_not_exclude_keeps_the_value():
-    """Una marca que solo avisa (por ejemplo, un dato tomado del jugada a jugada) deja el valor y anota la fila."""
+    """Una marca que solo avisa deja el valor y anota la fila."""
     from sports.quality import apply_marks, frame, mark
 
     tg, pg = pd.DataFrame([_nba_team()]), _nba_players()
-    marks = frame([mark(1, 10, 2, "ast", "goalie_from_pbp", "tomado del jugada a jugada", False),
+    marks = frame([mark(1, 10, 2, "ast", "aviso", "solo avisa", False),
                    mark(1, 10, None, "saves", "saves_identity", "aviso", False)])
     tg2, pg2 = apply_marks(tg, pg, marks)
     flags = pg2.set_index("player_id").quality_flags
