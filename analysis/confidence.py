@@ -32,6 +32,10 @@ COMPLEMENT_SIDES = {"over", "under", "yes", "no"}
 # (`match_sim.goal_law`), para que las mitades sumen siempre lo que dice el partido. False = cada mitad en su propia tabla
 # (hasta futbol-v9); el remuestreo de la banda usa siempre esas tablas y la banda se traslada al número que se publica.
 HALVES_FROM_MATCH = True
+# Remates, tiros a puerta y córners de la regresión: el total del partido, «quién tiene más» y todo lo de las mitades se leen de
+# las 20.000 vueltas de `match_sim.joint_counts`, donde los dos equipos van ligados como se midió. False = total como Poisson y
+# equipos independientes (hasta futbol-v9). Las líneas de un equipo en el partido completo no cambian en ningún caso.
+COUNTS_FROM_RUNS = True
 
 
 @dataclass
@@ -334,6 +338,7 @@ def compute_all_markets(
         rows += _empirical_rows(emp_home, emp_away, home_name, away_name)
 
     counts: Dict[str, dict] = {"ft": {}, "ht": {}, "2h": {}}
+    runs = None
     if include_counts:
         keys = ("sot", "shots", "corners", "fouls", "cards")
         wh_counts = {**{k: wh[f"w_{k}"] for k in keys}, "w_counts": wh["w_counts"]}
@@ -343,6 +348,11 @@ def compute_all_markets(
             counts[period] = m.count_markets(home_df, away_df, wh_counts, wa_counts, period,
                                              lines_override=fixed.get(period), mean_factors=mean_factors,
                                              engine=settings.count_engine)
+        if COUNTS_FROM_RUNS and not only_ranked:
+            full, first = lambdas["ft"]["mezcla"], lambdas["ht"]["mezcla"]
+            part = tuple(first[k] / full[k] if full[k] > 0 else m.first_half_goal_share() for k in ("lam_home", "lam_away"))
+            runs = sim.joint_counts(counts, mats_by_variant["mezcla"]["ft"], part)
+        for period in ("ft", "ht", "2h"):
             rows += _count_rows(counts[period], home_name, away_name, period)
 
     ht_ft, red = None, None
@@ -362,6 +372,7 @@ def compute_all_markets(
         "counts": counts,
         "ht_ft": ht_ft,
         "halves": "partido" if laws else "tablas",     # de dónde salieron las filas de 1T, 2T y descanso/final
+        "runs": runs,                                  # las vueltas de la simulación conjunta (None si no se leyó nada de ellas)
         "red_card": red,
         "empirical": {"home": emp_home, "away": emp_away},
     }

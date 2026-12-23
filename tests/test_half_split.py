@@ -169,12 +169,13 @@ def test_the_new_halves_have_their_own_model_version():
 
 
 def test_markets_made_only_of_halves_do_not_inherit_evidence_of_the_old_halves():
-    """Descanso/final y los dos «ambas mitades» salen solo de las mitades: lo registrado antes de v8 no decide su peso w.
+    """Descanso/final y los dos «ambas mitades» salen solo de las mitades: lo registrado antes de su último cambio de cálculo
+    (v8 primero; v10 después, cuando pasaron a salir del marcador del partido completo) no decide su peso w.
     Los goles de 1T y 2T comparten grupo con los del partido (`core.mixing.group`), así que su historial no se puede separar."""
     from analysis import tracking as T
 
     row = dict(match_id=1, outcome=1, prob=0.3, fair_market=0.25, odd=3.8, fixture_date="2026-12-20", family="mitades")
-    keys = [("htft.ht_ft.1/1", "futbol-v7"), ("htft.ht_ft.1/1", "futbol-v8"), ("htft.both_halves.home", "futbol-v7"),
+    keys = [("htft.ht_ft.1/1", "futbol-v8"), ("htft.ht_ft.1/1", "futbol-v10"), ("htft.both_halves.home", "futbol-v9"),
             ("htft.goal_both_halves.yes", None), ("ht.ou.0.5.over", "futbol-v7"), ("ft.1x2.1", "futbol-v7")]
     log = pd.DataFrame([{**row, "market_key": k, "model_version": v} for k, v in keys])
     assert list(T.evidence_rows(log)["family"]) == ["ht_ft", "total", "ganador"]

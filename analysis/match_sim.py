@@ -39,6 +39,8 @@ SIDE = ("local", "visitante")
 PERIODS = {"ft": None, "ht": FIRST, "2h": SECOND}
 COUNT_ORDER = ("shots", "corners", "fouls", "cards", "sot")    # orden fijo de sorteo: añadir una familia no cambia las anteriores
 DEFAULT_FIRST_HALF = 0.455
+READ_FROM_RUNS = ("shots", "sot", "corners")     # familias de la regresión cuyo total, «quién más» y mitades se leen de las vueltas
+FORMULA_MOST = ("shots",)                        # «quién remata más» en el partido completo: medido peor en no vistos, sigue con su fórmula
 HT_FT_CODES = ("1/1", "1/X", "1/2", "X/1", "X/X", "X/2", "2/1", "2/X", "2/2")      # el orden de `models.HT_FT_KEYS`
 _SEED_MASK = (1 << 63) - 1
 _NODES, _WEIGHTS = np.polynomial.legendre.leggauss(24)
@@ -591,15 +593,59 @@ def simulate(inputs: MatchInputs, runs: int = RUNS, dependence: Optional[Depende
 
 # ----------------------------------------------------------------------------- entradas desde el análisis de hoy
 
-def inputs_from_analysis(aux: dict, seed: int) -> MatchInputs:
-    """Las entradas de la simulación tomadas de `aux` de `confidence.compute_all_markets` (lo que hoy ya se publica)."""
-    full, first = aux["lambdas"]["ft"]["mezcla"], aux["lambdas"]["ht"]["mezcla"]
-    share = tuple(float(first[k] / full[k]) if full[k] > 0 else 0.5 for k in ("lam_home", "lam_away"))
+def _count_inputs(by_period: dict, families: Optional[Sequence[str]] = None) -> Dict[str, CountInputs]:
+    """Lo publicado de cada familia de conteo (columna de cada equipo en el partido y su parte del 1T) como entrada de la simulación."""
     counts = {}
-    by_period = aux.get("counts") or {}
     for family, d in (by_period.get("ft") or {}).items():
+        if families is not None and family not in families:
+            continue
         half = (by_period.get("ht") or {}).get(family)
         part = tuple(float(half[who]["mean"] / d[who]["mean"]) if half and d[who]["mean"] > 0 else DEFAULT_FIRST_HALF for who in ("home", "away"))
         counts[family] = CountInputs(home=np.asarray(d["home"]["pmf"], dtype=np.float64), away=np.asarray(d["away"]["pmf"], dtype=np.float64),
                                      first_half=part)
-    return MatchInputs(goal_table=np.asarray(aux["mats"]["ft"], dtype=np.float64), goal_first_half=share, counts=counts, seed=int(seed))
+    return counts
+
+
+def inputs_from_analysis(aux: dict, seed: int) -> MatchInputs:
+    """Las entradas de la simulación tomadas de `aux` de `confidence.compute_all_markets` (lo que hoy ya se publica)."""
+    full, first = aux["lambdas"]["ft"]["mezcla"], aux["lambdas"]["ht"]["mezcla"]
+    share = tuple(float(first[k] / full[k]) if full[k] > 0 else 0.5 for k in ("lam_home", "lam_away"))
+    return MatchInputs(goal_table=np.asarray(aux["mats"]["ft"], dtype=np.float64), goal_first_half=share,
+                       counts=_count_inputs(aux.get("counts") or {}), seed=int(seed))
+
+
+def seed_of(goal_table: np.ndarray) -> int:
+    """Semilla que sale de las propias entradas: la misma tabla del partido da siempre las mismas vueltas (se redondea a la
+    novena cifra para que el último decimal, que puede bailar entre máquinas, no la cambie)."""
+    return int(zlib.crc32(np.round(np.asarray(goal_table, dtype=np.float64) * 1e9).astype("<i8").tobytes()))
+
+
+def joint_counts(counts: dict, goal_table: np.ndarray, goal_first_half: Tuple[float, float], runs: int = RUNS,
+                 families: Sequence[str] = READ_FROM_RUNS, formula_most: Sequence[str] = FORMULA_MOST) -> Optional[Runs]:
+    """Simula el partido con las familias de conteo que salen de la regresión y escribe en las tablas de
+    `confidence.compute_all_markets` lo que dicen las vueltas: el total del partido, «quién tiene más» y todo lo de las mitades.
+    Las líneas de un equipo en el partido completo no se tocan (las vueltas las reproducen). Devuelve las vueltas, o None si
+    ninguna familia venía de la regresión (copas, partidos sin datos suficientes): ahí se queda la cuenta de siempre."""
+    full = counts.get("ft") or {}
+    chosen = [f for f in COUNT_ORDER if f in families and (full.get(f) or {}).get("source") == "regresión"]
+    if not chosen:
+        return None
+    drawn = simulate(MatchInputs(goal_table=np.asarray(goal_table, dtype=np.float64), goal_first_half=tuple(goal_first_half),
+                                 counts=_count_inputs(counts, chosen), seed=seed_of(goal_table)), runs=runs)
+    for period, suffix in (("ft", ""), ("ht", "_ht"), ("2h", "_2h")):
+        for family in chosen:
+            d = (counts.get(period) or {}).get(family)
+            if d is None or (family == "sot" and drawn.notes):       # tiros a puerta que no cabían en los remates: la cuenta de siempre
+                continue
+            read = ["total"] if period == "ft" else ["total", "home", "away"]
+            for scope in read:
+                over = {float(line): drawn.prob(f"count.{family}_{scope}{suffix}.{line:g}.over") for line in d[f"lines_{scope}"]}
+                d[f"ou_{scope}"] = {line: {"over": p, "under": 1.0 - p} for line, p in over.items()}
+            if period != "ft" or family not in formula_most:
+                d["most"] = {side: drawn.prob(f"count.{family}_1x2{suffix}.{side}") for side in ("1", "X", "2")}
+                read.append("most")
+            home, away = drawn._pair(family, period)
+            ordered = np.sort(home + away)
+            d["quantiles_total"] = {q: int(ordered[max(int(np.ceil(q * drawn.n)) - 1, 0)]) for q in (0.05, 0.25, 0.5, 0.75, 0.95)}
+            d["joint"] = tuple(read)                                 # qué filas de esta familia y periodo salieron de las vueltas
+    return drawn

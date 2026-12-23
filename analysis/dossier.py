@@ -426,6 +426,10 @@ def _count_method(result) -> str:
         return f"- Conteos (remates, córners, faltas, tarjetas): {average}{note}\n"
     text = ce.names_text(_engine_names(result))
     note = f" {engine.note()}." if engine.skipped else ""
+    if result.aux.get("runs") is not None:
+        note = (" El total del partido, «quién tiene más» y las mitades se leen de 20.000 partidos simulados con los dos equipos "
+                "ligados como se midió (quien remata más deja rematar menos al rival), para que el total no contradiga a los dos "
+                "equipos; «quién remata más» en el partido completo y la línea de un equipo conservan su cuenta." + note)
     return (f"- {text[0].upper()}{text[1:]}: regresión de conteos con los últimos partidos de los dos equipos (vida media "
             f"{engine.typical['half_life']:g} partidos). Separa el ataque y la defensa de cada equipo y de cada rival que aparece, los "
             f"acerca al promedio cuando hay pocos datos y suma la ventaja típica de local. Cada mitad = total × su parte típica. "
