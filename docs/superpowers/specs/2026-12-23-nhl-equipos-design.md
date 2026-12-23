@@ -164,7 +164,7 @@ nuevo. Lo que se midió al conectarlo está en la sección 17 del informe.
 | Hándicap | `sports/simple_model.py::market_prob` | Una condición en la rama del hándicap de hockey: con valor, corrige la tabla de marcadores antes de sumar. Lo demás del cálculo no se toca |
 | La corrección | `sports/hockey/team_margins.py::shift_grid` | La misma del motor, aplicada a la tabla de marcadores a 60 minutos |
 | Actualizar el valor | `tools/nhl_margin_refresh.py` | Enseña, guarda (`--write`) y mide cuánto envejece (`--age-days`). A mano |
-| Conteos | `sports/hockey/team_block.py` | `fill` corre el motor de equipos una vez al exportar; `lines` escribe la nota y la tabla; `source_rows`, la fila de frescura |
+| Conteos | `sports/hockey/team_block.py` | `fill` corre el motor de equipos una vez al exportar; `lines` escribe la nota y la tabla; `source_rows`, la fila de frescura; `row_calc`, el «Cálculo» de las filas de hándicap |
 | Evidencia | `sports/prediction_log.py::evidence_rows` y `[dossier] evidence_from` | Las filas de una familia anteriores a su fecha no cuentan para su peso ni su filtro |
 | Prueba histórica | `tools/market_backtest.py` y `tools/nhl_margin_refresh.py::as_learned_before` | Cada partido se puntúa con el valor aprendido solo con los anteriores |
 
@@ -181,7 +181,7 @@ nuevo. Lo que se midió al conectarlo está en la sección 17 del informe.
    NHL). `evidence_since` de fútbol compara versiones del modelo y aquí la versión no cambia. Marcar cada fila con el
    cálculo que la hizo no depende de acertar la fecha, pero cambia la tabla del registro en la base real.
 4. **Dónde se calculan los conteos.** En `sports/service.py`, al armar la vista, como los porteros; `sports/dossier.py`
-   solo llama a `team_block` (una importación y dos llamadas). El motor se corre sin el recorrido de la temporada
+   solo llama a `team_block` (una importación y tres llamadas). El motor se corre sin el recorrido de la temporada
    (`walk` vacío): los conteos no lo usan, y así no se repite ese cálculo.
 
 ### Qué no hace

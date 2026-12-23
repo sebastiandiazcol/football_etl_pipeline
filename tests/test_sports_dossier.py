@@ -298,9 +298,11 @@ def test_prop_names_are_clear_spanish_not_internal(sport_json):
 
 def test_each_selection_says_its_calculation_price_time_and_family(sport_json):
     """«Modelo usado y por qué», hora de la cuota y familia de mercado en cada fila, también en el JSON."""
+    own = {"equipo (sin portero)": "equipo+márgenes (sin portero)"}          # NHL: el hándicap corregido dice su propio cálculo
     for (_, d), tag in ((_nba(sport_json), "equipo"), (_nhl(sport_json), "equipo (sin portero)")):
         sels = d["json"]["selections"]
-        assert sels and all(s["calc"] == tag and s["calc_name"] and s["calc_why"] for s in sels if s["kind"] == "team")
+        assert sels and all(s["calc"] == (own.get(tag, tag) if s["family"] == "spread" else tag) and s["calc_name"] and s["calc_why"]
+                            for s in sels if s["kind"] == "team")
         assert all(s["odds_at"] == "2027-01-20T15:00:00+00:00" for s in sels)
         assert {s["w_family"] for s in sels} <= {"ganador", "hándicap", "total", "total por equipo", "jugadores"}
         assert all(s["player"] is None and s["team"] is None for s in sels if s["kind"] == "team")
@@ -315,7 +317,8 @@ def test_nhl_rows_say_when_the_goalie_effect_is_in(sport_json):
 
     d = sport_dossier(sport_json, "nhl", goalies=True)
     rows = [s for s in d["json"]["selections"] if s["kind"] == "team"]
-    assert rows and all(s["calc"] == "equipo+portero" and "confirmados" in s["calc_why"] for s in rows)
+    assert rows and all(s["calc"] == ("equipo+portero+márgenes" if s["family"] == "spread" else "equipo+portero")
+                        and "confirmados" in s["calc_why"] for s in rows)
     assert "**equipo+portero** = " in d["md"]
 
 

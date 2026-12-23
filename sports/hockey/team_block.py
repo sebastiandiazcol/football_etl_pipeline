@@ -5,7 +5,8 @@
 - los conteos esperados de cada equipo: tiros a puerta y, donde hay jugada a jugada, intentos de tiro y tiros a puerta
   del primer periodo. Son información: cada uno con el modelo que lo hizo y los partidos del equipo, sin porcentaje.
   Donde no hay dato, la tabla dice por qué;
-- la fila de «De dónde sale cada dato» con la edad del valor de liga.
+- la fila de «De dónde sale cada dato» con la edad del valor de liga;
+- el «Cálculo» de las filas de hándicap de la sección de selecciones (`row_calc`): no son el cálculo de equipo a secas.
 
 `fill` calcula una vez por exportación y deja el resultado en la vista (`team_counts`); `lines` y `source_rows` solo
 escriben lo que ya viaja. La jugada a jugada vive en el Silver de este equipo y no se sube: en la nube solo está la de
@@ -106,6 +107,20 @@ def _handicap_lines(proj) -> List[str]:
             "modelo ponía de más los partidos que acaban por un gol exacto: no cuenta los goles a portería vacía. Quién gana, el "
             "empate a 60 minutos y los totales no cambian.",
             *([f"- {side}"] if side else []), ""]
+
+
+def row_calc(cfg, proj, row: dict) -> dict:
+    """«Cálculo» propio de una fila de hándicap de NHL corregida con el valor de liga: el de equipo que ya trae la fila
+    (`calc`, `calc_name`, `calc_why`) más la corrección y su porqué. Cualquier otra fila, otro deporte o sin valor de
+    liga: vacío, y la fila conserva el suyo."""
+    if cfg.key != "nhl" or row.get("family") != "spread" or proj.margin_shift is None:
+        return {}
+    tag, cut = str(row["calc"]), " (sin portero)"
+    tag = f"{tag[:-len(cut)]}+márgenes{cut}" if tag.endswith(cut) else f"{tag}+márgenes"
+    return dict(calc=tag,
+                calc_name=f"{row['calc_name']}; «por cuántos goles se gana» corregido con un valor de liga de "
+                          f"{proj.margin_shift:+.2f} ({proj.margin_games} partidos, hasta el {_day(proj.margin_until)})",
+                calc_why=f"{row['calc_why']}; la tabla del modelo pone de más los partidos que acaban por un gol exacto")
 
 
 def lines(cfg, view: dict, proj) -> List[str]:

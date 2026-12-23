@@ -512,7 +512,8 @@ el código del motor de patinadores), `mutants.py` con `mutations_*.py` (defecto
 
 El coordinador decidió que los márgenes corregidos pasan al hándicap del dossier, sin corregir por lado, y que los
 conteos esperados se enseñan como información. Esto es lo conectado (rama `nhl-equipos-conexion`, sobre `main` en
-`ce890dd`) y lo medido al conectarlo. La versión del modelo (`nhl-simple-v4`) no cambia: cuenta los partidos de
+`ffba6a1`; las mediciones de abajo se hicieron sobre `ce890dd`, antes de que cambiara la presentación del dossier) y
+lo medido al conectarlo. La versión del modelo (`nhl-simple-v4`) no cambia: cuenta los partidos de
 ganador y total, que se calculan igual que antes.
 
 ### Qué cambia en el dossier de NHL
@@ -533,6 +534,14 @@ ganador y total, que se calculan igual que antes.
   no entran en las selecciones. Donde no hay dato, la tabla dice por qué.
 - **Una fila en «De dónde sale cada dato»**: con cuántos partidos se aprendió el valor de liga, hasta qué día y
   cuántos días antes del partido; pasados 30 días pide actualizarlo.
+- **«Cálculo» de las filas de hándicap** (columna nueva de las selecciones): `equipo+portero+márgenes` o
+  `equipo+márgenes (sin portero)` en vez del cálculo de equipo a secas; la leyenda dice el valor de liga y por qué.
+- **Escenarios por portero**: cada pareja de porteros se calcula por el mismo camino, así que su hándicap lleva la
+  misma corrección (hay una prueba que lo compara con y sin el valor de liga).
+
+El archivo de referencia de `tests/test_dossier_scope.py` se reescribió solo donde el cambio es a propósito: las
+cuatro filas de hándicap de cada dossier de NHL de prueba (modelo, mezcla, valor, intervalo y su sitio en la lista
+ordenada por valor; 191 datos). Ninguna columna ni filtro cambió; NBA y fútbol quedan idénticos.
 
 En el computador hay jugada a jugada de toda la temporada y salen los tres conteos. En la nube solo está la de los
 partidos recién bajados, así que allí salen los tiros a puerta y, en intentos y primer periodo, «sin dato» con el
@@ -541,7 +550,7 @@ cálculo, medidos con el equipo cargado) y 0.1 cuando no hay jugada a jugada, qu
 computador, no en la nube).
 
 Lo tocado en archivos que ya existían: `sports/simple_model.py` (tres campos en la proyección, una función que lee el
-valor y una condición en `market_prob`), `sports/dossier.py` (una línea de importación y dos llamadas),
+valor y una condición en `market_prob`), `sports/dossier.py` (una línea de importación y tres llamadas),
 `sports/service.py` (una llamada, solo NHL), `sports/prediction_log.py` (el corte de la evidencia),
 `tools/market_backtest.py` (tres líneas nuevas), `config/sports/nhl.toml` (dos líneas con sus comentarios) y
 `config/w_evidence.csv` (17 líneas). El JSON del dossier lleva el valor de liga dentro de `projection`; los conteos

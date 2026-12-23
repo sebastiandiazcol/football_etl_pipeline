@@ -295,7 +295,8 @@ def test_source_row_says_when_the_value_is_missing(data, cfg):
 
 # ----------------------------------------------------------------------------- dentro del dossier y de la exportación
 
-def _dossier(sport_json, cfg, view_extra=None):
+def _dossier(sport_json, cfg, view_extra=None, goalies=None):
+    """`goalies`: None = sin historial de porteros; () = con historial y nadie confirmado; (local, visitante) = confirmados."""
     from sports.dossier import build_dossier
     from tests.test_sports_dossier import _odds, _players, _view as dossier_view
     from tests.test_sports_compare import nhl_synthetic
@@ -304,6 +305,12 @@ def _dossier(sport_json, cfg, view_extra=None):
     tg = tg.assign(start_utc=pd.to_datetime(tg.start_utc) + pd.Timedelta(days=30))
     pg = _players(tg, ["goals", "assists", "points", "sog"], "toi_s", 60)
     view = {**dossier_view(10, 1), **(view_extra or {})}
+    if goalies is not None:
+        from tests.test_dossier_scope import _goalie_rows
+
+        pg = pd.concat([pg, _goalie_rows(tg)], ignore_index=True)
+        if goalies:
+            view["goalies"] = {side: {"player_id": pid, "status": "confirmado"} for side, pid in zip(("home", "away"), goalies)}
     return build_dossier(cfg, view, tg, pg, _odds(sport_json, "nhl"), now=datetime(2027, 1, 20, 15, 0, tzinfo=timezone.utc))
 
 
@@ -333,6 +340,48 @@ def test_the_dossier_says_when_the_handicap_is_the_published_one(sport_json, cfg
     other = lambda d: [r["model"] for r in d["json"]["markets"] if r["family"] != "spread"]  # noqa: E731
     assert spread(with_value) and spread(with_value) != spread(without)               # el hándicap cambia con el valor…
     assert other(with_value) == other(without)                                        # …y nada más
+
+
+def _plain(cfg):
+    """La misma configuración sin el valor de liga: el hándicap publicado."""
+    return dataclasses.replace(cfg, raw={**cfg.raw, "dossier": {k: v for k, v in cfg.raw["dossier"].items() if k != "handicap_margins"}})
+
+
+@pytest.mark.parametrize("goalies, tag, base", [((1007, 107), "equipo+portero+márgenes", "equipo+portero"),
+                                                (None, "equipo+márgenes (sin portero)", "equipo (sin portero)")])
+def test_nhl_handicap_rows_say_their_own_calculation(sport_json, cfg, goalies, tag, base):
+    """Sección 10: cada fila dice con qué se calculó. El hándicap corregido no es el cálculo de equipo a secas."""
+    value = cfg.raw["dossier"]["handicap_margins"]
+    team = lambda d: [s for s in d["json"]["selections"] if s["kind"] == "team"]  # noqa: E731
+    out = _dossier(sport_json, cfg, goalies=goalies)
+    spread, rest = [s for s in team(out) if s["family"] == "spread"], [s for s in team(out) if s["family"] != "spread"]
+    assert spread and rest and {s["calc"] for s in spread} == {tag} and {s["calc"] for s in rest} == {base}
+    for s in spread:
+        assert s["calc_name"].startswith(rest[0]["calc_name"]) and "por cuántos goles se gana" in s["calc_name"]
+        assert f"{value['shift']:+.2f}" in s["calc_name"] and f"{value['games']} partidos" in s["calc_name"]
+        assert s["calc_why"].startswith(rest[0]["calc_why"]) and "un gol" in s["calc_why"]
+    if any(s.get("ref") for s in spread):                                    # impresa: la leyenda la explica con su nombre
+        assert f"**{tag}** = " in out["md"]
+    plain = team(_dossier(sport_json, _plain(cfg), goalies=goalies))
+    assert plain and {s["calc"] for s in plain} == {base}                    # sin valor de liga: el cálculo de equipo de siempre
+
+
+def test_each_pair_of_goalies_is_scored_with_the_corrected_margins(sport_json, cfg):
+    """«Escenarios por portero» calcula otra vez cada fila de equipo con cada pareja que puede salir: el hándicap de
+    cada pareja lleva la misma corrección que la fila del archivo, y las demás filas no se mueven."""
+    def cells(c):
+        d = _dossier(sport_json, c, goalies=())                              # hay historial de porteros y nadie confirmado
+        family = {s["ref"]: s["family"] for s in d["json"]["selections"] if s.get("ref")}
+        sc = d["json"]["scenarios"]["goalies"]
+        assert [p["id"] for p in sc["pairs"]] == ["P1", "P2"]
+        return {(family[r["ref"]], r["label"], pair): cell["model"] for r in sc["rows"] for pair, cell in r["by_pair"].items()}
+
+    fixed, published = cells(cfg), cells(_plain(cfg))
+    spread = [k for k in fixed if k[0] == "spread" and k in published]
+    assert spread and {k[2] for k in spread} == {"P1", "P2"}
+    assert all(abs(fixed[k] - published[k]) > 0.01 for k in spread)
+    rest = [k for k in fixed if k[0] != "spread" and k in published]
+    assert rest and all(fixed[k] == published[k] for k in rest)
 
 
 def test_the_nba_dossier_does_not_change(sport_json):
