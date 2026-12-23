@@ -2,7 +2,8 @@
 """Motor de equipos NBA (`sports/basketball/team_engine.py`) contra el modelo de hoy, en partidos ya descargados.
 
 Uso:  python tools/nba_team_check.py [--data CARPETA] [--cut 2026-12-10] [--jobs 2] [--cache CARPETA | --no-cache]
-                                      [--out tabla.csv] [--bwin bwin_history.db] [--typical]
+                                      [--out tabla.csv] [--bwin bwin_history.db] [--typical] [--until DÍA]
+                                      [--pace-level-days N]
 
 Cada partido se predice solo con lo anterior al primer partido de su día: las medias del motor, la separación entre equipos
 de la liga y la dispersión (lo que el propio motor falló en los partidos que ya había predicho). No llama a la API ni
@@ -18,6 +19,9 @@ Imprime log loss (y Brier, CRPS y error absoluto) por familia de mercados con in
 enteros, el ganador, la calibración, la cobertura de los intervalos, el entorno para el motor de jugadores y la paliza.
 `--cut` separa selección (antes) de prueba (desde ese día). `--bwin` añade la casa sin margen en sus propias líneas.
 `--typical` imprime los valores típicos para `config/sports/nba_team.toml`. `--out` guarda la tabla de predicciones.
+`--until` deja fuera los partidos desde ese día (para elegir sin mirar la prueba). Lo lento (las medias del motor y el
+modelo de hoy) se guarda en `--cache`, por defecto en la carpeta temporal del sistema; con otros datos u otros parámetros
+se calcula de nuevo. La primera vez tarda alrededor de un minuto con `--jobs 2`.
 """
 from __future__ import annotations
 

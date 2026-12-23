@@ -1,63 +1,68 @@
 # Motor de equipos NBA (`sports/basketball/team_engine.py`). Todavía no está conectado a la app.
-# Cada valor dice cómo se midió. Los «valores típicos» se vuelven a calcular con
+# Cada valor dice cómo se midió. Los «valores típicos» (de [pace] a [overtime]) se vuelven a calcular con
 #   python tools/nba_team_check.py --typical
-# Medidos con los 342 partidos de temporada regular del 2026-10-20 al 2026-12-09 (selección); informe:
+# Los de abajo salen de los 424 partidos de temporada regular del 2026-10-20 al 2026-12-21. Las comparaciones del informe
+# no los usan: allí cada partido se predice con valores medidos solo con partidos anteriores. Informe:
 # docs/superpowers/reports/2026-12-23-nba-equipos-medicion.md
 
 [model]
 name = "nba-equipos-v1"
-last_n = 40                       # partidos de cada equipo en la muestra. 20 y 40 empatan en selección; 40 es lo que pidió el usuario como tope
+last_n = 40                       # partidos de cada equipo en la muestra. 20 y 40 empatan en los partidos de selección; 40 es el tope que pidió el usuario
 half_life_games = 15.0            # cada 15 partidos hacia atrás, la mitad de peso. 8, 15 y 30 empatan en selección; sin recencia es algo peor
 min_games = 15                    # regla del proyecto: con menos de 15 partidos de algún equipo no hay probabilidad
-pace_level_half_life_days = 14.0  # el ritmo de la liga se mide alrededor de cada fecha (bajó de 104,7 a 100 posesiones); 7, 14 y 28 días empatan
+pace_level_half_life_days = 14.0  # el ritmo de la liga se mide alrededor de cada fecha (bajó de 104,7 a 100 posesiones en un mes). 7, 14 y 28 días
+                                  # empatan; frente a un nivel fijo (0) ayudó en selección (error del total 14,44 contra 14,64) y dio igual en la prueba
 timezone = "America/Bogota"       # los «días» de descanso, como el resto de la app
 
-# Cuánto se separan los equipos (tau, en log) y cuánto ruido tiene un partido (phi). Bayes empírico con todos los
-# partidos anteriores, sin recencia. El freno de cada efecto es phi / tau²: no hay un freno elegido a mano.
+# Cuánto se separan los equipos (tau, en log) y cuánto ruido tiene un partido (phi). Bayes empírico con los 424 partidos,
+# sin recencia. El freno de cada efecto es phi / tau²: no hay un freno elegido a mano.
 [pace]
-tau = 0.0139
-phi = 0.172
+tau = 0.0140                      # los equipos se separan 1,4 % en ritmo
+phi = 0.164                       # las posesiones de un partido varían mucho menos que un conteo puro
 
 [efficiency]
-home_edge = 0.0110                # el local anota 1,1 % más por posesión
-tau_attack = 0.0192
-tau_defence = 0.0280
-phi = 0.967
+home_edge = 0.0119                # el local anota 1,2 % más por posesión
+tau_attack = 0.0173               # los ataques se separan 1,7 % en puntos por posesión
+tau_defence = 0.0237              # las defensas, 2,4 %
+phi = 0.977                       # los puntos de un partido varían como un conteo puro
 
 # Reparto y dispersión por cuarto. `shares`: puntos de cada cuarto / puntos de los 48 minutos, en toda la liga.
 # `cov_total` y `cov_margin`: segundo momento de los errores del motor (lo que pasó menos lo que esperaba, prediciendo
 # cada partido solo con los anteriores) en el total de cada cuarto (local + visitante) y en su margen (local − visitante).
-# 218 partidos con 8 o más partidos previos por equipo.
+# 300 partidos con 8 o más partidos previos por equipo. De aquí sale: desviación del total de 48 minutos 17,4;
+# del margen 14,2; de los puntos de un equipo 11,2; de un cuarto, 7,9 a 8,4 (total) y 7,7 a 8,9 (margen).
 [quarters]
-shares = [0.2495, 0.2529, 0.2551, 0.2426]
+shares = [0.2499, 0.2520, 0.2550, 0.2430]
 cov_total = [
-    [58.14, 3.98, -4.02, 2.32],
-    [3.98, 69.21, 8.87, 3.34],
-    [-4.02, 8.87, 70.79, 4.86],
-    [2.32, 3.34, 4.86, 75.42],
+    [62.70, -0.72, 0.02, 1.74],
+    [-0.72, 62.83, 6.65, 3.23],
+    [0.02, 6.65, 70.59, 7.28],
+    [1.74, 3.23, 7.28, 70.40],
 ]
 cov_margin = [
-    [78.26, -4.74, -7.69, -5.28],
-    [-4.74, 66.77, -4.56, -3.50],
-    [-7.69, -4.56, 72.09, -9.63],
-    [-5.28, -3.50, -9.63, 59.65],
+    [79.53, -7.89, -6.45, -6.15],
+    [-7.89, 66.13, -2.53, -3.84],
+    [-6.45, -2.53, 70.54, -9.39],
+    [-6.15, -3.84, -9.39, 58.59],
 ]
 
 # Posesiones por 48 minutos: error típico del motor en un partido y su covarianza con el error del total de cada cuarto
-# (mismos 218 partidos). Sirven para sortear partidos enteros.
+# (mismos 300 partidos). Sirven para sortear partidos enteros.
 [possessions]
-sd = 3.96
-cov_total = [1.96, 8.30, 8.65, 11.34]
+sd = 3.88
+cov_total = [4.24, 6.19, 6.96, 10.26]
 
-# Prórrogas: los 14 partidos que acabaron empatados los 48 minutos. Puntos de los dos equipos en la prórroga (media y
-# desviación), diferencia final típica y parte que ganó el local (con 20 partidos «de liga» al 50 %, como hace el modelo de hoy).
+# Prórrogas: los 17 partidos que acabaron empatados los 48 minutos. Puntos de los dos equipos en la prórroga (media y
+# desviación), diferencia final típica y parte que ganó el local (9 de 17, con 20 partidos «de liga» al 50 %, como hace
+# el modelo de hoy).
 [overtime]
-points = 23.9
-points_sd = 7.6
-margin_sd = 4.9
-home_win = 0.50
+points = 23.2
+points_sd = 7.3
+margin_sd = 5.5
+home_win = 0.51
 
-# Paliza: ventaja de 15 o más al acabar el tercer cuarto. Desde ahí los titulares pierden minutos: juntos jugaron
-# 151 min con ventajas de 10 a 15, 145 con 15 a 20, 138 con 20 a 25 y 127 con más de 25 (154 en partidos igualados).
+# Paliza: ventaja de 15 o más al acabar el tercer cuarto (pasó en el 30 % de los 424 partidos). Desde ahí los titulares
+# pierden minutos: juntos jugaron 151 min con ventajas de 10 a 15, 145 con 15 a 20, 138 con 20 a 25 y 127 con más de 25
+# (154 en partidos igualados). Medido en los 342 partidos anteriores al 2026-12-10.
 [blowout]
 threshold = 15.0
