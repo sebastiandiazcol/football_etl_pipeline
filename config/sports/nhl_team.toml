@@ -1,6 +1,8 @@
 # Motor de equipos de NHL (sports/hockey/team_engine.py). Cada valor dice cómo se midió.
-# Medición: 333 partidos de la temporada 2026-27 en los que los dos equipos tenían 15 o más partidos previos; los
-# valores se eligieron con los primeros 196 (hasta el 2026-12-03, hora UTC) y se comprobaron con los últimos 137.
+# Medición: temporada 2026-27. Todo se elige con los partidos anteriores al 2026-12-04 (hora UTC): los 196 en que los
+# dos equipos tenían 15 o más partidos previos (para las dispersiones, los 362 que tienen predicción). Los 137 del 4 al
+# 21 de diciembre ya se miraron varias veces: se enseñan como «ya vistos», no son veredicto. El próximo veredicto sale
+# de partidos jugados después.
 # Informe: docs/superpowers/reports/2026-12-23-nhl-equipos-medicion.md. Se reproduce con tools/nhl_team_check.py.
 
 [model]
@@ -29,7 +31,7 @@ sog = 0.0046                 # tiros a puerta del equipo (partido entero, con pr
 attempts = 0.0111            # intentos de tiro (a puerta + desviados + bloqueados)
 # Superioridades: salen más parejas que con Poisson (media 2,97 y varianza 2,08 por equipo y partido). Valor negativo
 # = binomial con 1/|d| ocasiones; 12 ocasiones fue lo mejor entre 8, 10, 12, 15 y Poisson: frente a Poisson, −0,0196
-# [−0,0362, −0,0025] de puntaje logarítmico en la selección y −0,0181 [−0,0327, −0,0023] en los no vistos.
+# [−0,0362, −0,0025] de puntaje logarítmico en la selección y −0,0181 [−0,0327, −0,0023] en los ya vistos.
 pp_chances = -0.0833         # sin sumar el error de la media: es la curva tal como se midió
 sog_p1 = 0.0038              # tiros a puerta por periodo: más dispersos cuanto más avanza el partido
 sog_p2 = 0.0279
@@ -50,19 +52,26 @@ shift_min_games = 60         # partidos decididos en 60 min para corregir; con m
 
 [pp_chances]
 # La liga pita menos según avanza la temporada (3,29 superioridades por equipo en septiembre, 3,20 en octubre, 2,89 en
-# noviembre, 2,73 en diciembre) y el promedio de toda la temporada se queda alto: sin corregir, el motor esperaba 0,22
-# de más por equipo. Lo esperado se lleva al nivel de la liga de los últimos 30 días (con 14 días la mejora era
-# parecida pero menos segura; con 45, menor). Frente a no corregir, en las líneas 1,5 a 4,5: −0,0048 [−0,0082, −0,0015]
-# en la selección; en los no vistos la mejora fue del mismo tamaño pero no llega a la vara (−0,0058 [−0,0161,
-# +0,0044]). Se deja puesto porque quita el sesgo (en los no vistos, de +0,17 a −0,07) y con él lo que el motor dice
-# coincide con lo que pasa; no porque esté demostrado que predice mejor. En tiros a puerta e intentos el mismo ajuste
-# no cambió nada y no se usa. 0 = sin ajuste.
+# noviembre) y el promedio de toda la temporada se queda alto: sin corregir, el motor esperaba 0,26 de más por equipo
+# en la selección. Lo esperado se lleva al nivel de la liga de los últimos 30 días (con 14 días la mejora era parecida
+# pero menos segura; con 45, menor). Frente a no corregir, en las líneas 1,5 a 4,5: −0,0048 [−0,0082, −0,0015] en la
+# selección, que es con lo que se eligió. En los partidos ya vistos del 4 al 21 de diciembre la mejora fue del mismo
+# tamaño sin llegar a la vara (−0,0058 [−0,0161, +0,0044]). En tiros a puerta e intentos el mismo ajuste no cambió
+# nada y no se usa. 0 = sin ajuste.
+# Nota de proceso: aquí figuraba también el 2,73 de diciembre, que sale de partidos posteriores al corte. Se quitó:
+# no fue lo que decidió el valor, pero no debía estar entre los motivos.
 level_window_days = 30
 
 [environment]
 # Lo que recibe el motor de patinadores (TeamEngineResult.environment). «Habitual» = media simple de los últimos
 # partidos del equipo, con la misma ventana que usa ese motor para sus jugadores (config/sports/nhl_players.toml,
 # [window] max_games = 40): el cociente esperado / habitual compara lo de hoy con el tramo del que salen sus medias.
+# Medido en los 196 partidos de selección. Por equipo, lo esperado se acerca más a lo que pasó que lo habitual: tiros a
+# puerta −0,175 [−0,311, −0,033], intentos −0,519 [−0,776, −0,266], superioridades −0,050 [−0,072, −0,027], goles
+# −0,027 [−0,056, +0,005]. Pero usado como multiplicador de las medias de los jugadores (con el código y las unidades
+# del motor de patinadores) NO mejora: tiros de jugador +0,0005 [−0,0010, +0,0021], y es peor que el entorno por
+# defecto de ese motor en goles (+0,0027 [+0,0012, +0,0041]), puntos (+0,0020 [+0,0002, +0,0039]) y asistencias
+# (+0,0017 [+0,0001, +0,0033]). No sustituir aquel entorno por este sin volver a medirlo.
 usual_window_games = 40
 
 [play_by_play]
