@@ -111,11 +111,15 @@ def test_market_groups(sport, family, key, expected):
     assert mixing.group(sport, family, key) == expected
 
 
-def test_family_needs_sample_and_error_not_above_market():
+def test_family_needs_sample_and_a_mixture_that_beats_the_market():
     good = mixing.weights("nba", "2027-01-01", history=_hist(50, 6, 0.6))["total"]
-    assert good.beats_market
+    assert good.beats_market and good.proven
     assert not mixing.weights("nba", "2027-01-01", history=_hist(30, 6, 0.6))["total"].beats_market      # 180 selecciones
-    assert not mixing.weights("nba", "2027-01-01", history=_hist(50, 6, 0.6).assign(se_model=.26))["total"].beats_market
+    useless = mixing.weights("nba", "2027-01-01", history=_hist(50, 6, 0.0).assign(se_model=.24))["total"]
+    assert useless.brier_model < useless.brier_market and not useless.beats_market   # menos error en la tabla no basta: el modelo no añade nada
+    season = _hist(92, 6, 0.6)                                                                           # del 1 de octubre al 31 de diciembre
+    assert mixing.weights("nba", "2026-12-31", history=season)["total"].beats_market
+    assert not mixing.weights("nba", "2026-10-31", history=season)["total"].beats_market                 # la revisión del 1 de octubre no tenía datos
     assert not mixing.weight_for({}, "jugadores").beats_market
 
 

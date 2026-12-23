@@ -1,8 +1,21 @@
 # core/validation.py
 """Validación por familia de mercado: cuándo una familia ha demostrado que supera a la casa (sección 9).
 
-No toca ningún modelo. Tres piezas:
+No toca ningún modelo. Cuatro piezas; la primera es la que manda en la app:
 
+0. `gate`: la regla que decide si una familia puede llevar etiqueta de valor (CON VALOR en los tres deportes, «Valor
+   firme» y «Valor posible» en fútbol). Se juzga lo que la app usa para calcular el valor: la MEZCLA de modelo y
+   mercado, con el peso que la app tenía cada día (solo con evidencia de días anteriores), contra el mercado solo.
+   Hace falta: 200+ selecciones y 30+ partidos; error de la mezcla menor que el del mercado (un empate no vale); y que
+   la diferencia no la explique el azar, con una prueba de un lado que remuestrea partidos enteros y que se corrige
+   por el número de familias examinadas (Holm). El veredicto solo cambia el día 1 de cada mes (`checkpoint`): mirar
+   los datos cada día multiplica las ocasiones de acertar por suerte. El riesgo del 5 % es de TODO un año y de los
+   tres deportes juntos: cada revisión gasta 1/12 y, dentro de ella, cada deporte un tercio (5 %/36), que Holm reparte
+   entre las familias de ESE deporte que llegan a los suelos. Así la cuenta de cada deporte solo necesita lo que su
+   propia app ve (el registro de los otros dos no le llega) y la suma nunca pasa del 5 %. Cuenta toda familia que
+   llega a los suelos, tenga o no encendida su etiqueta en la configuración: si las apagadas no contaran, encender
+   una cuando su prueba ya se ve bien sería elegir después de mirar. `core.mixing.weights` consulta la regla y deja
+   el resultado en `Weight.proven`.
 1. `family_table`: por deporte y familia, partidos, selecciones, error (Brier y log loss) del modelo y del mercado sobre
    las mismas filas, calibración, retorno y diferencia contra el cierre. Cada intervalo sale de remuestrear PARTIDOS
    enteros: las filas de un partido se mueven juntas, así que la muestra real se parece al número de partidos.
@@ -28,10 +41,13 @@ import pandas as pd
 from scipy.stats import norm
 from scipy.stats import t as student_t
 
+from core import mixing
 from core.mixing import MIN_MATCHES, MIN_SELECTIONS
 
 EPS = 1e-6                      # recorte de la probabilidad en el log loss: un fallo «seguro» cuesta mucho, no infinito
-ALPHA = 0.05                    # riesgo total de dar por buena alguna familia sin ventaja
+ALPHA = 0.05                    # riesgo total, en un año, de dar por buena alguna familia sin ventaja
+LOOKS = 12                      # revisiones al año (el día 1 de cada mes); cada una gasta ALPHA / LOOKS
+SPORTS = ("football", "nba", "nhl")   # cada deporte gasta un tercio de cada revisión; otro deporte no tiene parte: no pasa
 LEVEL = 0.90                    # intervalos del 90 % (percentiles 5 y 95)
 N_BOOT, SEED = 10_000, 20261223
 MIN_INTERVAL_MATCHES = 10       # con menos partidos el remuestreo no dice nada: números sin intervalo
@@ -41,6 +57,9 @@ TABLE_COLUMNS = KEYS + ["matches", "n", "brier_model", "brier_market", "brier_di
                         "logloss_model", "logloss_market", "logloss_diff", "logloss_low", "logloss_high", "logloss_se", "p_logloss",
                         "cal_says", "cal_happens", "cal_gap", "cal_low", "cal_high",
                         "bets", "ret", "ret_low", "ret_high", "clv_n", "clv", "clv_low", "clv_high"]
+GATE_COLUMNS = KEYS + ["checkpoint", "matches", "n", "groups", "brier_mix", "brier_market", "diff", "low", "high", "se", "p",
+                       "examined", "p_holm", "level", "proven"]
+MIXTURE_COLUMNS = KEYS + ["match_id", "day", "n", "matches", "w", "diff", "se_market"]
 _CELLS = 4_000_000              # pesos por tanda del remuestreo (acota la memoria)
 _Z90 = float(norm.ppf(0.95))    # medio ancho de un intervalo del 90 % en desviaciones típicas
 
@@ -273,6 +292,100 @@ def family_tests(table: pd.DataFrame, alpha: float = ALPHA) -> pd.DataFrame:
                               edge_shrunk=shrunk, edge_prob=prob, passes=today & (p_holm <= alpha), passes_bh=today & (p_bh <= alpha),
                               passes_shrink=today & (prob >= 1.0 - alpha)), index=table.index)
     return pd.concat([table.drop(columns=[c for c in extra.columns if c in table.columns]), extra], axis=1)
+
+
+# ----------------------------------------------------------------------------- la regla que manda en la app
+
+def checkpoint(before) -> str:
+    """Día de la revisión que vale para un partido: el día 1 de su mes (UTC), como «2026-12-01». El veredicto de una
+    familia solo cambia ese día y se calcula con lo jugado antes."""
+    t = pd.Timestamp(before)
+    return (t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")).strftime("%Y-%m-01")
+
+
+def mixture_sums(sums: pd.DataFrame) -> pd.DataFrame:
+    """De la evidencia de `core.mixing.evidence` (sumas por familia, día y partido) a una fila por deporte, familia y
+    partido (`MIXTURE_COLUMNS`) con `diff` = error cuadrático de la mezcla − el del mercado, sumado en sus selecciones.
+    La mezcla de cada día usa el peso que la app tenía ESE día (`core.mixing.fitted_w` con la evidencia de días
+    anteriores): por fila, w²·(modelo − mercado)² − 2·w·(modelo − mercado)·(resultado − mercado). La evidencia antigua
+    no guarda el partido: cada día cuenta entonces como un solo grupo."""
+    if sums is None or sums.empty:
+        return pd.DataFrame(columns=MIXTURE_COLUMNS)
+    d = sums.assign(**{c: pd.to_numeric(sums[c], errors="coerce") for c in ("n", "matches", "sxy", "sxx", "se_market")}, day=sums["day"].astype(str))
+    d = d.dropna(subset=KEYS + ["n", "sxy", "sxx", "se_market"])
+    ident = d["match_id"].astype(object) if "match_id" in d else pd.Series(np.nan, index=d.index, dtype=object)
+    d = d.assign(matches=d["matches"].fillna(0), match_id=ident.where(ident.notna(), "día " + d["day"]))
+    out = []
+    for key, g in d.groupby(KEYS, sort=True):
+        days = g.groupby("day", sort=True)[["n", "matches", "sxy", "sxx"]].sum()
+        known = days.cumsum().shift(1, fill_value=0.0)                    # lo sabido ANTES de cada día
+        w = pd.Series(mixing.fitted_w(known["n"], known["matches"], known["sxy"], known["sxx"]), index=days.index)
+        g = g.assign(w=g["day"].map(w))
+        g = g.assign(diff=g["w"] ** 2 * g["sxx"] - 2.0 * g["w"] * g["sxy"])
+        m = g.groupby("match_id", sort=False).agg(day=("day", "min"), n=("n", "sum"), matches=("matches", "sum"), w=("w", "first"),
+                                                  diff=("diff", "sum"), se_market=("se_market", "sum"))
+        out.append(m.reset_index().assign(sport=key[0], family=key[1]))
+    return pd.concat(out, ignore_index=True)[MIXTURE_COLUMNS] if out else pd.DataFrame(columns=MIXTURE_COLUMNS)
+
+
+def look_verdict(p, alpha: float = ALPHA, looks: int = LOOKS, sports: int = len(SPORTS)) -> np.ndarray:
+    """Qué familias de UN deporte pasan en UNA revisión, dados sus p (NaN = sin prueba: ni pasa ni cuenta): Holm entre
+    las examinadas, al nivel `alpha` / (`looks` × `sports`). Sumando deportes y revisiones de un año se gasta `alpha`."""
+    return np.nan_to_num(holm(p), nan=np.inf) <= alpha / (looks * sports)
+
+
+def gate(sums: pd.DataFrame, before, n_boot: int = N_BOOT, seed: int = SEED) -> pd.DataFrame:
+    """El veredicto que vale para un partido que empieza en `before`: una fila por deporte y familia (`GATE_COLUMNS`)
+    con la evidencia anterior a la revisión de su mes (`checkpoint`). `diff` = Brier de la mezcla − Brier del mercado
+    (negativo: la mezcla se equivoca menos), con intervalo del 90 %, error típico y p de un lado por remuestreo de
+    partidos enteros. `examined`: llega a 200 selecciones y 30 partidos (y 30 grupos independientes). `p_holm`: Holm
+    entre las familias examinadas del MISMO deporte. `proven`: examinada, mezcla estrictamente mejor que el mercado y
+    p de Holm ≤ `level` (= ALPHA / LOOKS / deportes)."""
+    cut = checkpoint(before)
+    known = sums if sums is None or sums.empty else sums[sums["day"].astype(str) < cut]
+    out = []
+    for key, g in mixture_sums(known).groupby(KEYS, sort=True):
+        n, matches, groups = float(g["n"].sum()), int(g["matches"].sum()), len(g)
+        if n <= 0:
+            continue
+        market, diff = float(g["se_market"].sum() / n), float(g["diff"].sum() / n)
+        r = dict(zip(KEYS, key), checkpoint=cut, matches=matches, n=int(n), groups=groups, brier_mix=market + diff, brier_market=market,
+                 diff=diff, examined=n >= MIN_SELECTIONS and min(matches, groups) >= MIN_MATCHES)
+        if r["examined"]:
+            draws = resample(g["diff"].to_numpy(float), g["n"].to_numpy(float), n_boot=n_boot, seed=seed)[:, 0]
+            (r["low"], r["high"]), r["se"] = interval(draws), _standard_error(draws, groups)
+            r["p"] = p_not_better(diff, r["se"], groups)
+        out.append(r)
+    t = pd.DataFrame(out, columns=GATE_COLUMNS)
+    p, sport = t["p"].to_numpy(float), t["sport"].to_numpy()
+    adjusted, passes = np.full(len(t), np.nan), np.zeros(len(t), bool)
+    for s in SPORTS:
+        own = sport == s
+        adjusted[own], passes[own] = holm(p[own]), look_verdict(p[own])
+    return t.assign(examined=t["examined"].astype(bool), p_holm=adjusted, level=ALPHA / LOOKS / len(SPORTS),
+                    proven=passes & (t["diff"].to_numpy(float) < 0))
+
+
+def proven(sums: pd.DataFrame, before) -> frozenset:
+    """{(deporte, familia)} que han pasado la prueba en la revisión que vale para `before`."""
+    t = gate(sums, before)
+    return frozenset(zip(t.loc[t["proven"], "sport"], t.loc[t["proven"], "family"]))
+
+
+def rule_text(weights: Optional[dict] = None) -> str:
+    """La regla en palabras llanas, para el dossier. Con `weights` (`core.mixing.weights`) dice además qué familias la
+    cumplen hoy."""
+    text = (f"Qué debe demostrar una familia de mercados para que sus selecciones puedan llevar etiqueta de valor: tener "
+            f"{MIN_SELECTIONS} o más selecciones ya liquidadas con cuota, de {MIN_MATCHES} o más partidos distintos, y que en ellas la "
+            "mezcla de modelo y mercado se haya equivocado menos que el mercado solo, por más de lo que explica la suerte. Se "
+            "comprueba el día 1 de cada mes con lo jugado hasta entonces y el veredicto vale todo el mes. La prueba es más exigente "
+            "cuantas más familias se examinan en el deporte, para que en un año entero el riesgo de dar por buena alguna familia que "
+            f"no lo es, entre fútbol, NBA y NHL, no pase del {ALPHA * 100:g} %. Sin esa prueba no hay etiqueta de valor ni monto sugerido.")
+    if weights is None:
+        return text
+    ok = sorted(mixing.LABELS.get(f, f) for f, w in weights.items() if w.proven)
+    return text + (f" Hoy la cumple: {', '.join(ok)}." if ok else " Hoy no la cumple ninguna familia: ninguna selección puede "
+                   "llevar etiqueta de valor.")
 
 
 # ----------------------------------------------------------------------------- dentro de un dossier
