@@ -82,6 +82,62 @@ def test_no_one_sided_offer_changes_the_two_sided_markets(case, where):
     cfg, o = _ask(payloads)
     _assert_as_published(o, cfg, payloads)
     assert set(o.ladder_summary) == set(payloads) and not any(s.get("failed") for s in o.ladder_summary.values())
+    assert all(s["offers"] == s["stored"] + sum(_left(s).values()) for s in o.ladder_summary.values())
+
+
+SEEN = {      # de las ofertas raras de cada caso: cuántas se guardan y cuántas quedan fuera, por motivo
+    "cuota como texto": (0, {"cuota ilegible": 1}),
+    "cuota como lista": (0, {"cuota ilegible": 1}),
+    "cuota verdadero": (0, {"cuota ilegible": 1}),
+    "cuota negativa o menor que uno": (1, {"cuota ilegible": 1}),                  # 0,50 se guarda, como hace `parse_event`
+    "cuota infinita o que no es un numero": (0, {"cuota ilegible": 2}),
+    "resultado vacio en oferta sin familia": (0, {}),                              # ni «Sí» suelto ni texto de escalera
+    "resultados como diccionario": (0, {}),
+    "resultado que es texto": (0, {}),
+    "resultado vacio en una escalera": (0, {"no leído": 1}),
+    "resultados como diccionario en una escalera": (0, {"no leído": 1}),
+    "sin resultados en una escalera": (0, {"no leído": 2}),
+    "linea como texto": (0, {"no leído": 1}),
+    "linea ausente": (0, {"no leído": 1}),
+    "linea que no es N por mil": (0, {"no leído": 3}),
+    "linea infinita": (0, {"no leído": 1}),
+    "linea que no es un numero": (0, {"no leído": 1}),
+    "linea infinita en oferta sin familia": (0, {"sin modelo": 1}),
+    "N cero y N negativo": (0, {"no leído": 1, "sin modelo": 1}),
+    "numero dentro de otro numero": (0, {"no leído": 1}),
+    "texto sin numero": (0, {"sin modelo": 2}),
+    "faltan claves": (1, {"sin modelo": 2, "no leído": 1}),
+    "criterion vacio": (0, {"sin modelo": 1}),
+    "id de oferta que no es un entero": (0, {"no leído": 3}),
+    "partido que no es un entero": (0, {"no leído": 2}),
+    "jugador que no es texto": (0, {"no leído": 3}),
+    "estado que no es texto": (0, {"cerrada o sin cuota": 2}),
+    "misma id que un mercado de dos lados": (1, {}),
+    "dos lados con texto de escalera": (0, {"no leído": 1}),
+    "mas de en vez de si": (0, {"no leído": 1}),
+    "suspendida arriba, cerrada y cuota 1.00": (2, {"cerrada o sin cuota": 3}),
+    "textos que casi coinciden": (0, {"sin modelo": 7, "alcance desconocido": 1}),
+    "escalones buenos": (4, {}),
+    "mismo escalon dos veces": (3, {}),
+}
+
+
+def _left(summary: dict) -> dict:
+    return {reason: sum(names.values()) for reason, names in summary["skipped"].items()}
+
+
+def test_every_hostile_case_says_what_is_expected_of_it():
+    assert set(SEEN) == set(ALL)
+
+
+@pytest.mark.parametrize("case", sorted(ALL))
+def test_every_one_sided_offer_seen_is_stored_or_counted_with_its_reason(case):
+    """Vistas = guardadas + la suma de los motivos: ninguna oferta de un solo lado se pierde sin contar. La respuesta
+    real ya trae tres escalones «16+ puntos» que se guardan."""
+    cfg, o = _ask(_payloads(ALL[case], "una casa"))
+    summary, (stored, left) = o.ladder_summary["rsico"], SEEN[case]
+    assert (summary["stored"], _left(summary)) == (3 + stored, left)
+    assert summary["offers"] == summary["stored"] + sum(left.values())
 
 
 def test_a_price_that_is_not_a_number_is_counted_under_its_own_reason():

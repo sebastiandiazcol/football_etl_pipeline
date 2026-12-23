@@ -8,6 +8,10 @@ Reglas:
   ese mismo N escrito en el texto de la oferta.
 - Qué escaleras se guardan lo dice la tabla `[kambi_ladders]` del TOML del deporte (texto con `{n}` donde va el número
   -> familia de la línea normal). Las demás se cuentan y se nombran en el resumen, y no se guardan.
+- Ninguna oferta de un solo lado se pierde sin contar: toda oferta con un único resultado «Sí» que no sea ya un
+  mercado normal se guarda o se cuenta con su motivo (vistas = guardadas + la suma de los motivos). También se
+  cuenta, como «no leído», la oferta con el texto de una escalera de la tabla que llega con otra forma (dos lados,
+  sin resultados, línea que no dice ese N): así se nota el día que la casa cambie cómo las publica.
 - Se guarda como lado «más de», línea N − 0,5 y familia `<familia>_ladder`. La familia propia evita que un escalón que
   coincide con la línea normal de dos lados (misma apuesta, dos ofertas) le pise el precio o se mezcle con ella.
 - Sin `fair` ni `overround`, igual que cualquier otra oferta de un solo lado.
@@ -86,38 +90,56 @@ def _pattern(label: str, n: int) -> Tuple[str, int]:
     return re.subn(rf"(?<!\d){n}(?!\d)", "{n}", label.rsplit(" - ", 1)[0], count=1)
 
 
-def rung_of(offer: dict) -> Optional[Tuple[str, int, dict]]:
-    """(texto de la oferta con `{n}` en el lugar del número, N, resultado) si la oferta es un escalón; None si no."""
+def _guess(label: str) -> str:
+    """El texto de la oferta, sin el alcance, con `{n}` en el lugar de su primer número: para reconocer y nombrar
+    la oferta cuya línea no dice qué número es N."""
+    return re.sub(r"\d+", "{n}", label.rsplit(" - ", 1)[0], count=1)
+
+
+def _one_yes(offer) -> Optional[dict]:
+    """El único resultado de la oferta, si es un «Sí» suelto; None si no."""
     outcomes = offer.get("outcomes") if isinstance(offer, dict) else None
     if not isinstance(outcomes, list) or len(outcomes) != 1 or not isinstance(outcomes[0], dict):
         return None
-    line = outcomes[0].get("line")
-    if outcomes[0].get("type") != "OT_YES" or not _number(line) or line < 1000 or line % 1000:
+    return outcomes[0] if outcomes[0].get("type") == "OT_YES" else None
+
+
+def rung_of(offer: dict) -> Optional[Tuple[str, int, dict]]:
+    """(texto de la oferta con `{n}` en el lugar del número, N, resultado) si la oferta es un escalón; None si no."""
+    oc = _one_yes(offer)
+    line = oc.get("line") if oc else None
+    if not _number(line) or line < 1000 or line % 1000:
         return None
     n = int(line // 1000)
     pattern, found = _pattern(_label(offer), n)
-    return (pattern, n, outcomes[0]) if found else None
+    return (pattern, n, oc) if found else None
 
 
 def _classify(cfg, offer: dict, table: dict, event: dict, house: str) -> Optional[Tuple[str, Optional[str], Optional[dict]]]:
-    """None si la oferta no es un escalón o ya se lee como mercado normal; si no, (escalera, motivo para no guardarlo
-    o None, fila para guardar o None)."""
+    """None si la oferta no es de un solo lado ni tiene el texto de una escalera de la tabla, o si ya se lee como
+    mercado normal; si no, (escalera, motivo para no guardarla o None, fila para guardar o None)."""
     from sports.odds import _family, scope_of
 
-    found = rung_of(offer)
-    if found is None:
+    if not isinstance(offer, dict):
         return None
-    pattern, n, oc = found
-    label = _label(offer)
+    label, oc, found = _label(offer), _one_yes(offer), rung_of(offer)
+    pattern = found[0] if found else _guess(label)
+    family = table.get(pattern.strip().lower())
+    if oc is None and family is None:
+        return None
     if _family(cfg, label.rsplit(" - ", 1)[0], event.get("homeName") or "", event.get("awayName") or "") is not None:
         return None                                         # ya se lee como mercado normal
-    name, family = pattern.replace("{n}", "N"), table.get(pattern.strip().lower())
+    name = pattern.replace("{n}", "N") or "(sin texto)"
+    if family is None:
+        return name, NO_MODEL, None
+    if found is None:                                       # texto de la tabla, pero no es un «Sí» suelto con línea N
+        return name, NOT_READ, None
+    n, oc = found[1], found[2]
     scope, ot, so = scope_of(label)
     ids = (offer.get("eventId", event.get("id")), offer.get("id"))
     odds, player = oc.get("odds"), oc.get("participant")
     whole = all(isinstance(i, int) and not isinstance(i, bool) for i in ids)
-    reason = (NO_MODEL if family is None
-              else NOT_READ if not whole or not isinstance(player, (str, type(None)))      # no se puede guardar así
+    reason = (NOT_READ if not whole or not isinstance(player, (str, type(None)))           # no se puede guardar así
               else UNKNOWN_SCOPE if scope is None
               else CLOSED if oc.get("status", "OPEN") != "OPEN" or not odds                # lo mismo que `parse_event`
               else BAD_PRICE if not _number(odds) or odds <= 0 else None)
@@ -131,10 +153,12 @@ def _classify(cfg, offer: dict, table: dict, event: dict, house: str) -> Optiona
 def read(cfg, payload: dict, house: str) -> Tuple[pd.DataFrame, dict]:
     """Escalones de la respuesta de una casa: (filas con las columnas de `sports.odds`, resumen de la lectura).
 
-    Resumen: `offers` (escalones vistos), `stored` (guardados), `by_family` (guardados por familia normal) y
-    `skipped` ({motivo: {escalera: cuántos}}; motivos: sin modelo, no leído (la id de la oferta o del partido no es
-    un entero, o el jugador no es texto), alcance desconocido, cerrada o sin cuota, cuota ilegible (no es un número
-    mayor que cero) y fallo al leer (la oferta rompió el lector)). Vistos = guardados + la suma de los motivos."""
+    Resumen: `offers` (ofertas de un solo lado vistas), `stored` (escalones guardados), `by_family` (guardados por
+    familia normal) y `skipped` ({motivo: {escalera: cuántas}}). Motivos: sin modelo (su texto no está en la tabla:
+    robos, tapones, doble-doble), no leído (texto de la tabla, pero no es un «Sí» suelto con línea N entera ≥ 1 y
+    ese N en el texto, o la id de la oferta o del partido no es un entero, o el jugador no es texto), alcance
+    desconocido, cerrada o sin cuota, cuota ilegible (no es un número mayor que cero) y fallo al leer (la oferta
+    rompió el lector). Vistas = guardadas + la suma de los motivos."""
     from sports.odds import COLUMNS
 
     events = payload.get("events") or []
@@ -249,8 +273,9 @@ def summary_text(summaries: Optional[Dict[str, dict]]) -> str:
 
 
 def saved_text(saved: int, summaries: Optional[Dict[str, dict]]) -> str:
-    """Para la pantalla: «N cuotas guardadas» y, si la casa vende escaleras, qué hay dentro de esa cuenta: cuántas son
-    escalones y cuántos escalones no se guardaron (sumando las casas), con cada motivo. Sin escaleras, lo de siempre."""
+    """Para la pantalla: «N cuotas guardadas» y, si la casa trae ofertas de un solo lado, qué hay dentro de esa
+    cuenta: cuántas son escalones y cuántas ofertas de un solo lado no se guardaron (sumando las casas), con cada
+    motivo. Sin ofertas de un solo lado, lo de siempre."""
     text = f"{saved} cuotas guardadas"
     read_ = [s for s in (summaries or {}).values() if s.get("offers") or s.get("failed")]
     if not saved or not read_:
@@ -262,7 +287,7 @@ def saved_text(saved: int, summaries: Optional[Dict[str, dict]]) -> str:
     parts = [f"{sum(s['stored'] for s in read_)} son escalones «N+» de jugador"]
     if left:
         reasons = ", ".join(f"{n} {reason}" for reason, n in sorted(left.items(), key=lambda item: (-item[1], item[0])))
-        parts.append(f"sin guardar {sum(left.values())} escalones: {reasons}")
+        parts.append(f"sin guardar {sum(left.values())} ofertas de un solo lado: {reasons}")
     if any(s.get("failed") for s in read_):
         parts.append("escaleras sin leer por un fallo")
     return f"{text} ({'; '.join(parts)})"

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from tests.test_app_sports import _app, _open_nba_match, _patch, _scheduled_game
 
-RUNGS = "(3 son escalones «N+» de jugador; sin guardar 3 escalones: 3 iguales en las dos casas)"
+RUNGS = "(3 son escalones «N+» de jugador; sin guardar 3 ofertas de un solo lado: 3 iguales en las dos casas)"
 
 
 def _odds_with_rungs(monkeypatch, sport_json):

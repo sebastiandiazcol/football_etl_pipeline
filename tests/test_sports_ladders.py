@@ -124,9 +124,10 @@ def test_ladders_without_a_model_are_counted_named_and_left_out(sport_json):
     from sports.ladders import read
 
     df, summary = read(load_sport("nba"), _payload(sport_json, "rsico"), "rsico")
-    assert summary["offers"] == 23 and summary["stored"] == 16 == len(df)
+    assert summary["offers"] == 25 and summary["stored"] == 16 == len(df)
     assert summary["skipped"] == {"sin modelo": {"N+ Blocks By The Player": 1, "N+ Steals & Blocks By The Player": 4,
-                                                 "N+ Steals By The Player": 2}}
+                                                 "N+ Steals By The Player": 2, "To record a double-double": 1,
+                                                 "To record a triple-double": 1}}          # un «Sí» suelto sin «N+»
     assert summary["by_family"] == {"player_pr": 2, "player_rebounds": 9, "player_threes": 5}
     assert not df["label_en"].str.contains("Steals|Blocks|double").any()
 
@@ -243,7 +244,7 @@ def test_rung_with_the_same_price_in_both_houses_is_stored_once(sport_json):
     assert first["stored"] == 16 and SAME_PRICE not in first["skipped"] and sum(first["by_family"].values()) == 16
     assert second["stored"] == 0 and sum(second["skipped"][SAME_PRICE].values()) == 16 and second["by_family"] == {}
     for s in (first, second):
-        assert s["offers"] == 23 == s["stored"] + sum(sum(names.values()) for names in s["skipped"].values())
+        assert s["offers"] == 25 == s["stored"] + sum(sum(names.values()) for names in s["skipped"].values())
     two_sided = o.by_house[~is_ladder(o.by_house.family)]
     assert two_sided.groupby("house").size().to_dict() == {"betplay": 8, "rsico": 7}        # las de siempre, de las dos
 
@@ -314,7 +315,9 @@ def test_what_the_dossier_reads_does_not_change(sport_json):
     _, without = _odds(sport_json, _without_rungs(payloads))
     pd.testing.assert_frame_equal(with_ladders.markets, without.markets)
     assert not with_ladders.markets.family.str.endswith("_ladder").any()
-    assert without.ladders.empty and all(s["offers"] == 0 for s in without.ladder_summary.values())
+    assert without.ladders.empty and all(s["stored"] == 0 and s["offers"] == 2 for s in without.ladder_summary.values())
+    assert all(set(s["skipped"]["sin modelo"]) == {"To record a double-double", "To record a triple-double"}
+               for s in without.ladder_summary.values())                              # un «Sí» suelto que no es escalera
     assert len(with_ladders.by_house) == len(without.by_house) + 16         # iguales en las dos casas: una vez
 
 
@@ -360,7 +363,8 @@ def test_capture_summary_names_what_was_left_out(sport_json):
     from sports.ladders import summary_text
 
     cfg, o = _odds(sport_json)
-    left = "7 sin modelo (N+ Blocks By The Player 1, N+ Steals & Blocks By The Player 4, N+ Steals By The Player 2)"
+    left = ("9 sin modelo (N+ Blocks By The Player 1, N+ Steals & Blocks By The Player 4, N+ Steals By The Player 2, "
+            "To record a double-double 1, To record a triple-double 1)")
     assert summary_text(o.ladder_summary) == (
         f"escaleras Rushbet: 16 escalones guardados; no guardados: {left}; "
         f"escaleras BetPlay: 0 escalones guardados; no guardados: {left}; 16 iguales en las dos casas")
@@ -378,8 +382,8 @@ def test_screen_text_says_what_the_saved_count_holds(sport_json):
     from sports.ladders import saved_text
 
     cfg, o = _odds(sport_json)
-    assert saved_text(31, o.ladder_summary) == ("31 cuotas guardadas (16 son escalones «N+» de jugador; sin guardar 30 "
-                                                "escalones: 16 iguales en las dos casas, 14 sin modelo)")
+    assert saved_text(31, o.ladder_summary) == ("31 cuotas guardadas (16 son escalones «N+» de jugador; sin guardar 34 "
+                                                "ofertas de un solo lado: 18 sin modelo, 16 iguales en las dos casas)")
     nothing = {"offers": 0, "stored": 0, "skipped": {}, "by_family": {}}
     for none in (None, {}, {"rsico": nothing}):
         assert saved_text(45, none) == "45 cuotas guardadas"                          # NHL, o NBA sin escaleras: igual que hoy
@@ -403,10 +407,12 @@ def test_capture_log_line_carries_the_ladder_summary(sport_json, sport_dbs, monk
     detail = {"game": {"id": 5151, "statusGroup": 2, "startTime": "2026-12-23T19:00:00-05:00",
                        "homeCompetitor": {"id": 1, "name": "Atlanta Hawks"}, "awayCompetitor": {"id": 2, "name": "Detroit Pistons"}}}
     line = cap.capture_sport("nba", 5151, lambda: START - timedelta(minutes=8), detail)
-    assert line.startswith(f"{len(o.by_house)} cuotas; escaleras Rushbet: 16 escalones guardados; no guardados: 7 sin modelo")
+    assert line.startswith(f"{len(o.by_house)} cuotas; escaleras Rushbet: 16 escalones guardados; no guardados: 9 sin modelo")
     assert line.endswith("16 iguales en las dos casas")
     monkeypatch.setattr(sodds, "get_sport_odds", lambda *a, **k: bare)
-    assert cap.capture_sport("nba", 5152, lambda: START - timedelta(minutes=8), detail) == f"{len(o.by_house) - 16} cuotas"
+    assert cap.capture_sport("nba", 5152, lambda: START - timedelta(minutes=8), detail) == (
+        f"{len(o.by_house) - 16} cuotas; escaleras Rushbet y BetPlay: 0 escalones guardados; no guardados: 2 sin modelo "
+        "(To record a double-double 1, To record a triple-double 1)")               # sin escalones: los dos «Sí» sueltos
 
 
 # ----------------------------------------------------------------------------- una casa sin nada reconocible
