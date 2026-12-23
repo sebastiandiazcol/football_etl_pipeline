@@ -144,8 +144,8 @@ loss de rebotes de 0.6306 a 0.6061; conocer el ritmo, nada.
 - Archivos que ya existían y cambian: `sports/dossier.py` (cada línea de jugador lleva `player_id`; las llamadas al
   puente; columna «Modelo usado» en las dos tablas de jugador; cabecera, frescura, alertas y método),
   `sports/service.py` (una llamada) y `config/sports/nba.toml` (tres líneas en `[dossier]`).
-- Pruebas: `tests/test_nba_player_engine*.py` (79), `tests/test_player_bridge.py` (68) y
-  `tests/test_nba_player_bridge.py` (33).
+- Pruebas: `tests/test_nba_player_engine*.py` (79), `tests/test_player_bridge.py` (72) y
+  `tests/test_nba_player_bridge.py` (37).
 
 ## 7. Valores típicos del archivo de parámetros: cómo y cada cuánto rehacerlos
 
@@ -299,8 +299,12 @@ Para apagar el motor basta quitar las tres líneas de `config/sports/nba.toml`: 
 
 Al juntar esta rama con las vecinas:
 
-- La rama del bloque de selección pone en cada selección de jugador un texto fijo de cómo se calculó; debería leer el
-  `model_name` y el `why` de la fila.
+- Cada selección de jugador dice en «Cálculo» (secciones 5 y 6 del dossier, columna y leyenda) qué modelo la hizo:
+  «jugador (motor)», con un texto igual para todas las filas del motor; «jugador (respaldo)», con el motivo, cuando se
+  queda con el modelo simple; y «jugador», como hasta ahora, en un deporte sin motor declarado. Lo arma
+  `sports.player_bridge.calculation` para NBA y NHL (una línea dentro de `selections`). El motor de otro deporte no
+  tiene que hacer nada; si quiere su propio texto deja `calc_name` y `calc_why` en sus filas. El `why` de cada fila no
+  va a la leyenda: cuenta lo de ese jugador y saldría una entrada por fila.
 - Los dos archivos `tests/fixtures/sports/kambi_nba_ladders_*.json` son copias idénticas de los de la rama del lector de
   escaleras.
 - La columna se llama «Modelo usado» y no «Modelo» porque la misma tabla ya tiene «Modelo más de (IC 90 %)», que es una

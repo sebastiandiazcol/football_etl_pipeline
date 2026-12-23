@@ -477,7 +477,8 @@ números, y en el JSON por qué (`why`).
 El motor solo lleva a un jugador si conoce su posición, y Gold en `main` todavía no trae la columna (`position_role`,
 de la rama de datos). Con los datos tal como están guardados hoy, en los tres partidos de la sección 15.2:
 
-- El JSON del dossier es idéntico al de `main` salvo los campos nuevos (`player_id`, `model_name`, `why` y
+- El JSON del dossier es idéntico al de `main` (comparado con el de la mañana del 2026-12-23, antes de la fase 1 de la
+  sección 10) salvo los campos nuevos (`player_id`, `model_name`, `why` y
   `meta.player_models`).
 - Todas las filas dicen `nba-simple-v3`, y su `why`: «Se usó el modelo simple (nba-simple-v3): el motor de jugadores no
   conoce la posición de este jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots).»
@@ -485,6 +486,11 @@ de la rama de datos). Con los datos tal como están guardados hoy, en los tres p
   (nba-jugadores-v1) sin usar en este archivo: estos datos no traen la posición de los jugadores (columna
   `position_role`) y sin ella los rebotes del motor salen sesgados: altos en bases y escoltas, bajos en pívots. Las
   filas de jugador usan el modelo simple (nba-simple-v3).»
+
+- Desde la fase 1 de la sección 10 cada selección tiene una columna «Cálculo». En las de jugador dice «jugador
+  (respaldo)» y la leyenda da el motivo: «modelo simple de respaldo: el motor de jugadores no conoce la posición de este
+  jugador (…)». Con el motor en marcha dice «jugador (motor)» y la leyenda lo explica una sola vez. Es texto: ningún
+  número cambia por eso.
 
 Por qué la regla. Es del autor de la conexión, no del coordinador; la tabla completa está en el diseño, sección 8. Sin
 posición el motor acerca a todos a la media de la liga, y en rebotes eso sube a los bases y escoltas y baja a los
@@ -504,7 +510,8 @@ en 51.0 %.
 
 ### 15.2 Con la posición: antes y después en tres partidos guardados
 
-«Antes» es el código de `main`. «Después» es esta rama con la columna `position_role` puesta en las filas de jugador como
+«Antes» es el código de `main` de la mañana del 2026-12-23 (antes de la fase 1 de la sección 10, que no cambió ninguna
+probabilidad). «Después» es esta rama con la columna `position_role` puesta en las filas de jugador como
 la arma la rama de datos (la posición de Silver, por partido y jugador). Mismas cuotas guardadas, mismos datos, misma
 hora. Los dos primeros partidos son los únicos con cuotas de jugador guardadas; el tercero usa las cuotas que capturó el
 coordinador el 2026-12-23, antes de jugarse. Esto enseña qué cambia, no quién acierta.
