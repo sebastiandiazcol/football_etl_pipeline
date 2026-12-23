@@ -11,6 +11,9 @@ def test_parse_scheduled_match(fixture_json):
     assert oest["position"] == "Defensor" and oest["reason"] == "Virus"
     assert {d["name"] for d in info["away"]["doubtful"]} == {"Ricardo Rodriguez"}
     assert 13854543 in mi.unavailable_player_ids(info) and len(mi.probable_starter_ids(info)) == 22
+    back = {m["name"]: m["expected_return"] for side in ("home", "away") for kind in ("missing", "doubtful") for m in info[side][kind]}
+    assert back["Alessio Cacciamani"] == "mediados de diciembre de 2026" and back["Ardian Ismajli"] == "aprox. 1-2 semanas"
+    assert back["Lorenzo Colombo"] == "Fuera de la temporada"                       # lo que ya viene en español no se toca
 
 
 def test_parse_match_without_lineups(fixture_json):

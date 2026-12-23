@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from core.names import GOALKEEPERS
+from core.return_text import return_text
 from sports.config import SportConfig
 from sports.http import BASE, BASE_PARAMS
 
@@ -63,7 +64,7 @@ def match_view(cfg: SportConfig, game_json: dict, fetched_at: datetime) -> dict:
                 continue
             injury = m.get("injury") or {}
             injuries.append({"team": comp.get("name"), "player": names.get(m.get("id")) or "Desconocido", "status": status,
-                             "reason": injury.get("reason"), "expected_return": injury.get("expectedReturn"),
+                             "reason": injury.get("reason"), "expected_return": return_text(injury.get("expectedReturn")),
                              "checked_at": checked})
     stage = game.get("stageNum")
     start_utc, start_local = _parse_start(game.get("startTime") or "", cfg.timezone)

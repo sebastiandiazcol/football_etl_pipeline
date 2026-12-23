@@ -30,7 +30,7 @@ def test_match_view_injuries(sport_json):
     view = match_view(load_sport("nba"), sport_json("NBA_4812554_game.json"), datetime(2026, 12, 16, 22, 30))
     clippers = [i for i in view["injuries"] if i["team"] == "Los Angeles Clippers"]
     assert {"team": "Los Angeles Clippers", "player": "Bradley Beal", "status": "Baja", "reason": "Knee",
-            "expected_return": "12/31/2026", "checked_at": "17:30"} in clippers
+            "expected_return": "31 de diciembre de 2026", "checked_at": "17:30"} in clippers        # la fuente manda 12/31/2026
     assert any(i["player"] == "Aaron Gordon" and i["status"] == "Duda" for i in clippers)
     assert view["home"]["record"] == "8-17" and view["venue"] == "Spectrum Center" and view["game_type"] == "regular"
     assert view["periods"][0] == ("1C", 35, 27)

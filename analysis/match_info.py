@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Set, Tuple
 
+from core.return_text import return_text
+
 GAME_URL = "https://webws.365scores.com/web/game/"
 BASE_PARAMS = {"appTypeId": 5, "langId": 14, "timezoneName": "America/Bogota"}
 
@@ -57,7 +59,7 @@ def _player_entry(member: dict, names: Dict[int, str]) -> dict:
         "name": names.get(pid) or member.get("name") or "Desconocido",
         "position": (member.get("position") or {}).get("name"),
         "reason": reason,
-        "expected_return": injury.get("expectedReturn"),
+        "expected_return": return_text(injury.get("expectedReturn")),
         "_id": pid,
     }
 
