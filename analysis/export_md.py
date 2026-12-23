@@ -1,5 +1,5 @@
 # analysis/export_md.py
-"""B4: exportación de fútbol para la IA externa. Un `.md` de máximo 66 KB en el orden pedido y `datos_completos.json`
+"""B4: exportación de fútbol para la IA externa. Un `.md` de máximo 72 KB en el orden pedido y `datos_completos.json`
 con todo lo demás. Sin instrucciones viejas, «Otras cuotas», escaleras ni glosario."""
 from __future__ import annotations
 
@@ -19,8 +19,9 @@ from core import absences, template
 from core.quality import Quality
 from sports.dossier import annotate, confirm_items, selection_block
 
-MAX_BYTES = 66_000      # 60 KB hasta plantilla-6; los datos por selección de plantilla-7 ocupan unos 5,5 KB y con 60 KB
-                        # la sección 9 bajaba de 40 jugadores a 20
+MAX_BYTES = 72_000      # 60 KB hasta plantilla-6. Los datos por selección de plantilla-7 (unos 5,5 KB), los textos de la regla
+                        # de valor de plantilla-8 (1,7 KB) y las columnas de faltas y tarjetas dejaban la sección 9 en 25-35
+                        # jugadores de 40: el tope sube para que quepan los 40
 PLAYER_CAPS = (40, 35, 30, 25, 20, 15, 12, 10, 8)      # jugadores de la sección 9: el tope más alto que quepa en MAX_BYTES
 LAST_GAMES = 10
 JSON_NAME = "datos_completos.json"
@@ -343,7 +344,7 @@ def build_json(result) -> dict:
 
 
 def build_export(result) -> Dict[str, object]:
-    """`md` (≤ 66 KB: recorta jugadores si hace falta), `json` (dict) y nombres de archivo."""
+    """`md` (≤ 72 KB: recorta jugadores si hace falta), `json` (dict) y nombres de archivo."""
     md = ""
     for cap in PLAYER_CAPS:
         md = build_markdown(result, cap)

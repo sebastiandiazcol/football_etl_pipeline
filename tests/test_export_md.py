@@ -1,4 +1,4 @@
-"""B4: exportación de fútbol en el orden pedido, ≤ 66 KB; el resto en datos_completos.json."""
+"""B4: exportación de fútbol en el orden pedido, ≤ 72 KB; el resto en datos_completos.json."""
 from analysis import export_md as E
 from tests.test_dossier import _result, _result_odds
 
@@ -177,4 +177,4 @@ def test_export_keeps_as_many_players_as_fit_under_the_limit(monkeypatch):
     monkeypatch.setattr(E.D, "dossier_filenames", lambda result: {"md": "a.md"})
     out = E.build_export(object())
     assert asked[0] == 40 and asked[-1] == 20 and len(out["md"]) == E.MAX_BYTES - 800
-    assert list(E.PLAYER_CAPS) == sorted(E.PLAYER_CAPS, reverse=True) and E.PLAYER_CAPS[-1] == 8 and E.MAX_BYTES == 66_000
+    assert list(E.PLAYER_CAPS) == sorted(E.PLAYER_CAPS, reverse=True) and E.PLAYER_CAPS[-1] == 8 and E.MAX_BYTES == 72_000
