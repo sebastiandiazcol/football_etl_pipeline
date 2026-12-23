@@ -112,7 +112,7 @@ def test_params_come_from_the_toml_with_every_block(params):
     assert set(params["dispersion"]) >= {"sog", "attempts", "pp_chances", "sog_p1", "sog_p2", "sog_p3"}
     assert all(v >= 0 for k, v in params["dispersion"].items() if k != "pp_chances") and params["dispersion"]["pp_chances"] < 0
     assert params["saves"]["k_shots"] > 0 and 0 < params["saves"]["replaced_rate_prior"] < 0.5
-    assert "pp_chances" not in params                              # el ajuste de nivel reciente no pasó la prueba: fuera
+    assert "pp_chances" not in params                              # el ajuste de nivel reciente no llegó a la vara: fuera
 
 
 # ----------------------------------------------------------------------------- goles: los de producción, sin cambios
@@ -153,7 +153,7 @@ def test_shots_follow_team_strength_and_carry_model_and_sample(result, params):
 
 
 def test_power_play_chances_are_the_plain_shrunk_mean_with_binomial_shape(data, cfg, params, result):
-    """El nivel reciente de la liga se probó y falló en partidos no vistos: no hay ajuste de nivel."""
+    """El nivel reciente de la liga se probó y no llegó a la vara en partidos no vistos: no hay ajuste de nivel."""
     from sports.hockey.team_engine import _stat_cfg
     from sports.simple_model import project
 

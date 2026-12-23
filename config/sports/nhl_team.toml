@@ -14,15 +14,20 @@ k = 20.0
 
 [dispersion]
 # Varianza = media + dispersión × media². 0 = Poisson. Una por mercado con toda la muestra, nunca por equipo.
-# Elegida por máxima verosimilitud en los 196 partidos de selección (392 filas equipo-partido).
+# Elegida por máxima verosimilitud en los 196 partidos de selección (392 filas equipo-partido) y no retocada después.
+# Aviso: en los 137 partidos no vistos los tiros salieron más abiertos (el mismo ajuste daría 0,0153 en tiros a puerta,
+# 0,0201 en intentos y 0,0455 en tiros del segundo periodo; con los 333 juntos, 0,0102, 0,0153 y 0,0347). Con los
+# valores de abajo, lo que el motor dio con 35 % pasó el 41 % de las veces. Cambiarlos es una decisión pendiente: no
+# se puede comprobar con partidos nuevos hasta que los haya.
 sog = 0.0059                 # tiros a puerta del equipo (partido entero, con prórroga)
 attempts = 0.0117            # intentos de tiro (a puerta + desviados + bloqueados)
 # Superioridades: salen más parejas que con Poisson (media 2,97 y varianza 2,08 por equipo y partido). Valor negativo
 # = binomial con 1/|d| ocasiones; 12 ocasiones fue lo mejor entre 8, 10, 12, 15 y Poisson: frente a Poisson, −0,0175
-# [−0,0345, −0,0003] de puntaje logarítmico en la selección y −0,0181 [−0,0327, −0,0023] en los no vistos.
-# Probado y fuera: llevar lo esperado al nivel de la liga de los últimos 30 días (la liga pitó menos de septiembre a
-# noviembre). Mejoró la selección (−0,0032 [−0,0060, −0,0004]) y empeoró los no vistos (+0,0073 [−0,0015, +0,0159];
-# puntaje logarítmico +0,0171 [+0,0029, +0,0312]): la bajada no siguió en diciembre.
+# [−0,0345, −0,0003] de puntaje logarítmico en la selección y −0,0167 [−0,0311, −0,0015] en los no vistos.
+# Probado y fuera: llevar lo esperado al nivel de la liga de los últimos 30 días (la liga pita menos según avanza la
+# temporada: 3,29 superioridades por equipo en septiembre, 2,73 en diciembre, y por eso el motor espera unas 0,2 de
+# más). En la selección mejoró (−0,0048 [−0,0082, −0,0015]); en los no vistos la mejora fue del mismo tamaño pero no
+# llegó a la vara (−0,0058 [−0,0161, +0,0044]). Es lo primero que hay que volver a medir con más partidos.
 pp_chances = -0.0833
 sog_p1 = 0.0134              # tiros a puerta por periodo: más dispersos cuanto más avanza el partido
 sog_p2 = 0.0264
@@ -30,14 +35,15 @@ sog_p3 = 0.0397
 
 [saves]
 # % de atajadas del portero acercado a la liga con k_shots tiros. Se midió prediciendo las atajadas de cada titular
-# dadas las que le tiraron (392 titulares de selección): 2000 mejora a «todos como la liga» en −0,0032
-# [−0,0063, −0,0002]; 800 da −0,0050 [−0,0112, +0,0014]. Se usa 2000: el único con intervalo sin el cero.
+# dadas las que le tiraron: 2000 mejora a «todos como la liga» en −0,0032 [−0,0063, −0,0002] (392 titulares de
+# selección) y en −0,0043 [−0,0096, +0,0010] (274 no vistos); 800 da −0,0050 [−0,0112, +0,0014] en selección. Se usa
+# 2000: el único con intervalo sin el cero al elegir. Mueve poco: el % usado va de 0,883 a 0,899 (unas ±0,2 atajadas).
 k_shots = 2000.0
 goalie_window_games = 10     # porteros posibles: los que fueron titulares en los últimos 10 partidos del equipo
 # El titular no termina el partido en el 6,2 % de los casos (72 de 1.168) y entonces ataja la mitad (12,2 contra
-# 24,4). La mezcla de los dos casos describe mejor lo que pasa que una sola curva: −0,061 [−0,106, −0,021] en el
-# puntaje logarítmico de selección. Los dos valores se calculan con los partidos anteriores; estos son el punto de
-# partida cuando hay pocos.
+# 24,4). La mezcla de los dos casos describe mejor lo que pasa que una sola curva: −0,062 [−0,107, −0,021] en el
+# puntaje logarítmico de selección y −0,100 [−0,183, −0,027] en los no vistos. Los dos valores se calculan con los
+# partidos anteriores; estos son el punto de partida cuando hay pocos.
 replaced_rate_prior = 0.06
 replaced_prior_games = 100.0
 replaced_ratio_prior = 0.5
