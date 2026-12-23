@@ -389,6 +389,49 @@ def test_team_engine_can_replace_what_is_expected_and_few_team_games_block_the_p
     assert not young.publishable and young.prob_over(2.5) is None and "equipo" in young.why
 
 
+def test_a_whole_game_projects_both_rosters_each_with_the_context_of_its_own_team(table):
+    """Lo que hará la app con un partido: una sola llamada, que no puede olvidar el entorno ni la regla de los 15."""
+    e, tg = SE.SkaterEngine(table, P), team_games()
+    game = SE.game_projections(e, tg, 1, 2)
+    home, away = set(e.roster(1)), set(e.roster(2))
+    assert set(game) == home | away and len(home) == len(away) == 6
+    ctx = {1: SE.default_context(tg, 1, 2, True, P), 2: SE.default_context(tg, 2, 1, False, P)}
+    for pid, by_stat in game.items():
+        assert by_stat == e.project(pid, ctx[1 if pid in home else 2])        # cada uno con el entorno de SU equipo
+    someone, rival = min(home), min(away)
+    assert game[someone]["points"].multiplier == pytest.approx(ctx[1].multiplier("goals")) and ctx[1].multiplier("goals") > 1.05
+    assert game[rival]["points"].multiplier == pytest.approx(ctx[2].multiplier("goals")) and ctx[2].multiplier("goals") < 1.0
+    short = SE.game_projections(e, team_games(14), 1, 2)                      # equipos con 14 partidos: nadie lleva probabilidad
+    assert set(short) == set(game) and not any(x.publishable for by_stat in short.values() for x in by_stat.values())
+    own = {1: replace(ctx[1], expected={**ctx[1].expected, "sog": 1.2 * ctx[1].usual["sog"]}), 2: ctx[2]}
+    moved = SE.game_projections(e, tg, 1, 2, contexts=own, stats=["sog"])     # el motor de equipos pone sus entornos
+    assert set(moved[someone]) == {"sog"} and moved[someone]["sog"].mean == pytest.approx(1.2 * game[someone]["sog"].mean)
+    assert moved[rival]["sog"].mean == pytest.approx(game[rival]["sog"].mean)
+
+
+def test_a_skater_who_changed_sides_is_projected_once_with_his_last_team(table):
+    old = player_rows(900, 3.0, 18.0, n=20, start="2026-10-11").assign(team_id=2, opp_id=1)       # 20 partidos con el equipo 2
+    new = player_rows(900, 3.0, 18.0, n=3, start="2026-11-19")                                    # y los 3 últimos con el 1
+    new["game_id"] += 500
+    e, tg = SE.SkaterEngine(pd.concat([table, old, new], ignore_index=True), P), team_games()
+    assert 900 in e.roster(1) and 900 in e.roster(2)                          # jugó hace poco con los dos
+    with_the_one, with_the_two = SE.default_context(tg, 1, 2, True, P), SE.default_context(tg, 2, 1, False, P)
+    assert with_the_one.multiplier("goals") != pytest.approx(with_the_two.multiplier("goals"))
+    for home, away in ((1, 2), (2, 1)):                                       # sea local o visitante su equipo de ahora
+        game = SE.game_projections(e, tg, home, away)
+        assert game[900]["points"].multiplier == pytest.approx(SE.default_context(tg, 1, 2, home == 1, P).multiplier("goals"))
+    assert SE.game_projections(e, tg, 1, 2)[900] == e.project(900, with_the_one)
+
+
+def test_the_probability_comes_with_the_interval_that_the_interval_of_the_mean_gives(table):
+    s = SE.SkaterEngine(table, P).project(5)["sog"]
+    low, high = s.prob_interval(1.5)
+    assert s.alpha > 0 and low < s.prob_over(1.5) < high
+    assert (low, high) == pytest.approx(tuple(float(SE.prob_over(m, 1.5, s.alpha)) for m in s.mean_interval))
+    young = SE.SkaterEngine(table[table["start_utc"] < pd.Timestamp("2026-10-11")], P).project(5)["sog"]     # 5 partidos
+    assert young.mean > 0 and not young.publishable and young.prob_interval(1.5) is None
+
+
 # ----------------------------------------------------------------------------- parámetros y dispersión
 
 def test_params_come_from_the_toml_and_cover_every_market():

@@ -28,6 +28,8 @@ Con menos de `min_games` partidos (del jugador o de un equipo) hay media pero no
 Cómo son las posiciones (paso 1) hay que medirlo con la liga entera. Para no cargar todas sus filas en cada análisis,
 eso se calcula aparte (`league_reference`), cabe en un JSON de pocos kB (`LeagueReference`) y se le pasa al motor
 junto con los partidos de los jugadores de los dos equipos: da lo mismo que con la liga entera.
+
+Desde la app, un partido se proyecta con `game_projections`: los dos equipos, cada jugador con el entorno del suyo.
 """
 from __future__ import annotations
 
@@ -227,6 +229,14 @@ class Projection:
         if not self.publishable or self.mean is None:
             return None
         return float(prob_over(self.mean, line, self.alpha))
+
+    def prob_interval(self, line: float) -> Optional[Tuple[float, float]]:
+        """La probabilidad de pasar la línea con la media en cada extremo de su intervalo del 90 % (aproximado, como
+        él): lo que acompaña a la probabilidad en el dossier. None si no se puede publicar."""
+        if not self.publishable or self.mean is None or self.mean_interval is None:
+            return None
+        low, high = self.mean_interval
+        return float(prob_over(low, line, self.alpha)), float(prob_over(high, line, self.alpha))
 
     def pmf(self, max_count: Optional[int] = None) -> Optional[np.ndarray]:
         """Probabilidad de cada conteo 0, 1, 2...; None si no se puede publicar."""
@@ -491,6 +501,7 @@ class SkaterEngine:
         last = t.drop_duplicates("player_id", keep="last").set_index("player_id")
         self._pos: Dict[int, str] = {int(k): str(v) for k, v in last["pos"].items()}
         self._name = {int(k): v for k, v in last["name"].items()} if "name" in last.columns else {}
+        self._team = {int(k): int(v) for k, v in last["team_id"].items()} if "team_id" in last.columns else {}
         pid = t["player_id"]
         weight = 0.5 ** (t.groupby("player_id").cumcount(ascending=False) / p.minutes_half_life)
         w_sum = weight.groupby(pid).sum()
@@ -612,3 +623,24 @@ class SkaterEngine:
                 for pid in player_ids for x in self.project(pid, context, stats).values()]
         return pd.DataFrame(rows, columns=["player_id", "stat", "mean", "alpha", "expected_minutes", "multiplier",
                                            "games_used", "model", "publishable", "display"])
+
+
+def game_projections(engine: SkaterEngine, team_games: pd.DataFrame, home_id: int, away_id: int, *,
+                     contexts: Optional[Mapping[int, GameContext]] = None, last_games: int = 5,
+                     stats: Sequence[str] = STATS) -> Dict[int, Dict[str, Projection]]:
+    """Un partido entero en una llamada: la proyección de cada patinador que jugó alguno de los últimos `last_games`
+    partidos de su equipo, cada uno con el entorno de SU equipo. Es la manera de usar el motor desde la app: el
+    entorno lleva también la regla de los 15 partidos de cada equipo, que se pierde si se proyecta sin él.
+
+    `team_games`: Gold `team_game` de TODOS los equipos, con los partidos anteriores al que se proyecta (de ahí salen
+    la media de la liga y lo que concede el rival). `contexts` = {team_id: GameContext} sustituye el entorno por
+    defecto de ese equipo (por ejemplo, con el del motor de equipos). Quien jugó hace poco con los dos sale una
+    vez, con el equipo de su último partido. Devuelve {player_id: {estadística: Projection}}."""
+    contexts = dict(contexts or {})
+    out: Dict[int, Dict[str, Projection]] = {}
+    for team, rival, is_home in ((int(home_id), int(away_id), True), (int(away_id), int(home_id), False)):
+        context = contexts.get(team) or default_context(team_games, team, rival, is_home, engine.params)
+        for player_id in engine.roster(team, last_games):
+            if engine._team.get(player_id, team) == team:
+                out[player_id] = engine.project(player_id, context, stats)
+    return out
