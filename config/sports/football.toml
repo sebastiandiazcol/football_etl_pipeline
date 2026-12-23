@@ -33,7 +33,7 @@ con_valor = { min_value = 0.03, max_cost = 0.08, max_diff = 0.15, min_odds = 1.5
 # CANDIDATA (antes DIVERSIÓN): el mejor resultado medio de cada tramo de cuota; sin exigir valor
 diversion = { ranges = [[1.30, 1.60], [1.65, 2.35]], max_cost = 0.08, max_diff = 0.20, max_per_range = 3, max_per_type = 2 }
 max_failing_shown = 20
-observed_text = "observado = frecuencia en los partidos oficiales de la muestra de cada equipo contra la línea de hoy (total y solo el local en casa y el visitante fuera; jugadores: sus últimos 10 partidos con minutos) · valor prom. simple = el mismo modelo con todos los partidos oficiales al mismo peso (sin recencia, sede ni atípicos)."
+observed_text = "observado = frecuencia en los partidos oficiales de la muestra de cada equipo contra la línea de hoy (total y solo el local en casa y el visitante fuera; jugadores: sus últimos 10 partidos con minutos) · valor prom. simple = el promedio de todos los partidos oficiales al mismo peso (sin recencia, sede, atípicos ni regresión)."
 
 [count_engine]
 # Tiros, tiros a puerta y córners por equipo (analysis/count_engine.py): regresión con los últimos partidos de los dos equipos.

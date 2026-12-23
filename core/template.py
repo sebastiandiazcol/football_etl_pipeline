@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-VERSION = "plantilla-5"
+VERSION = "plantilla-6"
 NO_ODDS_LINE = "INFORMATIVO, SIN CUOTAS"
 PROMPT = """Actúa como analista de apuestas escéptico. Analiza solo este partido.
 
@@ -16,6 +16,10 @@ CONTEXTO
 - Las probabilidades salen de los partidos recientes de cada equipo: lo más
   nuevo pesa más. En fútbol pesan menos los partidos con roja temprana, tiempo
   extra o de competición menor.
+- En fútbol, los remates, tiros a puerta y córners de equipo en partidos de
+  liga salen de una regresión con los partidos de los dos equipos: ahí la roja
+  temprana y el tiempo extra cuentan completos y la recencia es fija. La tabla
+  al final de la sección 2 dice qué cálculo se usó hoy y por qué.
 - El archivo NO sabe: noticias de última hora, clima, estado de la cancha,
   rotaciones anunciadas, motivación, problemas internos ni cambio de técnico.
 - CON VALOR = posible ventaja. Que salga vacía es normal y correcto.
@@ -29,7 +33,8 @@ CONTEXTO
   modelo actual, más lo ya liquidado. Si el Brier del modelo es mayor que el
   del mercado, en esa familia el mercado acierta más. El historial por versión
   solo cuenta lo publicado por la app.
-- Fútbol: peso de un partido = fecha × sede × competición × atípico. El
+- Fútbol: peso de un partido = fecha × sede × competición × atípico (en la
+  regresión: fecha × competición, y la sede entra como ventaja de local). El
   descuento por rival de división inferior ya está incluido.
 - Reglas fijadas a propósito: las goleadas se marcan pero cuentan completas
   (restarles peso empeoró el pronóstico en 69 455 partidos); árbitro con menos de 10 partidos = 1.00; menos

@@ -90,8 +90,10 @@ def _source_rows(result) -> List[tuple]:
     odd = {"atenuar": "pesan menos los partidos con roja temprana, tiempo extra o de competición menor; las goleadas cuentan completas",
            "excluir": "se excluyen los partidos con roja temprana, tiempo extra o de competición menor; las goleadas cuentan completas"}.get(
         s.outlier_mode, "los partidos atípicos cuentan completo")
-    return [("Resultados, estadísticas y jugadores", "365Scores", f"últimos {s.n_matches} partidos por equipo; {recent}; {odd}"),
+    return [("Resultados, estadísticas y jugadores", "365Scores", f"últimos {s.n_matches} partidos por equipo"),
             ("Probabilidad del modelo", "cálculo propio con esos partidos", "no usa noticias ni cuotas"),
+            ("Goles, faltas y tarjetas", "promedio ponderado de esos partidos", f"{recent}; {odd}"),
+            *D.count_source_rows(result),
             ("Cuotas", "Rushbet y BetPlay (mismo proveedor, Kambi)", D._fetched_text(result.odds) if ok else "sin cuotas"),
             ("Cuotas de contraste", "bwin, por 365Scores", "misma consulta" if ref is not None and len(ref) else "sin dato"),
             ("Alineaciones, bajas y dudas", "365Scores", f"alineación: {lineup}"),

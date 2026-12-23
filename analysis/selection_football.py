@@ -2,7 +2,7 @@
 """B3 fútbol: columnas CON VALOR / CANDIDATA con las mismas reglas que NBA/NHL (`core.selection.classify`).
 
 Por fila de la tabla de valor: mezcla, valor, costo, diferencia modelo-mercado, observado total y por sede, valor con
-promedio simple (mismo modelo con todos los partidos oficiales al mismo peso), MISMO SESGO y, en jugadores, titular,
+promedio simple (todos los partidos oficiales al mismo peso, sin la regresión de conteos), MISMO SESGO y, en jugadores, titular,
 historial y minutos. Umbrales en `config/sports/football.toml`.
 """
 from __future__ import annotations

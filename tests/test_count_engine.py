@@ -91,7 +91,7 @@ def test_when_it_does_not_apply_it_says_why(pair, monkeypatch):
     assert all("liga" in why for why in CE.build(home, away, CUP).skipped.values())
     few = CE.build(home.tail(7), away, LEAGUE)
     assert set(few.skipped) == set(CE.FAMILIES) and "8 partidos" in few.skipped["shots"]
-    assert few.moments("shots") is None and few.note() == "Tiros y córners con el promedio de siempre: menos de 8 partidos con el dato"
+    assert few.moments("shots") is None and few.note() == "Remates, tiros a puerta y córners con el promedio de siempre: menos de 8 partidos con el dato"
     home["corners_for"] = np.nan                                    # solo falta una familia: las otras siguen
     partial = CE.build(home, away, LEAGUE)
     assert set(partial.skipped) == {"corners"} and partial.note().startswith("Córners con el promedio de siempre")

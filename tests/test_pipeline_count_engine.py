@@ -45,19 +45,19 @@ def _sources(res):
 def test_league_match_uses_the_engine_for_three_families(match):
     res = _run(match, _settings(), competition_name=LEAGUE_NAME)
     assert _sources(res) == {"sot": "regresión", "shots": "regresión", "corners": "regresión", "fouls": "promedio", "cards": "promedio"}
-    assert res.aux["count_engine"].skipped == {} and not any("Tiros y córners" in w for w in res.warnings)
+    assert res.aux["count_engine"].skipped == {} and not any("promedio de siempre" in w for w in res.warnings)
 
 
 @pytest.mark.parametrize("name", ["Europa, UEFA Champions League", "España, Copa del Rey", "Amistoso de clubes"])
 def test_other_tournaments_keep_the_average_and_say_it(match, name):
     res = _run(match, _settings(), competition_name=name)
     assert set(_sources(res).values()) == {"promedio"}
-    assert [w for w in res.warnings if w.startswith("Tiros y córners con el promedio de siempre")]
+    assert [w for w in res.warnings if w.startswith("Remates, tiros a puerta y córners con el promedio de siempre")]
 
 
 def test_engine_can_be_turned_off_and_then_counts_are_those_of_before(match):
     on, off = (_run(match, _settings(count_engine=e), competition_name=LEAGUE_NAME) for e in (True, False))
-    assert set(_sources(off).values()) == {"promedio"} and not any("Tiros y córners" in w for w in off.warnings)
+    assert set(_sources(off).values()) == {"promedio"} and not any("promedio de siempre" in w for w in off.warnings)
     a, b = (r.markets[r.markets["variant"] == "mezcla"].set_index("market_key")["prob"] for r in (on, off))
     same = [k for k in b.index if not k.startswith(("count.shots", "count.sot", "count.corners", "player."))]
     assert len(same) > 200 and (a[same] == b[same]).all()
@@ -78,7 +78,7 @@ def test_a_broken_engine_does_not_break_the_analysis(match, monkeypatch):
     monkeypatch.setattr(count_engine, "build", boom)
     res = _run(match, _settings(), competition_name=LEAGUE_NAME)
     assert set(_sources(res).values()) == {"promedio"}
-    assert [w for w in res.warnings if w.startswith("Tiros y córners con el promedio de siempre")]
+    assert [w for w in res.warnings if w.startswith("Remates, tiros a puerta y córners con el promedio de siempre")]
 
 
 def test_teams_from_different_leagues_are_not_a_league_match(match, monkeypatch):
@@ -92,3 +92,6 @@ def test_teams_from_different_leagues_are_not_a_league_match(match, monkeypatch)
 
     monkeypatch.setattr(loaders, "load_team_sample", other_league)
     assert set(_sources(_run(match, _settings())).values()) == {"promedio"}          # sin torneo conocido
+    res = _run(match, _settings(), competition_name="Internacional, Mundial de Clubes")  # con un nombre que no se reconoce
+    assert set(_sources(res).values()) == {"promedio"}
+    assert [w for w in res.warnings if "solo está probado en partidos de liga" in w]

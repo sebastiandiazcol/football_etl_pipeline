@@ -45,7 +45,7 @@ def match_rows(match_id: int, kind: str, with_engine, without, actual: dict) -> 
             if not new or not old or new["source"] != "regresión":
                 continue
             home, away = (pd.to_numeric(actual.get(f"{col}{suffix}_{side}"), errors="coerce") for side in ("for", "against"))
-            more = "1" if home > away else "2" if home < away else "X"
+            more = None if pd.isna(home) or pd.isna(away) else "1" if home > away else "2" if home < away else "X"
             for scope, y in (("home", home), ("away", away), ("total", home + away)):
                 if pd.notna(y):
                     out.append(dict(match_id=match_id, kind=kind, period=period, family=family, scope=scope, y=float(y),
@@ -76,6 +76,7 @@ def line_hits(rows: pd.DataFrame) -> pd.DataFrame:
 def more_hits(rows: pd.DataFrame) -> pd.DataFrame:
     """Quién tiene más (local, igual, visitante): una fila por salida."""
     one = rows.drop_duplicates("match_id")
+    one = one[one["more"].notna()]                         # con un bando sin dato no se sabe quién tuvo más
     return pd.concat([pd.DataFrame({"match_id": one["match_id"], "y": (one["more"] == k).astype(float),
                                     **{m: [p[k] for p in one[f"more_{m}"]] for m in ("average", "engine")}}) for k in ("1", "X", "2")],
                      ignore_index=True)

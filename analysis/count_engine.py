@@ -1,5 +1,5 @@
 # analysis/count_engine.py
-"""Tiros, tiros a puerta y córners que se esperan de cada equipo, con los últimos partidos de los dos.
+"""Remates, tiros a puerta y córners que se esperan de cada equipo, con los últimos partidos de los dos.
 
 Cada partido de las dos muestras da dos filas: lo que hizo un bando, contra quién y en qué sede. De ahí salen, en una sola
 regresión (`core.count_regression`), el ataque y la defensa de cada equipo que aparece: rematar 15 veces contra quien siempre
@@ -22,8 +22,14 @@ from analysis.context import recency_weights, tier_weights
 from core.count_regression import CountFitError, fit_counts
 
 FAMILIES = {"shots": "total_shots", "sot": "shots_on_target", "corners": "corners"}
-FAMILY_NAMES = {"shots": "tiros", "sot": "tiros a puerta", "corners": "córners"}
+FAMILY_NAMES = {"shots": "remates", "sot": "tiros a puerta", "corners": "córners"}      # como los llaman las tablas de la app
 SIDES = ("home", "away")
+
+
+def names_text(names) -> str:
+    """«remates, tiros a puerta y córners»."""
+    names = list(names)
+    return " y ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else "".join(names)
 
 
 def config() -> dict:
@@ -58,8 +64,7 @@ class CountEngine:
         """Aviso de las familias que siguen con el promedio ponderado y por qué; None si todas salieron de la regresión."""
         texts = []
         for why in dict.fromkeys(self.skipped.values()):
-            names = [FAMILY_NAMES[f] for f in FAMILIES if self.skipped.get(f) == why]
-            who = "tiros y córners" if len(names) == len(FAMILIES) else " y ".join(names)
+            who = names_text(FAMILY_NAMES[f] for f in FAMILIES if self.skipped.get(f) == why)
             texts.append(f"{who[0].upper()}{who[1:]} con el promedio de siempre: {why}")
         return "; ".join(texts) or None
 

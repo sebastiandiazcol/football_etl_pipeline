@@ -240,8 +240,10 @@ def _match_section(result) -> str:
             if d is not None:
                 lines.append(f"- **Descanso de {name} hasta el partido:** {plural(d, 'día', 'días')}")
     s = result.settings
+    names = ce.names_text(_engine_names(result))
+    own = f" {names[0].upper()}{names[1:]} de equipo no usan esa vida media ni ese modo de atípicos (ver Metodología)." if names else ""
     lines.append(f"- **Ajustes del análisis:** últimos {s.n_matches} partidos, vida media de recencia {s.half_life:g}, atípicos en modo {s.outlier_mode}, "
-                 f"ajuste por rival {'activado' if s.adjust_strength else 'desactivado'}, bootstrap de {s.bootstrap_b} remuestreos, rho {s.rho:g}.")
+                 f"ajuste por rival {'activado' if s.adjust_strength else 'desactivado'}, bootstrap de {s.bootstrap_b} remuestreos, rho {s.rho:g}.{own}")
     return "\n".join(lines) + "\n"
 
 
@@ -299,7 +301,8 @@ def _team_context_section(block) -> str:
             f"más de 2.5 goles {_pct(emp.get('over_2_5'))}, portería a cero {_pct(emp.get('clean_sheet'))}, marcó {_pct(emp.get('scored'))}, "
             f"gol en el primer tiempo {_pct(emp.get('over_0_5_ht'))}.\n\n"
             "Columnas F / C = a favor / en contra; 1T y 2T = primer y segundo tiempo (goles y córners; vacío si la API no trae el dato). "
-            "Peso = recencia × sede × competición × atípico.\n\n")
+            "Peso = recencia × sede × competición × atípico; es el del promedio ponderado (la regresión de remates, tiros a puerta y "
+            "córners usa sus propios pesos: ver Metodología).\n\n")
     return head + _md_table(
         ["Fecha", "Rival", "Competición", "Sede", "Resultado", "Goles 1T F / C", "Goles 2T F / C", "xG F", "xG C", "Tiros a puerta F / C",
          "Remates F / C", "Córners F / C", "Córners 1T F / C", "Córners 2T F / C",
@@ -332,7 +335,9 @@ def _strength_section(result) -> str:
 def _outliers_section(result) -> str:
     mode = result.settings.outlier_mode
     explain = {"marcar": "solo se marcan (peso 1.0)", "atenuar": "se atenúan (peso 0.3)", "excluir": "se excluyen (peso 0)"}[mode]
-    parts = [f"Modo aplicado: **{mode}**, los partidos atípicos {explain}. Las estadísticas faltantes siempre pesan 0 en conteos.\n"]
+    names = ce.names_text(_engine_names(result))
+    full = f" En {names} de equipo cuentan completos (salen de la regresión)." if names else ""
+    parts = [f"Modo aplicado: **{mode}**, los partidos atípicos {explain}.{full} Las estadísticas faltantes siempre pesan 0 en conteos.\n"]
     for name, table in ((result.home.name, result.outliers_home), (result.away.name, result.outliers_away)):
         parts.append(f"**{name}**")
         parts.append(_md_table(["Fecha", "Rival", "Competición", "Sede", "Resultado", "Motivo"],
@@ -346,7 +351,8 @@ def _methodology_section(result) -> str:
     variants = ", ".join(k for k in lam["ft"].keys())
     return (
         f"- Muestra: últimos {s.n_matches} partidos por equipo (disponibles: {result.home.n_available} y {result.away.n_available}).\n"
-        f"- Pesos por partido: recencia exponencial (vida media {s.half_life:g} partidos) × sede (1.0 misma sede, 0.6 la otra) × "
+        f"- Pesos por partido del promedio ponderado (goles, faltas, tarjetas y los conteos que no salgan de la regresión): "
+        f"recencia exponencial (vida media {s.half_life:g} partidos) × sede (1.0 misma sede, 0.6 la otra) × "
         f"tier de competición (liga 1.0, copa 0.85, internacional 0.9, menor 0.5) × atípico (modo {s.outlier_mode}).\n"
         f"- Goles esperados (lambda): total del partido = media de ataque propio y defensa rival ponderada; reparto entre los dos equipos = "
         f"ataque × defensa rival / promedio de liga (así un ataque fuerte contra una defensa débil no se diluye). Shrinkage hacia el promedio de liga "
@@ -365,6 +371,34 @@ def _methodology_section(result) -> str:
     )
 
 
+def _engine_names(result) -> List[str]:
+    """Conteos de equipo que hoy salieron de la regresión, con el nombre de las tablas (vacío si ninguno)."""
+    engine = (getattr(result, "aux", None) or {}).get("count_engine")
+    return [ce.FAMILY_NAMES[f] for f in ce.FAMILIES if engine is not None and f in engine.log_means]
+
+
+def count_source_rows(result) -> List[tuple]:
+    """Filas (dato, fuente, detalle) del archivo corto: con qué cálculo salió cada conteo de equipo y los remates de jugador."""
+    engine = (getattr(result, "aux", None) or {}).get("count_engine")
+    used, rows = _engine_names(result), []
+
+    def team(names) -> str:
+        text = ce.names_text(names)
+        return f"{text[0].upper()}{text[1:]} de equipo"
+
+    if used:
+        rows.append((team(used), "regresión con los últimos partidos de los dos equipos",
+                     f"cada {engine.typical['half_life']:g} partidos el peso baja a la mitad; pesa menos la competición menor; roja temprana, "
+                     "tiempo extra y goleadas cuentan completos; no la mueven los ajustes de vida media ni de atípicos"))
+    skipped = engine.skipped if engine is not None else dict.fromkeys(ce.FAMILIES, "el cálculo nuevo no se pidió en este análisis")
+    for why in dict.fromkeys(skipped.values()):
+        rows.append((team(ce.FAMILY_NAMES[f] for f in ce.FAMILIES if skipped.get(f) == why),
+                     "promedio ponderado, igual que goles, faltas y tarjetas", why))
+    rows.append(("Remates y tiros a puerta de jugadores", "tasa por 90 minutos acercada a la de su posición",
+                 f"cada {plr.SHOT_HALF_LIFE:g} partidos el peso baja a la mitad, en cualquier torneo; × minutos esperados"))
+    return rows
+
+
 def _count_method(result) -> str:
     """Cómo salió cada conteo: la regresión (`analysis/count_engine.py`) donde aplica y el promedio ponderado en lo demás."""
     engine = result.aux.get("count_engine")
@@ -372,9 +406,8 @@ def _count_method(result) -> str:
                "1.1 × media, si no Poisson; el total del partido es la convolución de ambos equipos.")
     if engine is None or not engine.log_means:
         note = f" {engine.note()}." if engine is not None and engine.skipped else ""
-        return f"- Conteos (tiros, córners, faltas, tarjetas): {average}{note}\n"
-    names = [ce.FAMILY_NAMES[f] for f in ce.FAMILIES if f in engine.log_means]
-    text = " y ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+        return f"- Conteos (remates, córners, faltas, tarjetas): {average}{note}\n"
+    text = ce.names_text(_engine_names(result))
     note = f" {engine.note()}." if engine.skipped else ""
     return (f"- {text[0].upper()}{text[1:]}: regresión de conteos con los últimos partidos de los dos equipos (vida media "
             f"{engine.typical['half_life']:g} partidos). Separa el ataque y la defensa de cada equipo y de cada rival que aparece, los "
@@ -538,7 +571,9 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
         ])
     return (notes + f"Con menos de {MIN_RATE_MINUTES} minutos en la muestra no se da tasa. "
             "Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
-            f"(mínimo {plr.MIN_APPS_FOR_PROPS} partidos en la muestra). Minutos esperados: con alineación oficial o probable, el titular usa sus minutos como titular y el "
+            f"(mínimo {plr.MIN_APPS_FOR_PROPS} partidos en la muestra). Remates y tiros a puerta: recencia fija de {plr.SHOT_HALF_LIFE:g} partidos "
+            "(no la mueve el control de vida media) y tasa acercada a la de su posición cuando hay pocos minutos. "
+            "Minutos esperados: con alineación oficial o probable, el titular usa sus minutos como titular y el "
             "que no figura sus minutos como suplente; si no es la oficial, los minutos dicen «estimado». Bajas, sancionados y no "
             "convocados (deducidos solo con alineación oficial) quedan en 0 minutos y sin probabilidades. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "
             "(nadie queda en 0%); entre paréntesis, el intervalo 90% según los minutos jugados. Ajuste rival = factor aplicado a goles / remates / "

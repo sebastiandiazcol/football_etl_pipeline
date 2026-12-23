@@ -107,7 +107,7 @@ portería vacía como dato y cuotas históricas.
 | Ajuste | Qué hace |
 |---|---|
 | Últimos N partidos | Tamaño de la muestra por equipo (las N filas más recientes por fecha) |
-| Vida media de recencia | Cada N partidos hacia atrás, el peso se reduce a la mitad (por defecto 6). No mueve los remates y tiros a puerta de jugadores, ni los remates, tiros a puerta y córners de equipo en partidos de liga: usan 12 |
+| Vida media de recencia | Cada N partidos hacia atrás, el peso se reduce a la mitad (por defecto 6). Los remates, tiros a puerta y córners de equipo en partidos de liga, y las tasas de remates y tiros a puerta de jugadores, usan siempre 12 partidos; el control sigue moviendo lo demás, incluidos los minutos esperados de cada jugador y el nivel Alta/Media/Baja de todas las líneas |
 | Partidos atípicos | `Marcar` (peso 1.0), `Atenuar` (peso 0.3, recomendado) o `Excluir` (peso 0). En remates, tiros a puerta y córners de liga cuentan completos |
 | Ajustar por fuerza del rival | Escala goles y xG según la fuerza reciente del rival en los partidos de liga (si hay datos para ≥ 70% de esos partidos); los de copa, internacionales y amistosos no se ajustan porque la fuerza de un rival de otra división no es comparable |
 | Actualizar los N partidos | Baja los que falten y vuelve a procesar los guardados; un partido terminado se descarga una sola vez |

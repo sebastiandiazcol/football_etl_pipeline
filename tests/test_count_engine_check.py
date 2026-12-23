@@ -46,3 +46,15 @@ def test_rows_of_a_match_read_both_models_from_the_full_analysis(match):  # noqa
     actual["total_shots_for"] = None                                    # dato desconocido: ese equipo y el total salen
     left = {r["scope"] for r in check.match_rows(1, "liga", on, off, actual) if (r["family"], r["period"]) == ("shots", "ft")}
     assert left == {"away"}
+
+
+def test_who_has_more_leaves_out_a_match_with_one_side_unknown(match):  # noqa: F811
+    on, off = (_run(match, _settings(count_engine=e), competition_name=LEAGUE_NAME) for e in (True, False))
+    actual = {f"{col}{half}_{side}": v for col, v in (("total_shots", 14), ("shots_on_target", 5), ("corners", 6))
+              for half, v in (("", v), ("_ht", v // 2), ("_2h", v - v // 2)) for side in ("for", "against")}
+    actual["corners_for"] = None                                        # el control de datos excluyó los córners del local
+    rows = pd.DataFrame(check.match_rows(1, "liga", on, off, actual))
+    corners = rows[(rows["family"] == "corners") & (rows["period"] == "ft")]
+    assert list(corners["scope"]) == ["away"] and corners["more"].isna().all() and check.more_hits(corners).empty
+    shots = rows[(rows["family"] == "shots") & (rows["period"] == "ft")]
+    assert set(shots["more"]) == {"X"} and len(check.more_hits(shots)) == 3          # 14 a 14 sí es un empate

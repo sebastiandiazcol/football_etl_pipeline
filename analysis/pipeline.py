@@ -290,7 +290,9 @@ def run_analysis(
     mean_factors = {"cards": factors["cards"], "fouls": factors["fouls"]} if settings.adjust_referee else None
 
     step(5, "Calculando mercados e intervalos")
-    tier = ctx.competition_tier(competition_name) if competition_name else (3 if cross["differs"] else 1)
+    # Liga, para el motor, es que los dos equipos vengan de la misma liga: si no, el partido es de copa o internacional
+    # aunque el torneo tenga un nombre que `competition_tier` no reconoce («Mundial de Clubes»).
+    tier = 3 if cross["differs"] else ctx.competition_tier(competition_name) if competition_name else 1
     engine = None
     if settings.count_engine:
         engine = _guard("motor de conteos", lambda: ce.build(home_sample, away_sample, tier),
