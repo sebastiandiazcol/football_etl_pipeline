@@ -73,3 +73,20 @@ def test_attempts_do_not_count_blocked_twice():
 
     f = pbp_team_features(_pbp()).set_index(["game_id", "competitor_num"]).loc[(1, 1)]
     assert f.miss + f.blk_own == 2 == pytest.approx(2)
+
+
+def test_a_team_without_events_in_a_game_that_has_play_by_play_counts_zero():
+    from sports.hockey.team_features import pbp_team_features
+
+    one_side = pd.DataFrame([_ev(7, 1, 1, "Shot", 1)])
+    f = pbp_team_features(one_side).set_index(["game_id", "competitor_num"])
+    assert f.loc[(7, 1), "sog_p1"] == 1 and f.loc[(7, 2), "sog_p1"] == 0 and f.loc[(7, 2), "en_for"] == 0
+
+
+def test_rival_power_play_chances_are_added_when_the_box_score_has_them():
+    from sports.hockey.team_features import add_team_features, pbp_team_features
+
+    tg = _team_game().assign(pp_opps=[3.0, 5.0, 2.0, 4.0])
+    t = add_team_features(tg, pbp_team_features(_pbp())).set_index(["game_id", "team_id"])
+    assert t.loc[(1, 10), "opp_pp_opps"] == 5.0 and t.loc[(1, 20), "opp_pp_opps"] == 3.0 and t.loc[(2, 10), "opp_pp_opps"] == 4.0
+    assert "opp_pp_opps" not in add_team_features(_team_game(), pbp_team_features(_pbp())).columns
