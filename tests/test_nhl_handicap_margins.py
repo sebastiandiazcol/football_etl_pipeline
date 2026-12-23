@@ -189,11 +189,26 @@ def test_the_league_value_is_read_from_the_config_with_its_date_and_games():
                                     {"shift": "mucho", "learned_until": "2026-12-01", "games": 250},
                                     {"shift": float("nan"), "learned_until": "2026-12-01", "games": 250},
                                     {"shift": 0.31, "learned_until": "ayer", "games": 250},
+                                    {"shift": 0.31, "learned_until": "", "games": 250},          # fecha vacía
+                                    {"shift": 0.31, "learned_until": "NaT", "games": 250},       # «sin fecha» escrito
+                                    {"shift": True, "learned_until": "2026-12-01", "games": 250},
+                                    {"shift": 40.8, "learned_until": "2026-12-01", "games": 250},    # la coma corrida
+                                    {"shift": -3.5, "learned_until": "2026-12-01", "games": 250},
+                                    {"shift": 0.31, "learned_until": "2026-12-01", "games": -4},
                                     {"shift": 0.31, "learned_until": "2026-12-01", "games": 0}])
 def test_a_missing_or_broken_league_value_means_the_published_calculation(broken):
     p, plain = _project(_cfg(broken)), _project(_cfg(None))
     assert (p.margin_shift, p.margin_games, p.margin_until) == (None, 0, None)
     assert market_prob(p, "spread", "game", "away", 1.5) == market_prob(plain, "spread", "game", "away", 1.5)
+
+
+@pytest.mark.parametrize("shift", [0.0, -0.4, 3.0, -3.0])
+def test_a_league_value_of_zero_or_below_is_still_a_value(shift):
+    """Cero es «no hay nada que corregir», no «falta el valor»: viaja con su fecha y sus partidos, y el dossier lo dice."""
+    p, plain = _project(_cfg({**VALUE, "shift": shift})), _project(_cfg(None))
+    assert (p.margin_shift, p.margin_games, p.margin_until) == (shift, 250, "2026-12-01")
+    moved = market_prob(p, "spread", "game", "home", -1.5) - market_prob(plain, "spread", "game", "home", -1.5)
+    assert moved == 0 if shift == 0 else moved * shift > 0                  # el signo del valor es el del cambio
 
 
 def test_the_nhl_config_carries_the_value_its_date_and_its_games():

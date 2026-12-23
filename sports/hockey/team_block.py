@@ -96,7 +96,7 @@ def _age_days(cfg, view: dict, proj) -> int:
 def _handicap_lines(proj) -> List[str]:
     if proj.status != "ok":
         return []
-    if not proj.margin_shift:
+    if proj.margin_shift is None:
         return ["- Hándicap: falta el valor de liga que corrige «por cuántos goles se gana» (`handicap_margins` en "
                 "config/sports/nhl.toml), así que sale del cálculo publicado, que pone de más los partidos que acaban por un gol "
                 f"exacto. Se calcula con `{REFRESH}`.", ""]
@@ -133,7 +133,7 @@ def source_rows(cfg, view: dict, proj) -> List[tuple]:
     if cfg.key != "nhl" or proj.status != "ok":
         return []
     name = "Hándicap: valor de liga de «por cuántos goles se gana»"
-    if not proj.margin_shift:
+    if proj.margin_shift is None:
         return [(name, "NO está en la configuración", f"el hándicap sale del cálculo publicado; se calcula con `{REFRESH}`")]
     age = _age_days(cfg, view, proj)
     limit = int(team_engine.load_params()["margins"]["stale_after_days"])

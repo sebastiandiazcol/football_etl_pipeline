@@ -116,6 +116,20 @@ def test_with_plays_of_a_few_games_only_nothing_is_made_up(data, cfg):
     assert _row(counts, "sog_p1")["away"]["mean"] is None and "hacen falta 60" in _row(counts, "sog_p1")["away"]["note"]
 
 
+def test_counts_use_only_games_played_before_the_start(data, cfg):
+    from sports.hockey import team_block
+
+    tg, pg = data
+    middle = pd.Timestamp(tg["start_utc"].min()).normalize() + pd.Timedelta(days=25)
+    view = {**_view(tg), "start_utc": middle.tz_localize("UTC").to_pydatetime()}
+    seen = team_block.fill(cfg, view, tg, pg)["team_counts"]
+    later = tg.copy()                                                   # lo jugado desde ese día, con números disparatados
+    later.loc[later["start_utc"] >= middle, ["sog", "opp_sog", "att", "opp_att", "sog_p1", "opp_sog_p1"]] = 500.0
+    assert team_block.fill(cfg, view, later, pg)["team_counts"] == seen
+    assert seen["status"] == "ok" and _row(seen, "sog")["home"]["n"] == 25          # un partido al día: los 25 anteriores
+    assert _row(seen, "sog")["home"]["mean"] != _row(team_block.fill(cfg, _view(tg), tg, pg)["team_counts"], "sog")["home"]["mean"]
+
+
 def test_fewer_than_15_games_means_no_counts_and_the_reason(data, cfg):
     from sports.hockey import team_block
 
@@ -217,6 +231,17 @@ def test_handicap_note_carries_the_side_gap_with_its_number(data, cfg):
     assert note not in "\n".join(_lines(cfg, _view(data[0]), PUBLISHED))              # sin corrección no hay nada que matizar
 
 
+def test_without_probabilities_there_is_no_handicap_note_and_no_source_row(data, cfg):
+    """Con muestra insuficiente el dossier no calcula el hándicap: no se dice con qué valor «se corrigió»."""
+    from sports.hockey import team_block
+
+    for status in ("muestra_insuficiente", "sin_datos"):
+        for proj in (dataclasses.replace(WITH_VALUE, status=status), dataclasses.replace(PUBLISHED, status=status)):
+            text = "\n".join(team_block.lines(cfg, _view(data[0]), proj))
+            assert "### Hándicap y conteos esperados" in text and "valor de liga" not in text and "cálculo publicado" not in text
+            assert team_block.source_rows(cfg, _view(data[0]), proj) == []
+
+
 def test_other_sports_get_no_block_and_no_source_row(data):
     from sports.config import load_sport
     from sports.hockey import team_block
@@ -249,6 +274,16 @@ def test_source_row_asks_for_a_refresh_when_the_value_is_old(data, cfg):
     assert f"{limit + 1} días antes" in row[2] and "actualízalo" in row[2] and "tools.nhl_margin_refresh --write" in row[2]
     view["start_utc"] = datetime(2026, 12, 20, 23, 0, tzinfo=timezone.utc) + pd.Timedelta(days=limit)
     assert "actualízalo" not in team_block.source_rows(cfg, view, WITH_VALUE)[0][2]
+
+
+def test_a_league_value_of_zero_is_a_value_and_not_a_missing_one(data, cfg):
+    from sports.hockey import team_block
+
+    zero = dataclasses.replace(WITH_VALUE, margin_shift=0.0)
+    text = "\n".join(_lines(cfg, _view(data[0]), zero))
+    assert "valor de liga de +0.00" in text and "falta el valor" not in text
+    (row,) = team_block.source_rows(cfg, _view(data[0]), zero)
+    assert "NO está" not in row[1] and "384 partidos" in row[2]
 
 
 def test_source_row_says_when_the_value_is_missing(data, cfg):

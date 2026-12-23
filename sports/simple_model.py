@@ -109,19 +109,21 @@ def project(cfg, tg: pd.DataFrame, home_id: int, away_id: int, as_of, half_life:
                       ratio, b2b_h, b2b_a, tuple(features), **league_margins(cfg))
 
 
+MAX_MARGIN_SHIFT = 3.0                  # en logit; el valor de liga ha estado entre 0,3 y 0,6: más que esto es un error de escritura
+
+
 def league_margins(cfg) -> dict:
     """Hockey: el valor de liga que corrige «por cuántos» se gana, con los partidos y la fecha con que se aprendió
-    (`[dossier] handicap_margins` del TOML del deporte). Si falta o está mal escrito, vacío: el hándicap sale de la
-    tabla publicada, sin corregir."""
+    (`[dossier] handicap_margins` del TOML del deporte). Si falta o está mal escrito (sin fecha legible, sin partidos,
+    un número imposible), vacío: el hándicap sale de la tabla publicada, sin corregir."""
     value = cfg.raw.get("dossier", {}).get("handicap_margins") or {}
     try:
         shift, games, until = float(value["shift"]), int(value["games"]), str(value["learned_until"])
-        pd.Timestamp(until)
+        usable = (not isinstance(value["shift"], bool) and abs(shift) <= MAX_MARGIN_SHIFT and games > 0
+                  and not pd.isna(pd.Timestamp(until)))
     except (KeyError, TypeError, ValueError):
         return {}
-    if not math.isfinite(shift) or games <= 0:
-        return {}
-    return dict(margin_shift=shift, margin_games=games, margin_until=until)
+    return dict(margin_shift=shift, margin_games=games, margin_until=until) if usable else {}
 
 
 # ----------------------------------------------------------------------------- probabilidades por mercado

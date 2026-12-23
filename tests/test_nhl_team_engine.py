@@ -453,6 +453,9 @@ def test_period_shots_need_enough_league_rows_with_play_by_play_and_say_why_when
     bare = predict(cfg, params, tg.drop(columns=periods), pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
     assert bare.period_shots == {} and bare.period_shots_note == "sin jugada a jugada: falta este dato"
     assert few.period_goals == result.period_goals                 # los goles por periodo vienen de la planilla: no cambian
+    no_shots = predict(cfg, params, tg.drop(columns=["sog", "opp_sog"]), pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert no_shots.shots["home"].mean is None and no_shots.period_shots == {}
+    assert no_shots.period_shots_note == no_shots.shots["home"].note == "faltan los tiros a puerta en los datos"
 
 
 @dataclasses.dataclass(frozen=True)
