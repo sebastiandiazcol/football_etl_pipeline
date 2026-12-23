@@ -49,7 +49,8 @@ def _cfg(**dossier):
     from sports.config import load_sport
 
     cfg = load_sport("nba")                                 # sin el motor que el deporte declare: aquí se prueba el puente
-    base = {k: v for k, v in cfg.raw["dossier"].items() if k not in ("player_bridge", "player_extras", "player_table", "player_notes")}
+    base = {k: v for k, v in cfg.raw["dossier"].items() if k not in ("player_bridge", "player_extras", "player_table", "player_notes",
+                                                                       "player_simulation")}
     return dataclasses.replace(cfg, raw={**cfg.raw, "dossier": {**base, **dossier}})
 
 

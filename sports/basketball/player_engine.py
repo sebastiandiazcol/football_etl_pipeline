@@ -203,6 +203,8 @@ class PlayerProjection:
     minutes_nodes: np.ndarray           # los escenarios de minutos
     stats: Dict[str, StatProjection]
     node_means: Dict[str, np.ndarray] = field(default_factory=dict, repr=False)   # media de cada pieza en cada escenario
+    rates: Dict[str, float] = field(default_factory=dict, repr=False)             # tasa por minuto de cada pieza con dato
+    usual: Optional[float] = None       # minutos contando como 0 los partidos del equipo que no jugó (para «¿juega hoy?»)
     _ends: Dict[str, tuple] = field(default_factory=dict, repr=False, compare=False)   # distribuciones de `prob_interval`
 
     def prob_interval(self, stat: str, line: float) -> Optional[Tuple[float, float]]:
@@ -282,6 +284,8 @@ def _bucket_nodes(minutes: float, par: PlayerParams) -> np.ndarray:
 
 def _project_player(player_id: int, info: dict, minutes: float, par: PlayerParams, position: Optional[str],
                     factors: Dict[str, Tuple[float, str]], team_notes: List[str]) -> PlayerProjection:
+    """Un jugador. Además de sus mercados deja lo que la simulación conjunta (`game_sim`) necesita de cualquiera que
+    pueda pisar la cancha, tenga o no probabilidad: su tasa por minuto de cada pieza y sus minutos habituales."""
     rows, games = info["rows"], int(len(info["rows"]))
     prior = par.priors.get(position) if position else None
     where = (f"tasa encogida hacia la de su posición ({POSITION_NAMES.get(position, position)})" if prior
@@ -329,9 +333,10 @@ def _project_player(player_id: int, info: dict, minutes: float, par: PlayerParam
         stats[stat] = StatProjection(stat, mean, pmf, par.model, "; ".join(notes), games,
                                      interval=(pm.quantile(pmf, 0.05), pm.quantile(pmf, 0.95)),
                                      mean_interval=(max(mean - Z90 * error, 0.0), mean + Z90 * error))
+    per_minute = {piece: float(rates[piece][0] * factors.get(piece, (1.0, ""))[0]) for piece in PIECES if rates[piece] is not None}
     return PlayerProjection(int(player_id), int(info["team_id"]), info["name"], position if position in par.priors else None,
                             "ok" if enough else "muestra_insuficiente", games, float(minutes), minutes * nodes, stats,
-                            node_means if enough else {})
+                            node_means if enough else {}, per_minute, float(info.get("usual", minutes)))
 
 
 def _roster(pg: pd.DataFrame, window: pd.DataFrame, team_id: int, par: PlayerParams) -> Dict[int, dict]:

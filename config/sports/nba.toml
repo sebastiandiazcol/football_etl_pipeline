@@ -127,6 +127,9 @@ model_version = "nba-simple-v3"       # se guarda en cada predicción; la prueba
 player_bridge = "sports.basketball.player_bridge:with_engine"
 player_table = "sports.basketball.player_bridge:table_with_engine"
 player_notes = "sports.basketball.player_bridge:notes"
+# Simulación conjunta (`sports/basketball/game_sim.py`, parámetros en `nba_simulation.toml`): las líneas de jugador que lleva
+# el motor se leen en 20.000 partidos sorteados enteros. false = el motor por separado, como antes.
+player_simulation = true
 features = []             # hockey: "tie" corrección de empate a 60 min, "b2b" descanso (elegidos en la 1.ª mitad)
 hidden_props = ["player_goal"]
 starter_from = "started"          # titular: "started" (3 de los últimos 5) o "minutes" (minutos esperados ≥ player_min_minutes) # «anotará»: oculto hasta que apruebes su calibración

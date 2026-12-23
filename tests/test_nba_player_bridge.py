@@ -26,6 +26,7 @@ ROLES = [(34, 1, .20, .18, .20, .13, .10), (32, 1, .12, .10, .22, .10, .07), (30
          (28, 1, .15, .12, .15, .11, .06), (26, 1, .30, .05, .03, .14, .08), (20, 0, .16, .08, .14, .09, .05),
          (16, 0, .14, .07, .12, .08, .04), (18, 0, .18, .09, .10, .09, .05)]
 STAR, SHORT, BACK, NO_AST = 1000, 1006, 1007, 1005      # titular habitual; llegó hace 8 partidos; volvió de una ausencia; sin asistencias
+SIMULATION = False                                      # aquí se prueba el motor por separado; la simulación, en test_nba_sim_dossier
 DNP = 1008                                              # en la lista del equipo, sin pisar la cancha en los últimos 6 partidos
 
 
@@ -79,7 +80,7 @@ def cfg(wired: bool = True, steals: bool = False):
     from sports.config import load_sport
 
     base = load_sport("nba")
-    d = dict(base.raw["dossier"])
+    d = {**base.raw["dossier"], "player_simulation": SIMULATION}
     if not wired:
         for key in ("player_bridge", "player_table", "player_notes"):
             d.pop(key, None)
