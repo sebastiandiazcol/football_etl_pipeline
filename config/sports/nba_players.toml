@@ -1,7 +1,11 @@
 # Parámetros del motor de jugadores NBA (sports/basketball/player_engine.py).
 # Todo se eligió o se midió SOLO con partidos anteriores al 2026-12-11 00:30 UTC (345 partidos, 7.618 filas de jugador);
-# los partidos posteriores se usaron una vez, para el veredicto. Los valores típicos se rehacen con
-#   tools/nba_player_check.py --data <carpeta> --typical
+# los partidos posteriores se miraron dos veces, una por vuelta de trabajo, para el veredicto. Con ellos a la vista el
+# coordinador decidió dos cosas: apagar el ajuste por rival y abstenerse igual que el modelo de hoy. Los valores típicos
+# (tasas por posición, acierto de triples de la liga y escenarios de minutos) se rehacen con
+#   tools/nba_player_check.py --data <carpeta> --typical --cut <fecha>
+# cada 2 semanas mientras algún tramo de minutos tenga menos de 300 filas y después una vez al mes; un tramo medido con
+# menos de 100 filas no se reemplaza (diseño, sección 7: docs/superpowers/specs/2026-12-23-nba-jugadores-design.md).
 # Informe: docs/superpowers/reports/2026-12-23-nba-jugadores-medicion.md
 
 model = "nba-jugadores-v1"

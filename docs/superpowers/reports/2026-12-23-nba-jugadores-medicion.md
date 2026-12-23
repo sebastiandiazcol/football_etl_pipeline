@@ -1,236 +1,423 @@
 # Jugadores NBA: antes y después
 
 Motor `nba-jugadores-v1` contra el modelo de hoy (`nba-simple-v3`), rama `nba-jugadores`. No está conectado a la app.
-Todo sale de partidos ya jugados, analizados como si faltara jugarlos: cada uno solo con partidos de días anteriores. El
-modelo de hoy se llamó de verdad (`sports.dossier.players` y `player_props`), no se reescribió. Los dos modelos se miden en
-las mismas líneas: la línea central del modelo de hoy y sus dos vecinas (un punto arriba y uno abajo). Cada fila es un
-jugador que jugó, un mercado y una línea. Se usa log loss y Brier de «más de»: menos es mejor. Entre corchetes va el
-intervalo del 90 % remuestreando partidos enteros: si no cruza el cero, la diferencia no se explica por azar.
+Segunda vuelta, después de la revisión independiente del 2026-12-23.
 
-Esto mide si el motor predice mejor que el modelo de hoy y si dice la verdad con sus porcentajes. No mide si le gana a la
-casa: no hay historia de cuotas de jugador para comprobarlo.
+Cómo se midió. Todo sale de partidos ya jugados, analizados como si faltara jugarlos: cada uno solo con partidos de días
+anteriores. El modelo de hoy se llamó de verdad (`sports.dossier.players` y `player_props`), no se reescribió. Los dos
+modelos se miden en las mismas líneas: la línea central del modelo de hoy y sus dos vecinas, y aparte los escalones «N o
+más» que vende la casa. Cada fila es un jugador que jugó, un mercado y una línea. Log loss y Brier de «más de»: menos es
+mejor. Entre corchetes va el intervalo del 90 % remuestreando partidos enteros: si no cruza el cero, la diferencia no se
+explica por azar. Hay 113 partidos de selección (antes del 2026-12-11; con ellos se eligió todo) y 78 no vistos (del
+2026-12-11 al 2026-12-21; el veredicto).
 
-## Resumen
+Esto mide si el motor predice mejor que el modelo de hoy y si sus porcentajes se cumplen. No mide si le gana a la casa:
+no hay historia de cuotas de jugador para comprobarlo.
 
-- En 78 partidos que no se usaron para elegir nada, el motor predice mejor en asistencias, triples (por poco), puntos y
-  las cuatro combinadas. En rebotes empata.
-- La mejora está sobre todo en jugadores de menos de 20 minutos. En los de 20 o más (los que suelen tener línea), rebotes,
-  asistencias y triples juntos empatan; puntos y combinadas mejoran poco. Por mercado, ahí solo asistencias mejora claro.
-- Calibración donde se apuesta (62 % a 77 %): en los partidos no vistos los dos modelos prometen 2 puntos de más. El motor
-  no es mejor que el de hoy en eso.
-- El motor da probabilidad a 266 jugador-partido en los que el modelo de hoy se abstiene (jugadores que volvieron de una
-  ausencia o cambiaron de rol). Ahí se pasó de confiado: dijo 68 % y pasó 63 %. Esa cobertura extra no está probada.
-- Los minutos son la gran incógnita. Saber exactamente quién juega mejora todo; la lista de bajas guardada, no.
+## Lo primero
 
-## Veredicto: 78 partidos no vistos (del 2026-12-11 al 2026-12-21)
+Decisiones del coordinador después de la revisión (son suyas, no del autor del motor):
 
-1.627 jugador-partido y 37.367 filas; los dos modelos dan probabilidad en 24.245.
+1. «El motor sigue adelante para los ocho mercados: en ninguno es peor que el modelo de hoy, en conjunto es mejor, sus
+   "más de" están mejor calibrados en conjunto, y trae la costura de escenarios y el simulador que necesitan el dossier
+   y la simulación.»
+2. «Ajuste por rival: apagado. No pasó la regla del propio motor en los partidos no vistos. Costo si es un error: como
+   mucho 0.003 de log loss en puntos.»
+3. «La abstención pasa a ser regla del motor, igual a la del modelo de hoy.»
 
-| Mercado | Filas | Log loss antes | Ahora | Diferencia | Brier antes | Ahora | Diferencia | |
+Lo que hay que saber antes de leer el resto:
+
+- **Para titulares habituales (titular con 28 minutos esperados o más, los que la app puede marcar como candidata) el
+  motor es tan bueno como la media simple de la temporada del jugador, y no mejor.** En los 78 no vistos: −0.0021 de log
+  loss [−0.0078, +0.0036] en los ocho mercados, y empate también en rebotes, asistencias, triples y puntos por separado.
+  En sus «más de» de 70 % o más el motor promete 3.4 puntos de más y la media 5.0 (sección 3).
+- Contra el modelo de hoy, en los no vistos: mejora en los ocho mercados juntos (−0.0112 [−0.0160, −0.0063]); empata en
+  rebotes; puntos y las cuatro combinadas son un solo resultado (comparten los puntos), no cinco.
+- «Más de» (lo único que ofrece la app), todos los jugadores, cuando el modelo dice 70 % o más: el de hoy promete 4.0
+  puntos de más [+2.2, +5.8]; el motor, 1.3 [−1.0, +3.4]. En titulares habituales los dos prometen de más (hoy 4.0, motor
+  3.4 [+0.3, +6.4]).
+- Escalones «N o más»: donde el motor dice entre 62 % y 77 % (cuotas 1.30 a 1.60) se cumple lo que dice (dice 69.5 %,
+  pasa 70.0 %); el modelo de hoy promete 3 puntos de más. De 80 % para arriba el motor promete unos 2 puntos de más,
+  sobre todo en rebotes y en las combinadas que los llevan.
+- Punto 4 de la revisión (los «más de» de los habituales): en los partidos de selección, con los mercados agrupados, no
+  apareció ninguna causa, así que no se cambió nada en el motor. Mercado por mercado se miró después de la mirada a los
+  no vistos y ahí triples de titulares sí prometía de más en selección; no se tocó. Detalle en la sección 5.
+- Corrección al informe anterior: la mejora en jugadores de menos de 20 minutos no viene de tratar los minutos como
+  distribución. En los no vistos, tres cuartas partes vienen de la fórmula de minutos esperados; los escenarios de minutos
+  aportan una cuarta parte en selección y casi nada en los no vistos (sección 6).
+
+## 1. Contra la media simple de la temporada, según los minutos
+
+La media simple es lo que promedia el jugador en la temporada, con la misma forma de distribución que usa el modelo de
+hoy. Diferencia de log loss «modelo − media»: negativo es que el modelo predice mejor que la media. «20 o más» y «titular
+con 28 o más» usan los minutos que espera el modelo de hoy.
+
+| 78 no vistos | Filas | Motor − media | Modelo de hoy − media |
+|---|---|---|---|
+| Todos: los ocho mercados | 24.245 | −0.0078 [−0.0124, −0.0033] | +0.0035 [−0.0033, +0.0100] |
+| Todos: rebotes, asistencias y triples | 8.653 | −0.0077 [−0.0119, −0.0037] | −0.0014 [−0.0071, +0.0042] |
+| Todos: puntos y combinadas | 15.592 | −0.0078 [−0.0134, −0.0024] | +0.0062 [−0.0021, +0.0143] |
+| 20 minutos o más: los ocho | 17.175 | −0.0052 [−0.0099, −0.0003] | +0.0019 [−0.0055, +0.0093] |
+| 20 minutos o más: rebotes, asistencias y triples | 6.281 | −0.0043 [−0.0088, −0.0002] | −0.0012 [−0.0077, +0.0053] |
+| 20 minutos o más: puntos y combinadas | 10.894 | −0.0056 [−0.0115, +0.0005] | +0.0036 [−0.0053, +0.0127] |
+| Titulares con 28 o más: los ocho | 9.905 | −0.0021 [−0.0078, +0.0036] | +0.0078 [−0.0005, +0.0160] |
+| Titulares con 28 o más: rebotes, asistencias y triples | 3.647 | −0.0005 [−0.0058, +0.0043] | +0.0042 [−0.0026, +0.0114] |
+| Titulares con 28 o más: puntos y combinadas | 6.258 | −0.0030 [−0.0101, +0.0043] | +0.0098 [−0.0009, +0.0205] |
+
+Titulares con 28 o más, por mercado (no vistos, motor − media): rebotes +0.0023 [−0.0047, +0.0091], asistencias +0.0028
+[−0.0024, +0.0083], triples −0.0071 [−0.0204, +0.0038], puntos −0.0016 [−0.0101, +0.0069]. Empate en los cuatro.
+
+| Los ocho mercados | 113 de selección: motor / hoy | Los 191: motor / hoy |
+|---|---|---|
+| Todos | −0.0112 [−0.0155, −0.0069] / +0.0044 [−0.0016, +0.0104] | −0.0097 [−0.0129, −0.0067] / +0.0040 [−0.0006, +0.0085] |
+| 20 minutos o más | −0.0044 [−0.0083, −0.0005] / +0.0100 [+0.0044, +0.0156] | −0.0047 [−0.0078, −0.0016] / +0.0066 [+0.0020, +0.0112] |
+| Titulares con 28 o más | −0.0019 [−0.0062, +0.0026] / +0.0125 [+0.0058, +0.0192] | −0.0020 [−0.0056, +0.0015] / +0.0105 [+0.0054, +0.0158] |
+
+Lectura: cuanto más fijo es el jugador, menos le saca el motor a su media. En titulares habituales empata con ella en las
+tres ventanas (los ocho mercados). Solo en rebotes, asistencias y triples le sacó algo en selección (−0.0044
+[−0.0074, −0.0014]) y eso no se repitió en los no vistos (−0.0005 [−0.0058, +0.0043]). El modelo de hoy es peor que la
+media en jugadores de 20 minutos o más (en selección y en los 191).
+
+## 2. Contra el modelo de hoy
+
+**Tabla con el ajuste por rival apagado. Esa decisión se tomó después de ver los partidos no vistos**, así que esta tabla
+ya no es un veredicto limpio para esa pieza: es el motor tal como queda. 78 no vistos, 1.627 jugador-partido, 37.367
+filas; los dos modelos dan probabilidad en 24.245 (los dos se abstienen en las mismas filas).
+
+| Mercado | Filas | Log loss hoy | Motor | Diferencia | Brier hoy | Motor | Diferencia | |
 |---|---|---|---|---|---|---|---|---|
 | Rebotes | 3.085 | 0.6486 | 0.6466 | −0.0021 [−0.0087, +0.0045] | 0.2284 | 0.2273 | −0.0011 [−0.0041, +0.0019] | empate |
 | Asistencias | 2.911 | 0.6273 | 0.6183 | −0.0090 [−0.0141, −0.0040] | 0.2179 | 0.2145 | −0.0034 [−0.0056, −0.0013] | mejora |
-| Triples | 2.657 | 0.5603 | 0.5536 | −0.0067 [−0.0127, −0.0004] | 0.1914 | 0.1886 | −0.0029 [−0.0053, −0.0003] | mejora, justa |
-| Puntos | 3.120 | 0.6862 | 0.6736 | −0.0126 [−0.0204, −0.0049] | 0.2466 | 0.2404 | −0.0062 [−0.0099, −0.0025] | mejora |
-| Puntos + rebotes + asistencias | 3.122 | 0.6894 | 0.6728 | −0.0166 [−0.0241, −0.0089] | 0.2481 | 0.2400 | −0.0081 [−0.0118, −0.0044] | mejora |
-| Puntos + rebotes | 3.121 | 0.6873 | 0.6713 | −0.0160 [−0.0235, −0.0080] | 0.2471 | 0.2393 | −0.0078 [−0.0115, −0.0040] | mejora |
-| Puntos + asistencias | 3.119 | 0.6889 | 0.6727 | −0.0162 [−0.0238, −0.0082] | 0.2479 | 0.2399 | −0.0080 [−0.0116, −0.0041] | mejora |
-| Rebotes + asistencias | 3.110 | 0.6713 | 0.6605 | −0.0108 [−0.0179, −0.0033] | 0.2392 | 0.2341 | −0.0051 [−0.0084, −0.0017] | mejora |
-| Los ocho juntos | 24.245 | 0.6595 | 0.6482 | −0.0114 [−0.0161, −0.0066] | 0.2343 | 0.2289 | −0.0054 [−0.0076, −0.0031] | mejora |
+| Triples | 2.657 | 0.5603 | 0.5522 | −0.0081 [−0.0141, −0.0020] | 0.1914 | 0.1880 | −0.0034 [−0.0058, −0.0010] | mejora |
+| Rebotes, asistencias y triples | 8.653 | 0.6143 | 0.6081 | −0.0063 [−0.0098, −0.0027] | 0.2135 | 0.2109 | −0.0026 [−0.0041, −0.0011] | mejora |
+| **Puntos y combinadas (un solo resultado)** | 15.592 | 0.6846 | 0.6706 | −0.0140 [−0.0205, −0.0074] | 0.2458 | 0.2389 | −0.0068 [−0.0099, −0.0036] | mejora |
+| **Los ocho mercados** | 24.245 | 0.6595 | 0.6483 | −0.0112 [−0.0160, −0.0063] | 0.2343 | 0.2289 | −0.0053 [−0.0076, −0.0030] | mejora |
 
-### Según los minutos que espera el modelo de hoy (78 no vistos)
+Puntos y las cuatro combinadas llevan todas los puntos del jugador: suben y bajan juntas. Sus cinco filas, solo como
+detalle: puntos −0.0123 [−0.0203, −0.0041]; puntos + rebotes + asistencias −0.0160 [−0.0236, −0.0081]; puntos + rebotes
+−0.0149 [−0.0227, −0.0069]; puntos + asistencias −0.0161 [−0.0240, −0.0078]; rebotes + asistencias −0.0108
+[−0.0179, −0.0033].
 
-Con 20 minutos o más el jugador suele tener línea en la casa. Este corte no se usó para elegir nada.
+Con el rival encendido (primera vuelta) triples daba 0.5536 y puntos 0.6736: apagarlo mueve las probabilidades 1 punto
+de media (menos de 4 en el 95 % de las filas) y no cambia ningún veredicto.
 
-| Grupo | Filas | Antes | Ahora | Diferencia de log loss | |
-|---|---|---|---|---|---|
-| 20 o más: rebotes | 2.175 | 0.6508 | 0.6543 | +0.0035 [−0.0047, +0.0115] | empate |
-| 20 o más: asistencias | 2.134 | 0.6253 | 0.6171 | −0.0082 [−0.0140, −0.0024] | mejora |
-| 20 o más: triples | 1.972 | 0.5651 | 0.5616 | −0.0034 [−0.0109, +0.0043] | empate |
-| 20 o más: puntos | 2.181 | 0.6872 | 0.6814 | −0.0058 [−0.0153, +0.0038] | empate |
-| 20 o más: rebotes + asistencias + triples | 6.281 | 0.6152 | 0.6126 | −0.0026 [−0.0070, +0.0016] | empate |
-| 20 o más: puntos y combinadas | 10.894 | 0.6872 | 0.6784 | −0.0088 [−0.0169, −0.0009] | mejora, justa |
-| 20 o más: los ocho | 17.175 | 0.6609 | 0.6543 | −0.0066 [−0.0126, −0.0007] | mejora, justa |
-| Menos de 20: rebotes + asistencias + triples | 2.372 | 0.6120 | 0.5978 | −0.0142 [−0.0202, −0.0084] | mejora |
-| Menos de 20: puntos y combinadas | 4.698 | 0.6786 | 0.6511 | −0.0274 [−0.0364, −0.0178] | mejora |
-| Menos de 20: los ocho | 7.070 | 0.6562 | 0.6332 | −0.0230 [−0.0299, −0.0157] | mejora |
+Según los minutos que espera el modelo de hoy (no vistos, diferencia de log loss motor − hoy):
 
-## Los 191 partidos (recorrido completo; incluye los 113 con los que se eligió el motor)
+| Grupo | Rebotes, asistencias y triples | Puntos y combinadas | Los ocho |
+|---|---|---|---|
+| Menos de 20 minutos (7.070 filas) | −0.0145 [−0.0204, −0.0087] | −0.0251 [−0.0342, −0.0156] | −0.0215 [−0.0285, −0.0143] |
+| 20 minutos o más (17.175) | −0.0032 [−0.0075, +0.0011] | −0.0092 [−0.0173, −0.0013] | −0.0070 [−0.0131, −0.0011] |
+| Titulares con 28 o más (9.905) | −0.0048 [−0.0104, +0.0008] | −0.0128 [−0.0241, −0.0008] | −0.0098 [−0.0181, −0.0012] |
 
-3.974 jugador-partido, 91.441 filas, los dos modelos en 56.378. No es un veredicto: sirve para ver el tamaño con más datos.
+Por mercado en 20 minutos o más: rebotes +0.0035 [−0.0047, +0.0115], asistencias −0.0082 [−0.0140, −0.0024], triples
+−0.0050 [−0.0123, +0.0025], puntos −0.0067 [−0.0165, +0.0029]. Ahí solo asistencias mejora con claridad.
 
-| Mercado | Antes | Ahora | Diferencia de log loss | Con 20 minutos o más |
+Las otras dos ventanas, los ocho mercados: selección 0.6596 → 0.6440, −0.0156 [−0.0198, −0.0114] (rebotes −0.0181,
+asistencias −0.0079, triples −0.0117, puntos y combinadas −0.0172); los 191 partidos 0.6596 → 0.6458, −0.0137
+[−0.0169, −0.0106]. La mejora de rebotes de la selección no se repitió en los no vistos: por eso rebotes es empate.
+
+## 3. Calibración por lado: primero «más de»
+
+La app solo ofrece «más de». Filas donde el modelo le da a «más de» la probabilidad indicada; «promete de más» es lo que
+dice menos lo que pasa, en puntos, con su intervalo. Los ocho mercados.
+
+| 78 no vistos | Modelo de hoy: dice → pasa | Promete de más | Motor: dice → pasa | Promete de más |
 |---|---|---|---|---|
-| Rebotes | 0.6488 | 0.6375 | −0.0112 [−0.0156, −0.0070] | −0.0062 [−0.0112, −0.0017] |
-| Asistencias | 0.6239 | 0.6155 | −0.0084 [−0.0116, −0.0050] | −0.0075 [−0.0112, −0.0038] |
-| Triples | 0.5642 | 0.5537 | −0.0106 [−0.0145, −0.0065] | −0.0094 [−0.0142, −0.0047] |
-| Puntos | 0.6862 | 0.6709 | −0.0153 [−0.0201, −0.0105] | −0.0123 [−0.0185, −0.0064] |
-| Puntos + rebotes + asistencias | 0.6900 | 0.6701 | −0.0199 [−0.0252, −0.0146] | |
-| Puntos + rebotes | 0.6879 | 0.6691 | −0.0188 [−0.0241, −0.0137] | |
-| Puntos + asistencias | 0.6889 | 0.6714 | −0.0176 [−0.0226, −0.0126] | |
-| Rebotes + asistencias | 0.6705 | 0.6562 | −0.0143 [−0.0191, −0.0095] | |
-| Los ocho juntos | 0.6596 | 0.6449 | −0.0146 [−0.0178, −0.0115] | −0.0121 [−0.0161, −0.0082] |
+| Todos, 62 % a 77 % | 68.3 → 63.9 (2.369 filas) | +4.3 [+2.3, +6.3] | 68.2 → 67.1 (2.371) | +1.1 [−1.2, +3.2] |
+| Todos, 70 % o más | 77.3 → 73.3 (1.560) | +4.0 [+2.2, +5.8] | 77.3 → 76.0 (1.472) | +1.3 [−1.0, +3.4] |
+| 20 minutos o más, 62 % a 77 % | 68.4 → 64.0 (1.643) | +4.4 [+2.2, +6.6] | 68.3 → 65.2 (1.521) | +3.1 [+0.3, +5.7] |
+| 20 minutos o más, 70 % o más | 77.5 → 73.9 (1.128) | +3.6 [+1.5, +5.7] | 77.6 → 75.6 (1.042) | +1.9 [−0.6, +4.4] |
+| Titulares con 28 o más, 62 % a 77 % | 68.3 → 62.7 (957) | +5.6 [+2.6, +8.5] | 68.2 → 66.9 (810) | +1.3 [−1.8, +4.2] |
+| Titulares con 28 o más, 70 % o más | 77.1 → 73.2 (570) | +4.0 [+0.9, +7.1] | 77.5 → 74.1 (548) | +3.4 [+0.3, +6.4] |
 
-En los 113 partidos de selección la mejora de rebotes fue −0.0181 [−0.0235, −0.0125]; en los 78 no vistos, −0.0021. Esa
-parte no se repitió y por eso el veredicto de rebotes es empate.
+| 70 % o más, las otras ventanas | Modelo de hoy | Motor |
+|---|---|---|
+| Selección, todos | +3.4 [+1.5, +5.3] | +1.8 [−0.1, +3.9] |
+| Selección, 20 minutos o más | +2.2 [+0.3, +4.0] | +0.7 [−1.2, +2.7] |
+| Selección, titulares con 28 o más | +0.6 [−1.7, +3.1] | +0.6 [−1.9, +3.2] |
+| Los 191, todos | +3.7 [+2.3, +5.0] | +1.6 [+0.1, +3.1] |
+| Los 191, 20 minutos o más | +2.8 [+1.4, +4.2] | +1.2 [−0.3, +2.8] |
+| Los 191, titulares con 28 o más | +2.0 [+0.1, +4.0] | +1.8 [−0.2, +3.8] |
 
-## Calibración: lo que dice contra lo que pasa
+- En conjunto el motor promete menos de más que el modelo de hoy en los «más de»: 1 a 2 puntos contra 3 a 4.
+- En jugadores de 20 minutos o más, en los no vistos, sigue prometiendo de más: 3.1 puntos en la zona de 62 % a 77 %
+  (casi todo en puntos y combinadas: +6.7 [+1.0, +12.2] en 401 filas; rebotes, asistencias y triples +1.8 [−0.6, +4.1]).
+- En titulares habituales a 70 % o más, en los no vistos, los dos prometen de más (hoy 4.0, motor 3.4). La media simple
+  de la temporada promete más todavía: 5.0 [+1.2, +8.7].
+- En selección esos mismos cortes estaban bien (motor +0.7 y +0.6): la diferencia entre ventanas es la sección 5.
 
-Lado que el modelo ve favorito con probabilidad entre 62 % y 77 % (cuotas 1.30 a 1.60), en las filas donde los dos modelos
-dan número. «Promete de más» es lo que dice menos lo que pasa, con su intervalo del 90 %.
+«Menos de» (referencia; la app no lo ofrece), no vistos, todos, 62 % a 77 %: hoy −0.4 [−2.5, +1.8], motor +1.3
+[−0.9, +3.7]. A 70 % o más: hoy +1.8 [+0.2, +3.5], motor +1.7 [−0.2, +3.5]. En titulares con 28 o más a 70 % o más: hoy
+−2.2 [−4.6, +0.3], motor +0.3 [−2.8, +3.5]. El modelo de hoy promete de más solo del lado «más de»; el motor promete algo
+de más, 1 a 2 puntos, por igual en los dos lados.
 
-| | Modelo | Filas | Dice | Pasa | Promete de más |
-|---|---|---|---|---|---|
-| 78 no vistos, rebotes + asistencias + triples | hoy | 3.709 | 69.4 % | 67.3 % | +2.0 [+0.8, +3.2] |
-| | motor | 3.594 | 69.1 % | 67.0 % | +2.1 [+0.9, +3.4] |
-| 78 no vistos, puntos y combinadas | hoy | 1.358 | 65.9 % | 64.7 % | +1.3 [−0.5, +3.0] |
-| | motor | 4.418 | 66.9 % | 65.9 % | +1.0 [−1.3, +3.3] |
-| Los 191, rebotes + asistencias + triples | hoy | 8.791 | 69.2 % | 67.4 % | +1.8 [+1.1, +2.5] |
-| | motor | 8.554 | 69.1 % | 68.2 % | +0.9 [+0.1, +1.6] |
-| Los 191, puntos y combinadas | hoy | 3.057 | 65.8 % | 64.5 % | +1.4 [+0.1, +2.7] |
-| | motor | 10.019 | 66.7 % | 67.3 % | −0.6 [−2.1, +1.0] |
-| 113 de selección, rebotes + asistencias + triples | hoy | 5.082 | 69.1 % | 67.5 % | +1.7 [+0.9, +2.6] |
-| | motor | 4.960 | 69.1 % | 69.1 % | −0.1 [−0.9, +0.7] |
+## 4. Escalones «N o más» de la casa
 
-- En selección el motor quedó exacto, pero ahí sus escenarios de minutos se midieron con esos mismos partidos. La cifra
-  honesta es la de los no vistos: los dos modelos prometen 2 puntos de más en rebotes, asistencias y triples.
-- Por mercado en los no vistos (dice → pasa): rebotes, hoy 68.9 → 65.6 y motor 68.7 → 67.3; asistencias, hoy 69.4 → 67.6 y
-  motor 69.1 → 66.5; triples, hoy 70.0 → 69.7 y motor 69.8 → 67.2; puntos, hoy 64.2 → 61.9 (147 filas) y motor 66.7 → 64.4
-  (837 filas).
-- En puntos y combinadas el modelo de hoy casi nunca se aleja del 50 %; el motor da tres veces más filas en la zona con un
-  desvío parecido.
-- En los extremos el motor sí es más fiel (no vistos, rebotes + asistencias + triples): cuando el modelo de hoy dice 84 %
-  pasa 80 %; cuando el motor dice 84 % pasa 82 %. Cuando dicen 16 %: hoy pasa 23 %, motor 18 %.
+La casa vende, además de la línea de cada jugador, escaleras de un solo lado: «10 o más puntos», «12 o más», «14 o
+más»… (solo el «Sí»). «N o más» es «más de N − 0.5». Ahí están las cuotas bajas. Niveles medidos: los vistos en las tres
+respuestas de la casa guardadas el 2026-12-23 (puntos de 4 a 38 de dos en dos; rebotes 2 a 16; asistencias 2 a 12;
+triples 1 a 6; combinadas de cinco en cinco). Entra un escalón cuando los dos modelos dan probabilidad y alguno de los dos
+dice entre 55 % y 97 %. No hay cuotas guardadas de estos escalones: se mide si lo que dice el modelo se cumple, no si
+gana dinero.
 
-## Minutos
-
-Error medio de los minutos esperados, todos los jugadores que jugaron: 4.66 → 4.48 en los 78 no vistos (4.61 → 4.44 en los
-191). Con los minutos reales (imposible de saber antes) el log loss de rebotes bajaría de 0.631 a 0.555 en selección: casi
-todo lo que falta por predecir en estos mercados son los minutos.
-
-## Referencias simples (78 no vistos, log loss)
-
-| Mercado | Media de la posición × sus minutos | Media simple de la temporada | Modelo de hoy | Motor |
+| Escalones, no vistos | Filas | Log loss hoy | Motor | Diferencia |
 |---|---|---|---|---|
-| Rebotes | 0.7479 | 0.6548 | 0.6486 | 0.6466 |
-| Asistencias | 0.7677 | 0.6286 | 0.6273 | 0.6183 |
-| Triples | 0.6491 | 0.5562 | 0.5603 | 0.5536 |
-| Puntos | | 0.6821 | 0.6862 | 0.6736 |
+| Todos | 14.784 | 0.5206 | 0.5098 | −0.0108 [−0.0160, −0.0056] |
+| 20 minutos o más | 13.419 | 0.5077 | 0.4990 | −0.0087 [−0.0144, −0.0032] |
+| Titulares con 28 o más | 9.513 | 0.4888 | 0.4819 | −0.0069 [−0.0135, −0.0002] |
 
-El motor supera a la media simple en rebotes (−0.0083 [−0.0158, −0.0008]), asistencias (−0.0103 [−0.0158, −0.0048]) y
-puntos (−0.0085 [−0.0148, −0.0022]); en triples empata con ella (−0.0026 [−0.0094, +0.0038]).
+En selección: −0.0132 [−0.0179, −0.0086], −0.0122 y −0.0125. En los 191: −0.0122 [−0.0157, −0.0088], −0.0108 y −0.0102.
 
-## Cobertura: donde solo el motor da número
+Lo que dice cada modelo contra lo que pasa, por tramo de lo que dice (puntos que promete de más; no vistos):
 
-- Jugador-partido con probabilidad en los no vistos: modelo de hoy 1.039, motor 1.305, de 1.627.
-- Los 266 de más son jugadores con menos de 15 partidos desde que volvieron de una ausencia (3 o más partidos del equipo
-  sin jugar; 207 casos) o desde que cambiaron de titular a suplente o al revés (59 casos). El modelo de hoy ahí reinicia
-  la cuenta y no da probabilidad; el motor cuenta todos sus partidos de la ventana (mediana 19).
-- En esas filas no hay modelo de hoy con qué comparar. Contra la media de la posición el motor es mucho mejor (rebotes
-  −0.0372 [−0.0706, −0.0025]; asistencias −0.0744 [−0.1063, −0.0434]; triples −0.1308 [−0.1589, −0.1040]).
-- Pero promete de más: en la zona de 62 % a 77 % dijo 68.2 % y pasó 63.4 %: +4.7 puntos [+1.7, +7.9] (2.175 filas). En
-  selección no se veía (dijo 68.2 %, pasó 69.1 %: −0.9 [−3.9, +2.2]); en los 191 queda en +2.3 [0.0, +4.5].
-- Conclusión: esa cobertura extra no está probada. Al conectar el motor conviene mantener la regla de hoy (sin
-  probabilidad para quien acaba de volver o de cambiar de rol) hasta medirlo con más partidos.
-
-## Líneas reales de la casa
-
-Solo hay líneas guardadas de 2 partidos del 2026-12-19: 118 filas con los dos modelos. Log loss 0.6920 → 0.7016
-(+0.0096 [−0.0040, +0.0215]). Con dos partidos no se puede decir nada.
-
-## Qué aporta cada pieza (113 partidos de selección)
-
-| Pieza | Efecto |
-|---|---|
-| Tasa encogida hacia la posición, en vez de últimos 15 → temporada → titular/suplente | desviación de rebotes 1.151 → 1.118; asistencias 1.166 → 1.150 (1.557 filas con tasa de los dos) |
-| Triples como intentos × acierto encogido | desviación 1.088 → 1.070 |
-| Minutos como 20 escenarios en vez de un valor | log loss de rebotes 0.6313 → 0.6306; en selección arregla el exceso de confianza |
-| Puntos = 3 × triples + 2 × dobles + libres | log loss 0.6731 (conteo directo) → 0.6712; hoy 0.6862 |
-| Rival (triples intentados y puntos concedidos) | triples −0.0017 [−0.0030, −0.0003]; puntos −0.0025 [−0.0044, −0.0006] |
-| Tope de 20 partidos en vez de 40 | empate (rebotes 0.6306 y 0.6307; asistencias 0.6145 y 0.6134); con 40 hay más jugadores con probabilidad |
-
-«Desviación» es la de Poisson usando los minutos reales: mide solo la tasa por minuto.
-
-### La misma cuenta en los 78 no vistos (hecha después de abrirlos, sin cambiar el motor)
-
-Tasa por minuto del motor contra la de hoy, con los minutos reales, en 1.259 filas:
-
-| Estadística | Hoy | Motor | Diferencia | Solo 20 minutos o más |
+| | 55 % a 70 % | 70 % a 80 % | 80 % a 90 % | 90 % a 97 % |
 |---|---|---|---|---|
-| Rebotes | 1.1554 | 1.1556 | +0.0002 [−0.0163, +0.0162] | −0.0060 [−0.0270, +0.0135] |
-| Asistencias | 1.1674 | 1.1613 | −0.0061 [−0.0173, +0.0056] | −0.0175 [−0.0313, −0.0039] |
-| Triples (conteo directo) | 1.0573 | 1.0357 | −0.0216 [−0.0358, −0.0074] | −0.0260 [−0.0445, −0.0075] |
-| Puntos (conteo directo) | 2.4768 | 2.4514 | −0.0254 [−0.0490, −0.0020] | −0.0218 [−0.0520, +0.0070] |
+| Motor, todos | +0.6 [−1.2, +2.3] | +0.2 [−1.7, +2.1] | +1.7 [+0.1, +3.4] | +2.0 [+0.7, +3.4] |
+| Motor, 20 minutos o más | +0.9 [−1.2, +2.8] | +0.1 [−2.1, +2.2] | +1.6 [−0.1, +3.3] | +2.1 [+0.7, +3.5] |
+| Motor, titulares con 28 o más | +1.4 [−1.6, +4.4] | −0.6 [−3.6, +2.3] | +2.1 [−0.2, +4.5] | +2.6 [+1.0, +4.2] |
+| Hoy, todos | +3.7 [+1.7, +5.6] | +3.2 [+1.4, +4.9] | +3.6 [+2.0, +5.2] | +2.1 [+0.9, +3.4] |
+| Hoy, 20 minutos o más | +3.6 [+1.2, +5.8] | +2.9 [+0.9, +4.8] | +3.5 [+1.7, +5.2] | +1.9 [+0.6, +3.2] |
+| Hoy, titulares con 28 o más | +3.9 [+0.8, +6.9] | +3.0 [+0.2, +5.8] | +3.0 [+0.7, +5.3] | +2.3 [+0.8, +3.8] |
 
-- La ventaja de la tasa de rebotes vista en selección no se repitió: empata con la de hoy.
-- Dar más peso a lo reciente sigue sin ayudar en los no vistos: con vida media de 10 partidos empeoran rebotes
-  (+0.0100 [+0.0014, +0.0189]) y triples (+0.0139 [+0.0055, +0.0224]).
-- En jugadores de menos de 20 minutos la tasa del motor no es mejor que la de hoy (rebotes +0.0142 [−0.0150, +0.0440];
-  asistencias +0.0195 [−0.0021, +0.0407]). Ahí la mejora viene de tratar los minutos como distribución.
+En selección el motor quedó dentro de 1 punto en los cuatro tramos y las tres poblaciones (entre +0.1 y +0.8, todos los
+intervalos cruzan el cero); el modelo de hoy, +4.4 a +4.9, +3.2 a +3.7, +1.7 a +2.2 y +0.7 a +0.9.
 
-Esta cuenta sale de las tablas de investigación (tasas con las medias de posición al día), no de la herramienta del repo.
+- **Zona del usuario (el motor dice 62 % a 77 %, cuotas 1.30 a 1.60), no vistos:** todos, dice 69.5 % y pasa 70.0 %
+  (−0.4 [−2.2, +1.2], 4.046 escalones); 20 minutos o más, −0.6 [−2.5, +1.3]; titulares con 28 o más, dice 69.6 % y pasa
+  71.1 % (−1.5 [−4.3, +1.4]). El modelo de hoy ahí promete +3.0 [+1.2, +4.8], +2.7 y +3.1 de más. Por mercado no es
+  parejo: en rebotes el motor promete +2.8 de más [−0.0, +5.6] (20 minutos o más: +3.1 [+0.1, +6.2]) y en los otros siete
+  queda entre −3.5 y 0.0, todos con intervalos que cruzan el cero.
+- **De 70 % a 97 % todo junto, no vistos:** motor +1.3 [−0.1, +2.7] (todos), +1.3 [−0.2, +2.8] (20 o más) y +1.6
+  [−0.4, +3.5] (titulares); hoy +3.0 [+1.7, +4.3], +2.8 y +2.7.
+- **Qué mercado falla arriba (70 % a 97 %, no vistos):** rebotes. Motor +3.1 [+0.9, +5.4] (titulares +4.1 [+0.9, +7.3]);
+  el modelo de hoy, +6.6 [+4.1, +9.1]. Las combinadas que llevan rebotes lo arrastran: puntos + rebotes + asistencias
+  +2.8 [+0.2, +5.3] y rebotes + asistencias +2.8 [+0.1, +5.5]. El resto, sin exceso claro: puntos + rebotes +1.3, puntos
+  +1.0 [−0.5, +2.4], puntos + asistencias −0.1, triples −0.5 y asistencias −1.1 [−3.6, +1.5].
+- **En selección el mercado que prometía de más arriba era otro: triples.** De 70 % a 97 %: +2.4 [+0.2, +4.7] (todos),
+  +2.6 [+0.3, +5.0] (20 o más) y +3.9 [+1.2, +6.6] (titulares); en asistencias de titulares prometía de menos (−2.8
+  [−4.9, −0.6]); rebotes, puntos y combinadas, entre −0.7 y +1.2. En los no vistos triples ya no promete de más (−0.5,
+  −0.3 y +1.1 [−2.1, +4.7]). En los 191 partidos juntos: rebotes +1.5 [+0.1, +2.9], triples de titulares +2.8
+  [+0.6, +4.9], asistencias de titulares −2.3 [−3.9, −0.6], puntos +1.1 [+0.0, +2.1].
+- Un titular habitual tiene de media 5.6 escalones (mediana 6) en que el motor dice entre 62 % y 77 %, sumando sus ocho
+  mercados, y 14 entre 70 % y 97 %. Un partido trae cientos de escalones en esa zona: antes de llamar «valor» a alguno hace
+  falta la corrección por la cantidad de mercados mirados.
 
-## Si se confirma quién juega (techos: en estos datos eso se supo después del partido)
+## 5. Los «más de» de los habituales (punto 4 de la revisión)
 
-Diferencia de log loss contra el motor sin esa información, 78 no vistos:
+La revisión encontró que, en los no vistos, los «más de» del motor para jugadores de 20 minutos o más prometían unos 3
+puntos de más. El encargo: buscar la causa solo con los partidos de selección; si aparece, corregirla con valores de
+selección y mirar los no vistos una sola vez; si no aparece, no cambiar nada y decirlo.
 
-| | Error de minutos | Rebotes | Asistencias | Triples | Puntos |
+Regla fijada antes de mirar: hay causa solo si en selección un exceso de los «más de» del motor (jugadores de 20 o más o
+titulares de 28 o más, en las líneas o en los escalones) tiene un intervalo que no cruza el cero y además se puede
+atribuir a una pieza.
+
+Lo que salió en selección (113 partidos):
+
+- Los «más de» del motor están bien: 20 minutos o más a 70 % o más, +0.7 [−1.2, +2.7]; titulares con 28 o más, +0.6
+  [−1.9, +3.2]; escalones, entre +0.1 y +0.8 en todos los tramos. Ningún intervalo excluye el cero.
+- Minutos: el motor no espera minutos de más a los habituales; juegan 0.35 minutos más de lo que espera [+0.05, +0.65].
+  La cola de partidos cortados sí es algo delgada: un jugador de 20 minutos o más juega la mitad o menos de lo esperado
+  el 1.7 % de las veces y el motor le da 1.0 % (−0.6 [−1.3, −0.0]); un cuarto o menos, 0.5 % contra 0.0 %.
+- Medias: el motor no infla las medias de los jugadores de 20 minutos o más. Lo real menos la media del motor, por
+  partido: rebotes +0.01, triples −0.02, puntos +0.11 (ninguno distinto de cero) y asistencias +0.09 [+0.00, +0.19] (se
+  queda corto, no largo). En titulares con 28 o más sí hay un sesgo en triples: la media del motor queda 0.10 por encima
+  de lo real [0.02, 0.19] (la del modelo de hoy, 0.15), y en asistencias 0.17 por debajo [0.04, 0.30]. Van en sentidos
+  contrarios y no se notan en sus «más de».
+- Conteos con los minutos reales (20 minutos o más): de 80 % para arriba quedan exactos (−0.1 y +0.1); entre 55 % y
+  70 % prometen 2.3 puntos de más [+0.3, +4.2], sobre todo en puntos y combinadas, y los escenarios de minutos lo compensan.
+- Escalones que el motor pone entre 80 % y 97 % y fallan (11 %): 1 de cada 10 de esos fallos es de un jugador que jugó
+  menos del 60 % de lo esperado (entre los que aciertan, 1 de cada 140).
+- Comprobación de que no es un espejismo de medir los escenarios con los mismos partidos: con escenarios y tasas medidos
+  solo hasta el 2026-11-30, la segunda mitad de la selección da la misma calibración (20 o más a 70 % o más: +1.5 contra
+  +1.2; escalones: +0.3, +0.7, +1.6 y +1.2 contra +0.3, +0.7, +1.4 y +1.1).
+- Única variante probada: 100 escenarios por tramo en vez de 20 (cola más fina). Empate: log loss de escalones 0.4905
+  → 0.4902, tramo de 90 % a 97 % de +1.2 a +0.9. No se adoptó.
+
+Decisión: **no se cambió nada en el motor.** En selección no hay causa según la regla fijada; el único defecto visto (la
+cola de partidos cortados, medio punto delgada) no se nota en ningún tramo y su arreglo empató.
+
+**Límite de este diagnóstico, dicho con todas las letras.** Antes de la mirada se miraron los mercados agrupados
+(rebotes, asistencias y triples; puntos y combinadas; los ocho), no uno por uno. Mercado por mercado se miró después.
+Ahí, en selección, los escalones de triples que el motor pone entre 70 % y 97 % prometían de más: +2.6 [+0.3, +5.0] en
+jugadores de 20 minutos o más y +3.9 [+1.2, +6.6] en titulares, y cuadra con la media de triples 0.10 alta de los
+titulares. Mirado así antes, triples en titulares habría sido candidato a causa según la regla. No se miró así, y
+después de la mirada ya no se tocó nada: arreglarlo ahora sería decidir con los no vistos a la vista. En contra de que
+fuera una causa real: de las 96 casillas del motor en selección (8 mercados, 3 poblaciones, 4 tramos) 11 tienen
+intervalo que excluye el cero y por azar se esperan unas 10; y en los no vistos triples no promete de más (−0.3 en 20 o
+más, +1.1 [−2.1, +4.7] en titulares). El exceso de los no vistos está en otro mercado, rebotes.
+
+Después, una sola mirada a los no vistos con el motor congelado. Antes y después son lo mismo, porque no hubo cambio:
+
+| No vistos | «Más de» a 70 % o más: dice → pasa | Log loss en las líneas (hoy → motor) | Log loss en los escalones (hoy → motor) |
+|---|---|---|---|
+| 20 minutos o más | 77.6 → 75.6, +1.9 [−0.6, +4.4] | 0.6609 → 0.6539 | 0.5077 → 0.4990 |
+| Titulares con 28 o más | 77.5 → 74.1, +3.4 [+0.3, +6.4] | 0.6638 → 0.6540 | 0.4888 → 0.4819 |
+
+Qué pasó en esos 78 partidos (se miró después, sin cambiar nada):
+
+- Hubo el doble de partidos cortados de lo que traen los escenarios: quedaron por debajo de su escenario más bajo el 4.6 %
+  de los jugador-partido de 20 minutos o más y el 5.1 % de los titulares (deberían ser 2.5 %; en selección, 2.4 % a 3.0 %).
+- La liga rebotó menos: 42.2 rebotes por equipo cada 48 minutos contra 43.2 en las semanas de selección (−2.4 %
+  [−4.7 %, −0.2 %]); el acierto de triples subió de 35.5 % a 36.8 %, así que hubo menos tiros fallados. Los rebotes de
+  los titulares quedaron 0.27 por debajo de la media del motor [−0.49, −0.04] (0.33 por debajo de la del modelo de hoy).
+  Ningún modelo que tome sus tasas de partidos anteriores podía saberlo.
+- Con los minutos reales, el tramo de 90 % a 97 % todavía promete 1.1 puntos de más [+0.0, +2.3]: de los 2 puntos de
+  exceso, más o menos la mitad son minutos (partidos cortados) y la mitad conteos (rebotes).
+- Ni sabiendo exactamente quién jugó desaparece (tramo de 90 % a 97 %: +2.2 [+0.9, +3.5]).
+
+Queda abierto: de 80 % para arriba el motor promete unos 2 puntos de más en los no vistos (el modelo de hoy también, y
+3 a 4 en los demás tramos). Puede ser una deriva de la temporada (en la segunda mitad de la selección esos tramos ya iban
+en +1.2 a +1.6, sin intervalo claro) o azar de 78 partidos; con estos datos no se distingue. El mercado que falla cambió
+de una ventana a la otra (triples en selección, rebotes en los no vistos), lo que apunta más a semanas distintas de la
+liga que a una pieza rota del motor. Lo honesto es avisarlo en el dossier y volver a medirlo con más partidos.
+
+## 6. De dónde sale la mejora (corrige el informe anterior)
+
+El informe anterior decía que la mejora en jugadores de menos de 20 minutos venía de tratar los minutos como
+distribución. No es así. Se rehízo la cuenta paso a paso, cada paso contra el anterior, en las mismas filas:
+modelo de hoy → su misma tasa con los minutos esperados del motor → la media del motor con la forma del modelo de hoy →
+el motor con un solo escenario de minutos → el motor completo.
+
+| No vistos, los ocho mercados | Minutos esperados | Tasa por minuto | Forma (conteos en vez de campana) | Escenarios de minutos | Total |
 |---|---|---|---|---|---|
-| Lista de bajas guardada (`availability`) | 4.48 → 4.45 | +0.0038 [−0.0019, +0.0093] | +0.0014 [−0.0038, +0.0061] | −0.0007 [−0.0058, +0.0039] | −0.0014 [−0.0099, +0.0065] |
-| Lista exacta de quién jugó | 4.48 → 4.21 | −0.0105 [−0.0154, −0.0058] | −0.0057 [−0.0098, −0.0018] | −0.0018 [−0.0059, +0.0022] | −0.0092 [−0.0166, −0.0021] |
+| Todos | −0.0086 [−0.0115, −0.0056] | −0.0003 [−0.0034, +0.0028] | −0.0010 [−0.0028, +0.0010] | −0.0014 [−0.0030, +0.0001] | −0.0112 |
+| Menos de 20 minutos | −0.0158 [−0.0218, −0.0094] | +0.0005 [−0.0043, +0.0050] | −0.0044 [−0.0075, −0.0011] | −0.0018 [−0.0064, +0.0028] | −0.0215 |
+| 20 minutos o más | −0.0056 [−0.0088, −0.0026] | −0.0006 [−0.0042, +0.0029] | +0.0005 [−0.0017, +0.0025] | −0.0012 [−0.0020, −0.0005] | −0.0070 |
+| Titulares con 28 o más | −0.0047 [−0.0085, −0.0009] | −0.0044 [−0.0088, +0.0001] | 0.0000 [−0.0028, +0.0028] | −0.0007 [−0.0012, −0.0001] | −0.0098 |
 
-La lista de bajas, tal como está guardada, no ayuda. Saber la rotación exacta sí, pero eso no se conoce antes del partido:
-es el techo de lo que daría confirmar alineaciones.
+| Selección, los ocho mercados | Minutos esperados | Tasa por minuto | Forma | Escenarios de minutos | Total |
+|---|---|---|---|---|---|
+| Todos | −0.0083 [−0.0112, −0.0054] | −0.0039 [−0.0062, −0.0015] | −0.0024 [−0.0039, −0.0009] | −0.0011 [−0.0024, +0.0001] | −0.0156 |
+| Menos de 20 minutos | −0.0079 [−0.0161, +0.0001] | −0.0017 [−0.0064, +0.0027] | −0.0047 [−0.0079, −0.0015] | −0.0049 [−0.0095, −0.0002] | −0.0193 |
+| 20 minutos o más | −0.0084 [−0.0114, −0.0056] | −0.0046 [−0.0070, −0.0021] | −0.0016 [−0.0032, +0.0001] | +0.0001 [−0.0005, +0.0007] | −0.0144 |
 
-## Dónde podría sumar un motor de equipos (techos, selección)
+- La pieza que manda es la fórmula de minutos esperados (0.7 × lo reciente + 0.3 × la ventana, en vez de la media de los
+  últimos 5). En los no vistos explica tres cuartas partes de la mejora (en titulares con 28 o más, la mitad); en
+  selección, la mitad. El modelo de hoy se queda corto con los suplentes (en los no vistos juegan 1.2 minutos más de lo
+  que espera; el motor, 0.8) y largo con los titulares (0.8 minutos menos de lo que espera; el motor, 0.2).
+- En menos de 20 minutos, los escenarios de minutos explican una cuarta parte de la mejora en selección (−0.0049 de
+  −0.0193) y menos de una décima en los no vistos (−0.0018 de −0.0215, sin intervalo claro). Ahí, en los no vistos: en
+  rebotes, asistencias y triples (−0.0145) los escenarios aportan −0.0045 [−0.0074, −0.0016]; en puntos y combinadas
+  (−0.0251) no aportan (−0.0005) y lo que ayuda es contar puntos como conteos en vez de una campana (−0.0066
+  [−0.0113, −0.0017]). La lectura no depende de cómo se defina el grupo (con los minutos de hoy, con los del motor o con
+  su promedio, los minutos esperados explican −0.0150 a −0.0158 en los no vistos).
+- La tasa por minuto encogida hacia la posición ayudó en selección (−0.0039 [−0.0062, −0.0015]) y no en los no vistos
+  (−0.0003): no está probada.
+- Los escenarios de minutos casi no mueven el log loss. Lo que hacen es bajar el exceso de confianza de los «más de»: a
+  70 % o más, todos los jugadores, sin escenarios el motor prometería 3.4 puntos de más en los no vistos (5.0 en
+  selección) y con ellos 1.3 (1.8).
 
-Dándole al motor números reales del mismo partido: el total del equipo en esa estadística baja el log loss de rebotes de
-0.6306 a 0.6061, asistencias de 0.6135 a 0.5927 y triples de 0.5552 a 0.5265. El ritmo real (posesiones) no cambia nada.
-Los puntos reales del equipo ayudan en asistencias (0.6069) y triples (0.5489). Un motor de equipos solo aportará la parte
-de eso que logre predecir.
+## 7. Abstención: igual que el modelo de hoy
 
-## Probado y descartado (empate o peor en selección)
+El motor ya no da probabilidad con menos de 15 partidos desde que el jugador volvió de una ausencia (3 partidos o más
+del equipo sin jugar) o cambió de rol; da la media y dice el motivo en palabras («volvió tras 4 partidos del equipo sin
+jugar; lleva 6 partidos desde entonces y hacen falta 15: sin probabilidad»). Comprobado en la tabla guardada: los 266
+jugador-partido no vistos (207 por ausencia, 59 por cambio de rol) en que la primera versión daba número y el modelo de
+hoy no, ahora tienen 0 probabilidades en sus 6.163 filas y en sus 19.950 escalones, y media en todas; los 195 de
+selección, igual. En los 191 partidos no queda ninguna fila en que un modelo dé probabilidad y el otro no. Jugador-partido
+con probabilidad: 1.039 de 1.627 en los no vistos (64 %).
+
+## 8. Si los valores típicos del archivo envejecen
+
+Medido sin mirar resultados: las probabilidades de los 78 últimos partidos con valores típicos de distintas fechas,
+contra los valores al día (en puntos de probabilidad, línea central):
+
+| Valores medidos hasta | Media | 95 % de las líneas se mueve menos de | Máximo | Se mueven más de 1 punto |
+|---|---|---|---|---|
+| 2026-12-11 (el archivo) | 0.27 | 0.65 | 2.74 | 2.0 % |
+| 2 semanas antes | 0.26 | 0.60 | 2.70 | 2.0 % |
+| 4 semanas antes | 0.60 | 1.58 | 9.91 | 12.0 % |
+
+En los escalones, parecido: 0.25, 0.30 y 0.54 de media. Las tasas por posición casi no cambian en 4 semanas (0.10 de
+media, 0.49 como mucho); lo que se mueve son los escenarios de minutos, y la cifra de 4 semanas es de arranque de
+temporada: ese día solo había 200 filas para medirlos. «4 semanas antes del corte del archivo» no se puede calcular (no
+había ninguna fila). La regla para rehacerlos está en el diseño, sección 7: cada 2 semanas hasta tener 300 filas por
+tramo, después cada mes.
+
+## 9. Minutos, referencias simples y líneas reales
+
+- Error medio de los minutos esperados, todos los que jugaron: 4.66 → 4.48 en los no vistos (4.58 → 4.42 en selección,
+  4.61 → 4.44 en los 191). Con los minutos reales el log loss de rebotes bajaría de 0.631 a 0.555 (selección): casi todo
+  lo que falta por predecir en estos mercados son los minutos.
+- Media de la posición × sus minutos (no vistos, log loss): rebotes 0.7479, asistencias 0.7677, triples 0.6491. Muy por
+  detrás de los otros tres (media simple 0.6548, 0.6286 y 0.5562; hoy 0.6486, 0.6273 y 0.5603; motor 0.6466, 0.6183 y 0.5522).
+- Líneas reales de la casa: solo hay de 2 partidos del 2026-12-19, 118 filas con los dos modelos: 0.6920 → 0.7025
+  (+0.0105 [−0.0102, +0.0286]). Con dos partidos no se puede decir nada.
+
+## 10. Si se confirma quién juega (techos: en estos datos eso se supo después del partido)
+
+Contra el motor sin esa información, 78 no vistos, con el motor de esta vuelta:
+
+| | Error de minutos | Los ocho, líneas | Escalones: log loss | Escalones a 70 % o más: promete de más |
+|---|---|---|---|---|
+| Sin saber nada (el motor) | 4.48 | — | — | +1.3 |
+| Lista de bajas guardada | 4.45 | −0.0004 [−0.0069, +0.0053] | +0.0040 [−0.0009, +0.0088] | +3.7 [+2.2, +5.0] |
+| Lista exacta de quién jugó | 4.21 | −0.0101 [−0.0157, −0.0050] | −0.0068 [−0.0122, −0.0015] | +2.2 [+1.0, +3.5] |
+
+- La lista de bajas guardada no mejora las líneas y empeora los escalones (en selección, igual: +3.2 [+2.0, +4.4] contra
+  +0.4). Los minutos recientes de los presentes ya traen la ausencia; repartirla otra vez la cuenta doble. **Al conectar
+  el motor no hay que pasarle esa lista.**
+- Saber la rotación exacta sí ayuda (rebotes −0.0105 [−0.0154, −0.0058], asistencias −0.0057, puntos −0.0093; triples
+  empata), pero eso no se conoce antes del partido: es el techo de lo que daría confirmar alineaciones.
+
+Dónde podría sumar un motor de equipos (techos, selección, primera vuelta): el total real del equipo en esa estadística
+baja el log loss de rebotes de 0.6306 a 0.6061, asistencias de 0.6135 a 0.5927 y triples de 0.5552 a 0.5265. El ritmo
+real no cambia nada.
+
+## 11. Probado y descartado (empate o peor en selección)
 
 Tasas con más peso a lo reciente (vidas medias de 3 a 40 partidos y dos niveles); binomial negativa en rebotes,
 asistencias, triples y libres; minutos que rinden más que proporcional; días seguidos y localía; paliza probable (por
-diferencia de puntos y por la cuota del ganador de bwin: con cuota de favorito de 80 % o más los titulares juegan 1.1
-minutos menos, sin intervalo claro); cuadrar las tasas con el total habitual del equipo; rival en rebotes y asistencias;
-total y hándicap de la casa como entorno (solo hay 14 y 19 partidos con ese dato antes del corte: no se pudo elegir nada con
-ellos). No se hicieron: mercados por cuarto y mitad, y zonas de tiro (NMF).
+diferencia de puntos y por la cuota del ganador de bwin); cuadrar las tasas con el total habitual del equipo; rival en
+rebotes y asistencias; total y hándicap de la casa como entorno (solo hay 14 y 19 partidos con ese dato antes del corte);
+tope de 20 partidos en vez de 40 (empate; con 40 hay más jugadores con probabilidad); 100 escenarios de minutos en vez de
+20 (empate). Apagado después de ver los no vistos, por decisión del coordinador: el ajuste por rival en triples y puntos.
 
-## Lo que no está probado
+## 12. Lo que no está probado y límites
 
-- Que le gane a la casa. Solo hay líneas reales de 2 partidos.
-- Rebotes: empate en partidos no vistos. Triples: el intervalo roza el cero.
-- En jugadores de 20 minutos o más, en los 78 no vistos solo asistencias mejora con claridad; rebotes, asistencias y
-  triples juntos empatan.
-- Que sus porcentajes sean fieles donde se apuesta: en los no vistos promete 2 puntos de más, igual que el modelo de hoy.
-- La cobertura extra (jugadores que vuelven o cambian de rol): ahí prometió 4.7 puntos de más.
+- Que le gane a la casa. No hay historia de cuotas de jugador; líneas reales, de 2 partidos.
+- Que en titulares habituales prediga mejor que la media de la temporada: empata.
+- Rebotes contra el modelo de hoy: empate en los no vistos.
+- De 80 % para arriba promete unos 2 puntos de más en los no vistos, sobre todo en rebotes y en las combinadas que los
+  llevan; y en jugadores de 20 minutos o más, 3 puntos en la zona de 62 % a 77 % de las líneas centrales (en puntos y
+  combinadas).
+- Triples de titulares: sus escalones de 70 % a 97 % prometieron 3.9 puntos de más en selección y 1.1 en los no vistos
+  (2.8 [+0.6, +4.9] en los 191). No se diagnosticó mercado por mercado antes de la mirada (sección 5) y no se tocó.
+- La tasa encogida hacia la posición: mejoró en selección y no en los no vistos.
+- La tabla de la sección 2 lleva una decisión (rival apagado) tomada después de ver los no vistos. Los no vistos se
+  miraron dos veces en total (una por vuelta) y cada vez se describieron después sin cambiar el motor.
+- Las poblaciones «20 o más» y «titular con 28 o más» se definieron con los minutos del modelo de hoy. Con los del motor
+  cambian de lado 72 de 995 jugador-partido de titulares (7 %).
+- Las líneas centrales son las del modelo de hoy y sus vecinas, no las de la casa. Los escalones son los niveles que
+  vende la casa, sin sus cuotas.
 - El tope de 40 partidos: ningún equipo llevaba más de 30.
-- Las líneas son las centrales del modelo de hoy y sus vecinas, no las de la casa.
-- No se midió el error en toda la distribución (CRPS): el modelo de hoy no la entrega. El Brier de las tres líneas hace
-  de sustituto.
-- Las posiciones salen de Silver y son una por jugador; Gold no las tiene.
-- Redistribución de uso cuando falta un compañero: solo se probó cuadrar las tasas con el total habitual del equipo.
-  En rebotes y triples empeora; en puntos, sabiendo quién juega, hay un indicio (desviación 2.508 → 2.493) que no se
-  llevó a probabilidades. No se hizo la regresión «con y sin el compañero», ni rebotes como parte de los rebotes
-  disponibles, ni asistencias como parte de los tiros anotados del equipo.
-- Variantes probadas: unas 1.100 combinaciones de rejilla para tasas y minutos y unas 50 variantes de modelo, todas antes
-  del corte. Los partidos no vistos se abrieron una sola vez, con el motor ya cerrado (commit 9e620e0). Lo que se miró
-  después (cortes por minutos, cobertura, tasas) no cambió el motor.
+- No se midió el error en toda la distribución (CRPS): el modelo de hoy no la entrega.
+- No se hizo: rebotes como parte de los rebotes disponibles (habría ayudado a leer la caída de rebotes de la liga solo
+  si se supiera antes cuánto se va a fallar), asistencias como parte de los tiros anotados del equipo, la regresión «con
+  y sin el compañero», un escenario explícito de partido cortado, mercados por cuarto y mitad, zonas de tiro.
+- Variantes probadas: unas 1.100 combinaciones de rejilla para tasas y minutos y unas 50 variantes de modelo en la
+  primera vuelta, todas antes del corte; en la segunda, una (100 escenarios).
 
-## Cómo reproducir
+## 13. Lo que la casa vende y el motor no cubre
+
+Puntos del jugador en el primer cuarto, robos, tapones, robos + tapones y doble-doble. Los escalones «N o más» de los
+ocho mercados sí los responde el motor, pero la app todavía no los lee.
+
+## 14. Cómo reproducir
 
 ```
-python tools/nba_player_check.py --data <carpeta con gold.db, silver.db y odds.db de NBA> --jobs 4 --cache <carpeta> --out tabla.csv
+python tools/nba_player_check.py --data <carpeta con gold.db, silver.db y odds.db de NBA> --jobs 2 --cache <carpeta> --out tabla.pkl
+python tools/nba_player_check.py --data <carpeta> --cache <carpeta> --only-selection       # sin mirar los no vistos
 python tools/nba_player_check.py --data <carpeta> --cache <carpeta> --scenario lineup      # techo: quién jugó
 python tools/nba_player_check.py --data <carpeta> --cache <carpeta> --scenario absences    # lista de bajas guardada
-python tools/nba_player_check.py --data <carpeta> --cache <carpeta> --max-games 20
-python tools/nba_player_check.py --data <carpeta> --typical                                # valores del .toml
+python tools/nba_player_check.py --data <carpeta> --typical --cut <fecha>                  # valores típicos del .toml
 python -m pytest -q tests/test_nba_player_engine.py tests/test_nba_player_engine_math.py tests/test_nba_player_engine_rival.py tests/test_nba_player_engine_check.py
 ```
 
-La primera orden imprime, para selección, no vistos y todo: la tabla por mercado, la calibración por tramos, la zona de
-62 % a 77 % con su intervalo, los cortes por minutos esperados y las filas que solo cubre el motor. La primera corrida
-tarda unos 6 minutos con 2 procesos (lo lento es el modelo de hoy, unos 3 segundos por partido); con `--cache`, las
-siguientes tardan unos 25 segundos.
+La primera orden imprime, para selección, no vistos y todo: la tabla por mercado con puntos y combinadas como un solo
+resultado, la comparación con la media de la temporada por minutos, los «más de» y los «menos de» por población, los
+cortes por minutos y los escalones por tramo. La primera corrida tarda unos 20 minutos con 2 procesos (lo lento es el
+modelo de hoy, que ahora también responde cada escalón); con `--cache`, las siguientes tardan unos 2 minutos. Las
+secciones 5 (diagnóstico), 6 (de dónde sale la mejora), 8 y 10 salen de guiones de trabajo que leen la tabla guardada; no
+están en el repositorio.
