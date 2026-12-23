@@ -65,6 +65,29 @@ def _nba(sport_json):
     return tg, build_dossier(load_sport("nba"), _view(10, 1), tg, pg, _odds(sport_json, "nba"), now=NOW)
 
 
+def test_half_and_quarter_rows_do_not_take_the_weight_of_the_whole_game(sport_json):
+    """Con un peso medido para «total» y «hándicap» del partido, las filas de mitad y de cuarto siguen con el de su grupo
+    (sin historial: el de por defecto)."""
+    from core import mixing
+    from sports.config import load_sport
+    from sports.dossier import build_dossier
+
+    tg = nba_synthetic(days=60).assign(season_num=87)
+    tg = tg.assign(start_utc=pd.to_datetime(tg.start_utc) + pd.Timedelta(days=30))
+    pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
+    measured = {"total": mixing.Weight(0.60, 300, 40, True, 0.20, 0.25), "hándicap": mixing.Weight(0.45, 300, 40, True, 0.20, 0.25),
+                "total por equipo": mixing.Weight(0.30, 300, 40, True, 0.20, 0.25)}
+    rows = build_dossier(load_sport("nba"), _view(10, 1), tg, pg, _odds(sport_json, "nba"), now=NOW, weights=measured)["json"]["markets"]
+    game = {r["family"]: r["w"] for r in rows if r["scope"] == "game"}
+    assert (game["total"], game["spread"], game["team_total_home"]) == (0.60, 0.45, 0.30)
+    periods = [r for r in rows if r["scope"] in ("h1", "q1")]
+    assert {r["family"] for r in periods} >= {"total", "spread", "team_total_home"}
+    assert all(r["w"] == mixing.DEFAULT_W for r in periods)
+    own = {**measured, mixing.PERIOD_GROUP: mixing.Weight(0.05, 250, 35, True, 0.20, 0.21)}
+    rows = build_dossier(load_sport("nba"), _view(10, 1), tg, pg, _odds(sport_json, "nba"), now=NOW, weights=own)["json"]["markets"]
+    assert all(r["w"] == 0.05 for r in rows if r["scope"] in ("h1", "q1")) and next(r["w"] for r in rows if r["scope"] == "game" and r["family"] == "total") == 0.60
+
+
 def test_no_metric_without_n(sport_json):
     for _, d in (_nhl(sport_json), _nba(sport_json)):
         j = d["json"]
@@ -300,9 +323,12 @@ def test_each_selection_says_its_calculation_price_time_and_family(sport_json):
     """«Modelo usado y por qué», hora de la cuota y familia de mercado en cada fila, también en el JSON."""
     for (_, d), tag in ((_nba(sport_json), "equipo"), (_nhl(sport_json), "equipo (sin portero)")):
         sels = d["json"]["selections"]
-        assert sels and all(s["calc"] == tag and s["calc_name"] and s["calc_why"] for s in sels if s["kind"] == "team")
+        whole = [s for s in sels if s["kind"] == "team" and s["scope"] in ("game", "regulation")]
+        assert whole and all(s["calc"] == tag and s["calc_name"] and s["calc_why"] for s in whole)
+        parts = [s for s in sels if s["scope"] not in ("game", "regulation")]          # NBA: mitad y cuarto, con su propio cálculo
+        assert all(s["calc"] == "periodo" and "nba-equipos-v1" in s["calc_name"] and s["w_family"] == "por periodo" for s in parts)
         assert all(s["odds_at"] == "2027-01-20T15:00:00+00:00" for s in sels)
-        assert {s["w_family"] for s in sels} <= {"ganador", "hándicap", "total", "total por equipo", "jugadores"}
+        assert {s["w_family"] for s in whole} <= {"ganador", "hándicap", "total", "total por equipo"}
         assert all(s["player"] is None and s["team"] is None for s in sels if s["kind"] == "team")
         assert all({"ref", "min_odds_value", "min_odds_even"} <= set(s) for s in sels)
         printed = [s for s in sels if s["ref"]]

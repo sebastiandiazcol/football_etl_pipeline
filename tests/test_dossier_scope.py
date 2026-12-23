@@ -8,6 +8,11 @@ igual; solo pueden aparecer campos nuevos. Para reescribirlo a propósito: DOSSI
 Cambio a propósito (rama `validacion-conexion`): en las 62 filas que fallaban el filtro de familia, el texto del filtro pasó
 de «familia sin error ≤ mercado en 200+ selecciones» a «familia sin prueba superada frente al mercado» (la regla nueva de
 `core.validation.gate`). Solo se cambió ese texto en el archivo, a mano; ningún número ni columna se movió.
+
+Cambiado a propósito el 23/12/2026 (rama nba-equipos-conexion), solo en la parte de NBA y solo en lo que ese cambio mueve:
+las 16 filas de 1.ª mitad y 1.er cuarto de `markets` (hándicap, total y total de cada equipo) dejan de ser «sin modelo»
+(`sports/basketball/team_markets.py`), entran en `selections` como 16 filas que solo informan (`info_only`, sin columna) y
+aparece el bloque `period_markets`. Fútbol, NHL y, en NBA, todas las filas del partido entero siguen siendo las de ce890dd.
 """
 import json
 import os

@@ -246,7 +246,8 @@ def limit_candidates(sels: List[dict], cfg) -> List[dict]:
 
 
 def bias_sides(rows: List[dict], limit: float) -> Dict[str, Optional[str]]:
-    """Lado sobreestimado por el modelo en ganador (moneyline, partido completo) y total (línea principal)."""
+    """Lado sobreestimado por el modelo en ganador (moneyline, partido completo) y total (línea principal del partido: con
+    prórroga o tiempo reglamentario; una fila de mitad, cuarto o período no lo fija)."""
     out: Dict[str, Optional[str]] = {"winner": None, "total": None}
     for r in rows:
         m, fr = _num(r.get("model")), _num(r.get("fair"))
@@ -254,7 +255,8 @@ def bias_sides(rows: List[dict], limit: float) -> Dict[str, Optional[str]]:
             continue
         if r["family"] == "moneyline" and r.get("scope") == "game" and r["side"] == "home" and abs(m - fr) > limit:
             out["winner"] = "home" if m > fr else "away"
-        if r["family"] == "total" and r["side"] == "over" and out["total"] is None and abs(m - fr) > limit:
+        whole = r.get("scope") in ("game", "regulation")
+        if r["family"] == "total" and whole and r["side"] == "over" and out["total"] is None and abs(m - fr) > limit:
             out["total"] = "over" if m > fr else "under"
     return out
 
@@ -291,17 +293,34 @@ def _outcome(fam: str, side: str, line: Optional[float], hs, as_):
     return (v > line if side == "over" else v < line).astype(float).where(v != line)
 
 
+def _scores(cfg, t: pd.DataFrame, scope) -> Optional[tuple]:
+    """(propios, del rival) de las filas `t` en el alcance del mercado: marcador final, tiempo reglamentario o, en una mitad
+    o un cuarto, la suma de sus periodos (`[compare] period_scores`; los del rival llevan `opp_` delante). None si el alcance
+    no se conoce o la tabla no trae esas columnas: «sin dato» antes que contar otro marcador."""
+    c = cfg.raw["compare"]
+    if scope in ("game", "regulation"):
+        own, opp = c["score_final"] if scope == "game" else c["score_reg"]
+        return pd.to_numeric(t[own], errors="coerce"), pd.to_numeric(t[opp], errors="coerce")
+    own = (c.get("period_scores") or {}).get(scope)
+    if not own or any(col not in t.columns for col in [*own, *(f"opp_{col}" for col in own)]):
+        return None
+    add = lambda cols: sum(pd.to_numeric(t[col], errors="coerce") for col in cols)  # noqa: E731 - sin un periodo, sin partido
+    return add(own), add([f"opp_{col}" for col in own])
+
+
 def observed_team(cfg, tg: pd.DataFrame, home_id: int, away_id: int, r: dict) -> dict:
     """Frecuencia de la selección en la temporada: local con sus partidos (como «local» del cálculo) y visitante con
-    los suyos invertidos. Total = todos; sede = local en casa y visitante fuera."""
-    c = cfg.raw["compare"]
-    own, opp = c["score_final"] if r.get("scope") == "game" else c["score_reg"]
+    los suyos invertidos. Total = todos; sede = local en casa y visitante fuera. Cada mercado contra el marcador de su
+    alcance (partido, tiempo reglamentario, mitad o cuarto); si no se conoce, «sin dato»."""
     g = tg[tg["game_id"].isin(season_games(cfg, tg)["game_id"])]          # filas por equipo de la temporada
     line = _num(r.get("line"))
     parts_t, parts_v = [], []
     for team, flip in ((home_id, False), (away_id, True)):
         t = g[g["team_id"].astype(int) == int(team)]
-        a, b = pd.to_numeric(t[own], errors="coerce"), pd.to_numeric(t[opp], errors="coerce")
+        found = _scores(cfg, t, r.get("scope"))
+        if found is None:
+            return dict(obs_total=None, n_total=0, obs_venue=None, n_venue=0)
+        a, b = found
         hs, as_ = (b, a) if flip else (a, b)
         o = _outcome(r["family"], r["side"], line, hs, as_)
         if o is None:

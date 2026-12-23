@@ -83,6 +83,9 @@ houses = ["rsico", "betplay"]
 [compare]
 score_final = ["pts", "opp_pts"]          # ganador y mercados NBA incluyen prórroga
 score_reg = ["pts_reg", "opp_pts_reg"]
+# Puntos propios de cada alcance por periodo en Gold (los del rival: la misma columna con `opp_` delante). Con ellos se
+# cuenta lo observado de un mercado de mitad o de cuarto; un alcance que no esté aquí sale «sin dato».
+period_scores = { h1 = ["q1", "q2"], h2 = ["q3", "q4"], q1 = ["q1"], q2 = ["q2"], q3 = ["q3"], q4 = ["q4"] }
 evaluate_totals_on = "final"              # mercados NBA de total/hándicap incluyen prórroga
 distribution = "normal"
 half_life_games = [5.0, 10.0, 20.0]
@@ -138,6 +141,9 @@ player_disabled_note = "props NBA sin calibración medida (modelo +3 puntos sobr
 same_bias = 0.08
 main_families = ["moneyline", "match_3way", "spread", "total"]
 player_min_minutes = 28.0     # CANDIDATA en jugadores: titular con minutos altos para el deporte
+# Mitad y cuarto (paso 1): apagado = esas filas solo informan (probabilidad, intervalo, modelo y motivo), ni CON VALOR ni
+# CANDIDATA. Decidido el 23/12/2026: nada medido dice que ganen a la casa y sus totales no mejoran el promedio de la liga.
+period_selection_enabled = false
 con_valor = { min_value = 0.03, max_cost = 0.08, max_diff = 0.15, min_odds = 1.50, max_odds = 2.35, max_odds_main = 3.50, min_value_main = 0.05, min_simple_value = 0.0 }
 # CANDIDATA (antes DIVERSIÓN): el mejor resultado medio de cada tramo de cuota; sin exigir valor
 diversion = { ranges = [[1.30, 1.60], [1.65, 2.35]], max_cost = 0.08, max_diff = 0.20, max_per_range = 3, max_per_type = 2 }

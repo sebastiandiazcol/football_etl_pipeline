@@ -274,6 +274,13 @@ def _reference(cfg: SportConfig, game_id: int, client) -> pd.DataFrame:
         return pd.DataFrame(columns=COLUMNS)
 
 
+def _loggable(rows: List[dict]) -> List[dict]:
+    """Filas que el registro de predicciones sabe guardar: las del modelo del dossier. El registro pone una sola versión
+    de modelo a todas y liquida solo el partido entero, así que las de otro cálculo (mitad y cuarto de NBA, que traen
+    `model_name`) no entran hasta que guarde el modelo de cada fila y liquide periodos."""
+    return [r for r in rows if "model_name" not in r]
+
+
 def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, check_data: bool = True,
                    now: Optional[datetime] = None) -> dict:
     """Primero baja los partidos que falten de los dos equipos y de sus últimos rivales (`sports.freshness`); luego
@@ -356,7 +363,7 @@ def export_dossier(cfg: SportConfig, view: dict, client=None, progress_cb=None, 
                         float(cfg.odds.get("closing_window_minutes", 15)))
     skip = "datos desactualizados" if fresh and fresh.get("stale") else "muestra incompleta" if reasons else None
     fetched = o.fetched_at if o.status == "ok" else None
-    n_pred = log_predictions(cfg, int(view["game_id"]), view["start_utc"], d["json"]["markets"], label, fetched, excluded=skip)
+    n_pred = log_predictions(cfg, int(view["game_id"]), view["start_utc"], _loggable(d["json"]["markets"]), label, fetched, excluded=skip)
     from sports import player_log
 
     # las líneas de jugador van a su propio registro, cada una con el nombre del modelo que la hizo (el otro no cambia)
