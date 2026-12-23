@@ -273,7 +273,9 @@ solo si en la elección no empeora el error ni aleja la zona de 70 %, y en la mi
 |---|---|---|---|
 | 270 (hoy) | 0.7435 | 0.4653 | 0.4381 |
 | 450 | 0.7376 | 0.4600 | 0.4309 |
+| 720 | 0.7332 | 0.4562 | 0.4262 |
 | 900 | 0.7317 | 0.4549 | 0.4247 |
+| 1.350 | 0.7297 | 0.4534 | 0.4228 |
 | 1.800 | 0.7289 | 0.4529 | 0.4221 |
 | 2.700 | 0.7285 | 0.4530 | 0.4219 |
 | 3.600 | 0.7285 | 0.4533 | 0.4220 |
@@ -509,6 +511,7 @@ De esta ronda:
 - Los habituales que hoy están en el banquillo, como grupo aparte.
 - Las bandas: solo la comprobación indirecta de la decisión 5.
 - La alineación probable. Se midió con la oficial y sin ninguna.
+- Que la casa anule la apuesta de un jugador que no llega a jugar (decisión 10).
 - El efecto del árbitro: ni el de este motor ni el de producción.
 - Partidos con un rival de poca historia: van con el modelo «jugador», medido en 27 partidos.
 
