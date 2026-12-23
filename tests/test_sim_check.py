@@ -14,8 +14,9 @@ ACTUAL = dict(goals_for=2, goals_against=1, goals_ht_for=1, goals_ht_against=1, 
 
 def _record(match_id=7, date_key=20261201, tier=1, official=(20, 20), **actual):
     home, away = _synthetic_team(1), _synthetic_team(2)
-    table, aux = c.compute_all_markets(home, away, _weights(len(home)), _weights(len(away)), c.MarketSettings(),
-                                       home_name="Local", away_name="Visita")
+    with check.formulas_before_simulation():
+        table, aux = c.compute_all_markets(home, away, _weights(len(home)), _weights(len(away)), c.MarketSettings(),
+                                           home_name="Local", away_name="Visita")
     return check.record_of(match_id, date_key, tier, list(official), table, aux, {**ACTUAL, **actual})
 
 
@@ -33,6 +34,33 @@ def test_table_of_a_match_reads_today_and_the_simulation_for_the_same_keys():
     assert table.publishes.all() and table.league.all()
     assert not check.match_table(_record(official=(20, 14))).publishes.any()       # un equipo con menos de 15 oficiales
     assert not check.match_table(_record(tier=2)).league.any()
+
+
+def test_the_baseline_is_the_formula_of_each_half_not_what_the_app_publishes_now():
+    """La herramienta compara con las cuentas de antes de la simulación (cada mitad en su tabla, total de conteos aparte),
+    aunque la app ya publique las nuevas: dentro de `formulas_before_simulation` el análisis las calcula como antes."""
+    home, away, w = _synthetic_team(1), _synthetic_team(2), _weights(10)
+    live, _aux = c.compute_all_markets(home, away, w, w, c.MarketSettings(), home_name="Local", away_name="Visita")
+    with check.formulas_before_simulation():
+        assert c.HALVES_FROM_MATCH is False
+        old, aux = c.compute_all_markets(home, away, w, w, c.MarketSettings(), home_name="Local", away_name="Visita")
+    assert c.HALVES_FROM_MATCH is True and aux["halves"] == "tablas"
+    half = live.market_key.str.startswith(("ht.", "2h.", "htft."))
+    assert (live[half].prob.to_numpy() != old[half].prob.to_numpy()).mean() > 0.9
+    record = _record()
+    today = record["markets"].set_index("market_key").prob
+    assert today["ht.1x2.1"] == old.set_index(["variant", "market_key"]).prob[("mezcla", "ht.1x2.1")]
+
+
+def test_goal_rows_come_from_the_exact_count_not_from_the_draws():
+    """Los goles se leen de la cuenta exacta (lo que la app publica): no cambian con el número de vueltas. Los conteos sí."""
+    few, many = check.match_table(_record(), runs=400), check.match_table(_record(), runs=4000)
+    assert list(few.market_key) == list(many.market_key)
+    goals = few.market_key.str.startswith(("ft.", "ht.", "2h.", "htft.")).to_numpy()
+    assert goals.sum() > 150 and (few.sim[goals].to_numpy() == many.sim[goals].to_numpy()).all()
+    full = few[few.market_key.str.startswith("ft.")]
+    assert (full.sim - full.today).abs().max() < 1e-9                              # el partido completo: la tabla publicada, exacta
+    assert (few.sim[~goals].to_numpy() != many.sim[~goals].to_numpy()).any()
 
 
 def test_table_of_a_match_carries_the_team_counts_by_family():

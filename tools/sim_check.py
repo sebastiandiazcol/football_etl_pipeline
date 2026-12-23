@@ -12,10 +12,15 @@ completos), qué se dijo y qué pasó entre 60 % y 85 %, y las filas que entran 
 
 Dos cortes: todos los partidos de liga no vistos (desde `UNSEEN_FROM`) y, de esos, donde la app publica (los dos equipos con
 15 o más partidos oficiales). Negativo = la simulación predice mejor. Un empate pasa: un solo mecanismo es el sistema más simple.
+
+«Hoy» es siempre la cuenta de antes de la simulación (cada mitad en su propia tabla, el total de conteos aparte): `build`
+analiza dentro de `formulas_before_simulation`, aunque la app ya publique lo nuevo. Los goles se leen de la cuenta exacta
+(`match_sim.goal_law`, lo que la app publica); los conteos, de las vueltas.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
 import os
 import pickle
@@ -28,6 +33,7 @@ import pandas as pd
 
 sys.path.insert(0, ".")
 
+from analysis import confidence as conf  # noqa: E402
 from analysis import match_sim as sim  # noqa: E402
 from analysis import tracking  # noqa: E402
 
@@ -79,6 +85,20 @@ def _market(market_key: str):
     return market_key, "par"                                         # doble oportunidad, portería a cero, gana ambas mitades…
 
 
+@contextlib.contextmanager
+def formulas_before_simulation():
+    """Dentro de este bloque `compute_all_markets` calcula como antes de la simulación: es la referencia de la comparación."""
+    switches = [name for name in ("HALVES_FROM_MATCH", "COUNTS_FROM_RUNS") if hasattr(conf, name)]
+    before = {name: getattr(conf, name) for name in switches}
+    try:
+        for name in switches:
+            setattr(conf, name, False)
+        yield
+    finally:
+        for name, value in before.items():
+            setattr(conf, name, value)
+
+
 # ----------------------------------------------------------------------------- un partido
 
 def record_of(match_id: int, date_key: int, tier: int, official: List[int], markets: pd.DataFrame, aux: dict, actual_team: dict) -> dict:
@@ -102,11 +122,12 @@ def _aux(record: dict) -> dict:
 
 def match_table(record: dict, runs: int = sim.RUNS) -> pd.DataFrame:
     """Una fila por clave de mercado del partido: probabilidad de hoy, probabilidad simulada y qué pasó (None = nula o sin dato)."""
-    drawn = sim.simulate(sim.inputs_from_analysis(_aux(record), seed=record["match_id"]), runs=runs)
+    inputs = sim.inputs_from_analysis(_aux(record), seed=record["match_id"])
+    drawn, law = sim.simulate(inputs, runs=runs), sim.goal_law(inputs.goal_table, inputs.goal_first_half)
     home_row = pd.Series(record["actual_team"])
     rows = []
     for key, today in zip(record["markets"]["market_key"], record["markets"]["prob"]):
-        group, simulated = group_of(key), drawn.prob(key)
+        group, simulated = group_of(key), (drawn if key.startswith("count.") else law).prob(key)
         if group is None or simulated is None or not np.isfinite(today):
             continue
         rows.append(dict(market_key=key, group=group, today=float(today), sim=simulated, outcome=tracking.outcome(key, home_row)))
@@ -222,8 +243,9 @@ def _analyse(match, n: int) -> dict:
     match_id = int(match.match_id)
     date = pd.to_datetime(str(int(match.date_key)), format="%Y%m%d")
     settings = AnalysisSettings(n_matches=n, bootstrap_b=0, exclude_match_id=match_id, before_date=date, fetch_odds=False, log_prediction=False)
-    res = run_analysis(int(match.team_id), int(match.opponent_id), "Local", "Visitante", settings, game_json=bt.stored_game_json(match_id),
-                       strength_fetcher=bt.db_strength_fetcher(date), competition_name=match.competition_name, is_scheduled=False)
+    with formulas_before_simulation():
+        res = run_analysis(int(match.team_id), int(match.opponent_id), "Local", "Visitante", settings, game_json=bt.stored_game_json(match_id),
+                           strength_fetcher=bt.db_strength_fetcher(date), competition_name=match.competition_name, is_scheduled=False)
     official = [int((pd.to_numeric(b.sample.get("competition_tier"), errors="coerce") != MINOR_TIER).sum()) for b in (res.home, res.away)]
     actual = pd.read_sql(text("SELECT * FROM fact_team_match WHERE match_id = :m AND is_home = 1"), engine_gold, params={"m": match_id})
     return record_of(match_id, int(match.date_key), int(competition_tier(match.competition_name)), official, res.markets, res.aux,
