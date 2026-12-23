@@ -347,6 +347,17 @@ def _outliers_section(result) -> str:
     return "\n".join(parts)
 
 
+def _scores_method(result) -> str:
+    """Renglón de «Marcadores»: dice de dónde salieron las mitades en este análisis (`aux["halves"]`)."""
+    s = result.settings
+    if result.aux.get("halves") == "partido":
+        return (f"- Marcadores: Dixon-Coles con rho = {s.rho:g} para el partido completo. Las mitades salen de ese mismo marcador: "
+                f"cada gol del partido cae en el 1T con la parte de arriba y en el 2T si no. Por eso 1T, 2T, Descanso/Final y «ambas "
+                f"mitades» suman siempre lo que dice el partido completo (antes cada mitad tenía su propia tabla y no cuadraban).\n")
+    return (f"- Marcadores: Dixon-Coles con rho = {s.rho:g} (FT y 1T); Poisson independiente para el 2T; "
+            f"Descanso/Final desde la conjunta 1T × 2T.\n")
+
+
 def _methodology_section(result) -> str:
     s = result.settings
     lam = result.aux["lambdas"]
@@ -363,11 +374,12 @@ def _methodology_section(result) -> str:
         f"Variantes disponibles: {variants}. Titular: mezcla (50% goles, 50% xG cuando hay xG). "
         f"Goles por mitad: 1T = {m.first_half_goal_share():.0%} de los goles esperados del partido y 2T = el resto, igual para los dos "
         f"equipos (es la parte de los goles que cae en el 1T en liga; entre equipos no se distingue del azar).\n"
-        f"- Marcadores: Dixon-Coles con rho = {s.rho:g} (FT y 1T); Poisson independiente para el 2T; Descanso/Final desde la conjunta 1T × 2T.\n"
+        + _scores_method(result)
         + _count_method(result) +
         f"- Intervalos: bootstrap de {s.bootstrap_b} remuestreos de partidos (los pesos viajan con la fila; las líneas de "
         f"conteo se fijan con el estimador puntual), percentiles 5 y 95. En los goles de 1T y 2T cada remuestreo "
-        f"mueve además la parte del 1T de cada equipo (desviación {m.first_half_share_sd():g}). "
+        f"mueve además la parte del 1T de cada equipo (desviación {m.first_half_share_sd():g}); esa banda se mide con una tabla por "
+        f"mitad y se coloca, con su mismo ancho, alrededor del número publicado. "
         f"Nivel Alta: n efectivo ≥ 8, ancho ≤ 12 puntos y acuerdo entre variantes ≤ 10 puntos; Media: n ≥ 5 y ancho ≤ 20; si no, Baja. "
         f"El n efectivo es el de Kish, (Σw)²/Σw²: {result.home.name} {_num(result.home.n_kish, 1)}, {result.away.name} {_num(result.away.n_kish, 1)}.\n"
         f"- Fuerza de rivales: últimos 15 resultados de cada rival; ajuste multiplicativo acotado a [0.6, 1.6], solo en partidos "
@@ -414,6 +426,10 @@ def _count_method(result) -> str:
         return f"- Conteos (remates, córners, faltas, tarjetas): {average}{note}\n"
     text = ce.names_text(_engine_names(result))
     note = f" {engine.note()}." if engine.skipped else ""
+    if result.aux.get("runs") is not None:
+        note = (" El total del partido, «quién tiene más» y las mitades se leen de 20.000 partidos simulados con los dos equipos "
+                "ligados como se midió (quien remata más deja rematar menos al rival), para que el total no contradiga a los dos "
+                "equipos; «quién remata más» en el partido completo y la línea de un equipo conservan su cuenta." + note)
     return (f"- {text[0].upper()}{text[1:]}: regresión de conteos con los últimos partidos de los dos equipos (vida media "
             f"{engine.typical['half_life']:g} partidos). Separa el ataque y la defensa de cada equipo y de cada rival que aparece, los "
             f"acerca al promedio cuando hay pocos datos y suma la ventaja típica de local. Cada mitad = total × su parte típica. "

@@ -319,7 +319,8 @@ def test_a_family_with_a_new_calculation_does_not_inherit_old_evidence():
             ("corners", "count.corners_total.7.5.over", "futbol-v10"), ("tiros", "count.shots_home.9.5.over", None),
             ("jugadores", "player.sot.Ana.1", "futbol-v6"), ("goles", "ft.ou.2.5.over", None), ("goles", "ft.ou.1.5.over", "futbol-v6")]
     log = pd.DataFrame([{**row, "family": f, "market_key": k, "model_version": v} for f, k, v in keys])
-    assert list(T.evidence_rows(log)["family"]) == ["corners", "corners", "total", "total"]
+    # futbol-v10 volvió a empezar los córners (su total sale de la simulación conjunta): de los tres registros solo cuenta el de v10
+    assert list(T.evidence_rows(log)["family"]) == ["corners", "total", "total"]
     assert list(T.evidence_rows(log.drop(columns="model_version"))["family"]) == ["total", "total"]
     d = football_cfg().raw["dossier"]
     assert set(d["evidence_since"]) == {"corners", "shots", "sot", "jugadores", "ht_ft", "both_halves", "goal_both_halves"}
@@ -328,12 +329,13 @@ def test_a_family_with_a_new_calculation_does_not_inherit_old_evidence():
 
 def test_evidence_reads_the_version_of_the_row_that_counts():
     """Con filas sin liquidar o sin cuota entre medias, decide la versión de la fila que cuenta, no la de su vecina."""
+    # los córners volvieron a empezar en futbol-v10: esa es la versión que cuenta y futbol-v9 el cálculo anterior
     row = dict(match_id=1, outcome=1, fair_market=0.5, odd=1.9, fixture_date="2026-12-20", family="corners")
-    rows = [dict(row, prob=0.61, market_key="count.corners_total.9.5.over", model_version="futbol-v7", outcome=None),   # sin liquidar
-            dict(row, prob=0.62, market_key="count.corners_total.8.5.over", model_version="futbol-v6"),                 # cálculo anterior
-            dict(row, prob=0.63, market_key="count.corners_total.7.5.over", model_version="futbol-v7", odd=None),       # sin cuota
-            dict(row, prob=0.64, market_key="count.corners_total.6.5.over", model_version="futbol-v7"),                 # la única que cuenta
-            dict(row, prob=0.65, market_key="count.corners_total.5.5.over", model_version="futbol-v7", fair_market=None)]
+    rows = [dict(row, prob=0.61, market_key="count.corners_total.9.5.over", model_version="futbol-v10", outcome=None),   # sin liquidar
+            dict(row, prob=0.62, market_key="count.corners_total.8.5.over", model_version="futbol-v9"),                 # cálculo anterior
+            dict(row, prob=0.63, market_key="count.corners_total.7.5.over", model_version="futbol-v10", odd=None),       # sin cuota
+            dict(row, prob=0.64, market_key="count.corners_total.6.5.over", model_version="futbol-v10"),                 # la única que cuenta
+            dict(row, prob=0.65, market_key="count.corners_total.5.5.over", model_version="futbol-v10", fair_market=None)]
     for index in (range(5), [40, 10, 30, 20, 50], list("abcde")):   # el orden y los nombres de las filas no importan
         log = pd.DataFrame(rows, index=list(index))
         assert list(T.evidence_rows(log)["model"]) == [0.64]

@@ -154,14 +154,25 @@ def test_is_ranked_new_families():
     assert "handicap" in c.RANKED_FAMILIES
 
 
-def test_only_ranked_subset_matches_full():
+def test_only_ranked_subset_matches_full(monkeypatch):
     full, _ = _compute()
     part, aux = _compute(only_ranked=True)
     assert set(part.variant) == {"mezcla"} and part.market_key.is_unique
     mez = full[full.variant == "mezcla"].set_index("market_key")
     ranked_keys = {k for k in mez.index if c.is_ranked(k)}
     assert set(part.market_key) == ranked_keys
-    assert np.allclose(part.set_index("market_key").prob.sort_index(), mez.loc[sorted(ranked_keys), "prob"], atol=1e-12)
+    # futbol-v10: en el análisis los goles de 1T y 2T salen del reparto del partido completo; el camino del remuestreo
+    # (only_ranked) conserva la tabla propia de cada mitad, que es el centro de su banda. El resto coincide al decimal.
+    halves = sorted(k for k in ranked_keys if k.startswith(("ht.", "2h.")))
+    rest = sorted(ranked_keys - set(halves))
+    by_key = part.set_index("market_key").prob
+    assert len(halves) > 30 and len(rest) > 100
+    assert np.allclose(by_key[rest], mez.loc[rest, "prob"], atol=1e-12)
+    assert not np.allclose(by_key[halves], mez.loc[halves, "prob"], atol=1e-4)
+    monkeypatch.setattr(c, "HALVES_FROM_MATCH", False)
+    tables = _compute()[0]
+    tables = tables[tables.variant == "mezcla"].set_index("market_key").prob
+    assert np.allclose(by_key[halves], tables[halves], atol=1e-12)
     assert part.prob.between(0, 1).all()
 
 

@@ -166,6 +166,22 @@ def _half_split() -> tuple:
     return "los goles esperados del partido repartidos por mitad según los goles de cada mitad", "no hay xG por mitad"
 
 
+def _match_split() -> tuple:
+    """(qué cálculo, por qué) de los goles por mitad cuando salen del marcador del partido completo (futbol-v10)."""
+    from analysis import models as m
+
+    share = m.first_half_goal_share()
+    return (f"el marcador del partido completo repartido gol a gol entre las dos mitades (cada gol cae en el 1T con probabilidad "
+            f"{share * 100:.0f} %, la misma para los dos equipos)",
+            "así 1T y 2T suman siempre lo que dice el partido completo")
+
+
+JOINT_COUNTS = ("regresión+simulación",
+                "regresión con los partidos de los dos equipos; el total, «quién tiene más» y las mitades se leen de 20.000 partidos "
+                "simulados con los dos equipos ligados como se midió",
+                "partido de liga con datos suficientes; así el total no contradice a los dos equipos")
+
+
 def calculation(key: str, aux: dict, player: Optional[dict] = None) -> dict:
     """«Modelo usado y por qué» de una fila, con lo que el análisis ya sabe: `calc` (nombre corto para la tabla),
     `calc_name` (qué cálculo es) y `calc_why` (por qué fue ese y no otro). No calcula nada."""
@@ -183,8 +199,12 @@ def calculation(key: str, aux: dict, player: Optional[dict] = None) -> dict:
         base = fam.split("_")[0]
         if base == "red":
             return _calc("expulsión", "parte de los últimos partidos de los dos equipos con alguna roja", "único cálculo de expulsión")
-        source = (((aux.get("counts") or {}).get(period) or {}).get(base) or {}).get("source")
+        block = ((aux.get("counts") or {}).get(period) or {}).get(base) or {}
+        source = block.get("source")
         if source == "regresión":
+            scope = (fam.split("_") + [""])[1]                               # total, home, away o 1x2 («quién tiene más»)
+            if ("most" if scope == "1x2" else scope) in (block.get("joint") or ()):
+                return _calc(*JOINT_COUNTS)                                  # esa fila se leyó de la simulación conjunta
             return _calc("regresión", "regresión con los partidos de los dos equipos", "partido de liga con datos suficientes")
         if source == "promedio":
             name = "promedio ponderado de lo que hace un equipo y lo que recibe el otro"
@@ -194,9 +214,14 @@ def calculation(key: str, aux: dict, player: Optional[dict] = None) -> dict:
             why = (engine.skipped.get(base) if engine is not None else None) or "el cálculo nuevo no se pidió en este análisis"
             return _calc("promedio (respaldo)", name, f"no se usó la regresión: {why}")
         return _calc("conteos", "conteo esperado con los últimos partidos de los dos equipos", None)
+    split = aux.get("halves") == "partido"                                   # futbol-v10: las mitades salen del marcador del partido
     if parts[0] in ("ht", "2h"):
+        if split:
+            return _calc("reparto 1T" if parts[0] == "ht" else "reparto 2T", *_match_split())
         return _calc("goles 1T" if parts[0] == "ht" else "goles 2T", *_half_split())
     if parts[0] == "htft":
+        if split:
+            return _calc("reparto 1T+2T", *_match_split())
         return _calc("1T+2T", "combinación de los cálculos de las dos mitades", "único cálculo de descanso/final")
     full = (aux.get("lambdas") or {}).get("ft")
     if full is None:
