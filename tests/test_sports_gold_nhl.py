@@ -238,3 +238,21 @@ def test_goalie_part_is_null_without_play_by_play_end_to_end(sport_dbs, sport_js
     _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json")
     tg = _gold(sport_dbs)
     assert tg[PART].isna().all().all()
+
+
+def test_counts_keep_their_type_when_no_game_lacks_them(sport_dbs, sport_json):
+    """Con un solo partido, y con jugada a jugada, ninguna cuenta viene nula; aun así su columna es FLOAT, como en la
+    base completa (donde hay partidos sin jugada a jugada). Si no, la base externa quedaría con un tipo u otro según
+    quién publique primero: la actualización automática (pocos partidos) o el PC (todos)."""
+    from sqlalchemy import inspect
+
+    _load(sport_dbs, sport_json, "nhl", "NHL_4774892_game.json", "NHL_4774892_stats.json", pbp="NHL_4774892_pbp.json")
+    _gold(sport_dbs)
+    kinds = {c["name"]: str(c["type"]) for c in inspect(sport_dbs("nhl").gold).get_columns("team_game")}
+    floats = ["shots_missed", "shots_blocked", "shot_attempts", "attempts", "sog", "goalie_goals", "goalie_assists",
+              "goalie_sog", "goalie_giveaways", "assists"]
+    assert {c: kinds[c] for c in floats} == {c: "FLOAT" for c in floats}
+    assert (kinds["game_id"], kinds["rest_days"], kinds["b2b"], kinds["quality_flags"]) == ("BIGINT", "BIGINT", "BOOLEAN", "TEXT")
+    kept = {c["name"]: str(c["type"]) for c in inspect(sport_dbs("nhl").gold).get_columns("excluded_value")}
+    assert kept == {"game_id": "BIGINT", "team_id": "BIGINT", "player_id": "BIGINT", "stat": "TEXT", "value": "FLOAT",
+                    "rule": "TEXT", "detail": "TEXT"}

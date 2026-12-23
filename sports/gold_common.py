@@ -7,9 +7,19 @@ from typing import Dict, Iterable, Optional
 
 import numpy as np
 import pandas as pd
+from sqlalchemy import types as sqltypes
 
 GAME_COLS = ["game_id", "season_num", "game_type", "in_model", "is_playoffs", "start_utc", "start_local", "went_ot",
              "ot_periods", "went_so", "status_group"]
+# Tipo de cada columna de Gold, fijo. Sin esto pandas lo decide con lo que traiga el lote (una cuenta sin nulos sale
+# BIGINT y con un nulo FLOAT), y la base externa copia el tipo de aquí: quedaría distinto según publique primero la
+# actualización automática (pocos partidos) o el PC (todos). Enteros, sí/no y textos se listan; todo otro número es
+# FLOAT. Son los tipos que ya tiene la base completa.
+INT_COLUMNS = ("game_id", "team_id", "opp_id", "player_id", "season_num", "in_model", "is_playoffs", "went_ot", "ot_periods",
+               "went_so", "status_group", "rest_days")
+BOOL_COLUMNS = ("is_home", "b2b", "three_in_four", "started", "is_goalie", "excluded")
+TEXT_COLUMNS = ("game_type", "start_utc", "start_local", "name", "position", "position_group", "position_role",
+                "quality_flags", "stat", "check", "detail", "rule")
 
 
 def read_silver(engine, table: str) -> pd.DataFrame:
@@ -112,7 +122,27 @@ def add_rest(df: pd.DataFrame, schedule: Optional[pd.DataFrame] = None, coverage
     return df
 
 
+def column_types(frame: pd.DataFrame) -> Dict[str, object]:
+    """Tipo SQL declarado de cada columna de una tabla de Gold (ver `INT_COLUMNS`). Una columna de texto o de fechas que
+    no esté en las listas se deja a pandas."""
+    out: Dict[str, object] = {}
+    for col in frame.columns:
+        kind = frame[col].dtype.kind
+        if col in INT_COLUMNS:
+            if kind in "iuf":
+                out[col] = sqltypes.BigInteger()
+        elif col in BOOL_COLUMNS:
+            if kind in "bO":
+                out[col] = sqltypes.Boolean()
+        elif col in TEXT_COLUMNS:
+            if kind in "OUS":
+                out[col] = sqltypes.Text()
+        elif kind in "iuf":
+            out[col] = sqltypes.Float()
+    return out
+
+
 def write_gold(engine, frames: Dict[str, pd.DataFrame]) -> Dict[str, int]:
     for name, frame in frames.items():
-        frame.to_sql(name, engine, if_exists="replace", index=False)
+        frame.to_sql(name, engine, if_exists="replace", index=False, dtype=column_types(frame))
     return {name: len(frame) for name, frame in frames.items()}
