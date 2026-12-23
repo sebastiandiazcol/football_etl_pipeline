@@ -40,6 +40,16 @@ def is_ladder(family):
     return isinstance(family, str) and family.endswith(SUFFIX)
 
 
+def stat_key(cfg, family: str) -> str:
+    """Clave corta de la estadística de una familia, la misma que usa el motor de jugadores: la columna de Gold si es
+    una sola (`pts`, `reb`, `ast`, `fg3m`) y, en las sumas, la familia sin `player_` (`pra`, `pr`, `pa`, `ra`)."""
+    family = base_family(family)
+    columns = ((cfg.raw.get("dossier") or {}).get("prop_stats") or {}).get(family)
+    if not columns:
+        return family
+    return str(columns[0]) if len(columns) == 1 else family.removeprefix("player_")
+
+
 def without_ladders(df: pd.DataFrame) -> pd.DataFrame:
     """Las mismas filas sin los escalones (para lo que todavía no los muestra)."""
     if df is None or df.empty or "family" not in df:
