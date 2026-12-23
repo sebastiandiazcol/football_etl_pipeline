@@ -581,6 +581,8 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     from sports import player_bridge                    # motor de jugadores del deporte, si lo declara; si no, las filas de hoy
 
     props = player_bridge.apply(cfg, props, pg, tg, view, player_extras)
+    plist = player_bridge.apply_players(cfg, plist, props, pg, tg, view, player_extras)
+    pnotes = player_bridge.notes(cfg, plist, props, player_extras, now)
     mkts = market_rows(cfg, proj, odds, home, away, weights)
     sels = selections(cfg, tg, proj, mkts, props, h, a, weights, goalies=goalies,
                       priced_at=odds.fetched_at if odds is not None and odds.status == "ok" else None)
@@ -613,15 +615,16 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     last = {"home": last_games(cfg, tg, h, names, outs), "away": last_games(cfg, tg, a, names, outs)}
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
                    include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                   quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen)
+                   quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
                        include_all=False, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen)
+                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
                  "model_version": str(d["model_version"]), "template_version": template.VERSION, "data_freshness": freshness,
+                 "player_models": pnotes["models"],
                  "method": {"half_life_games": hl, "k": k, "features": list(feats),
                             "player_k_minutes": d["player_k_minutes"],
                             "k_status": "elegidos con la primera mitad de la temporada", "distribution": proj.dist}},
@@ -1077,8 +1080,9 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
               include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None,
               goalies: Optional[dict] = None, ref: Optional[List[dict]] = None, quality: Optional[Q.Quality] = None,
               matched: Optional[dict] = None, weights: Optional[dict] = None, facts: Optional[confirm.Facts] = None,
-              scenarios: Optional[dict] = None) -> str:
+              scenarios: Optional[dict] = None, pnotes: Optional[dict] = None) -> str:
     d = cfg.raw["dossier"]
+    pn = pnotes or {}                                   # lo que el archivo dice de los modelos de jugador (`player_bridge.notes`)
     home, away = view["home"]["name"], view["away"]["name"]
     start = (view.get("start_local") or "")[:16].replace("T", " ")
     fetched = (pd.Timestamp(odds.fetched_at).tz_convert(cfg.timezone).strftime("%d/%m %H:%M")
@@ -1086,8 +1090,8 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
     sels = sels or []
     last = last or {"home": [], "away": []}
     no_odds = odds is None or odds.status != "ok" or odds.markets is None or odds.markets.empty
-    L = template.header(quality or Q.Quality(), not no_odds, f"{cfg.label}: {home} vs {away} · EN PRUEBA", d["model_version"],
-                        sport=cfg.key)
+    L = template.header(quality or Q.Quality(), not no_odds, f"{cfg.label}: {home} vs {away} · EN PRUEBA",
+                        pn.get("version") or d["model_version"], sport=cfg.key)
     # 2. partido
     L += ["## 2. Partido, horarios y alineaciones", "",
           f"- Inicio: {start} (Colombia) · Sede: {view.get('venue') or SIN} · Tipo: {view.get('game_type') or SIN}",
@@ -1099,7 +1103,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           f"- Descanso: back-to-back local {_yn(proj.b2b_h)}, visitante {_yn(proj.b2b_a)}"
           + ("" if "b2b" in proj.features else " (informativo: este modelo no lo usa)") + ".",
           "- Viajes y husos horarios: " + SIN + " (tabla de sedes pendiente).", "",
-          *template.sources(_source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref), cfg.key)]
+          *template.sources(_source_rows(cfg, view, proj, price, fetched, last_data, goalies, ref) + pn.get("sources", []), cfg.key)]
     # 3. alertas
     from sports.freshness import banner
 
@@ -1107,6 +1111,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           "- EN PRUEBA: el método no se ha medido contra la casa (se necesitan 200 partidos con cuota y resultado, "
           "por versión del modelo).",
           "- Nunca se apuesta automáticamente. Las cuotas guardadas no son «cuota de cierre» salvo que se indique."]
+    L += pn.get("alerts", [])
     if proj.status != "ok":
         L.append(f"- **Muestra insuficiente:** {home} n = {proj.n_h}, {away} n = {proj.n_a} (mínimo {proj.min_prior}). "
                  "No se calculan probabilidades del modelo.")
@@ -1181,20 +1186,20 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
           f"con k minutos por estadística elegido con la primera mitad de la temporada ("
           + ", ".join(f"{labels_k}: {_player_k(d, c):g}" for c, labels_k in d["player_stats"]) + "). "
           "«Anotará» oculto hasta aprobar su calibración. Si cambió de rol o volvió "
-          "de una ausencia, solo se usan los partidos desde ese cambio.", ""]
+          "de una ausencia, solo se usan los partidos desde ese cambio.", ""] + pn.get("method", [])
     stat_cols = [c for c, _ in d["player_stats"]]
     labels = dict((c, lab) for c, lab in d["player_stats"])
     rows = []
     for p in plist:
-        cells_p = [p["team"], p["name"], p["mark"] or "—", f"{f(p['exp_minutes'])} (n={p['n_5']})"]
+        cells_p = [p["team"], p["name"], p["mark"] or "—", f"{f(p['exp_minutes'])} (n={p.get('minutes_n', p['n_5'])})"]
         for c in stat_cols:
             s = p["stats"].get(c)
             cells_p.append(SIN if s is None else
                            f"{f(s.get('proj'))} · {f(s.get('last5'))}/{f(s.get('last10'))}/{f(s.get('season'))}"
                            + (f" ({s['deduced']} «0 deducido»)" if s.get("deduced") else ""))
-        rows.append(cells_p)
+        rows.append(cells_p + [p.get("model_name") or SIN])
     L.append(_table(["Equipo", "Jugador", "Marca", "Min. esperados"] + [f"{labels[c]}: proy · Últimos 5/Últimos 10/Temporada"
-                                                                          for c in stat_cols], rows)
+                                                                          for c in stat_cols] + ["Modelo usado"], rows)
              if rows else "Sin datos de jugadores (descarga los partidos de ambos equipos).")
     L += ["", "### Líneas de jugador de hoy", "",
           "«Más de» = umbral (en «anotará» o «al menos N» de Kambi, línea N = más de N − 0,5). "
