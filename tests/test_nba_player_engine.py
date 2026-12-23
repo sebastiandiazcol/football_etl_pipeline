@@ -421,3 +421,19 @@ def test_probability_interval_moves_the_mean_to_the_ends_of_its_error_margin():
         assert ends[0] < player.stats[stat].prob_over(line) < ends[1]
     few = league(n=10)
     assert project(*few)[101].prob_interval("reb", 8.5) is None                  # sin probabilidad no hay intervalo
+
+
+def test_probability_interval_of_many_lines_builds_the_two_distributions_once(monkeypatch):
+    # la casa vende decenas de escalones por jugador y mercado: los dos extremos se arman una vez, no una por línea
+    from sports.basketball import player_engine as engine
+
+    pg, tg = league()
+    player, fresh = project(pg, tg)[101], project(pg, tg)[101]
+    calls, real = [], engine._stat_pmfs
+    monkeypatch.setattr(engine, "_stat_pmfs", lambda node_means: calls.append(1) or real(node_means))
+    rungs = [player.prob_interval("pts", n - 0.5) for n in range(10, 40, 2)]
+    assert len(calls) == 2                                                   # un extremo y el otro del margen de la media
+    assert [player.prob_interval("reb", n - 0.5) for n in (6, 8)] and len(calls) == 4       # otro mercado: otras dos
+    monkeypatch.setattr(engine, "_stat_pmfs", real)
+    assert rungs == [fresh.prob_interval("pts", n - 0.5) for n in range(10, 40, 2)]        # y da lo mismo que armándolas
+    assert rungs[0][1] > rungs[-1][1] and all(low <= high for low, high in rungs)

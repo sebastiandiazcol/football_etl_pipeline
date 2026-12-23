@@ -201,18 +201,21 @@ class PlayerProjection:
     minutes_nodes: np.ndarray           # los escenarios de minutos
     stats: Dict[str, StatProjection]
     node_means: Dict[str, np.ndarray] = field(default_factory=dict, repr=False)   # media de cada pieza en cada escenario
+    _ends: Dict[str, tuple] = field(default_factory=dict, repr=False, compare=False)   # distribuciones de `prob_interval`
 
     def prob_interval(self, stat: str, line: float) -> Optional[Tuple[float, float]]:
         """Entre qué valores queda la probabilidad de pasar `line` si la media del jugador está en un extremo o en el otro de
         su margen de error (90 %). Mide la duda sobre la tasa del jugador, no la suerte del partido: es el equivalente al
-        intervalo que el dossier muestra hoy junto a cada probabilidad. Vacío si no hay probabilidad."""
+        intervalo que el dossier muestra hoy junto a cada probabilidad. Vacío si no hay probabilidad. Las dos
+        distribuciones (una por extremo) se arman una vez por mercado y sirven para todas sus líneas y escalones."""
         s = self.stats.get(stat)
         if s is None or s.pmf is None or not s.mean or s.mean_interval is None:
             return None
-        ends = []
-        for bound in s.mean_interval:
-            scaled = {piece: self.node_means[piece] * (bound / s.mean) for piece in RECIPES[stat]}
-            ends.append(pm.prob_over(_stat_pmfs(scaled)[stat], line))
+        if stat not in self._ends:
+            self._ends[stat] = tuple(
+                _stat_pmfs({piece: self.node_means[piece] * (bound / s.mean) for piece in RECIPES[stat]})[stat]
+                for bound in s.mean_interval)
+        ends = [pm.prob_over(pmf, line) for pmf in self._ends[stat]]
         return min(ends), max(ends)
 
     def sample(self, n: int, rng: np.random.Generator) -> Optional[Dict[str, np.ndarray]]:
