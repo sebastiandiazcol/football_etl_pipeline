@@ -71,6 +71,20 @@ def _strength(comment: str) -> Optional[str]:
     return STRENGTH_PREFIX.get(head)
 
 
+def _played_overtimes(cfg: SportConfig, staged: int, shootout: bool, pbp_json: Optional[dict]) -> int:
+    """Prórrogas jugadas. La API junta todas en una sola etapa «OT»; el jugada a jugada sí numera los períodos (NBA: 5 y
+    6 son dos prórrogas; NHL: el que sigue a la prórroga es la tanda de penales). Nunca menos que las etapas del partido."""
+    if not staged:
+        return 0
+    last = 0
+    for msg in (pbp_json or {}).get("Messages") or []:
+        try:
+            last = max(last, int(msg.get("Period")))
+        except (TypeError, ValueError):
+            continue
+    return max(staged, last - cfg.regulation_periods - int(shootout))
+
+
 def _delete_game_rows(session, game_id: int) -> None:
     for model in (GamePeriod, TeamStat, PlayerStat, PbpEvent, ShotChart, GameEvent):
         session.query(model).filter(model.game_id == game_id).delete(synchronize_session=False)
@@ -110,17 +124,22 @@ def game_to_silver(cfg: SportConfig, session, game_json: dict, stats_by_period: 
 
     # períodos y prórroga
     periods: Dict[str, tuple] = {}
+    raw_names: Dict[str, Optional[str]] = {}
     for st in game.get("stages") or []:
         key = period_key(st.get("name"))
         if key is None:
             continue
-        h, a = score_value(st.get("homeCompetitorScore")), score_value(st.get("awayCompetitorScore"))
-        periods[key] = (h, a)
-        session.add(GamePeriod(game_id=game_id, period_key=key, period_raw=st.get("name"), home=h, away=a))
+        periods[key] = (score_value(st.get("homeCompetitorScore")), score_value(st.get("awayCompetitorScore")))
+        raw_names[key] = st.get("name")
     prefix = "q" if any(k.startswith("q") for k in periods) else "p"
     reg_keys = [f"{prefix}{i}" for i in range(1, cfg.regulation_periods + 1)]
     reg = [periods.get(k) for k in reg_keys]
     complete = all(r is not None and r[0] is not None and r[1] is not None for r in reg)
+    if complete and sum(r[0] for r in reg) != sum(r[1] for r in reg):
+        # sin empate al final del tiempo reglamentario no hubo prórroga: la etapa «OT» 0-0 que a veces trae la API no se guarda
+        periods = {k: v for k, v in periods.items() if not re.fullmatch(r"ot\d+", k)}
+    for key, (h, a) in periods.items():
+        session.add(GamePeriod(game_id=game_id, period_key=key, period_raw=raw_names[key], home=h, away=a))
     ot_keys = [k for k in periods if re.fullmatch(r"ot\d+", k)]
     stage_num = game.get("stageNum")
     game_type = cfg.stage_types.get(int(stage_num), "desconocido") if stage_num is not None else "desconocido"
@@ -135,7 +154,8 @@ def game_to_silver(cfg: SportConfig, session, game_json: dict, stats_by_period: 
         home_score=score_value(home.get("score")) if game.get("statusGroup") != 2 else None,
         away_score=score_value(away.get("score")) if game.get("statusGroup") != 2 else None,
         home_reg=sum(r[0] for r in reg) if complete else None, away_reg=sum(r[1] for r in reg) if complete else None,
-        went_ot=bool(ot_keys) or "so" in periods, ot_periods=len(ot_keys), went_so="so" in periods, fetched_at=fetched_at,
+        went_ot=bool(ot_keys) or "so" in periods, ot_periods=_played_overtimes(cfg, len(ot_keys), "so" in periods, pbp_json),
+        went_so="so" in periods, fetched_at=fetched_at,
     ))
 
     # estadísticas de equipo por período (formato largo: entra todo lo que traiga la API)

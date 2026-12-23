@@ -41,9 +41,16 @@ def _load(sport_dbs, sport_json, sport, game, stats=None, pbp=None, at=AT, mutat
     if q1:
         by_period["q1"] = copy.deepcopy(st)
     with Session(sport_dbs(sport).silver) as s:
-        gid = game_to_silver(cfg, s, g, by_period, sport_json(pbp) if pbp else None, at)
+        gid = game_to_silver(cfg, s, g, by_period, sport_json(pbp) if isinstance(pbp, str) else pbp, at)
         s.commit()
     return gid
+
+
+def _pbp(periods):
+    """Jugada a jugada mínimo: un fin de período por cada período jugado (la API lo entrega del último al primero)."""
+    return {"Messages": [{"Id": 1000 + i, "Period": str(p), "TypeName": "endperiod", "Type": 17, "Timeline": "00:00",
+                          "Players": [], "Score": [0, 0], "Comment": "Fin del período"}
+                         for i, p in enumerate(reversed(periods))]}
 
 
 def _q(sport_dbs, sport, sql, **params):
@@ -220,3 +227,33 @@ def test_placeholder_minus_one_scores_are_null(sport_dbs, sport_json):
     assert q4["home"] is None and q4["away"] is None
     view = match_view(nba, g, datetime(2026, 12, 16, 10))
     assert view["home"]["score"] is None and all(h is None or h >= 0 for _, h, _ in view["periods"])
+
+
+def test_overtime_stage_without_a_tie_is_not_overtime(sport_dbs, sport_json):
+    """La API a veces trae una etapa «OT» 0-0 en un partido que acabó en el tiempo reglamentario (4812297, 25/10/2026):
+    sin empate al final del último cuarto no hubo prórroga, y el período que no se jugó no se guarda."""
+    def add_empty_ot(g, st):
+        stages = g["game"]["stages"]
+        stages.insert(len(stages) - 1, {"id": 20, "name": "OT", "shortName": "OT", "homeCompetitorScore": 0.0,
+                                        "awayCompetitorScore": 0.0, "isEnded": True})
+
+    gid = _load(sport_dbs, sport_json, "nba", "NBA_4812554_game.json", "NBA_4812554_stats.json", mutate=add_empty_ot)
+    g = _q(sport_dbs, "nba", "select * from game where game_id = :g", g=gid)[0]
+    assert (g["went_ot"], g["ot_periods"], g["home_reg"], g["away_reg"]) == (0, 0, 109, 86)
+    assert _q(sport_dbs, "nba", "select count(*) n from game_period where game_id=:g and period_key like 'ot%'", g=gid)[0]["n"] == 0
+
+
+@pytest.mark.parametrize("played,expected", [([1, 2, 3, 4, 5, 6], 2), ([1, 2, 3, 4, 5], 1), ([1, 2, 3, 4], 1), (None, 1)])
+def test_overtimes_are_counted_from_the_play_by_play(sport_dbs, sport_json, played, expected):
+    """La API junta todas las prórrogas en una sola etapa «OT»; el jugada a jugada sí distingue los períodos 5 y 6.
+    Sin jugada a jugada (o si se queda corto) vale la etapa: una prórroga."""
+    gid = _load(sport_dbs, sport_json, "nba", "NBA_OT_4812441_game.json", pbp=_pbp(played) if played else None)
+    g = _q(sport_dbs, "nba", "select went_ot, ot_periods from game where game_id = :g", g=gid)[0]
+    assert (g["went_ot"], g["ot_periods"]) == (1, expected)
+
+
+def test_shootout_period_is_not_a_second_overtime(sport_dbs, sport_json):
+    """NHL: el período 5 del jugada a jugada es la tanda de penales, no otra prórroga."""
+    gid = _load(sport_dbs, sport_json, "nhl", "NHL_SO_4774877_game.json", pbp=_pbp([1, 2, 3, 4, 5]))
+    g = _q(sport_dbs, "nhl", "select went_ot, went_so, ot_periods from game where game_id = :g", g=gid)[0]
+    assert (g["went_ot"], g["went_so"], g["ot_periods"]) == (1, 1, 1)
