@@ -1,7 +1,8 @@
 # NHL, patinadores: antes y después
 
-Rama `nhl-jugadores`, modelo `nhl-patinadores-v1`. No está conectado a la app ni publicado. Todo sale de partidos ya
-jugados, analizados como si faltara por jugarlos: cada uno solo con los partidos que empezaron antes del primer partido
+Rama `nhl-jugadores-conexion`, modelo `nhl-patinadores-v1`. En esta rama el motor ya está conectado al dossier de NHL
+(sección «Conectado al dossier»); no está publicado. Las mediciones salen de partidos ya jugados, analizados como si
+faltara por jugarlos: cada uno solo con los partidos que empezaron antes del primer partido
 de su día. «Log loss» y «Brier» miden el error de la probabilidad de pasar una línea: menos es mejor. Entre corchetes,
 el intervalo del 90 % remuestreando partidos enteros: si no cruza el cero, la diferencia no se explica por azar.
 
@@ -9,6 +10,9 @@ Segunda versión, del mismo 23 de diciembre, después de una revisión independi
 de tiros a puerta, puntos, asistencias y «anotará» y no encontró fugas de información, pero señaló dos frases que
 decían más de lo medido (el resumen y la calibración de golpes). Aquí están corregidas. Ningún número medido cambió:
 las 129.055 predicciones guardadas salen idénticas con el código de ahora.
+
+Tercera versión, del mismo día: el motor quedó conectado al dossier. Ninguna medición anterior cambió. Lo nuevo está
+en «Conectado al dossier (tercera ronda)», en las decisiones del coordinador y en los límites.
 
 **Lo que esto NO dice:** que el modelo le gane a la casa. No hay historial de cuotas de jugadores (solo 2 partidos
 guardados). Lo que sí dice: en tiros a puerta y en puntos predice partidos no vistos mejor que el modelo que hoy usa
@@ -30,13 +34,15 @@ En los 137 partidos que no se miraron al elegir nada (del 4 al 21 de diciembre):
 - La mejora es pequeña: 1 % del error en tiros a puerta, 1,7 % en puntos y en asistencias.
 - Casi toda se consigue solo con lo que ya está en Gold (la caja): tiros a puerta −0,0056 [−0,0083; −0,0028], puntos
   −0,0092 [−0,0139; −0,0046], asistencias −0,0086 [−0,0131; −0,0043]. El jugada a jugada añade poco.
+- **Ya conectado al dossier en la rama, sin publicar.** No aparece ni desaparece ninguna línea y nadie gana ni pierde
+  la probabilidad. Cambian los números: en los dos partidos guardados con cuotas, de 4 a 5 puntos de media.
 
 ## Decisiones del coordinador (2026-12-23, tras la revisión)
 
 Son decisiones del coordinador del proyecto, no del autor de este informe. Están escritas en
 `config/sports/nhl_players.toml`, sección `[markets]`.
 
-- **Se mostrarán, cuando se conecte: tiros a puerta, puntos y asistencias.** «Anotará» sigue oculto, como hoy.
+- **Se muestran: tiros a puerta, puntos y asistencias.** «Anotará» sigue oculto, como hoy.
 - **Bloqueos y golpes no se muestran todavía.** No hay modelo de hoy con que compararlos, bloqueos empata con lo
   sencillo y los dos prometen de 4 a 6 puntos de más justo donde apuesta el usuario. Su dispersión no se retoca ahora:
   todos los partidos guardados ya se miraron. Esperan partidos nuevos. El motor los sigue calculando.
@@ -45,6 +51,21 @@ Son decisiones del coordinador del proyecto, no del autor de este informe. Está
   mercados, y no es peor. Coste si es un error: complejidad sin ganancia en ese mercado.
 - **En la nube, solo Gold** (el vector de la caja). El jugada a jugada añade unos 0,0016 en puntos y 0,0010 en
   asistencias: no compensa cambiar el esquema ahora.
+
+Para conectarlo (tercera ronda):
+
+- **Quién recibe probabilidad: los mismos que hoy.** La cuenta de partidos vuelve a empezar tras una ausencia o un
+  cambio de rol, y con menos de 15 no hay probabilidad. El motor puede estimar con toda la temporada, pero solo
+  publica donde el dossier ya publicaba. Lo medido sobre los demás casos queda más abajo, como opción abierta para el
+  usuario.
+- **Tabla de jugadores: una fuente por columna, con su nombre.** Tiros a puerta, puntos y asistencias, del motor;
+  goles, del modelo simple. El mismo jugador nunca enseña dos números de lo mismo.
+- **La referencia de la liga se guarda en la base externa** y la refresca el trabajo diario. Su antigüedad se enseña
+  junto a la fecha de los datos y nunca apaga el modelo; pasados 7 días, el dossier dice cuántos tiene.
+- **Jugadores que cambiaron de equipo**: límite aceptado; la fila lo dice.
+- **Las líneas de jugador se registran** con el nombre del modelo que hizo cada una, sin cambiar la versión del
+  deporte (`nhl-simple-v4`).
+- **Los partidos de la prueba son, desde ahora, una mirada posterior, no un veredicto.**
 
 ## Qué se propone
 
@@ -308,9 +329,108 @@ Solo en validación, en esas unidades (variante de solo Gold, líneas cercanas):
 Con tan pocas filas no se distingue de cero: ahí la mejora **no está demostrada**, y tampoco se ve que prometa de más.
 En las unidades que hoy sí se publican la mejora se mantiene (validación: tiros a puerta −0,0026 [−0,0047; −0,0004],
 puntos −0,0087 [−0,0122; −0,0050], asistencias −0,0078 [−0,0117; −0,0039]; prueba, con el jugada a jugada, en «Otros
-cortes»). Al conectar hay dos caminos: mantener además la regla de hoy (se publica a los mismos jugadores que hoy,
+cortes»). Al conectar había dos caminos: mantener además la regla de hoy (se publica a los mismos jugadores que hoy,
 con mejor número) o aceptar la del motor (casi una quinta parte más de jugadores-partido con probabilidad, sin mejora
-demostrada en ellos). Es una decisión pendiente.
+demostrada en ellos). **El coordinador decidió mantener la regla de hoy.** La otra queda como opción abierta para el
+usuario.
+
+## Conectado al dossier (tercera ronda)
+
+Hecho en la rama `nhl-jugadores-conexion`, sin publicar. El motor entra por el puente común de jugadores de NBA y NHL
+(`sports/player_bridge.py`, del autor del motor de NBA). NHL solo declara cuatro líneas en `config/sports/nhl.toml`;
+quitándolas, el dossier vuelve a ser el de antes.
+
+### Qué cambia en el archivo de un partido de NHL
+
+- **«Líneas de jugador de hoy»** (tiros a puerta y puntos, los mercados que la casa ofrece): la probabilidad, su
+  intervalo, la proyección y la muestra (n) pasan a ser las del motor, y hay una columna nueva, «Modelo usado». Las
+  filas, la línea, la cuota, la probabilidad de la casa y los aciertos contra la línea no cambian.
+- **Quién lleva probabilidad no cambia.** Si hoy la fila dice «muestra menor de 15 partidos», lo sigue diciendo; ahí
+  solo cambia la proyección.
+- **Tabla de jugadores**: tiros a puerta, puntos y asistencias salen del motor; goles sigue con el modelo simple. Lo
+  dicen la columna «Modelo usado» y un párrafo nuevo. Un jugador nunca enseña dos números distintos de lo mismo:
+  donde hay línea, la tabla lleva la proyección de esa línea. Promedios, minutos esperados y marcas no cambian. Los
+  porteros siguen con el modelo simple.
+- **Asistencias**: solo la proyección de la tabla. No hay fila con probabilidad porque la casa no ha ofrecido ese
+  mercado en nada de lo guardado, y no se añadió ninguna etiqueta de Kambi que no se haya visto.
+- **Cabecera**: «Versión del modelo: nhl-simple-v4; jugadores: nhl-patinadores-v1/conjunto-caja.» La versión del
+  deporte no cambia: los mercados del partido se calculan igual.
+- **«De dónde sale cada dato»**: una fila nueva con la referencia de la liga, hasta qué día llega y cuántos días
+  tiene. Con más de 7 días hay además un aviso en «Alertas», y se sigue usando. Si falta, el motor usa su modelo
+  simple y lo dicen la fila, un aviso y cada línea.
+- **Bloqueos, golpes y «anotará»** no aparecen.
+- **En pantalla**, la página de NHL no enseña números de jugadores: salen solo en el dossier, de una sola llamada. Una
+  prueba lo vigila.
+
+### Tres partidos guardados, antes y después
+
+Se rehízo el dossier de tres partidos con lo guardado antes de su día (Gold, la última captura de cuotas y la
+referencia de la liga de ese día), con el motor y sin él. No se miró ningún resultado.
+
+| Partido | Líneas (aparecen / desaparecen) | Con probabilidad (la pierden / la ganan) | Probabilidades que cambian | Cambio medio / mediana / máximo | Ancho medio del intervalo del 90 % | Muestra, mediana |
+|---|---|---|---|---|---|---|
+| Philadelphia–Detroit, 19 dic | 48 → 48 (0 / 0) | 42 → 42 (0 / 0) | 41 de 42 | 4,0 / 3,6 / 14,4 puntos | 34,7 → 16,7 puntos | 15 → 34 |
+| New Jersey–Boston, 19 dic | 40 → 40 (0 / 0) | 30 → 30 (0 / 0) | 30 de 30 | 4,9 / 4,4 / 10,9 puntos | 33,5 → 15,0 puntos | 15 → 34 |
+| Colorado–Seattle, 21 dic (sin cuotas guardadas) | 0 → 0 | — | — | — | — | — |
+
+- Los cambios más grandes, los tres en puntos (más de 0,5): Trevor Zegras 29,3 % → 43,7 % y Alex DeBrincat 46,1 % →
+  60,5 % en Philadelphia–Detroit; Nico Hischier 68,6 % → 57,7 % en New Jersey–Boston. 27 de las 72 filas con
+  probabilidad cambian más de 5 puntos.
+- Todas las filas conservan su cuota: 48 de 48 y 40 de 40. De las 90 líneas de jugador de las dos capturas, 88 llegan
+  al dossier; las 2 que faltan son de un mismo jugador («John-Jason Peterka» en la casa, «JJ Peterka» en los datos),
+  igual antes que después: es el cruce de nombres, no el motor.
+- Ninguna probabilidad queda fuera de 5–95 %, ni antes ni después.
+- Tabla de jugadores: los mismos jugadores en el mismo orden (44, 48 y 48). El motor proyecta a 40, 45 y 43; los
+  demás (4, 3 y 5) son porteros. Goles no cambia en ninguno. Tiros a puerta, puntos y asistencias cambian en casi
+  todos, poco: de 0,05 a 0,16 de media y 0,39 como máximo. Ninguna línea tiene una proyección distinta de la de la
+  tabla.
+- El archivo crece de 1,7 a 2,6 kB (el mayor queda en 43,6 kB; el límite es 60 kB y no se recorta).
+- Hacer un dossier tarda lo mismo: 7,2 s antes y 6,4 s después; 7,1 y 7,4; 3,2 y 3,3 (mediana de 5, con el PC
+  ocupado). Lo que añade el motor, medido aparte, es de 0,2 a 0,4 s por dossier.
+
+**Las candidatas que se enseñan pueden cambiar, también las de mercados del partido.** No aparece ni desaparece
+ninguna línea. Pero el dossier enseña como mucho 3 CANDIDATA por tramo de cuota y 2 por mercado, y las elige
+ordenando juntas las de jugadores y las del partido. Al cambiar las probabilidades de los jugadores cambia ese orden.
+En estos tres archivos no se ve, porque salen «sin selecciones» antes y después: al rehacerlos no había portero
+confirmado. Quitando ese bloqueo:
+
+- Philadelphia–Detroit: filas de jugador con etiqueta, 26 → 27. Se enseñan 2 antes y 2 después, pero otras: salen los
+  tiros a puerta de Justin Faulk y Moritz Seider, entran los puntos de Andrew Copp y Lucas Raymond. Las 3 del
+  partido son las mismas.
+- New Jersey–Boston: de jugador se enseñan 3 → 2; del partido, 2 → 4. Entran «1X2 New Jersey (60 minutos)» y «Total
+  más de 6,5 (con prórroga)», cuyas probabilidades no cambiaron: quedaron sitios libres en su tramo de cuota.
+
+**Distancia a la casa.** En las 72 filas con probabilidad y cuota de los dos partidos, la diferencia media entre el
+modelo y la casa baja de 5,2 a 3,4 puntos (más cerca en 48 de 72). No dice quién acierta más: solo que el motor
+discrepa menos de la casa que el modelo simple.
+
+### La referencia de la liga, guardada
+
+- Tabla propia y pequeña en la base externa (`sport_league_reference`): una fila por deporte y modelo, con la
+  referencia (3,6 kB) y la lista de quién jugó con más de un equipo. Tipos de columna declarados.
+- La refresca el trabajo diario después de actualizar NHL, y solo si hay un partido más nuevo que los que ya incluye.
+  Si falla, la anterior se sigue usando y el trabajo lo dice, sin la dirección de la base.
+- A mano, desde el PC, después de un backfill: `python -m tools.nhl_league_reference`. Con `--dry-run` calcula y no
+  escribe; con `--show` enseña lo guardado. Nunca imprime la dirección de la base.
+- Nunca se calcula dentro de un análisis.
+
+### El registro de las líneas de jugador
+
+- Cada exportación guarda sus líneas de jugador con probabilidad en una tabla propia (`nhl_player_prediction_log`; el
+  mismo módulo sirve para NBA), cada fila con el nombre del modelo que la hizo. En los dos partidos con cuotas serían
+  42 y 30 filas.
+- El registro de los mercados del partido, su versión (`nhl-simple-v4`) y su cuenta de 200 partidos no cambian en
+  nada. Una prueba compara ese registro con y sin filas de jugador de dos modelos en el mismo partido: idéntico.
+- El resultado se calcula al leer, con los datos guardados y las reglas del dossier. Si el jugador no jugó, falta el
+  dato o el valor es igual a la línea, no hay resultado.
+- **Todavía no alimenta** el peso por familia ni la cuenta de familias de la regla de valor: ahí no se cuenta nada
+  nuevo. Conectarlo es una línea, cuando se decida.
+
+### Qué mercados de jugador ha ofrecido la casa en lo guardado
+
+5.158 filas de cuotas de 2 partidos (11 capturas del 18 y 19 de diciembre). Mercados de jugador vistos: tiros a
+puerta (más y menos de 1,5, 2,5 y 3,5; 40 jugadores), puntos «al menos 1» (53 jugadores) y «anotará» (73 jugadores;
+oculto en la app). Asistencias, bloqueos y golpes: ninguna vez.
 
 ## Lo que se probó y no entró (todo en validación)
 
@@ -362,8 +482,22 @@ cerca de la probabilidad de la casa que el de hoy.
 - Una sola temporada, de octubre a diciembre. No se sabe cómo se porta al empezar una temporada (los primeros 15
   partidos de cada equipo quedan fuera; con la temporada nueva nadie tendrá probabilidad hasta los 15).
 - Jugadores que cambian de equipo: con las filas de los dos equipos solo cuentan sus partidos con el equipo de ahora.
-- Jugadores que vuelven de una ausencia o cambian de rol: hoy no llevan probabilidad; con el motor la llevarían, y ahí
-  la mejora no está demostrada (pocas filas).
+- Jugadores que vuelven de una ausencia o cambian de rol: siguen sin probabilidad, como hoy. El motor se la daría, y
+  ahí la mejora no está demostrada (pocas filas).
+- La conexión no se ha visto en un día de partido: la casa solo ofrece mercados de jugador de NHL cerca del partido y
+  no hay partidos hasta el 26 de diciembre. Lo comprobado son tres dossiers rehechos con lo guardado y pruebas con una
+  liga inventada. Tampoco se ha ensayado contra la base externa real (solo contra una de prueba).
+- Qué candidatas se enseñan puede cambiar, también las de mercados del partido (más arriba). No se midió si eso es
+  mejor o peor.
+- La muestra que se enseña (n) pasa de 15 como mucho a los partidos que usa el motor (hasta 40). El control que quita
+  las probabilidades fuera de 5–95 % con menos de 30 partidos dejará pasar las que lleguen a 30. En los partidos
+  guardados no hubo ninguna.
+- El registro de líneas de jugador no alimenta todavía el peso por familia, y su resultado solo se calcula al leerlo.
+- En un parón de la liga de más de 7 días el dossier dirá que la referencia tiene N días aunque no haya nada más
+  nuevo. Los primeros días de una temporada, hasta que jueguen 16 equipos, la referencia no se guarda y el trabajo
+  diario lo marca como fallo.
+- Un traspaso posterior al último refresco de la referencia no se avisa en la fila (ese jugador tiene entonces menos
+  de 15 partidos con su equipo y no lleva probabilidad).
 - La ventana de 40 partidos no se pudo medir: nadie tiene más de 36 partidos guardados.
 - Las líneas «cercanas al nivel del jugador» son una regla propia; las de la casa solo están para 2 partidos.
 - Bajas y lesiones: la tabla guardada se descargó después de los partidos, así que no se puede comprobar qué se sabía
@@ -384,3 +518,16 @@ tardó 1 min 43 s. Antes de medir comprueba que la probabilidad «de hoy» es la
 predicciones trae, por jugador, partido, mercado y línea: la media y la probabilidad de hoy y del modelo nuevo, y lo
 que pasó. `--staleness` imprime la tabla de antigüedad de la referencia y no usa resultados. Las pruebas (56):
 `python -m pytest tests/test_nhl_skater_features.py tests/test_nhl_skater_engine.py tests/test_nhl_skater_check.py`.
+
+La conexión (tercera ronda):
+
+```
+python -m pytest tests/test_nhl_skater_bridge.py tests/test_nhl_skater_dossier.py tests/test_nhl_league_store.py tests/test_player_log.py tests/test_player_bridge.py
+python -m tools.nhl_league_reference --dry-run     # calcula la referencia y enseña qué guardaría, sin escribir
+python -m tools.nhl_league_reference               # la guarda
+python -m tools.nhl_league_reference --show        # enseña lo guardado
+```
+
+Son 159 pruebas (27, 19, 17, 28 y 68). El antes y después de los tres partidos se hizo con un guion de trabajo que no
+está en el repositorio: llama a `build_dossier` con Gold cortado antes del día del partido, la última captura
+guardada y la referencia de ese día, una vez con las cuatro claves de `nhl.toml` y otra sin ellas.
