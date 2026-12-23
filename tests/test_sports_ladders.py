@@ -435,3 +435,36 @@ def test_house_with_nothing_recognised_does_not_break_the_other(sport_json):
     o = get_sport_odds(cfg, ev["homeName"], ev["awayName"], ev["start"], list_fetcher=lambda c, op: [{"event": ev}],
                        event_fetcher=lambda op, eid: closed, now=lambda: START)
     assert o.status == "ok" and o.by_house.empty and o.markets.empty and o.ladders.empty
+
+
+# ----------------------------------------------------------------------------- suspendido y sin precio: como `parse_event`
+
+@pytest.mark.parametrize("state,offer_extra,outcome_extra,kept", [
+    ("abierta", {}, {}, True),
+    ("suspendida arriba, en la oferta", {"suspended": True}, {}, True),             # `parse_event` no mira ese campo
+    ("resultado suspendido", {}, {"status": "SUSPENDED"}, False),
+    ("resultado sin estado", {}, {"status": None}, False),
+    ("cuota 1,00", {}, {"odds": 1000}, True),                                       # se guarda con precio 1,00
+    ("sin cuota", {}, {"odds": None}, False),
+    ("cuota 0", {}, {"odds": 0}, False),
+])
+def test_a_rung_is_kept_or_skipped_like_a_two_sided_market_in_the_same_state(state, offer_extra, outcome_extra, kept):
+    """Un escalón y el «más de» de una línea normal, en el mismo estado: o se guardan los dos o ninguno."""
+    from sports.ladders import CLOSED, read
+    from sports.odds import parse_event
+
+    cfg = _cfg({"{n}+ Points Scored By The Player": "player_points"}, {"Points Scored By The Player": "player_points"})
+    over = dict({"type": "OT_OVER", "line": 9500, "odds": 1500, "participant": "Uno", "status": "OPEN"}, **outcome_extra)
+    two_sided = dict({"id": 1, "criterion": {"englishLabel": "Points Scored By The Player" + SCOPE}, "eventId": 7,
+                      "outcomes": [over, {"type": "OT_UNDER", "line": 9500, "odds": 2400, "participant": "Uno", "status": "OPEN"}]},
+                     **offer_extra)
+    rung = dict(_rung("10+ Points Scored By The Player" + SCOPE, 10000, player="Uno", offer_id=2), **offer_extra)
+    rung["outcomes"][0].update(outcome_extra)
+    payload = _event([two_sided, rung])
+    normal = parse_event(cfg, payload, "rsico")
+    rows, summary = read(cfg, payload, "rsico")
+    assert (len(normal[normal.side == "over"]) == 1) is kept and (len(rows) == 1) is kept and len(normal[normal.side == "under"]) == 1
+    if kept:
+        assert rows.odds.iloc[0] == normal[normal.side == "over"].odds.iloc[0] == outcome_extra.get("odds", 1500) / 1000
+    else:
+        assert summary["skipped"] == {CLOSED: {"N+ Points Scored By The Player": 1}}
