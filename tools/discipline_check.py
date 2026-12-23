@@ -461,18 +461,19 @@ def team_frame(result: dict) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def line_rows(frame: pd.DataFrame, models=("old", "new", "ref")) -> pd.DataFrame:
-    """Una fila por partido, bando y línea: probabilidad de «más de» de cada modelo y si se dio. Solo filas con todos los modelos."""
+def line_rows(frame: pd.DataFrame, models=("old", "new", "ref"), extra=()) -> pd.DataFrame:
+    """Una fila por partido, bando y línea: probabilidad de «más de» de cada modelo y si se dio. Solo filas con todos los
+    `models`; los de `extra` se añaden donde existan (vacío donde no)."""
     out = []
     for (family, period, kind), g in frame.assign(kind=np.where(frame["scope"] == "total", "total", "team")).groupby(["family", "period", "kind"]):
         g = g[np.logical_and.reduce([g[f"over_{k}"].notna() for k in models])]
         if g.empty:
             continue
         for line in lines_for(g["y"]):
-            part = g[["match_id", "date_key", "tier", "prior", "scope", "y", "home_id", "away_id"] + [f"mean_{k}" for k in models]].assign(
+            part = g[["match_id", "date_key", "tier", "prior", "scope", "y", "home_id", "away_id"] + [f"mean_{k}" for k in (*models, *extra)]].assign(
                 family=family, period=period, kind=kind, line=line + 0.5, hit=(g["y"] > line).astype(float))
-            for k in models:
-                part[f"p_{k}"] = [v[line] for v in g[f"over_{k}"]]
+            for k in (*models, *extra):
+                part[f"p_{k}"] = [v[line] if isinstance(v, np.ndarray) else np.nan for v in g[f"over_{k}"]]
             out.append(part)
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
 
@@ -578,7 +579,7 @@ def bwin_report(result: dict, frame: pd.DataFrame, bwin_path: Path) -> List[str]
         if mid not in total.index:
             continue
         r = total.loc[mid]
-        if r["over_new"] is None or r["over_old"] is None:
+        if not isinstance(r["over_new"], np.ndarray) or not isinstance(r["over_old"], np.ndarray):
             continue
         for line in bwin_card_lines(payload):
             k = int(np.floor(line["line"]))
@@ -627,7 +628,7 @@ def report(result: dict, bwin_path: Optional[Path] = None, selection_only: bool 
                 out += team_report(e15, most[(most["prior"] >= PLAYER_FLOOR) & (most["period"] == "ft")],
                                    f"{name}: contra producción, los dos equipos con {PLAYER_FLOOR}+ partidos, partido completo")
         ref_lines = line_rows(parts[name], models=("new", "ref"))
-        out += team_report(ref_lines[ref_lines["period"] == "ft"], pd.DataFrame(), f"{name}: contra el promedio de la competición, partido completo", before="ref")
+        out += team_report(ref_lines, pd.DataFrame(), f"{name}: contra el promedio de la competición (incluye solo amarillas, que producción no calcula)", before="ref")
         team = lines[(lines["kind"] == "team") & (lines["period"] == "ft")]
         for family in PRODUCTION_FAMILIES:
             g = team[team["family"] == family]
@@ -673,6 +674,7 @@ def report(result: dict, bwin_path: Optional[Path] = None, selection_only: bool 
     out += player_report(floor(choice, SELECTION_FLOOR), f"ELECCIÓN: contra el promedio de la posición, jugadores con {SELECTION_FLOOR}+ partidos", "ref")
     if not selection_only:
         out += player_report(floor(players, PLAYER_FLOOR), f"TODO (recorrido completo): contra producción, jugadores con {PLAYER_FLOOR}+ partidos", "old")
+        out += player_report(floor(players, PLAYER_FLOOR), f"TODO (recorrido completo): contra el promedio de la posición, jugadores con {PLAYER_FLOOR}+ partidos", "ref")
     if bwin_path is not None and not selection_only:
         out += ["## Mercado", ""] + bwin_report(result, frame, bwin_path)
     return "\n".join(out)
@@ -738,26 +740,36 @@ def typical(result: dict) -> str:
     return "\n".join(out)
 
 
-def save_predictions(result: dict, folder: Path) -> None:
-    """Tablas para recalcular las métricas por fuera: una fila por partido, bando y línea (equipos) y por jugador y mercado."""
-    folder.mkdir(parents=True, exist_ok=True)
-    frame = team_frame(result)
-    lines = line_rows(frame[frame["prior"] >= TEAM_FLOOR], models=("new", "ref"))
-    old = line_rows(frame[frame["prior"] >= TEAM_FLOOR])
-    key = ["match_id", "family", "period", "scope", "line"]
-    lines = lines.merge(old[key + ["p_old", "mean_old"]], on=key, how="left")
-    lines["team_id"] = np.where(lines["scope"] == "home", lines["home_id"], np.where(lines["scope"] == "away", lines["away_id"], np.nan))
-    cols = ["match_id", "date_key", "tier", "team_id", "family", "period", "scope", "line", "p_old", "mean_old", "p_new", "mean_new", "p_ref", "mean_ref", "y", "hit", "prior"]
-    lines[cols].to_csv(folder / "discipline_teams.csv", index=False, lineterminator="\n")
-    players = player_frame(result)
+def prediction_tables(frame: pd.DataFrame, players: pd.DataFrame, cut: int) -> tuple:
+    """Tablas para recalcular las métricas por fuera. Equipos: una fila por partido, bando y línea, con las líneas del
+    informe (las de cada parte: elección o veredicto). Jugadores: una fila por jugador y mercado."""
+    parts = []
+    for name, part in (("eleccion", frame[frame["date_key"] < cut]), ("veredicto", frame[frame["date_key"] >= cut])):
+        lines = line_rows(part, models=("new", "ref"), extra=("old",))
+        if len(lines):
+            parts.append(lines.assign(part=name))
+    teams = pd.concat(parts, ignore_index=True)
+    teams["team_id"] = np.where(teams["scope"] == "home", teams["home_id"], np.where(teams["scope"] == "away", teams["away_id"], np.nan))
+    teams = teams[["part", "match_id", "date_key", "tier", "team_id", "family", "period", "scope", "line", "p_old", "mean_old", "p_new", "mean_new",
+                   "p_ref", "mean_ref", "y", "hit", "prior"]]
     rows = []
     for market, (col, k) in PLAYER_MARKETS.items():
-        part = players[["match_id", "date_key", "tier", "team_id", "player_id", "role", "position", "played", "prior_played", "expected_minutes"]].assign(
-            stat=market, line=k - 0.5, p_old=players.get(f"p_{market}_old", np.nan), p_new=players[f"p_{market}"], p_ref=players[f"p_{market}_ref"],
-            mean_new=players["fouls_mean"] if col == "fouls_committed" else players["fouled_mean"] if col == "fouls_received" else np.nan,
-            y=players[col], hit=(players[col] >= k).astype(float))
-        rows.append(part)
-    pd.concat(rows, ignore_index=True).to_csv(folder / "discipline_players.csv", index=False, lineterminator="\n")
+        old = players[f"p_{market}_old"] if f"p_{market}_old" in players.columns else np.nan
+        mean = players["fouls_mean"] if col == "fouls_committed" else players["fouled_mean"] if col == "fouls_received" else np.nan
+        rows.append(players[["match_id", "date_key", "tier", "team_id", "player_id", "role", "position", "played", "prior_played", "expected_minutes"]].assign(
+            part=np.where(players["date_key"] < cut, "eleccion", "veredicto"), stat=market, line=k - 0.5, p_old=old, p_new=players[f"p_{market}"],
+            p_ref=players[f"p_{market}_ref"], mean_new=mean, y=players[col], hit=(players[col] >= k).astype(float).where(players[col].notna())))
+    return teams, pd.concat(rows, ignore_index=True)
+
+
+def save_predictions(result: dict, folder: Path) -> None:
+    """Escribe las dos tablas (`discipline_teams.csv`, `discipline_players.csv`) de los partidos con los dos equipos con 8+ antes."""
+    folder.mkdir(parents=True, exist_ok=True)
+    frame = team_frame(result)
+    e8 = frame[frame["prior"] >= TEAM_FLOOR]
+    teams, players = prediction_tables(e8, player_frame(result), split_date(e8.drop_duplicates("match_id")["date_key"]))
+    teams.to_csv(folder / "discipline_teams.csv", index=False, lineterminator="\n")
+    players.to_csv(folder / "discipline_players.csv", index=False, lineterminator="\n")
 
 
 def main(argv=None) -> int:

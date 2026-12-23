@@ -158,3 +158,36 @@ def test_calibration_bins():
     p = np.r_[np.full(30, 0.72), np.full(30, 0.25), np.full(5, 0.95)]
     hit = np.r_[np.ones(21), np.zeros(9), np.ones(6), np.zeros(24), np.ones(5)]
     assert DC.calibration(p, hit) == "0.25/0.20 (30)  0.72/0.70 (30)"          # el tramo con 5 casos no se muestra
+
+
+def test_line_rows_keep_matches_without_production_when_it_is_optional():
+    f = frame()
+    f.loc[f["match_id"] == 0, ["over_old", "mean_old"]] = None
+    assert DC.line_rows(f)["match_id"].nunique() == 39                          # exigiendo producción, ese partido sale
+    lines = DC.line_rows(f, models=("new", "ref"), extra=("old",))
+    assert lines["match_id"].nunique() == 40
+    assert lines.loc[lines["match_id"] == 0, "p_old"].isna().all() and lines.loc[lines["match_id"] != 0, "p_old"].notna().all()
+
+
+def test_prediction_tables_have_what_is_needed_to_recompute():
+    f = frame()
+    players = pd.DataFrame({"match_id": [0, 39], "date_key": [20260801, 20260840], "tier": [1, 1], "team_id": [1, 2], "player_id": [7, 8],
+                            "role": ["titular", "suplente"], "position": ["DEF", "MED"], "played": [20, 16], "prior_played": [30, 18],
+                            "expected_minutes": [85.0, 22.0], "fouls_committed": [2.0, 0.0], "fouls_received": [1.0, np.nan], "carded": [1.0, 0.0],
+                            "fouls_mean": [1.1, 0.4], "fouled_mean": [0.9, 0.3], "p_foul_1": [0.66, 0.31], "p_foul_2": [0.30, 0.06],
+                            "p_card": [0.17, 0.05], "p_fouled_1": [0.58, 0.25], "p_fouled_2": [0.22, 0.04],
+                            "p_foul_1_ref": [0.6, 0.3], "p_foul_2_ref": [0.25, 0.05], "p_card_ref": [0.15, 0.05], "p_fouled_1_ref": [0.5, 0.2],
+                            "p_fouled_2_ref": [0.2, 0.03], "p_foul_1_old": [0.7, np.nan], "p_foul_2_old": [0.35, np.nan], "p_card_old": [0.2, np.nan]})
+    teams, people = DC.prediction_tables(f, players, cut=20260825)
+    assert set(teams["part"]) == {"eleccion", "veredicto"} and (teams.loc[teams["date_key"] >= 20260825, "part"] == "veredicto").all()
+    home = teams[(teams["scope"] == "home")].iloc[0]
+    assert home["team_id"] == 1 and teams.loc[teams["scope"] == "total", "team_id"].isna().all()
+    assert {"match_id", "date_key", "team_id", "family", "period", "scope", "line", "p_old", "mean_old", "p_new", "mean_new", "p_ref", "mean_ref", "y", "hit"} <= set(teams.columns)
+    # las líneas son las del informe: las de cada parte, no las del conjunto
+    verdict = f[f["date_key"] >= 20260825]
+    assert sorted(teams.loc[(teams["part"] == "veredicto") & (teams["scope"] == "total"), "line"].unique()) == [k + 0.5 for k in DC.lines_for(verdict.loc[verdict["scope"] == "total", "y"])]
+    assert len(people) == 2 * len(DC.PLAYER_MARKETS)
+    one = people[(people["player_id"] == 7) & (people["stat"] == "foul_2")].iloc[0]
+    assert one["line"] == 1.5 and one["p_new"] == 0.30 and one["p_old"] == 0.35 and one["y"] == 2.0 and one["hit"] == 1.0 and one["mean_new"] == 1.1
+    missing = people[(people["player_id"] == 8) & (people["stat"] == "fouled_1")].iloc[0]
+    assert np.isnan(missing["y"]) and np.isnan(missing["hit"])                  # dato que falta: vacío, no «no se dio»
