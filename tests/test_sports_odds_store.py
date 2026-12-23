@@ -65,3 +65,46 @@ def test_failed_query_saves_nothing(sport_dbs):
     cfg = load_sport("nba")
     assert save_snapshot(cfg, 1, START, SportOdds("sin_respuesta")) == 0
     assert read_snapshots(cfg, 1).empty
+
+
+def _snap(fetched, start, house="rsico", family="total", scope="full", side="over", line=220.5, odds=1.90, participant=None, game_id=7):
+    return dict(fetched_at=fetched, game_id=game_id, start_utc=start, house=house, family=family, scope=scope, side=side,
+                line=line, odds=odds, participant=participant)
+
+
+def test_last_price_before_the_start_of_each_market():
+    """«La última previa»: de cada casa, mercado, línea, lado y jugador, la última cuota guardada antes del inicio, con
+    los minutos que faltaban. Lo capturado con el partido empezado no cuenta."""
+    from sports.odds_store import last_before_start
+
+    start = "2026-12-19T00:00:00Z"
+    snaps = pd.DataFrame([
+        _snap("2026-12-18T20:00:00Z", start, odds=1.90),
+        _snap("2026-12-18T23:50:00Z", start, odds=1.83),                               # la última previa de esa línea
+        _snap("2026-12-19T00:20:00Z", start, odds=1.40),                               # ya empezó: no cuenta
+        _snap("2026-12-18T20:00:00Z", start, line=221.5, odds=1.95),                   # otra línea, retirada después
+        _snap("2026-12-18T23:50:00Z", start, house="betplay", odds=1.85),
+        _snap("2026-12-18T21:00:00Z", start, family="moneyline", side="home", line=None, odds=1.55),
+        _snap("2026-12-18T23:50:00Z", start, family="moneyline", side="home", line=None, odds=1.50),
+        _snap("2026-12-18T22:00:00Z", start, family="player_points", side="over", line=24.5, odds=1.88, participant="Uno"),
+        _snap("2026-12-18T23:00:00Z", start, family="player_points", side="over", line=24.5, odds=1.80, participant="Dos"),
+        _snap("2026-12-19T03:00:00Z", "2026-12-20T00:00:00Z", game_id=8, odds=2.05)])
+    last = last_before_start(snaps, closing_window_minutes=15)
+    assert len(last) == 7 and (last.minutes_before >= 0).all()
+    key = last.set_index(["game_id", "house", "family", "line", "participant"], drop=False)
+    main = last[(last.game_id == 7) & (last.house == "rsico") & (last.family == "total") & (last.line == 220.5)].iloc[0]
+    assert (main.odds, main.minutes_before, bool(main.is_closing)) == (1.83, 10, True)
+    gone = last[(last.family == "total") & (last.line == 221.5)].iloc[0]
+    assert (gone.odds, gone.minutes_before, bool(gone.is_closing)) == (1.95, 240, False)
+    money = last[last.family == "moneyline"].iloc[0]
+    assert money.odds == 1.50 and pd.isna(money.line)
+    assert sorted(last[last.family == "player_points"].participant) == ["Dos", "Uno"]
+    assert last[last.game_id == 8].iloc[0].minutes_before == 21 * 60 and len(key) == 7
+
+
+def test_last_price_of_nothing_is_empty():
+    from sports.odds_store import COLUMNS, last_before_start
+
+    assert last_before_start(pd.DataFrame(columns=COLUMNS)).empty
+    late = pd.DataFrame([_snap("2026-12-19T00:20:00Z", "2026-12-19T00:00:00Z")])
+    assert last_before_start(late).empty

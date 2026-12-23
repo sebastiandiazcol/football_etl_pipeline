@@ -14,6 +14,13 @@ seasons_back = 2
 kambi_path = "ice_hockey/nhl"
 model_types = ["regular", "play_in", "playoffs"]
 
+# Datos de cada predicción (sports/standings.py): los últimos partidos oficiales de cada equipo, y cuántas horas después
+# de empezar un partido ya cuenta como terminado para la tabla y los promedios «antes del partido».
+[data]
+last_games = 40
+settle_hours = 4.0
+overtime_loss_point = true    # NHL: perder en prórroga o penales da 1 punto; ganar, 2
+
 # Controles de calidad de Gold (sports/quality.py). Lo que no cuadra se marca siempre (tabla `data_check` y columna
 # `quality_flags`); con exclude = true, además, esa estadística queda nula en los jugadores de ese equipo y partido.
 [quality]
