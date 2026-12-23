@@ -71,6 +71,23 @@ def value_at(cfg, walk: Optional[pd.DataFrame], params: dict, before=None) -> Op
     return {"shift": round(float(shift), 4), "learned_until": _local_date(cfg, part["start_utc"].max()), "games": int(games)}
 
 
+def as_learned_before(cfg, proj, walk_before: Optional[pd.DataFrame], params: Optional[dict] = None):
+    """La proyección con el valor de liga que se habría guardado justo antes de ese partido: `walk_before` es el
+    recorrido solo con partidos anteriores a él. Sin partidos suficientes queda sin corregir. Una proyección que no
+    trae valor de liga (otro deporte, o NHL sin `handicap_margins`) vuelve tal cual.
+    Para medir con partidos ya jugados (`tools/market_backtest.py`): el valor de la configuración ya vio sus resultados."""
+    if proj.margin_shift is None:
+        return proj
+    if params is None:
+        from sports.hockey.team_engine import load_params
+
+        params = load_params()["margins"]
+    value = value_at(cfg, walk_before, params)
+    if value is None:
+        return dataclasses.replace(proj, margin_shift=None, margin_games=0, margin_until=None)
+    return dataclasses.replace(proj, margin_shift=value["shift"], margin_games=value["games"], margin_until=value["learned_until"])
+
+
 def config_line(value: dict) -> str:
     return (f'{KEY} = {{ shift = {float(value["shift"]):.4f}, learned_until = "{value["learned_until"]}", '
             f'games = {int(value["games"])} }}')
