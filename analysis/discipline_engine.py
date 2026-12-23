@@ -36,7 +36,6 @@ CONFIG = Path(__file__).resolve().parent.parent / "config" / "sports" / "footbal
 FAMILIES = {"fouls": "fouls", "cards": "card_points", "yellow": "yellow_cards"}
 FAMILY_NAMES = {"fouls": "faltas", "cards": "tarjetas (amarilla 1, roja 2)", "yellow": "amarillas"}
 PERIODS = ("ft", "ht", "2h")
-SIDES = ("home", "away")
 LEVEL_KEYS = {2: "cup", 3: "international", 4: "friendly"}       # tipo de torneo de `context.competition_tier`
 SUPPORT = 60                                                     # las distribuciones van de 0 a 60
 _REFEREE_VALUE = {"fouls": lambda r: r["fouls"], "yellow": lambda r: r["yellows"], "cards": lambda r: r["yellows"] + 2.0 * r["reds"],
@@ -114,6 +113,7 @@ class DisciplineEngine:
     referee_name: Optional[str] = None
     skipped: Dict[str, str] = field(default_factory=dict)                      # familia -> por qué no salió
     typical: dict = field(default_factory=dict)
+    teams: Tuple[int, int] = (0, 0)                                            # identificadores (local, visitante)
 
     def mean(self, family: str, period: str = "ft") -> Optional[Dict[str, float]]:
         """Lo esperado del local, del visitante y del partido; None si la familia no salió. 1T y 2T reparten el partido."""
@@ -168,14 +168,14 @@ class DisciplineEngine:
                  for why in dict.fromkeys(self.skipped.values())]
         return "; ".join(texts) or None
 
-    def player_context(self) -> Dict[str, dict]:
-        """Lo que necesita `analysis.player_discipline` de cada equipo: faltas que se le esperan hoy y las que viene
-        cometiendo, faltas que se esperan de su rival y las que le vienen cometiendo, y amarillas que se le esperan hoy.
-        None donde la familia no salió."""
+    def player_context(self) -> Dict[int, dict]:
+        """Lo que necesita `analysis.player_discipline` de cada equipo, por su identificador (así lo busca): faltas que se le
+        esperan hoy y las que viene cometiendo, faltas que se esperan de su rival y las que le vienen cometiendo, y amarillas
+        que se le esperan hoy. None donde la familia no salió."""
         out = {}
-        for i, side in enumerate(SIDES):
+        for i, team in enumerate(self.teams):
             fouls, yellow = self.means.get("fouls"), self.means.get("yellow")
-            out[side] = {"fouls_today": None if fouls is None else float(fouls[i]),
+            out[team] = {"fouls_today": None if fouls is None else float(fouls[i]),
                          "fouls_usual": None if fouls is None else float(self.own_mean["fouls"][i]),
                          "fouls_drawn_today": None if fouls is None else float(fouls[1 - i]),
                          "fouls_drawn_usual": None if fouls is None else float(self.drawn_mean["fouls"][i]),
@@ -237,10 +237,11 @@ def build(home_sample: pd.DataFrame, away_sample: pd.DataFrame, tier: int, refer
 
     c = {**config(), **(settings or {})}
     samples = tuple(add_card_points(s) for s in (home_sample, away_sample))
-    out = DisciplineEngine(typical=c, referee_name=referee if isinstance(referee, str) and referee.strip() else None)
+    today = np.array([_number(s, "team_id").iloc[0] for s in samples], float)
+    out = DisciplineEngine(typical=c, referee_name=referee if isinstance(referee, str) and referee.strip() else None,
+                           teams=(int(today[0]), int(today[1])))
     out.referee["red"] = referee_factor(referee_rows, referee, "red", c["red"])
     rows = _rows(*samples)
-    today = np.array([_number(s, "team_id").iloc[0] for s in samples], float)
     teams = pd.Index(pd.unique(np.r_[today, rows["team"], rows["rival"]]))
     weight = recency_weights(rows["rank"], c["half_life"]) * rows["weight"].to_numpy(float)
     X, X_today = _design(rows["team"], rows["rival"], teams), _design(today, today[::-1], teams)

@@ -140,12 +140,15 @@ def build(history: Optional[pd.DataFrame], today: Optional[pd.DataFrame] = None,
     `loaders.load_players` (minutos, titular, posición, faltas cometidas y recibidas, tarjetas; `rank_recent` o `match_date`).
     `today`: jugadores a calcular (`player_id`, `team_id`; `starter` True/False/None si se sabe la alineación; `position_name`
     opcional). Sin él, todos los de la muestra y sin alineación.
-    `context`: por `team_id`, lo que da `DisciplineEngine.player_context()` para ese equipo.
+    `context`: lo que da `DisciplineEngine.player_context()`, por `team_id`. Si viene y no es de ningún equipo de hoy, falla
+    (antes se perdía el ajuste del partido sin avisar).
     `settings` cambia parámetros sueltos de `[players]` (lo usa la herramienta de medición)."""
     c = {**config(), **(settings or {})}
     h = _clean(history, c["half_life"])
     if today is None:
         today = h[["player_id", "team_id"]].drop_duplicates().assign(starter=None)
+    if context and len(today) and not {int(t) for t in today["team_id"]} & set(context):
+        raise ValueError(f"El contexto no es de los equipos de hoy: trae {sorted(map(str, context))}")
     groups = {k: g.sort_values("rank") for k, g in h.groupby(["team_id", "player_id"], sort=False)}
     clip, rows, mixes = tuple(c["context_clip"]), [], {}
     for t in today.to_dict("records"):

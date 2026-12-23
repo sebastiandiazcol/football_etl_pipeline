@@ -215,3 +215,113 @@ def test_config_has_every_parameter():
     for role in ("starter", "substitute"):
         assert all(len(v) == 10 and min(v) > 0 and max(v) <= 90 for v in c["minutes"][role].values())
     assert set(c["card"]["base"]) == set(c["card"]["rate"])
+
+
+# ----------------------------------------------------------------- niveles: entradas conocidas dan probabilidades conocidas
+def gold(**changes):
+    """Parámetros fijos y redondos, para hacer la cuenta a mano: lo que se comprueba con ellos no depende del archivo de
+    configuración. La cuenta de cada número esperado está en el comentario de su prueba."""
+    same = lambda v: {"POR": v, "DEF": v, "MED": v, "DEL": v, "other": v}  # noqa: E731
+    c = {"min_matches": 15, "half_life": 1e9, "minutes_prior": 5.0, "typical_team_fouls": 12.0, "typical_team_yellow": 2.0,
+         "context_clip": [0.6, 1.6],
+         "fouls": {"prior_strength": 8.0, "substitute": 1.5, "rate": same(1.2), "shape": 0.0},
+         "fouled": {"prior_strength": 4.0, "substitute": 1.4, "rate": same(1.0), "shape": 6.0},
+         "card": {"prior_strength": 20.0, "substitute": 2.0, "rate": same(0.2), "base": same(float(np.log(0.25))),
+                  "foul_power": 0.5, "card_power": 0.5, "team_power": 1.0},
+         "minutes": {"starter": same([45.0] * 5 + [90.0] * 5), "substitute": same([30.0] * 10)}}
+    return {**c, **changes}
+
+
+# Hoy su equipo espera 13,2 faltas (viene de 11), a su equipo le esperan 13,2 (le vienen haciendo 11) y espera 3 amarillas.
+GOLD_MATCH = {TEAM: {"fouls_today": 13.2, "fouls_usual": 11.0, "fouls_drawn_today": 13.2, "fouls_drawn_usual": 11.0, "yellow_today": 3.0}}
+
+
+def gold_history():
+    """20 partidos completos de titular: 2 faltas en cada uno (40), 30 recibidas y tarjeta en 5."""
+    return games(7, fouls=2.0, fouled=[1.0, 2.0] * 10, yellow=[1.0] * 5 + [0.0] * 15)
+
+
+def test_known_history_gives_known_card_probability_as_starter():
+    """Faltas propias (40 + 8 x 1,2) / (20 + 8) = 1,7714, que es 1,4762 veces su posición; tarjetas (5 + 20 x 0,2) / (20 + 20)
+    = 0,225, que es 1,125 veces; su equipo espera 3 amarillas contra 2 típicas: 1,5 veces.
+    Riesgo por 90 = 0,25 x raíz(1,4762) x raíz(1,125) x 1,5 = 0,4833.
+    Minutos: sus 20 partidos de 90 pesan 20 y los típicos pesan 5 (la mitad a 45): 90 % a 90 minutos y 10 % a 45.
+    P(tarjeta) = 0,9 x (1 - e^-0,4833) + 0,1 x (1 - e^-0,2416) = 0,3664."""
+    r = row(PD.build(gold_history(), today(7), GOLD_MATCH, settings=gold()), 7)
+    assert r["foul_ratio"] == pytest.approx(1.4762, abs=5e-5) and r["card_ratio"] == pytest.approx(1.125)
+    assert r["team_cards_ratio"] == pytest.approx(1.5) and r["card_risk_p90"] == pytest.approx(0.4833, abs=5e-5)
+    assert r["expected_minutes"] == pytest.approx(85.5)
+    assert r["p_card"] == pytest.approx(0.3664, abs=5e-4)
+
+
+def test_known_history_gives_known_card_probability_as_substitute():
+    """Mismo riesgo (0,4833 por 90 de titular). Nunca entró de suplente, así que sus minutos son los típicos: 30. El suplente
+    es amonestado 2 veces por minuto lo que un titular: 0,4833 x 2 x 30 / 90 = 0,3222 y P = 1 - e^-0,3222 = 0,2754.
+    (Sin el multiplicador de suplente saldría 0,1488.)"""
+    r = row(PD.build(gold_history(), today(7, starter=False), GOLD_MATCH, settings=gold()), 7)
+    assert r["expected_minutes"] == pytest.approx(30.0) and r["card_risk_p90"] == pytest.approx(0.4833, abs=5e-5)
+    assert r["p_card"] == pytest.approx(0.2754, abs=5e-4)
+
+
+def test_known_history_gives_known_fouls_received_probabilities():
+    """El nivel de su equipo es 11 / 12 de lo típico y hoy se espera 13,2 / 11 = 1,2 veces lo suyo:
+    tasa = (30 + 4 x 1,0 x 11/12) / (20 + 4) x 1,2 = 1,6833 por 90. Binomial negativa de forma 6 con 90 % a 90 minutos y
+    10 % a 45: P(1 o más) = 0,7504 y P(2 o más) = 0,4485. (Con Poisson, 1 o más daría 0,7897.)"""
+    r = row(PD.build(gold_history(), today(7), GOLD_MATCH, settings=gold()), 7)
+    assert r["fouled_rate_p90"] == pytest.approx(1.6833, abs=5e-5)
+    assert r["p_fouled_1"] == pytest.approx(0.7504, abs=5e-4) and r["p_fouled_2"] == pytest.approx(0.4485, abs=5e-4)
+
+
+def test_known_history_gives_known_fouls_committed_probabilities():
+    """tasa = (40 + 8 x 1,2 x 11/12) / (20 + 8) x 1,2 = 2,0914 por 90; Poisson con 90 % a 90 minutos y 10 % a 45:
+    P(1 o más) = 0,8537 y P(2 o más) = 0,5845."""
+    r = row(PD.build(gold_history(), today(7), GOLD_MATCH, settings=gold()), 7)
+    assert r["foul_rate_p90"] == pytest.approx(2.0914, abs=5e-5)
+    assert r["p_foul_1"] == pytest.approx(0.8537, abs=5e-4) and r["p_foul_2"] == pytest.approx(0.5845, abs=5e-4)
+
+
+def test_fouls_received_move_with_the_match_only_up_to_the_cap():
+    """Si al rival se le esperan el doble de las faltas que le vienen haciendo a su equipo, el movimiento se queda en el tope
+    (1,6): (30 + 4 x 11/12) / 24 x 1,6 = 2,2444, no 2,8056."""
+    wild = {TEAM: {**GOLD_MATCH[TEAM], "fouls_drawn_today": 22.0}}
+    r = row(PD.build(gold_history(), today(7), wild, settings=gold()), 7)
+    assert r["fouled_rate_p90"] == pytest.approx(2.2444, abs=5e-5)
+
+
+def test_each_statistic_weighs_substitute_minutes_with_its_own_multiplier():
+    """20 entradas de suplente de 30 minutos con 1 falta recibida y 1 cometida en cada una. Recibidas: sus minutos pesan
+    1,4 veces: (20 + 4 x 1,0) / (20 x 30/90 x 1,4 + 4) = 1,8. Cometidas: pesan 1,5: (20 + 8 x 1,2) / (20 x 30/90 x 1,5 + 8)
+    = 1,6444."""
+    r = row(PD.build(games(7, minutes=30, starter=0), today(7, starter=False), settings=gold()), 7)
+    assert r["fouled_rate_p90"] == pytest.approx(1.8) and r["foul_rate_p90"] == pytest.approx(1.6444, abs=5e-5)
+
+
+def test_recent_matches_weigh_more_in_todays_minutes():
+    """Vida media de 4 partidos: los 8 más recientes los jugó enteros y los 8 más viejos, 45 minutos. Los minutos de hoy son el
+    promedio con esos pesos (más los típicos, que pesan 5 partidos): 74,80. Sin la recencia saldría 67,50."""
+    history = games(7, n=16, minutes=[90.0] * 8 + [45.0] * 8)
+    r = row(PD.build(history, today(7), settings=gold(half_life=4.0)), 7)
+    w = 0.5 ** (np.arange(16) / 4.0)
+    by_hand = (w[:8].sum() * 90 + w[8:].sum() * 45 + 2.5 * 45 + 2.5 * 90) / (w.sum() + 5.0)
+    assert by_hand == pytest.approx(74.80, abs=5e-3)
+    assert r["expected_minutes"] == pytest.approx(by_hand)
+
+
+def test_the_team_engine_context_reaches_the_players():
+    """Lo que entrega el motor de equipos llega al jugador tal como sale de él, por equipo. Si lo que llega no es de los
+    equipos de hoy, falla: perder el ajuste del partido sin avisar no es una opción."""
+    from analysis import discipline_engine as DE
+    from tests.test_discipline_engine import sample
+
+    engine = DE.build(sample(TEAM, range(10, 22), 14, 10, yellow=3.0, yellow_against=1.5),
+                      sample(RIVAL, range(30, 42), 9, 13, first_match=100), 1)
+    history, who = pd.concat([games(7), games(70, team=RIVAL)]), pd.concat([today(7), today(70, team=RIVAL)])
+    t = PD.build(history, who, engine.player_context()).table.set_index("player_id")
+    typical, yellow, fouls = PD.config()["typical_team_yellow"], engine.mean("yellow"), engine.mean("fouls")
+    assert t.loc[7, "team_cards_ratio"] == pytest.approx(yellow["home"] / typical)
+    assert t.loc[70, "team_cards_ratio"] == pytest.approx(yellow["away"] / typical)
+    assert "ajustada" in t.loc[7, "model"] and "ajustada" in t.loc[70, "model"]
+    plain = PD.build(history, who).table.set_index("player_id")
+    assert t.loc[7, "foul_rate_p90"] != pytest.approx(plain.loc[7, "foul_rate_p90"]) and fouls["home"] > fouls["away"]
+    with pytest.raises(ValueError, match="equipos de hoy"):
+        PD.build(history, who, {"home": {"yellow_today": 3.0}, "away": {"yellow_today": 2.0}})

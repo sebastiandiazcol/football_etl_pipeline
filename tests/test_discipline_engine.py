@@ -222,15 +222,17 @@ def test_red_card_probability_follows_referee(pair):
     assert harsh.red_card() > DE.build(*pair, LEAGUE).red_card() and harsh.referee["red"][1] == 30
 
 
-def test_player_context_gives_today_and_usual(pair):
+def test_player_context_gives_today_and_usual_by_team(pair):
+    """Va por identificador de equipo (el local de la prueba es el 1 y el visitante el 2): así lo busca el cálculo de jugadores."""
     e = DE.build(*pair, LEAGUE)
     ctx = e.player_context()
-    assert ctx["home"]["fouls_today"] == pytest.approx(e.mean("fouls")["home"]) and ctx["home"]["fouls_usual"] == pytest.approx(14.0)
-    assert ctx["away"]["fouls_drawn_today"] == pytest.approx(e.mean("fouls")["home"])
-    assert ctx["away"]["fouls_drawn_usual"] == pytest.approx(13.0)
-    assert ctx["home"]["yellow_today"] == pytest.approx(e.mean("yellow")["home"])
+    assert set(ctx) == {1, 2} and e.teams == (1, 2)
+    assert ctx[1]["fouls_today"] == pytest.approx(e.mean("fouls")["home"]) and ctx[1]["fouls_usual"] == pytest.approx(14.0)
+    assert ctx[2]["fouls_drawn_today"] == pytest.approx(e.mean("fouls")["home"])
+    assert ctx[2]["fouls_drawn_usual"] == pytest.approx(13.0)
+    assert ctx[1]["yellow_today"] == pytest.approx(e.mean("yellow")["home"])
     thin = DE.build(pair[0].tail(3).assign(rank_recent=[2, 1, 0]), pair[1], LEAGUE).player_context()
-    assert thin["home"]["fouls_today"] is None and thin["away"]["yellow_today"] is None
+    assert thin[1]["fouls_today"] is None and thin[2]["yellow_today"] is None
 
 
 def test_config_has_every_parameter():

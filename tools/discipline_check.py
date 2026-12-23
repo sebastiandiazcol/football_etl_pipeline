@@ -314,9 +314,8 @@ def new_engine(m: dict, overrides: dict, detail: bool = False) -> dict:
         return out
     today = pd.DataFrame({"player_id": now["player_id"], "team_id": now["team_id"], "starter": now["is_starter"].fillna(0) > 0,
                           "position_name": now["position_name"]})
-    context = dict(zip((int(m["team_id"]), int(m["opponent_id"])), (engine.player_context()[s] for s in DE.SIDES)))
     history = pd.concat(history, ignore_index=True)
-    result = PD.build(history, today, context, settings={**players_cfg, "min_matches": 1})
+    result = PD.build(history, today, engine.player_context(), settings={**players_cfg, "min_matches": 1})
     plain = PD.build(history, today, None, settings={**reference_players(players_cfg), "min_matches": 1}).table
     table = result.table.merge(plain[["player_id", "team_id", "p_foul_1", "p_foul_2", "p_card", "p_fouled_1", "p_fouled_2"]],
                                on=["player_id", "team_id"], suffixes=("", "_ref"))
