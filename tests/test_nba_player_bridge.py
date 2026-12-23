@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.test_player_bridge import _legend as legend, _md_no_calc as md_no_calc, _no_calc as no_calc
 from tests.test_sports_model_nba import synthetic as nba_synthetic
 
 ENGINE, SIMPLE = "nba-jugadores-v1", "nba-simple-v3"
@@ -304,11 +305,15 @@ def test_engine_failing_whole_leaves_todays_dossier_plus_the_notice(sport_json, 
     d = dossier(sport_json)
     assert strip(d["json"]["props"]) == strip(today["json"]["props"]) and strip(d["json"]["players"]) == strip(today["json"]["players"])
     assert all(r["model_name"] == SIMPLE and "tabla rota" in r["why"] for r in d["json"]["props"] + d["json"]["players"])
-    assert d["json"]["selections"] == today["json"]["selections"]
+    assert no_calc(d["json"]["selections"]) == no_calc(today["json"]["selections"])
     assert d["json"]["meta"]["player_models"] == {SIMPLE: 30}               # 14 líneas y 16 jugadores
     notice = [ln for ln in d["md"].split("## 3. Alertas")[1].split("## 4.")[0].splitlines() if "motor de jugadores" in ln.lower()]
     assert len(notice) == 1 and f"Motor de jugadores ({ENGINE}) sin usar" in notice[0] and "tabla rota" in notice[0]
-    assert d["md"].replace(notice[0] + "\n", "") == today["md"]            # el archivo de hoy más el aviso
+    # el archivo de hoy más el aviso; y cada fila de jugador dice que salió del modelo simple, de respaldo, y por qué
+    assert md_no_calc(d["md"].replace(notice[0] + "\n", "")) == md_no_calc(today["md"])
+    rows = [s for s in d["json"]["selections"] if s["kind"] == "player"]
+    assert rows and all(s["calc"] == "jugador (respaldo)" and "tabla rota" in s["calc_why"] for s in rows)
+    assert legend(d["md"]).count("**jugador (respaldo)** = ") == 1 and "tabla rota" in legend(d["md"])
     assert f"Versión del modelo: {SIMPLE}. Versión" in d["md"]
 
 
@@ -346,6 +351,30 @@ def test_candidate_filter_reads_the_minutes_the_table_shows(sport_json):
 
 
 # ------------------------------------------------------------------------- cabecera, frescura y cautelas
+
+def test_each_player_selection_says_which_calculation_made_it(sport_json):
+    """Sección 10: la columna «Cálculo» y su leyenda. Las filas del motor llevan un texto igual para todas (la leyenda
+    lo imprime una vez, aunque el `why` de cada fila cuente lo de su jugador); las que se quedan con el modelo simple
+    dicen que es el de respaldo y por qué."""
+    from sports.dossier import PLAYER_CALC
+
+    d = dossier(sport_json, dnp=True, wanted=ALL + [(DNP, "player_points")])
+    rows = [s for s in d["json"]["selections"] if s["kind"] == "player"]
+    by_engine = [s for s in rows if s["calc"] == "jugador (motor)"]
+    backup = [s for s in rows if s["calc"] == "jugador (respaldo)"]
+    assert by_engine and len(by_engine) + len(backup) == len(rows)
+    assert len({r["why"] for r in d["json"]["props"] if r["model_name"] == ENGINE}) > 1      # cada fila, su historia
+    assert len({(s["calc_name"], s["calc_why"]) for s in by_engine}) == 1                   # la leyenda, una sola vez
+    name, why = by_engine[0]["calc_name"], by_engine[0]["calc_why"]
+    assert name.startswith(f"motor de jugadores {ENGINE}: ") and "posición" in name and "escenarios de minutos" in name
+    assert "posición" in why and "partidos" not in why
+    assert legend(d["md"]).count("**jugador (motor)** = ") == 1 and f"**jugador (motor)** = {name} ({why})" in legend(d["md"])
+    assert "**jugador** = " not in legend(d["md"]) and "único cálculo de jugadores" not in d["md"]
+    for s in backup:                                                                     # el que el motor no proyecta
+        assert s["calc_name"] == PLAYER_CALC["calc_name"] and s["calc_why"].startswith("modelo simple de respaldo: ")
+    props = {(r["name"], r["team"]): r["model_name"] for r in d["json"]["props"]}
+    assert all((props[(s["player"], s["team"])] == ENGINE) == (s["calc"] == "jugador (motor)") for s in rows)
+
 
 def test_header_says_both_names_and_the_sport_version_stays(sport_json):
     d = dossier(sport_json)
@@ -425,15 +454,25 @@ def test_position_comes_from_the_gold_column(sport_json):
 def test_without_positions_the_engine_carries_nobody_and_the_file_says_why(sport_json):
     """Gold sin la columna de posición (`main` hoy). Medido: sin ella los rebotes del motor salen altos en bases y
     escoltas y bajos en pívots, así que nadie sale con el motor y el archivo lo dice una vez."""
+    from sports.dossier import PLAYER_CALC
+
     today, d = dossier(sport_json, wired=False, position=False), dossier(sport_json, position=False)
     assert strip(d["json"]["props"]) == strip(today["json"]["props"]) and strip(d["json"]["players"]) == strip(today["json"]["players"])
-    assert d["json"]["selections"] == today["json"]["selections"] and d["json"]["meta"]["player_models"] == {SIMPLE: 30}
+    assert no_calc(d["json"]["selections"]) == no_calc(today["json"]["selections"])
+    assert d["json"]["meta"]["player_models"] == {SIMPLE: 30}
     assert all(r["model_name"] == SIMPLE and "no conoce la posición de este jugador" in r["why"] and "rebotes" in r["why"]
                for r in d["json"]["props"] + d["json"]["players"])
     notice = [ln for ln in d["md"].split("## 3. Alertas")[1].split("## 4.")[0].splitlines() if "motor de jugadores" in ln.lower()]
     assert len(notice) == 1 and notice[0].startswith(f"- Motor de jugadores ({ENGINE}) sin usar en este archivo")
     assert "`position_role`" in notice[0] and "rebotes" in notice[0] and SIMPLE in notice[0] and "este jugador" not in notice[0]
-    assert d["md"].replace(notice[0] + "\n", "") == today["md"]           # el archivo de hoy más el aviso
+    # el archivo de hoy más el aviso; y «Cálculo» dice en cada fila de jugador que es el modelo simple, de respaldo
+    assert md_no_calc(d["md"].replace(notice[0] + "\n", "")) == md_no_calc(today["md"])
+    rows = [s for s in d["json"]["selections"] if s["kind"] == "player"]
+    assert rows and {(s["calc"], s["calc_name"]) for s in rows} == {("jugador (respaldo)", PLAYER_CALC["calc_name"])}
+    assert {s["calc_why"] for s in rows} == {"modelo simple de respaldo: el motor de jugadores no conoce la posición de este "
+                                             "jugador (sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots)"}
+    assert legend(d["md"]).count("**jugador (respaldo)** = ") == 1 and "| jugador (respaldo) |" in d["md"]
+    assert "único cálculo de jugadores" in today["md"] and "único cálculo de jugadores" not in d["md"]
     assert f"Versión del modelo: {SIMPLE}. Versión" in d["md"]
     wanted = [(STAR, "player_points"), (DNP, "player_points")]             # aunque a alguno, además, no lo proyecte
     mixed = dossier(sport_json, position=False, dnp=True, wanted=wanted)

@@ -52,6 +52,10 @@ TYPICAL = "Valores típicos del motor de jugadores (ritmos por posición y escen
 OWN = "cálculo propio con los partidos guardados"
 NO_POSITION = "el motor de jugadores no conoce la posición de este jugador"
 NO_POSITION_WHY = "sin ella sus rebotes salen sesgados: altos en bases y escoltas, bajos en pívots"
+# «Cálculo» de las selecciones del motor (columna y leyenda de las secciones 5 y 6): igual en todas sus filas.
+CALC_NAME = ("motor de jugadores {model}: ritmo por minuto del jugador, acercado al de su posición cuando ha jugado poco, "
+             "× minutos esperados, repetido en {nodes} escenarios de minutos")
+CALC_WHY = "el motor conoce su posición y tiene los datos que pide; sus cautelas medidas están en la sección 9"
 CAUTIONS = ("**Cautelas del motor de jugadores.** Medido en 78 partidos que no vio al ajustarse (24.245 líneas): en "
             "conjunto acierta más que el modelo simple, pero en titulares habituales (28 minutos o más) acierta lo mismo "
             "que la media de la temporada del jugador, no más. Cuando da 80 % o más promete de más: lo que pasó quedó "
@@ -138,8 +142,7 @@ def _problem(cfg, player: Optional[pe.PlayerProjection], rows: Iterable[dict]) -
 
 
 def _simple(cfg, row: dict, problem: str) -> dict:
-    name = pb.simple_name(cfg)
-    return {**row, "model_name": name, "why": f"Se usó el modelo simple ({name}): {problem}."}
+    return {**row, "model_name": pb.simple_name(cfg), "why": pb.simple_why(cfg, problem)}
 
 
 def _sd(s: pe.StatProjection) -> Optional[float]:
@@ -175,7 +178,8 @@ def with_engine(cfg, props: List[dict], pg: pd.DataFrame, tg: pd.DataFrame, view
 def _engine_row(r: dict, player: pe.PlayerProjection, stat: str, par: pe.PlayerParams) -> dict:
     s = player.stats[stat]
     row = {**r, "proj": float(s.mean), "n": int(s.games), "exp_minutes": float(player.minutes), "sd": None,
-           "range90": list(s.interval) if s.interval else None, "model_name": par.model}
+           "range90": list(s.interval) if s.interval else None, "model_name": par.model,
+           "calc_name": CALC_NAME.format(model=par.model, nodes=len(par.nodes[0])), "calc_why": CALC_WHY}
     if r.get("model") is None:                              # hoy no hay probabilidad aquí: con el motor tampoco
         reason = r.get("discarded") or "muestra insuficiente"
         row.update(model=None, ci90=None,
