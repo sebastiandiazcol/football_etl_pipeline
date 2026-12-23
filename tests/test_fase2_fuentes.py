@@ -154,13 +154,14 @@ NHL_LINES = {"lines": [
 
 
 def test_inverted_total_labels_are_corrected_by_coherence():
-    """365Scores entrega «Más de»/«Menos de» al revés en NHL: con sus textos, más de 7 sería más probable que más de 6."""
+    """365Scores llama «Menos de» a la primera opción aunque lleve el precio de «más de»: con sus textos, más de 7 sería
+    más probable que más de 6. Solo la línea 7 se puede leer; 6 y 6,5 admiten las dos lecturas y quedan fuera, contadas."""
     from sports.reference_odds import parse_lines
 
     d = parse_lines(load_sport("nhl"), NHL_LINES)
-    over = d[(d["family"] == "total") & (d["side"] == "over")].set_index("line")["fair"]
-    assert over[6.0] > over[6.5] > over[7.0]
-    assert d[(d["family"] == "total") & (d["side"] == "over") & (d["line"] == 7.0)]["odds"].iloc[0] == 2.65
+    over = d[(d["family"] == "total") & (d["side"] == "over")].set_index("line")
+    assert list(over.index) == [7.0] and over.loc[7.0, "odds"] == 2.65 and over.loc[7.0, "fair"] < 0.4
+    assert d.attrs["totals_left_out"] == 2
 
 
 def test_ambiguous_totals_are_dropped():
@@ -217,7 +218,7 @@ def test_reference_prices_are_stored_with_opening(sport_dbs, monkeypatch):
                                participant=None, label_en="Moneyline")])
     odds = SimpleNamespace(status="ok", by_house=kambi, reference=parse_lines(cfg, NHL_LINES),
                            fetched_at=pd.Timestamp("2026-12-21T15:00Z"))
-    assert save_snapshot(cfg, 5, "2026-12-22T00:00Z", odds) == 1 + 10 + 10
+    assert save_snapshot(cfg, 5, "2026-12-22T00:00Z", odds) == 1 + 6 + 6      # bwin: ganador, hándicap y el total legible (7)
     s = read_snapshots(cfg, 5)
     assert set(s["house"]) == {"rsico", "bwin", "bwin:apertura"} and s["fetched_at"].notna().all()
     first = s[(s["house"] == "bwin:apertura") & (s["family"] == "moneyline") & (s["side"] == "home")].iloc[0]
