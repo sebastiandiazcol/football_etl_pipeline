@@ -165,13 +165,55 @@ def test_most_rows_score_the_side_that_had_more():
 def test_player_report_groups_by_role():
     rng = np.random.default_rng(2)
     n = 400
-    p = rng.uniform(0.2, 0.8, n)
+    p = rng.uniform(0.05, 0.4, n)
     d = pd.DataFrame({"match_id": np.arange(n) // 10, "role": np.where(np.arange(n) % 4 == 0, "suplente", "titular"),
-                      "fouls_committed": (rng.uniform(size=n) < p).astype(float), "fouls_received": 0.0, "carded": 0.0,
-                      "p_foul_1": p, "p_foul_1_ref": 0.5})
-    text = "\n".join(DC.player_report(d, "prueba", "ref"))
-    assert "| foul_1 | todos | 40 | 400 |" in text and "| foul_1 | suplentes | 40 | 100 |" in text
-    assert "foul_2" not in text and "card" not in text                         # sin columnas de ese mercado no hay fila
+                      "carded": (rng.uniform(size=n) < p).astype(float), "fouls_received": 0.0, "fouls_committed": 1.0,
+                      "p_card": p, "p_card_simple": 0.2, "p_card_early": p, "p_card_simple_early": np.where(np.arange(n) < 200, 0.2, np.nan),
+                      "p_foul_1": 0.5})
+    text = "\n".join(DC.player_report(d, "prueba"))
+    assert "| card | todos | 40 | 400 |" in text and "| card | suplentes | 40 | 100 |" in text
+    assert "fouled_1" not in text and "foul_1" not in text         # sin columnas no hay fila; las faltas cometidas no cambian
+    early = "\n".join(DC.player_report(d, "antes de la alineación", DC.EARLY))
+    assert "| card | todos | 20 | 200 |" in early                  # solo las filas que también tenían número antes
+
+
+def test_player_frame_keeps_who_played_with_what_the_analysis_said():
+    said = pd.DataFrame({"player_id": [7, 8, 9], "team_id": 1, "apps": [16, 16, 10], "p_card": [0.2, 0.1, np.nan],
+                         "p_card_simple": [0.25, 0.05, np.nan], "discipline_played": [14.0, 9.0, np.nan]})
+    did = pd.DataFrame({"match_id": 5, "player_id": [7, 8, 9, 10], "team_id": 1, "minutes_played": [90, 0, 30, 90], "is_starter": [1, 0, 0, 1],
+                        "fouls_committed": [2.0, np.nan, 0.0, 1.0], "fouls_received": [1.0, np.nan, 1.0, 0.0], "carded": [1.0, 0.0, 0.0, 0.0],
+                        "position_name": "Defensor"})
+    result = {"matches": pd.DataFrame({"match_id": [5], "date_key": [20261201], "competition_tier": [1]}),
+              "old": {5: {"match_id": 5, "players": said}, 6: {"match_id": 6, "players": None}}}
+    f = DC.player_frame(result, {5: did})
+    assert sorted(f["player_id"]) == [7, 9]                        # el 8 no jugó; del 10 el análisis no tenía fila
+    seven = f.set_index("player_id").loc[7]
+    assert seven["role"] == "titular" and seven["carded"] == 1.0 and seven["p_card"] == 0.2 and seven["date_key"] == 20261201
+    assert f.set_index("player_id").loc[9, "role"] == "suplente" and np.isnan(f.set_index("player_id").loc[9, "p_card"])
+
+
+def test_wired_players_keep_the_analysis_numbers_and_add_the_rivals():
+    """De la corrida real se guarda lo que salió y, al lado, la fórmula de producción aplicada a las faltas recibidas y todo lo
+    mismo como se habría visto antes de la alineación."""
+    from analysis import player_discipline as PD
+    from analysis import players as plr
+    from tests.test_player_discipline import raw
+
+    history = pd.concat([raw(7, fouled=2.0), raw(8, fouled=0.5), raw(70, team=2)])
+    ctx = {1: {"yellow_today": 2.4}, 2: {"yellow_today": 1.8}}
+    args, kwargs = (6.0, set(), {7}), {"team_factors": {1: {"goals": 1.0, "shots": 1.0, "sot": 1.0, "fouls": 1.2, "cards": 1.1}},
+                                       "doubtful_ids": set(), "lineup_by_team": {1: "oficial"}}
+    players = PD.for_match(plr.player_rates(history, *args, **kwargs), history, ctx)
+    out = DC.wired_players(players, {"rates": (history, args, kwargs), "context": ctx}).set_index("player_id")
+    assert out.loc[7, "p_card"] == players.set_index("player_id").loc[7, "p_card"] and out.loc[7, "discipline_played"] == 16
+    swapped = history.assign(fouls_committed=history["fouls_received"])
+    fair = plr.player_rates(swapped, *args, **{**kwargs, "team_factors": None}).set_index("player_id")
+    assert out.loc[7, "p_fouled_1_fair"] == fair.loc[7, "p_foul_1"] and out.loc[8, "p_fouled_2_fair"] == fair.loc[8, "p_foul_2"]
+    early = PD.for_match(plr.player_rates(history, 6.0, team_factors=kwargs["team_factors"], doubtful_ids=set()), history, ctx).set_index("player_id")
+    assert out.loc[8, "p_card_early"] == early.loc[8, "p_card"] and out.loc[8, "p_card_simple_early"] == early.loc[8, "p_card_simple"]
+    assert out.loc[8, "p_card_early"] > out.loc[8, "p_card"]       # con la alineación el 8 es suplente; antes, una mezcla
+    assert out.loc[7, "p_fouled_1_fair_early"] == plr.player_rates(swapped, 6.0, doubtful_ids=set()).set_index("player_id").loc[7, "p_foul_1"]
+    assert DC.wired_players(None, {}) is None and DC.wired_players(players, {}) is None
 
 
 def test_calibration_bins():
@@ -192,14 +234,12 @@ def test_line_rows_keep_matches_without_production_when_it_is_optional():
 def test_prediction_tables_have_what_is_needed_to_recompute():
     f = frame()
     players = pd.DataFrame({"match_id": [0, 39], "date_key": [20260801, 20260840], "tier": [1, 1], "team_id": [1, 2], "player_id": [7, 8],
-                            "role": ["titular", "suplente"], "position": ["DEF", "MED"], "played": [20, 16], "prior_played": [30, 18],
+                            "role": ["titular", "suplente"], "apps": [18, 16], "discipline_played": [17.0, 9.0],
                             "expected_minutes": [85.0, 22.0], "fouls_committed": [2.0, 0.0], "fouls_received": [1.0, np.nan],
-                            "carded": [1.0, 0.0],
-                            "fouls_mean": [1.1, 0.4], "fouled_mean": [0.9, 0.3], "p_foul_1": [0.66, 0.31], "p_foul_2": [0.30, 0.06],
-                            "p_card": [0.17, 0.05], "p_fouled_1": [0.58, 0.25], "p_fouled_2": [0.22, 0.04],
-                            "p_foul_1_ref": [0.6, 0.3], "p_foul_2_ref": [0.25, 0.05], "p_card_ref": [0.15, 0.05], "p_fouled_1_ref": [0.5, 0.2],
-                            "p_fouled_2_ref": [0.2, 0.03], "p_foul_1_old": [0.7, np.nan], "p_foul_2_old": [0.35, np.nan],
-                            "p_card_old": [0.2, np.nan]})
+                            "carded": [1.0, 0.0], "card_model": "jugador + partido", "fouled_model": "jugador",
+                            "p_foul_1": [0.66, 0.31], "p_foul_2": [0.30, 0.06], "p_card": [0.17, 0.05], "p_card_simple": [0.2, 0.03],
+                            "p_fouled_1": [0.58, 0.25], "p_fouled_2": [0.22, 0.04], "p_fouled_1_fair": [0.6, 0.3],
+                            "p_fouled_2_fair": [0.25, 0.05], "p_card_early": [0.16, 0.09], "p_card_simple_early": [0.19, np.nan]})
     teams, people = DC.prediction_tables(f, players, cut=20260825)
     assert set(teams["part"]) == {"eleccion", "veredicto"} and (teams.loc[teams["date_key"] >= 20260825, "part"] == "veredicto").all()
     home = teams[(teams["scope"] == "home")].iloc[0]
@@ -211,10 +251,14 @@ def test_prediction_tables_have_what_is_needed_to_recompute():
     verdict = f[f["date_key"] >= 20260825]
     saved = teams.loc[(teams["part"] == "veredicto") & (teams["scope"] == "total"), "line"].unique()
     assert sorted(saved) == [k + 0.5 for k in DC.lines_for(verdict.loc[verdict["scope"] == "total", "y"])]
-    assert len(people) == 2 * len(DC.PLAYER_MARKETS)
-    one = people[(people["player_id"] == 7) & (people["stat"] == "foul_2")].iloc[0]
-    assert one["line"] == 1.5 and one["p_new"] == 0.30 and one["p_old"] == 0.35 and one["mean_new"] == 1.1
-    assert one["y"] == 2.0 and one["hit"] == 1.0
+    assert len(people) == 2 * len(DC.PLAYER_MARKETS) and set(people["part"]) == {"eleccion", "posterior"}
+    one = people[(people["player_id"] == 7) & (people["stat"] == "card")].iloc[0]
+    assert one["line"] == 0.5 and one["p_new"] == 0.17 and one["p_old"] == 0.2 and one["p_new_early"] == 0.16 and one["p_old_early"] == 0.19
+    assert one["y"] == 1.0 and one["hit"] == 1.0 and one["model"] == "jugador + partido" and one["played"] == 17
+    two = people[(people["player_id"] == 7) & (people["stat"] == "fouled_2")].iloc[0]
+    assert two["line"] == 1.5 and two["p_new"] == 0.22 and two["p_old"] == 0.25 and two["model"] == "jugador" and two["hit"] == 0.0
+    same = people[(people["player_id"] == 7) & (people["stat"] == "foul_2")].iloc[0]
+    assert same["p_new"] == 0.30 and np.isnan(same["p_old"]) and same["hit"] == 1.0        # faltas cometidas: no hay «antes» distinto
     missing = people[(people["player_id"] == 8) & (people["stat"] == "fouled_1")].iloc[0]
     assert np.isnan(missing["y"]) and np.isnan(missing["hit"])                  # dato que falta: vacío, no «no se dio»
 
@@ -228,3 +272,16 @@ def test_bwin_red_line():
     assert DC.bwin_red_line({"lines": [bwin_line(4.5, 1.8, 1.8, "over")]}) is None                      # sin línea de rojas
     red["options"][1].pop("isWon")
     assert DC.bwin_red_line({"lines": [red]}) is None                                                   # sin liquidar
+
+
+def test_added_minutes_compare_each_player_with_himself():
+    """400 jugadores con tasas muy distintas, 10 partidos de titular (90 minutos) y 10 entradas de 20 minutos. Si cada entrada
+    «vale» 8 minutos más, se recuperan; si un minuto es un minuto, sale 0. Que unos jugadores cometan más que otros no engaña."""
+    rng = np.random.default_rng(11)
+    players = np.repeat(np.arange(400), 20)
+    substitute = np.tile(np.r_[np.zeros(10), np.ones(10)], 400).astype(bool)
+    minutes = np.where(substitute, 20.0, 90.0)
+    rate = np.repeat(rng.gamma(2.0, 0.8, 400), 20)
+    for extra in (8.0, 0.0):
+        events = rng.poisson(rate * (minutes + substitute * extra) / 90.0)
+        assert DC.added_minutes(players, minutes, substitute, events) == pytest.approx(extra, abs=1.5)

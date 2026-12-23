@@ -240,7 +240,8 @@ MODEL_LEGEND = ("P(tarjeta) y faltas recibidas salen del modelo de jugadores med
                 "«jugador + partido». Sin el cálculo del equipo queda «jugador» (el siguiente más simple, sin el ajuste de hoy); "
                 "«(sin posición)» = se acerca al promedio de todos los jugadores; «fórmula anterior» = este modelo no se aplicó. "
                 "Para un suplente la probabilidad es «si entra» al partido. Las faltas recibidas no tienen mercado en la casa: "
-                "son informativas.")
+                "son informativas. Las faltas cometidas siguen con la fórmula de siempre: en partidos ya jugados, P(≥1 falta) de "
+                "70 % o más ha salido unos 5 puntos alta (dijo 77 %, pasó 72 %, 419 casos).")
 
 
 def model_text(row) -> str:
