@@ -5,74 +5,139 @@ jugados, analizados como si faltara por jugarlos: cada uno solo con los partidos
 de su día. «Log loss» y «Brier» miden el error de la probabilidad de pasar una línea: menos es mejor. Entre corchetes,
 el intervalo del 90 % remuestreando partidos enteros: si no cruza el cero, la diferencia no se explica por azar.
 
+Segunda versión, del mismo 23 de diciembre, después de una revisión independiente. La revisión reprodujo los números
+de tiros a puerta, puntos, asistencias y «anotará» y no encontró fugas de información, pero señaló dos frases que
+decían más de lo medido (el resumen y la calibración de golpes). Aquí están corregidas. Ningún número medido cambió:
+las 129.055 predicciones guardadas salen idénticas con el código de ahora.
+
 **Lo que esto NO dice:** que el modelo le gane a la casa. No hay historial de cuotas de jugadores (solo 2 partidos
-guardados). Lo que sí dice: predice partidos no vistos mejor que el modelo de hoy, y lo que anuncia se cumple.
+guardados). Lo que sí dice: en tiros a puerta y en puntos predice partidos no vistos mejor que el modelo que hoy usa
+la app, y en esos dos mercados lo que anuncia se cumple.
 
 ## Resumen
 
-- En los 137 partidos que no se miraron al elegir nada (del 4 al 21 de diciembre), el modelo nuevo mejora al de hoy en
-  los seis mercados medidos, y en los seis el intervalo excluye el cero.
-- La mejora es pequeña: 1 % del error en tiros a puerta, 0,5 % en bloqueos, 1,7 % en puntos y en asistencias.
-- Casi toda la mejora se consigue solo con lo que ya está en Gold (la caja). El jugada a jugada añade poco.
-- Límite que hay que saber: en bloqueos y golpes, cuando el modelo dice entre 55 % y 70 %, pasa unos 5 puntos menos.
+En los 137 partidos que no se miraron al elegir nada (del 4 al 21 de diciembre):
+
+- **Mejoran al modelo de producción** (el `player_props` real, el que hoy publica la app): **tiros a puerta**, −0,0058
+  [−0,0091; −0,0025], y **puntos (1 o más)**, −0,0108 [−0,0157; −0,0060].
+- **Mejoran a la misma fórmula de hoy aplicada a una columna que hoy no es mercado**: **asistencias (1 o más)**,
+  −0,0096 [−0,0142; −0,0051] (el dossier las proyecta pero no las ofrece), y **«anotará»**, −0,0087
+  [−0,0125; −0,0052] (mercado oculto en la app).
+- **Bloqueos y golpes no tienen modelo de producción con que compararse.** Contra lo más sencillo bien hecho (cada
+  estadística sola, acercada a su posición): bloqueos empata, −0,0021 [−0,0043; +0,0000], y golpes gana por muy poco,
+  −0,0021 [−0,0031; −0,0012]. Además **prometen de más**: cuando el modelo dice entre 55 % y 70 %, en bloqueos pasa 6
+  puntos menos y en golpes 4 puntos menos.
+- La mejora es pequeña: 1 % del error en tiros a puerta, 1,7 % en puntos y en asistencias.
+- Casi toda se consigue solo con lo que ya está en Gold (la caja): tiros a puerta −0,0056 [−0,0083; −0,0028], puntos
+  −0,0092 [−0,0139; −0,0046], asistencias −0,0086 [−0,0131; −0,0043]. El jugada a jugada añade poco.
+
+## Decisiones del coordinador (2026-12-23, tras la revisión)
+
+Son decisiones del coordinador del proyecto, no del autor de este informe. Están escritas en
+`config/sports/nhl_players.toml`, sección `[markets]`.
+
+- **Se mostrarán, cuando se conecte: tiros a puerta, puntos y asistencias.** «Anotará» sigue oculto, como hoy.
+- **Bloqueos y golpes no se muestran todavía.** No hay modelo de hoy con que compararlos, bloqueos empata con lo
+  sencillo y los dos prometen de 4 a 6 puntos de más justo donde apuesta el usuario. Su dispersión no se retoca ahora:
+  todos los partidos guardados ya se miraron. Esperan partidos nuevos. El motor los sigue calculando.
+- **Un solo modelo conjunto para los mercados que se muestran**, también en tiros a puerta, donde el conjunto contra lo
+  sencillo roza el cero (−0,0022 [−0,0044; +0,0002]). Motivo: un solo camino de código y números coherentes entre
+  mercados, y no es peor. Coste si es un error: complejidad sin ganancia en ese mercado.
+- **En la nube, solo Gold** (el vector de la caja). El jugada a jugada añade unos 0,0016 en puntos y 0,0010 en
+  asistencias: no compensa cambiar el esquema ahora.
 
 ## Qué se propone
 
 Para cada patinador: tasa por minuto × minutos esperados × entorno del partido.
 
-- **Tasa por minuto.** Hoy cada estadística se mira sola. El modelo nuevo mira juntas todas las del jugador (tiros a
-  puerta, tiros fallados, tiros que le bloquean, goles, asistencias, bloqueos, golpes, pérdidas, robos, intentos en
-  superioridad y sus minutos) y las acerca a la media de su posición de una vez: quien intenta muchos tiros o juega
-  muchos minutos suele producir más aunque en pocos partidos todavía no se vea. Cuánto se fía de cada número depende
-  de los minutos que lleva jugados.
+- **Tasa por minuto.** Hoy cada estadística se mira sola. El modelo nuevo mira juntas todas las del jugador (con Gold:
+  tiros a puerta, goles, asistencias, bloqueos, golpes, robos y sus minutos; con el jugada a jugada, además, tiros
+  fallados, tiros que le bloquean, pérdidas e intentos en superioridad) y las acerca a la media de su posición de una
+  vez: quien juega muchos minutos o produce en varias estadísticas suele producir más aunque en pocos partidos todavía
+  no se vea. Cuánto se fía de cada número depende de los minutos que lleva jugados.
 - **Minutos esperados.** Sus partidos anteriores, pesando más los últimos.
 - **Entorno.** En puntos, asistencias y goles: cuántos goles recibe el rival de hoy. En bloqueos: cuánto le bloquean
   al rival, y si juega en casa. En tiros a puerta y golpes no se mueve nada, porque no mejoraba.
 - **Probabilidad.** Poisson, y una distribución algo más ancha en tiros a puerta de delanteros, bloqueos y golpes.
-- Con menos de 15 partidos del jugador o de un equipo hay media pero no probabilidad.
+- Con menos de 15 partidos del jugador o de un equipo hay media pero no probabilidad. La pretemporada no cuenta.
 
 ## Resultado en partidos no vistos (prueba)
 
-137 partidos, 605 jugadores, unas 4.190 unidades jugador-partido por mercado. Líneas: tiros a puerta 1,5 / 2,5 / 3,5;
-bloqueos 0,5 / 1,5 / 2,5; golpes 0,5 a 3,5; puntos, asistencias y gol 0,5; solo las cercanas al nivel de cada jugador.
+137 partidos, 605 jugadores, 4.192 unidades jugador-partido por mercado (4.186 en tiros a puerta). Líneas: tiros a
+puerta 1,5 / 2,5 / 3,5; bloqueos 0,5 / 1,5 / 2,5; golpes 0,5 a 3,5; puntos, asistencias y gol 0,5; solo las cercanas
+al nivel de cada jugador. Quedan fuera 191 unidades para las que el dossier de hoy no da proyección.
 
-| Mercado | Filas | Hoy (log loss) | Nuevo | Diferencia de log loss | Brier hoy → nuevo | |
-|---|---|---|---|---|---|---|
-| Tiros a puerta | 7.214 | 0,6193 | 0,6135 | −0,0058 [−0,0091; −0,0025] | 0,2146 → 0,2121 | mejora |
-| Bloqueos (1) | 6.593 | 0,6106 | 0,6074 | −0,0032 [−0,0058; −0,0006] | 0,2110 → 0,2096 | mejora |
-| Puntos, 1 o más | 3.765 | 0,6299 | 0,6190 | −0,0108 [−0,0157; −0,0060] | 0,2195 → 0,2149 | mejora |
-| Asistencias, 1 o más (2) | 3.176 | 0,5758 | 0,5662 | −0,0096 [−0,0142; −0,0051] | 0,1942 → 0,1906 | mejora |
-| Golpes (3) | 8.146 | 0,6145 | 0,6124 | −0,0021 [−0,0031; −0,0012] | 0,2125 → 0,2116 | mejora |
-| Anotará (oculto en la app) | 1.941 | 0,5405 | 0,5318 | −0,0087 [−0,0125; −0,0052] | 0,1783 → 0,1752 | mejora |
+### Mercados con algo de hoy con que comparar
 
-(1) Hoy no hay mercado de bloqueos en el dossier: «hoy» es el mismo método del dossier con la columna añadida.
-(2) El dossier proyecta asistencias pero no las ofrece como mercado.
-(3) Hoy no hay modelo de golpes. El método del dossier con la columna añadida da 0,6738 porque usaría un parámetro
-pensado para goles; no es una comparación justa. La de la tabla es contra la contracción simple bien ajustada.
+«Nuevo» es el modelo con el jugada a jugada; «solo Gold» es el mismo modelo con la caja, que es el que usará la nube.
 
-Otros cortes del mismo tramo, nuevo contra hoy:
+| Mercado | Se compara con | Filas | Hoy | Nuevo | Diferencia | Brier hoy → nuevo | Solo Gold | Diferencia solo Gold |
+|---|---|---|---|---|---|---|---|---|
+| Tiros a puerta | el modelo de producción | 7.214 | 0,6193 | 0,6135 | −0,0058 [−0,0091; −0,0025] | 0,2146 → 0,2121 | 0,6137 | −0,0056 [−0,0083; −0,0028] |
+| Puntos, 1 o más | el modelo de producción | 3.765 | 0,6299 | 0,6190 | −0,0108 [−0,0157; −0,0060] | 0,2195 → 0,2149 | 0,6207 | −0,0092 [−0,0139; −0,0046] |
+| Asistencias, 1 o más | la fórmula de hoy; hoy no es mercado | 3.176 | 0,5758 | 0,5662 | −0,0096 [−0,0142; −0,0051] | 0,1942 → 0,1906 | 0,5672 | −0,0086 [−0,0131; −0,0043] |
+| Anotará | la fórmula de hoy; mercado oculto | 1.941 | 0,5405 | 0,5318 | −0,0087 [−0,0125; −0,0052] | 0,1783 → 0,1752 | 0,5330 | −0,0076 [−0,0113; −0,0039] |
+
+«El modelo de producción» es la probabilidad que publica `player_props`: la herramienta lo comprueba antes de medir
+(90 probabilidades iguales) y la revisión lo comprobó aparte en 496.
+
+### Mercados sin modelo de hoy (no se mostrarán por ahora)
+
+| Mercado | Filas | Lo sencillo (cada estadística sola) | Nuevo | Nuevo contra lo sencillo | Brier |
+|---|---|---|---|---|---|
+| Bloqueos | 6.593 | 0,6095 | 0,6074 | −0,0021 [−0,0043; +0,0000]: empate | 0,2105 → 0,2096 |
+| Golpes | 8.146 | 0,6145 | 0,6124 | −0,0021 [−0,0031; −0,0012] | 0,2125 → 0,2116 |
+
+Hoy el dossier no proyecta bloqueos ni golpes. Si se le añade la columna a su método sale 0,6106 en bloqueos (nuevo
+contra eso: −0,0032 [−0,0058; −0,0006], pero remuestreando partidos y jugadores a la vez el intervalo cruza el cero:
+[−0,0077; +0,0012]) y 0,6738 en golpes (usaría un parámetro pensado para goles: no es una comparación justa). Ninguna
+de las dos cosas es un modelo de producción.
+
+### Otros cortes del mismo tramo
+
+Nuevo contra hoy, en los mercados con comparación:
 
 - Solo la línea más cercana al 50 % de cada jugador (la casa da una por jugador): tiros a puerta −0,0064
-  [−0,0098; −0,0032]; bloqueos −0,0034 [−0,0061; −0,0008]; puntos −0,0108; asistencias −0,0096.
-- Solo los jugadores a los que hoy se les publicaría probabilidad: tiros a puerta −0,0056 [−0,0089; −0,0023];
-  bloqueos −0,0036 [−0,0064; −0,0008]; puntos −0,0098 [−0,0148; −0,0050]; asistencias −0,0080 [−0,0126; −0,0036].
-- Error medio de la media (conteo): tiros a puerta 1,042 → 1,028; bloqueos 0,728 → 0,725; puntos 0,558 → 0,543.
+  [−0,0098; −0,0032]; puntos −0,0108; asistencias −0,0096 (en estos dos solo hay una línea).
+- Solo los jugadores a los que hoy se les publicaría probabilidad: tiros a puerta −0,0056 [−0,0089; −0,0023]; puntos
+  −0,0098 [−0,0148; −0,0050]; asistencias −0,0080 [−0,0126; −0,0036].
+- Error medio de la media (conteo): tiros a puerta 1,042 → 1,028; puntos 0,558 → 0,543; asistencias 0,426 → 0,417.
+
+Cortes que hizo la revisión independiente, repetidos aquí con las funciones de la herramienta sobre las mismas
+predicciones guardadas (coinciden con los suyos salvo el último decimal de algún intervalo):
+
+- **Todas las líneas usuales, no solo las cercanas:** tiros a puerta (12.558 filas) −0,0046 [−0,0070; −0,0023];
+  puntos (4.192) −0,0114 [−0,0158; −0,0069]; asistencias (4.192) −0,0115 [−0,0156; −0,0076]; anotará (4.192) −0,0082
+  [−0,0111; −0,0054].
+- **Solo los 10 patinadores de cada equipo con más media propia en esa estadística** (a quienes la casa suele dar
+  línea): tiros a puerta, línea principal (2.740 filas) −0,0062 [−0,0103; −0,0021] contra hoy y −0,0012
+  [−0,0041; +0,0016] contra lo sencillo; tiros a puerta, líneas cercanas (5.939) −0,0056 [−0,0094; −0,0017]; puntos
+  (2.728) −0,0081 [−0,0138; −0,0025] contra hoy y −0,0056 [−0,0093; −0,0016] contra lo sencillo; asistencias (2.688)
+  −0,0097 [−0,0145; −0,0050]; anotará (1.937) −0,0087 [−0,0124; −0,0051]. Bloqueos, línea principal (2.740) −0,0026
+  [−0,0061; +0,0008] contra el método del dossier con la columna añadida: no se distingue de cero.
+- **Solo los 6 primeros de cada equipo:** tiros a puerta, línea principal (1.644 filas) −0,0070 [−0,0123; −0,0016];
+  puntos (1.635) −0,0065 [−0,0132; −0,0001], que apenas deja fuera el cero; asistencias (1.639) −0,0083
+  [−0,0138; −0,0028]; anotará (1.606) −0,0067 [−0,0108; −0,0026]; bloqueos (1.644) −0,0025 [−0,0069; +0,0017].
+- **Intervalo más exigente, remuestreando partidos y jugadores a la vez:** tiros a puerta [−0,0111; −0,0004]; puntos
+  [−0,0180; −0,0042]; asistencias [−0,0164; −0,0029]; anotará [−0,0153; −0,0024]. Los cuatro siguen sin cruzar el cero.
 
 ## La misma cuenta en los otros tramos
 
 | Mercado | Validación (196 partidos, donde se eligió todo) | Todo el recorrido (333 partidos) |
 |---|---|---|
-| Tiros a puerta | 0,6129 → 0,6079, −0,0050 [−0,0077; −0,0025] | 0,6156 → 0,6103, −0,0054 [−0,0074; −0,0033] |
-| Bloqueos | 0,6168 → 0,6110, −0,0057 [−0,0080; −0,0034] | 0,6140 → 0,6094, −0,0046 [−0,0063; −0,0028] |
-| Puntos, 1 o más | 0,6404 → 0,6303, −0,0101 [−0,0137; −0,0064] | 0,6358 → 0,6254, −0,0104 [−0,0133; −0,0075] |
-| Asistencias, 1 o más | 0,5931 → 0,5850, −0,0081 [−0,0119; −0,0042] | 0,5855 → 0,5768, −0,0088 [−0,0118; −0,0058] |
-| Golpes (contra la simple) | 0,6170 → 0,6148, −0,0022 [−0,0032; −0,0012] | 0,6159 → 0,6137, −0,0022 [−0,0029; −0,0015] |
+| Tiros a puerta | 0,6129 → 0,6079, −0,0050 [−0,0077; −0,0025]; solo Gold −0,0026 [−0,0047; −0,0006] | 0,6156 → 0,6103, −0,0054 [−0,0074; −0,0033]; solo Gold −0,0039 [−0,0055; −0,0022] |
+| Puntos, 1 o más | 0,6404 → 0,6303, −0,0101 [−0,0137; −0,0064]; solo Gold −0,0086 [−0,0120; −0,0050] | 0,6358 → 0,6254, −0,0104 [−0,0133; −0,0075]; solo Gold −0,0089 [−0,0117; −0,0061] |
+| Asistencias, 1 o más | 0,5931 → 0,5850, −0,0081 [−0,0119; −0,0042]; solo Gold −0,0068 [−0,0105; −0,0030] | 0,5855 → 0,5768, −0,0088 [−0,0118; −0,0058]; solo Gold −0,0076 [−0,0105; −0,0047] |
 | Anotará | 0,5306 → 0,5256, −0,0050 [−0,0084; −0,0016] | 0,5348 → 0,5282, −0,0066 [−0,0091; −0,0041] |
+| Bloqueos (contra el método del dossier con la columna añadida) | 0,6168 → 0,6110, −0,0057 [−0,0080; −0,0034] | 0,6140 → 0,6094, −0,0046 [−0,0063; −0,0028] |
+| Golpes (contra lo sencillo) | 0,6170 → 0,6148, −0,0022 [−0,0032; −0,0012] | 0,6159 → 0,6137, −0,0022 [−0,0029; −0,0015] |
 
 La validación va del 31 de octubre al 3 de diciembre; la prueba, del 4 al 21 de diciembre. Los primeros 15 partidos
 de cada equipo no se evalúan (regla de los 15).
 
 ## De dónde sale la mejora (prueba, diferencia de log loss contra hoy)
+
+En bloqueos «hoy» es el método del dossier con la columna añadida, que no es un modelo de producción.
 
 | Paso | Tiros a puerta | Bloqueos | Puntos | Asistencias | Anotará |
 |---|---|---|---|---|---|
@@ -80,44 +145,146 @@ de cada equipo no se evalúan (regla de los 15).
 | Cada estadística sola, bien ajustada («simple») | −0,0036 [−0,0059; −0,0015] | −0,0010 [−0,0027; +0,0006] | −0,0038 [−0,0064; −0,0013] | −0,0041 [−0,0066; −0,0018] | −0,0010 [−0,0032; +0,0012] |
 | Todas juntas («conjunto») | −0,0056 [−0,0091; −0,0022] | −0,0010 [−0,0031; +0,0011] | −0,0092 [−0,0136; −0,0048] | −0,0077 [−0,0121; −0,0034] | −0,0077 [−0,0112; −0,0044] |
 | + entorno del partido | −0,0056 (no aplica) | −0,0017 [−0,0044; +0,0009] | −0,0108 [−0,0157; −0,0060] | −0,0096 [−0,0142; −0,0051] | −0,0087 [−0,0125; −0,0052] |
-| + distribución más ancha («completo», el propuesto) | −0,0058 [−0,0091; −0,0025] | −0,0032 [−0,0058; −0,0006] | igual | igual | igual |
-| El propuesto solo con la caja de Gold («caja») | −0,0056 [−0,0083; −0,0028] | −0,0029 [−0,0057; −0,0002] | −0,0092 [−0,0139; −0,0046] | −0,0086 [−0,0131; −0,0043] | −0,0076 [−0,0113; −0,0039] |
+| + distribución más ancha («completo», el medido como «nuevo») | −0,0058 [−0,0091; −0,0025] | −0,0032 [−0,0058; −0,0006] | igual | igual | igual |
+| Lo mismo solo con la caja de Gold («caja», lo que usará la nube) | −0,0056 [−0,0083; −0,0028] | −0,0029 [−0,0057; −0,0002] | −0,0092 [−0,0139; −0,0046] | −0,0086 [−0,0131; −0,0043] | −0,0076 [−0,0113; −0,0039] |
 
 Lectura honesta de la tabla:
 
-- **Propuesto contra «simple»** (¿hace falta mirar las estadísticas juntas?): puntos −0,0070 [−0,0103; −0,0036],
+- **«Completo» contra «simple»** (¿hace falta mirar las estadísticas juntas?): puntos −0,0070 [−0,0103; −0,0036],
   asistencias −0,0054 [−0,0087; −0,0022], anotará −0,0078 [−0,0108; −0,0047] y golpes −0,0021 [−0,0031; −0,0012]: sí.
-  Tiros a puerta −0,0022 [−0,0044; +0,0002] y bloqueos −0,0021 [−0,0043; +0,0000]: roza el cero. En tiros a puerta lo
-  seguro es que el modelo de hoy se mejora; que el conjunto supere a la contracción simple no quedó demostrado.
-- **Bloqueos**: la mejora viene sobre todo del entorno y de la distribución más ancha, no de las tasas.
-- **Jugada a jugada** (propuesto contra «caja»): tiros a puerta −0,0002 [−0,0018; +0,0015], bloqueos −0,0003
+  Tiros a puerta −0,0022 [−0,0044; +0,0002] y bloqueos −0,0021 [−0,0043; +0,0000]: roza el cero. En validación sí lo
+  superaba (tiros a puerta −0,0029 [−0,0053; −0,0006], bloqueos −0,0040 [−0,0057; −0,0023]); en la prueba no se
+  repitió con claridad. En tiros a puerta lo seguro es que el modelo de hoy se mejora; que el conjunto supere a lo
+  sencillo no quedó demostrado (el coordinador decidió usar el conjunto igualmente: ver arriba).
+- **Solo con Gold, en validación** (se puede mirar sin tocar la prueba): «caja» contra «simple», tiros a puerta
+  −0,0005 [−0,0021; +0,0010] (empate), puntos −0,0065 [−0,0093; −0,0034], asistencias −0,0061 [−0,0091; −0,0031].
+- **Bloqueos**: lo poco que mejora viene del entorno y de la distribución más ancha, no de las tasas.
+- **Jugada a jugada** («completo» contra «caja»): tiros a puerta −0,0002 [−0,0018; +0,0015], bloqueos −0,0003
   [−0,0008; +0,0002], golpes −0,0001: nada. Puntos −0,0016 [−0,0027; −0,0005] y asistencias −0,0010
-  [−0,0018; −0,0001]: algo. En validación el jugada a jugada sí había ayudado en tiros a puerta (−0,0024); en la
-  prueba no se repitió. Conclusión: se puede empezar solo con Gold y se pierde muy poco.
+  [−0,0018; −0,0001]: algo. En validación el jugada a jugada sí había ayudado en tiros a puerta (−0,0025
+  [−0,0042; −0,0007]); en la prueba no se repitió.
+- **Las dos variantes puntúan casi igual pero no dan los mismos números.** En la línea principal, la probabilidad de
+  «caja» y la de «completo» difieren de media 2,6 puntos en tiros a puerta (hasta 13,9; en un tercio de los casos más
+  de 3 puntos), 1,5 en puntos (hasta 8,4) y 1,2 en asistencias (hasta 6,7). La nube usará «caja».
 
 ## Calibración (prueba): lo que el modelo dice y lo que pasa
 
 | Mercado | dice → pasa (número de filas) |
 |---|---|
 | Tiros a puerta | 17 % → 19 % (965); 25 % → 26 % (1.909); 35 % → 37 % (1.500); 45 % → 44 % (1.080); 55 % → 54 % (853); 65 % → 67 % (596); 74 % → 76 % (276) |
-| Bloqueos | 16 % → 16 % (799); 26 % → 23 % (1.083); 35 % → 35 % (1.752); 44 % → 42 % (1.274); 54 % → 50 % (523); 66 % → 59 % (512); 75 % → 73 % (590) |
 | Puntos | 17 % → 16 % (282); 25 % → 25 % (892); 35 % → 35 % (875); 45 % → 42 % (745); 54 % → 55 % (615); 64 % → 64 % (269); 73 % → 82 % (66) |
-| Asistencias | 17 % → 16 % (568); 25 % → 23 % (1.170); 35 % → 31 % (841); 44 % → 46 % (427); 54 % → 59 % (121) |
-| Golpes | 18 % → 18 % (805); 25 % → 23 % (1.610); 35 % → 33 % (1.466); 45 % → 42 % (1.086); 55 % → 54 % (1.074); 65 % → 60 % (1.142); 74 % → 71 % (798) |
+| Asistencias | 8 % → 12 % (33); 17 % → 16 % (568); 25 % → 23 % (1.170); 35 % → 31 % (841); 44 % → 46 % (427); 54 % → 59 % (121) |
+| Bloqueos | 16 % → 16 % (799); 26 % → 23 % (1.083); 35 % → 35 % (1.752); 44 % → 42 % (1.274); 54 % → 50 % (523); 66 % → 59 % (512); 75 % → 73 % (590); 82 % → 87 % (53) |
+| Golpes | 18 % → 18 % (805); 25 % → 23 % (1.610); 35 % → 33 % (1.466); 45 % → 42 % (1.086); 55 % → 54 % (1.074); 65 % → 60 % (1.142); 74 % → 71 % (798); 81 % → 80 % (164) |
 
-Tiros a puerta y puntos cuadran. **Bloqueos entre 54 % y 66 % y golpes en 65 %: el modelo dice de 4 a 7 puntos de más.**
-Ya se veía en validación (bloqueos 54 % → 50 %, 65 % → 60 %) y no se corrigió después de abrir la prueba, para no
-ajustar mirando el resultado. Queda como siguiente mejora (una corrección de la probabilidad medida en validación).
+La zona donde apuesta el usuario, cuando el modelo dice entre 55 % y 70 % (lo que dice menos lo que pasa, con su
+intervalo del 90 %):
+
+| Mercado | Validación | Prueba |
+|---|---|---|
+| Tiros a puerta | dice 61,9 %, pasa 61,0 %: +0,9 [−1,5; +3,4] (1.325 filas) | dice 61,8 %, pasa 63,6 %: −1,9 [−4,6; +0,9] (987) |
+| Puntos | dice 61,0 %, pasa 59,6 %: +1,4 [−1,8; +4,7] (779) | dice 61,0 %, pasa 61,5 %: −0,5 [−4,4; +3,5] (524) |
+| Asistencias | dice 58,8 %, pasa 55,4 %: +3,4 [−4,9; +11,6] (101) | dice 59,2 %, pasa 75,5 %: −16,3 [−25,9; −5,7] (49) |
+| Bloqueos | dice 63,0 %, pasa 59,2 %: **+3,7 [+0,9; +6,5]** (861) | dice 63,3 %, pasa 57,1 %: **+6,2 [+3,1; +9,3]** (713) |
+| Golpes | dice 62,7 %, pasa 63,8 %: −1,2 [−2,9; +0,5] (2.124) | dice 62,7 %, pasa 58,6 %: **+4,1 [+1,9; +6,4]** (1.663) |
+
+- **Tiros a puerta y puntos cuadran** en los dos tramos.
+- **Bloqueos promete de más, y ya se veía en validación** (3,7 puntos; en la tabla por tramos, 54 % → 50 % y
+  65 % → 62 %). Se dejó pasar entonces y no se corrigió después de abrir la prueba, para no ajustar mirando el resultado.
+- **Golpes promete de más en la prueba y en validación NO se veía** (allí salía bien, −1,2 [−2,9; +0,5]). La primera
+  versión de este informe decía que sí se veía: era falso para golpes. La causa, según la revisión: la dispersión
+  elegida en validación se queda corta para la prueba (el alfa que mejor ajusta en la prueba es mayor que el de
+  validación: golpes de defensas 0,19 contra 0,11 y de delanteros 0,09 contra 0,07; bloqueos de delanteros 0,19 contra
+  0,13 y de defensas 0,14 contra 0,10).
+- Tal como está, una apuesta de bloqueos o de golpes mostrada al 65 % se cumpliría el 59–60 % de las veces. Por eso
+  estos dos mercados no se muestran.
+- Asistencias casi nunca pasa del 55 % (49 filas en la prueba) y ahí el modelo se quedó corto: pasó más de lo que
+  decía. Con 49 filas no da para concluir. Lo mismo en puntos por encima del 70 %: 72 filas, dice 73,7 % y pasó
+  83,3 % (en validación, 127 filas, 74,0 % → 74,0 %).
+
+**Esta tabla es de la variante con jugada a jugada.** De la variante de solo Gold, que es la que usará la nube, la
+calibración se miró en validación y cuadra: tiros a puerta 55 % → 54 % (1.076 filas), 65 % → 65 % (887), 74 % → 74 %
+(374); puntos 55 % → 53 % (837), 64 % → 65 % (412), 73 % → 75 % (114); asistencias 54 % → 51 % (177). En la prueba no
+se calculó: sería mirar de nuevo los resultados de la prueba, y eso quedó prohibido en esta ronda.
 
 El intervalo de conteos del 90 % contiene el conteo real en el 96,7 % a 98,0 % de las unidades (cubre de más porque los
 conteos son enteros). El intervalo de la media que da el motor es aproximado y no se pudo comprobar: la media
 verdadera de un jugador no se observa.
 
+## Lo medido para poder conectarlo (segunda ronda; nada de esto mira resultados de la prueba)
+
+### La pretemporada se queda fuera sola
+
+La revisión vio que, si a los módulos se les pasaba Gold tal cual, entraban 937 filas de pretemporada y el 1 de
+noviembre 28 de los 32 equipos pasaban la regla de los 15 partidos, en vez de 9. Ahora `skater_table` y
+`default_context` dejan fuera por sí mismos la pretemporada y las temporadas anteriores, con la misma regla que el
+dossier de hoy (`in_model` = 1 y la temporada más reciente). Con los datos reales: Gold tal cual (1.224 filas de
+equipo, 23.257 de jugador) da la misma tabla que la medición (21.023 filas, las 20 columnas iguales) y el mismo
+entorno en 666 de 666 equipos-partido; el 1 de noviembre pasan la regla 9 de 32 equipos.
+
+### La referencia de la liga, guardada en pequeño
+
+El motor necesita saber cómo son las posiciones en toda la liga. Cargar las filas de todos los patinadores en cada
+análisis pesa 16 veces más que cargar las de los dos equipos (18.394 filas contra 1.141 por partido; 2,6 MB contra
+164 kB). Por eso eso mismo se calcula aparte y se guarda como un objeto de **3,6 kB** (`LeagueReference`; 0,1 s de
+cálculo). Con él y las filas de los dos equipos:
+
+- En los 18 días de prueba, 34.284 proyecciones (jugador × mercado): **diferencia máxima 0** frente al motor con la
+  liga entera, pasando el objeto por JSON como se guardaría.
+- Por el camino exacto de la app (Gold tal cual → filas de los dos equipos → tabla → motor con la referencia →
+  entorno): 4.116 de 4.186 proyecciones de tiros a puerta iguales a las medidas. Las 70 restantes (12 jugadores) son
+  todas de **jugadores que cambiaron de equipo esta temporada** (20 de 833 patinadores): sus partidos con el equipo
+  anterior no se cargan. De esas 70, 41 se quedan sin probabilidad (menos de 15 partidos con el equipo nuevo, igual
+  que le pasa al modelo de hoy); en las demás, la probabilidad de la línea principal cambia 2,8 puntos de media
+  (máximo 10,9). Tocan a 57 de las 3.924 unidades con línea principal (1,5 %). En puntos son 66 unidades (1,5 puntos de
+  media, máximo 6,9) y en asistencias 40 (1,3; máximo 5,5). En validación, quitando las 50 unidades que se quedan sin
+  probabilidad, el error es el mismo hasta el cuarto decimal (y sigue mejorando al de hoy: tiros a puerta −0,0025
+  [−0,0046; −0,0005], puntos −0,0084 [−0,0119; −0,0049], asistencias −0,0067 [−0,0105; −0,0030]).
+- Pedir las filas por jugador en vez de por equipo **no lo arregla**: los ceros que la API calla solo se deducen si
+  están las filas de todo su equipo en ese partido (salen 7.965 valores nulos en vez de 267).
+- Los patinadores que devuelve la llamada única del motor (`game_projections`) son exactamente los que lista el
+  dossier de hoy: 13.868 en los 333 partidos, ninguno de más ni de menos.
+
+### Cuánto envejece la referencia
+
+Cuánto cambia la probabilidad de la línea principal si la referencia guardada tiene N días (las filas de los dos
+equipos al día). 18 días de prueba, solo Gold, sin mirar resultados. En puntos de probabilidad:
+
+| Mercado | Unidades | 1 día: medio / máximo | 3 días | 7 días | 14 días |
+|---|---|---|---|---|---|
+| Tiros a puerta | 3.924 | 0,05 / 0,50 | 0,10 / 0,69 | 0,16 / 0,94 | 0,29 / 1,97 |
+| Puntos, 1 o más | 3.765 | 0,07 / 0,46 | 0,12 / 0,78 | 0,19 / 1,15 | 0,31 / 2,33 |
+| Asistencias, 1 o más | 3.176 | 0,06 / 0,50 | 0,12 / 1,02 | 0,21 / 1,66 | 0,36 / 3,27 |
+
+Unidades que se mueven más de 1 punto. Con 1 y con 3 días: ninguna, salvo una de asistencias a los 3 días. Con 7
+días: ninguna de tiros a puerta, una de puntos y el 0,5 % de las de asistencias. Con 14 días: el 2,2 %, el 1,8 % y el
+5,3 %. Con la referencia del mismo día el cambio es 0.
+
+Para comparar: sin referencia ninguna (el apartado siguiente) la probabilidad se mueve de 2,7 a 3,6 puntos de media.
+Una referencia vieja es mucho mejor que no tener referencia.
+
+Lo que cuesta refrescarla desde la base externa: una lectura de las filas de jugadores de toda la liga, hoy 1,9 MB con
+las 15 columnas que hacen falta (unos 3 kB por partido guardado; con esas columnas sale la misma referencia que con
+todas). Calcularla tarda 0,1 s y guardarla son 3,6 kB.
+
+### Si la referencia falta
+
+El motor no falla: usa el modelo sencillo y cada proyección lo dice («modelo simple porque falta la referencia de la
+liga y la tabla solo trae 2 equipos…»). Con dos equipos solos ya no se intenta medir «la liga» (antes, en 14 de 333
+partidos los delanteros de dos equipos bastaban para pasar el mínimo de 30 jugadores). Qué supone:
+
+- La probabilidad de la línea principal se aparta de la medida 2,7 puntos de media en tiros a puerta (máximo 15,0),
+  3,6 en puntos (19,0) y 3,4 en asistencias (16,9).
+- En validación ese modelo de reserva queda como el de hoy, no peor: tiros a puerta −0,0014 [−0,0030; +0,0001],
+  puntos −0,0024 [−0,0042; −0,0005], asistencias −0,0006 [−0,0024; +0,0012]. Pero pierde la mejora: contra el
+  conjunto de solo Gold, puntos +0,0062 [+0,0033; +0,0091] y asistencias +0,0062 [+0,0030; +0,0092] (tiros a puerta
+  +0,0011 [−0,0006; +0,0029]).
+
 ## Lo que se probó y no entró (todo en validación)
 
 | Idea | Resultado | Decisión |
 |---|---|---|
-| Igualdad y superioridad por separado (sección 6 de la especificación) | La caja no trae minutos en superioridad por jugador. Reconstruyendo los tiros en superioridad con el jugada a jugada: −0,0008 como mucho, sin significación, y ni dando el número REAL de superioridades del partido mejora | No entra como proyección aparte. Los intentos en superioridad sí entran como una estadística más del conjunto |
+| Igualdad y superioridad por separado (sección 6 de la especificación) | La caja no trae minutos en superioridad por jugador. Reconstruyendo los tiros en superioridad con el jugada a jugada: −0,0008 como mucho, sin significación, y ni dando el número REAL de superioridades del partido mejora | No entra como proyección aparte. Los intentos en superioridad sí entran como una estadística más del conjunto (variante con jugada a jugada) |
 | Regresión jerárquica con el motor de conteos compartido (`fit_counts`): efecto de jugador y de rival, minutos como exposición | Tiros a puerta −0,0005 y bloqueos −0,0003 contra la contracción simple, sin significación (8 variantes) | No entra: empata con lo simple y pierde contra el conjunto |
 | Tiros del equipo esperados con regresión de ataque, defensa y sede | Predice algo mejor el total del equipo (correlación 0,32 contra 0,26 de su media), pero en el jugador nada: +0,0001 a +0,0009 | No entra |
 | Probabilidad de ganar de la casa (bwin, 610 partidos) como parte del entorno | Tiros a puerta +0,0003; puntos −0,0021 [−0,0046; +0,0005] | No entra |
@@ -130,7 +297,10 @@ verdadera de un jugador no se observa.
 | Formas del conjunto: 3 juegos de estadísticas × con y sin minutos × 3 resúmenes | Diferencias de 0,0001 a 0,0007 entre las buenas | Una sola para todos los mercados |
 
 En total se compararon unas 1.080 combinaciones de variante y mercado, todas en validación. La prueba se abrió una
-vez, con el modelo ya fijado en el repositorio (commit `51ecb17`), y se informan los cinco modelos de las tablas.
+vez, con el modelo ya fijado en el repositorio (commit `51ecb17`), y se informan los cinco modelos de las tablas. En
+la segunda ronda no se cambió ningún número elegido en validación ni se puntuó nada nuevo contra la prueba: lo
+añadido son otros cortes de las mismas predicciones (los de la revisión), cuentas que no miran resultados y cuentas
+de validación.
 
 ## Cuánto podría aportar un buen motor de equipos (techo, no modelo)
 
@@ -152,27 +322,31 @@ cerca de la probabilidad de la casa que el de hoy.
 ## Lo que no está demostrado, y límites
 
 - Nada sobre ganarle a la casa.
+- Bloqueos y golpes: sin modelo de hoy con que comparar, y prometen de más entre 55 % y 70 %. No se muestran.
+- La variante de solo Gold, que es la que se usará: el error en la prueba está medido (tablas de arriba); su
+  calibración solo se miró en validación.
+- Asistencias: la casa no las ofrece en lo guardado. Si las ofrece y con qué etiqueta solo se sabrá con una respuesta
+  real de Kambi un día de partido.
 - Una sola temporada, de octubre a diciembre. No se sabe cómo se porta al empezar una temporada (los primeros 15
-  partidos de cada equipo quedan fuera) ni con jugadores que cambian de equipo en gran número.
+  partidos de cada equipo quedan fuera; con la temporada nueva nadie tendrá probabilidad hasta los 15).
+- Jugadores que cambian de equipo: con las filas de los dos equipos solo cuentan sus partidos con el equipo de ahora.
 - La ventana de 40 partidos no se pudo medir: nadie tiene más de 36 partidos guardados.
 - Las líneas «cercanas al nivel del jugador» son una regla propia; las de la casa solo están para 2 partidos.
 - Bajas y lesiones: la tabla guardada se descargó después de los partidos, así que no se puede comprobar qué se sabía
   antes. No se usan.
-- Mercados que la casa ofrece: con lo guardado solo se ven tiros a puerta, puntos y «anotará». Si ofrece bloqueos,
-  asistencias o golpes solo se sabrá con una respuesta real de Kambi.
-- Bloqueos y golpes: la probabilidad entre 55 % y 70 % sale alta (ver calibración).
 - Error encontrado en datos que ya existían, sin tocar: `attempts` de Gold `team_game` cuenta dos veces los tiros
   bloqueados (media 70,3 contra 56,6 reales). Este motor no usa esa columna.
 
 ## Cómo repetirlo
 
 ```
-python tools/nhl_skater_check.py --data <carpeta de datos> --fold validacion prueba todo --dispersion --jobs 2 --out predicciones.csv
+python tools/nhl_skater_check.py --data <carpeta de datos> --fold validacion prueba todo --dispersion --staleness 1 3 7 14 --jobs 2 --out predicciones.csv
 ```
 
-Lee `<carpeta>/nhl/gold.db` y `silver.db` en solo lectura y no llama a ninguna API. Tarda 4 min 29 s la primera vez
-con 2 procesos (lo lento es llamar al dossier de hoy para cada partido) y 46 s las siguientes, porque guarda lo lento
-en `--cache`. Antes de medir comprueba que la probabilidad «de hoy» es la que publica `player_props` (90
-probabilidades comparadas, iguales). La tabla de predicciones trae, por jugador, partido, mercado y línea: la media y
-la probabilidad de hoy y del modelo nuevo, y lo que pasó. Las pruebas:
+Lee `<carpeta>/nhl/gold.db` y `silver.db` en solo lectura y no llama a ninguna API. Sin `--staleness` tardó 4 min 29 s
+la primera vez con 2 procesos (lo lento es llamar al dossier de hoy para cada partido) y 46 s con todo guardado en
+`--cache`. Con el modelo de hoy ya guardado, recalcular el motor entero y la tabla de antigüedad con cuatro edades
+tardó 1 min 43 s. Antes de medir comprueba que la probabilidad «de hoy» es la que publica `player_props`. La tabla de
+predicciones trae, por jugador, partido, mercado y línea: la media y la probabilidad de hoy y del modelo nuevo, y lo
+que pasó. `--staleness` imprime la tabla de antigüedad de la referencia y no usa resultados. Las pruebas (56):
 `python -m pytest tests/test_nhl_skater_features.py tests/test_nhl_skater_engine.py tests/test_nhl_skater_check.py`.
