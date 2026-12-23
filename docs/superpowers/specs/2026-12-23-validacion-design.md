@@ -1,7 +1,7 @@
 # Sección 9: cuándo una familia de mercados se gana la etiqueta de valor — diseño
 
-Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` ce890dd (futbol-v8). La regla está construida y conectada
-en esa rama. El usuario decidió hoy que se publica cuando esté construida, revisada por un tercero y con las pruebas en
+Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` ffba6a1 (futbol-v8 y la fase 1 del dossier; las mediciones
+se hicieron sobre ce890dd, que da las mismas probabilidades). La regla está construida y conectada en esa rama. El usuario decidió hoy que se publica cuando esté construida, revisada por un tercero y con las pruebas en
 verde, y que la misma regla gobierna «CON VALOR», las banderas «Valor firme» / «Valor posible» de fútbol y el monto
 sugerido de la pestaña «Cuotas y valor». Las mediciones están en
 `docs/superpowers/reports/2026-12-23-validacion-medicion.md`.
@@ -17,7 +17,7 @@ Sección 9 de la especificación del usuario:
   obtener más apuestas.»
 - «Corrige por la cantidad de mercados revisados.»
 
-## 2. Lo que había (publicado hasta ce890dd)
+## 2. Lo que había (publicado hasta ffba6a1)
 
 - La puerta de «CON VALOR» era `core/mixing.py` (`Weight.beats_market`): 200+ selecciones, 30+ partidos y Brier del
   modelo **igual o menor** que el del mercado. Sin prueba ni intervalo: un empate pasaba y una diferencia de 0.0001
@@ -71,7 +71,10 @@ fila por familia, día y partido; las filas antiguas sin partido (las de fútbol
 leyendo: se juzgan por días y ahí el registro sustituye al día entero de esa familia.
 
 **La frase del dossier** es una sola función, `core.validation.rule_text` (la leen los dos dossiers por
-`core.mixing.rule_text`), para que el texto no se repita ni se contradiga.
+`core.mixing.rule_text`), para que el texto no se repita ni se contradiga. Lo demás que el archivo le dice al lector usa
+las mismas palabras: la columna «Familia: w (muestra)» dice «prueba superada» o «sin prueba», la celda «Cuota mínima» de
+una fila de familia sin prueba dice «sin prueba» (ninguna cuota le da etiqueta de valor) y el prompt (`plantilla-8`)
+explica que CON VALOR solo sale en familias que han pasado la prueba.
 
 **El mejor de N mercados** (`core.validation.adjusted_value`) no decide nada: en NBA quita de más (revisión
 independiente: entre un 30 y un 36 % de más). La función y sus pruebas se conservan y el informe la enseña como
@@ -110,7 +113,8 @@ Decisiones que se apartan de lo que el líder dio por defecto, con su coste:
 | `core/mixing.py` | Sumas por familia, día y partido (`match_id`); `evidence` (archivo + registro, cada partido una vez, gana el registro); `fitted_w`; `Weight.proven` y `beats_market` = la prueba superada; `rule_text` |
 | `core/selection.py` | Motivo «familia sin prueba superada frente al mercado» |
 | `analysis/value.py`, `analysis/tracking.py` | Bandera «Sin prueba», sin monto; el lado que se registra no cambia |
-| `analysis/dossier.py`, `sports/dossier.py` | La frase de la regla (una llamada) y la leyenda de la bandera nueva |
+| `analysis/dossier.py`, `sports/dossier.py` | La frase de la regla (una llamada), la leyenda de la bandera nueva, la celda de familia y la de cuota mínima |
+| `core/template.py` | El prompt dice qué es «sin prueba» y cuándo puede haber CON VALOR (`plantilla-8`) |
 | `ui/components.py`, `ui/page_value.py`, `ui/page_ladders.py`, `DATA_DICTIONARY.md` | Textos de la bandera nueva y del monto |
 | `ui/page_export.py` | La calculadora de «comparar con una cuota» ya no sugiere monto |
 | `config/w_evidence.csv` | NBA y NHL con una fila por partido (mismas sumas por día que lo publicado); fútbol tal como lo publicó el líder con futbol-v8 |

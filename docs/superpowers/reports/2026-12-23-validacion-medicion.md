@@ -1,6 +1,7 @@
 # Sección 9: validación por familia de mercado — medición
 
-Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` ce890dd (futbol-v8). La regla está construida y conectada
+Fecha: 2026-12-23. Rama `validacion-conexion`, sobre `main` ffba6a1 (futbol-v8 y la fase 1 del dossier; las mediciones
+y el antes y después se hicieron sobre ce890dd, que da las mismas probabilidades). La regla está construida y conectada
 en la rama; se publica cuando pase la revisión independiente y las pruebas estén en verde (decisión del usuario de
 hoy). Diseño: `docs/superpowers/specs/2026-12-23-validacion-design.md`. Las tablas de los apartados 4 a 14 salen de
 `tools/validation_report.py`, `tools/validation_season.py` y `tools/validation_study.py` (comandos al final); las del
@@ -62,6 +63,11 @@ NBA ni NHL liquidada) y no hay red: cuotas de Kambi guardadas y datos cortados a
   condición de familia de la frase de CON VALOR («familia con error (Brier) igual o menor que el mercado en 200+
   selecciones con cuota» pasa a «familia con la prueba frente al mercado superada») y, debajo, la frase de la regla
   (apartado 3).
+- Sobre la fase 1 del dossier (`main` ffba6a1) hay tres textos más con las mismas palabras: la columna «Familia: w
+  (muestra)» termina en «prueba superada» o «sin prueba» (antes «modelo igual o mejor» o «mercado mejor»); la celda
+  «Cuota mínima» de CON VALOR y de la sección 6 dice «sin prueba» cuando la familia no la ha pasado, porque ahí ninguna
+  cuota da etiqueta de valor; y el prompt (`plantilla-8`) explica que CON VALOR solo sale en familias que han pasado la
+  prueba.
 - De los tres dossiers de fútbol que hay guardados solo este se puede rehacer sin red: los otros dos partidos son
   posteriores a mi copia de los datos.
 
