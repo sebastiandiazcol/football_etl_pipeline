@@ -1,0 +1,21 @@
+# Simulación conjunta de un partido NBA (sports/basketball/game_sim.py): el partido entero (motor de equipos) y sus
+# jugadores (motor de jugadores) en los mismos sorteos.
+# El interruptor está en nba.toml: [dossier] player_simulation.
+model = "sim-v1"
+runs = 20000
+
+[minutes]
+# Cuánto siguen los minutos de un jugador lo apretado del partido (correlación de rangos entre minutos reales / esperados y
+# −|margen| a los 48 minutos), por tramo de minutos esperados (los `edges` de nba_players.toml). Medido el 2026-12-23 en
+# 1.633 filas anteriores al 2026-12-11: por debajo de 24 minutos no se distingue de cero y se deja en 0.
+closeness = [0.0, 0.0, 0.0, 0.17, 0.27, 0.50]
+margin_sd = 13.5            # reparto de |margen| de la liga: media normal con esta desviación (29 % ≤ 5, 66 % ≤ 12, 86 % ≤ 19)
+max_play = 0.98             # nadie es seguro al 100 %
+min_play = 0.03
+min_active = 8              # con menos jugadores en pista en un sorteo entran los más probables
+
+[rebounds]
+# Los rebotes de un equipo siguen los tiros fallados de ese partido: la mayoría son de fallos del rival.
+# Valores redondos de la liga, puestos a mano; solo mueven el reparto entre sorteos, no la media de nadie.
+fga_per_possession = 0.89   # tiros de campo por posesión
+own_miss_share = 0.26       # parte de los rebotes de un equipo que son ofensivos (de sus propios fallos)
