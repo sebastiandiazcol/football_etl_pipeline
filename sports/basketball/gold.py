@@ -23,7 +23,7 @@ import pandas as pd
 
 from sports import quality
 from sports.config import SportConfig
-from sports.gold_common import add_rest, null_empty_sheets, read_silver, team_rows, wide_stats, write_gold
+from sports.gold_common import add_rest, null_empty_sheets, read_silver, stored_calendar, team_rows, wide_stats, write_gold
 from sports.storage import get_engines
 
 RATIO = ("fg", "fg3", "ft")
@@ -74,7 +74,7 @@ def build_nba_gold(cfg: SportConfig) -> Dict[str, int]:
         tg[f"q{i}"] = np.where(tg["is_home"], tg["home"], tg["away"])
         tg[f"opp_q{i}"] = np.where(tg["is_home"], tg["away"], tg["home"])
         tg = tg.drop(columns=["home", "away"])
-    tg = add_rest(tg, read_silver(eng.silver, "schedule_game"), read_silver(eng.silver, "schedule_coverage"))
+    tg = add_rest(tg, read_silver(eng.silver, "schedule_game"), read_silver(eng.silver, "schedule_coverage"), stored_calendar(cfg))
 
     # jugadores
     pnames = {k: cfg.stat_names[k] for k in PLAYER_KEYS}

@@ -33,7 +33,7 @@ import pandas as pd
 
 from sports import quality
 from sports.config import SportConfig
-from sports.gold_common import add_rest, null_empty_sheets, read_silver, team_rows, wide_stats, write_gold
+from sports.gold_common import add_rest, null_empty_sheets, read_silver, stored_calendar, team_rows, wide_stats, write_gold
 from sports.storage import get_engines
 
 TEAM_KEYS = ("sog", "shots_against", "fo", "pp", "sh_goals", "pim", "penalties", "hits", "blocks", "giveaways",
@@ -173,7 +173,7 @@ def build_nhl_gold(cfg: SportConfig) -> Dict[str, int]:
     else:
         tg["starting_goalie_id"], tg["goalie_pulled_s"] = np.nan, np.nan
         pg = pd.DataFrame(columns=["game_id", "team_id", "player_id", "name", "is_goalie", "started", "toi_s"])
-    tg = add_rest(tg, read_silver(eng.silver, "schedule_game"), read_silver(eng.silver, "schedule_coverage"))
+    tg = add_rest(tg, read_silver(eng.silver, "schedule_game"), read_silver(eng.silver, "schedule_coverage"), stored_calendar(cfg))
     tg = tg.merge(goalie_part(tg, pg, pbp), on=["game_id", "team_id"], how="left")
     marks = quality.marks_for(cfg, tg, pg, periods)
     tg, pg, kept = quality.apply_marks(tg, pg, marks, exclude=quality.excludes(cfg))

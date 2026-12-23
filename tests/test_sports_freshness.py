@@ -82,6 +82,8 @@ def test_update_recent_lists_days_since_last_stored_and_downloads_missing(monkey
     monkeypatch.setattr(F, "_stored_ids", lambda cfg: {116})
     monkeypatch.setattr(F, "_last_stored_day", lambda cfg: pd.Timestamp("2026-12-16").date())
     monkeypatch.setattr(F, "_record", lambda cfg, games: None)
+    windows = []
+    monkeypatch.setattr(F, "_record_window", lambda cfg, games: windows.append(sorted(g["id"] for g in games)))
     got = []
     monkeypatch.setattr(F, "_ingest", lambda cfg, ids, client, progress=None: got.extend(ids) or
                         type("R", (), {"downloaded": len(ids), "failed": 0, "stopped": None, "published": True})())
@@ -91,6 +93,65 @@ def test_update_recent_lists_days_since_last_stored_and_downloads_missing(monkey
     out = F.update_recent(Bog, Client(), now=NOW)
     assert calls == ["16/12/2026", "17/12/2026", "18/12/2026", "19/12/2026"]
     assert sorted(got) == [117, 118, 119] and out["downloaded"] == 3 and out["days"] == 4
+    # los cuatro días se listaron seguidos: queda anotado un solo tramo con todos sus partidos (para el descanso)
+    assert windows == [[116, 117, 118, 119, 216, 217, 218, 219]]
+
+
+def test_update_recent_does_not_join_days_across_a_listing_that_failed(monkeypatch):
+    """Si la lista de un día no llega, no se puede decir que el calendario se conoce de corrido: el tramo se parte ahí."""
+    class Client:
+        def get_json(self, url, params=None):
+            day = int(params["startDate"][:2])
+            return (500, None) if day == 17 else (200, {"games": [_g(100 + day, 1, 2, day)]})
+
+    monkeypatch.setattr(F, "_stored_ids", lambda cfg: set())
+    monkeypatch.setattr(F, "_last_stored_day", lambda cfg: pd.Timestamp("2026-12-16").date())
+    monkeypatch.setattr(F, "_record", lambda cfg, games: None)
+    windows = []
+    monkeypatch.setattr(F, "_record_window", lambda cfg, games: windows.append(sorted(g["id"] for g in games)))
+    monkeypatch.setattr(F, "_ingest", lambda cfg, ids, client, progress=None:
+                        type("R", (), {"downloaded": len(ids), "failed": 0, "stopped": None, "published": True})())
+
+    class Bog(Cfg):
+        timezone, sport_id = "America/Bogota", 2
+
+    F.update_recent(Bog, Client(), now=NOW)
+    assert windows == [[116], [118, 119]]
+
+
+def test_daily_update_takes_rest_from_the_game_stored_in_the_external_base(sport_dbs, sport_json, remote_db):
+    """De punta a punta, como la corrida automática: carpeta de datos vacía, y el partido anterior del local (la noche
+    antes) solo está en la base externa. La fila nueva se publica con su descanso; la del visitante, del que la base
+    no tiene nada, queda sin dato."""
+    from sqlalchemy import text
+
+    from sports.config import load_sport
+    from tests.test_sports_extract import FakeClient, _routes
+
+    with remote_db.begin() as c:                              # lo ya publicado: 1311 jugó el 10, el 14 y el 15 por la noche
+        c.execute(text("create table nba_team_game (game_id bigint, team_id bigint, opp_id bigint, start_utc text, start_local text)"))
+        for gid, day in ((3, 10), (2, 14), (1, 15)):
+            for team, opp in ((1311, 7), (7, 1311)):
+                c.execute(text(f"insert into nba_team_game values ({gid}, {team}, {opp}, '2026-12-{day + 1} 00:00:00.000000', "
+                               f"'2026-12-{day}T19:00:00-05:00')"))
+    game = sport_json("NBA_4812554_game.json")["game"]
+    bundle = _routes(sport_json, "NBA", 4812554)
+
+    def route(url, params):
+        if "allscores" in url:
+            day = params["startDate"]
+            old = {"id": 1, "competitionId": 103, "statusGroup": 4, "startTime": "2026-12-15T19:00:00-05:00", "seasonNum": 87,
+                   "stageNum": 2, "homeCompetitor": {"id": 1311}, "awayCompetitor": {"id": 7}}
+            return {"games": [old] if day == "15/12/2026" else [game] if day == "16/12/2026" else []}
+        return bundle(url, params)
+
+    cfg = load_sport("nba")
+    out = F.update_recent(cfg, FakeClient(route), now=datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc))
+    assert out["downloaded"] == 1 and out["published"] and out["days"] == 3
+    rows = pd.read_sql("select team_id, rest_days, b2b, three_in_four from nba_team_game where game_id = 4812554", remote_db)
+    home, away = rows[rows.team_id == 1311].iloc[0], rows[rows.team_id == 1326].iloc[0]
+    assert home.rest_days == 0 and home.b2b == 1 and home.three_in_four == 1           # 14, 15 y 16
+    assert pd.isna(away.rest_days) and pd.isna(away.b2b) and pd.isna(away.three_in_four)
 
 
 def test_dates_are_local():

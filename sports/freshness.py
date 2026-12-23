@@ -158,6 +158,15 @@ def _record(cfg, games: List[dict]) -> None:
     record_schedule(cfg, games, coverage_team_ids=None, source="day")
 
 
+def _record_window(cfg, games: List[dict]) -> None:
+    """Varios días listados seguidos: el calendario de los equipos vistos se conoce completo del primer partido al
+    último (un tramo solo). Con un tramo por día no se podía unir un partido con el de la noche anterior, y el descanso
+    de todo lo que publicaba la actualización automática quedaba en blanco."""
+    from sports.extract import record_schedule
+
+    record_schedule(cfg, games, coverage_team_ids=None, source="days")
+
+
 def update_recent(cfg, client, now=None, max_days: Optional[int] = None, progress=None) -> dict:
     """Desde el día del último partido guardado hasta hoy: lista cada día de la competición y baja solo los partidos
     terminados que falten. {"days", "missing", "downloaded", "failed", "stopped", "published"}."""
@@ -170,14 +179,22 @@ def update_recent(cfg, client, now=None, max_days: Optional[int] = None, progres
     start = max(start, today - pd.Timedelta(days=max_days - 1))
     days = list(pd.date_range(start, today, freq="D"))
     found: Dict[int, dict] = {}
+    runs: List[List[dict]] = [[]]         # partidos de cada racha de días listados sin fallo
     for day in days:
         params = dict(BASE_PARAMS, sports=cfg.sport_id, startDate=day.strftime("%d/%m/%Y"),
                       endDate=day.strftime("%d/%m/%Y"), showOdds="false")
-        _, data = client.get_json(f"{BASE}/games/allscores/", params)
-        games = [g for g in (data or {}).get("games") or [] if g.get("competitionId") in cfg.competition_ids]
+        status, data = client.get_json(f"{BASE}/games/allscores/", params)
+        if status != 200 or not isinstance(data, dict):
+            runs.append([])               # ese día no se vio: lo de antes y lo de después no se pueden unir
+            continue
+        games = [g for g in data.get("games") or [] if g.get("competitionId") in cfg.competition_ids]
         _record(cfg, games)
+        runs[-1].extend(games)
         for g in _finished(cfg, games, now):
             found[int(g["id"])] = g
+    for games in runs:
+        if games:
+            _record_window(cfg, games)
     stored = _stored_ids(cfg)
     missing = sorted(gid for gid in found if gid not in stored)
     rep = _ingest(cfg, missing, client, progress) if missing else None

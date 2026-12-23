@@ -3,11 +3,15 @@
 ancho y descanso (solo con partidos anteriores: nunca se usa información posterior al partido)."""
 from __future__ import annotations
 
-from typing import Dict, Iterable, Optional
+import logging
+from collections import defaultdict
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 from sqlalchemy import types as sqltypes
+
+log = logging.getLogger(__name__)
 
 GAME_COLS = ["game_id", "season_num", "game_type", "in_model", "is_playoffs", "start_utc", "start_local", "went_ot",
              "ot_periods", "went_so", "status_group"]
@@ -72,12 +76,18 @@ def null_empty_sheets(df: pd.DataFrame, cols: Iterable[str], anchor: str) -> pd.
     return df
 
 
-def _team_calendar(df: pd.DataFrame, schedule: Optional[pd.DataFrame]) -> Dict[int, pd.DataFrame]:
-    """Partidos conocidos de cada equipo: los de Gold más los del calendario listado (sin repetir partido)."""
-    parts = [df[["team_id", "game_id", "start_utc", "start_local"]]]
+CALENDAR_COLS = ["team_id", "game_id", "start_utc", "start_local"]
+
+
+def _team_calendar(df: pd.DataFrame, schedule: Optional[pd.DataFrame], stored: Optional[pd.DataFrame] = None) -> Dict[int, pd.DataFrame]:
+    """Partidos conocidos de cada equipo: los de Gold, los del calendario listado y los que ya están en la base externa
+    (sin repetir partido)."""
+    parts = [df[CALENDAR_COLS]]
     if schedule is not None and len(schedule):
         for side in ("home_id", "away_id"):
             parts.append(schedule[[side, "game_id", "start_utc", "start_local"]].rename(columns={side: "team_id"}))
+    if stored is not None and len(stored):
+        parts.append(stored[CALENDAR_COLS])
     cal = pd.concat(parts, ignore_index=True).dropna(subset=["team_id", "start_utc"])
     cal["start_utc"] = pd.to_datetime(cal["start_utc"])
     cal = cal.drop_duplicates(["team_id", "game_id"], keep="first")
@@ -85,16 +95,67 @@ def _team_calendar(df: pd.DataFrame, schedule: Optional[pd.DataFrame]) -> Dict[i
     return {int(t): g.sort_values("start_utc") for t, g in cal.groupby("team_id")}
 
 
-def add_rest(df: pd.DataFrame, schedule: Optional[pd.DataFrame] = None, coverage: Optional[pd.DataFrame] = None) -> pd.DataFrame:
-    """rest_days (días completos desde el partido anterior del equipo), b2b y three_in_four (3+ partidos en las 4
-    noches que terminan en esta). Solo mira hacia atrás y solo responde si se conoce el calendario completo del
-    equipo en ese tramo (`schedule_coverage`); si no, nulo: nunca un número sacado de los partidos que se bajaron."""
-    df = df.copy()
-    cal = _team_calendar(df, schedule)
-    cov = {}
+def _joined(stretches: List[Tuple]) -> List[Tuple]:
+    """Tramos que se pisan o se tocan, unidos en uno."""
+    out: List[Tuple] = []
+    for start, end in sorted(stretches):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out
+
+
+def _known_stretches(coverage: Optional[pd.DataFrame], stored: Optional[pd.DataFrame]) -> Dict[int, List[Tuple]]:
+    """Por equipo, los tramos de tiempo en que su calendario se conoce completo: los de `schedule_coverage` (un listado
+    seguido) y, si hay base externa, desde su primer partido guardado allí hasta el INICIO del último día guardado
+    (esa base se llena con todos los partidos de la competición; su último día puede estar a medias)."""
+    known: Dict[int, List[Tuple]] = defaultdict(list)
     if coverage is not None and len(coverage):
         c = coverage.assign(start_utc=pd.to_datetime(coverage["start_utc"]), end_utc=pd.to_datetime(coverage["end_utc"]))
-        cov = {int(t): list(zip(g["start_utc"], g["end_utc"])) for t, g in c.groupby("team_id")}
+        for team, start, end in zip(c["team_id"], c["start_utc"], c["end_utc"]):
+            if pd.notna(team) and pd.notna(start) and pd.notna(end):
+                known[int(team)].append((start, end))
+    if stored is not None and len(stored):
+        s = stored.assign(start_utc=pd.to_datetime(stored["start_utc"]),
+                          day=pd.to_datetime(stored["start_local"].astype(str).str[:10], errors="coerce"))
+        s = s.dropna(subset=["team_id", "start_utc", "day"])
+        if len(s):
+            limit = s.loc[s["day"] == s["day"].max(), "start_utc"].min()
+            for team, first in s.groupby("team_id")["start_utc"].min().items():
+                if first <= limit:
+                    known[int(team)].append((first, limit))
+    return {team: _joined(stretches) for team, stretches in known.items()}
+
+
+def stored_calendar(cfg) -> Optional[pd.DataFrame]:
+    """Partidos que ya están en la base externa (equipo, partido, inicio), para calcular el descanso con el partido
+    anterior de cada equipo aunque no esté en esta máquina (la actualización automática arranca con la carpeta vacía).
+    None si no hay base externa o no se pudo leer: entonces el descanso sale solo de los tramos listados, como siempre."""
+    from sports import remote
+
+    if remote.remote_engine() is None:
+        return None
+    try:
+        ids = remote.remote_game_ids(cfg)
+        tg = remote.read_all_team_games(cfg, strict=True)
+    except remote.RemoteUnavailable as exc:
+        log.warning("Descanso sin la base externa (%s): %s", cfg.key, exc)
+        return None
+    if tg.empty or not ids or not all(c in tg.columns for c in CALENDAR_COLS):
+        return None
+    return tg.loc[tg["game_id"].isin(ids), CALENDAR_COLS].reset_index(drop=True)
+
+
+def add_rest(df: pd.DataFrame, schedule: Optional[pd.DataFrame] = None, coverage: Optional[pd.DataFrame] = None,
+             stored: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """rest_days (días completos desde el partido anterior del equipo), b2b y three_in_four (3+ partidos en las 4
+    noches que terminan en esta). Solo mira hacia atrás y solo responde si el calendario del equipo se conoce completo
+    en ese tramo (`_known_stretches`: listados seguidos y, con `stored`, lo que ya hay en la base externa); si no,
+    nulo: nunca un número sacado de los partidos que casualmente se bajaron. `stored`: `stored_calendar(cfg)`."""
+    df = df.copy()
+    cal = _team_calendar(df, schedule, stored)
+    cov = _known_stretches(coverage, stored)
 
     def covered(team, a, b) -> bool:
         return any(s <= a and e >= b for s, e in cov.get(int(team), []))
