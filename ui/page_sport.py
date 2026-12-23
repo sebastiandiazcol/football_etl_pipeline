@@ -152,7 +152,7 @@ def _render_odds(cfg: SportConfig, view: dict) -> None:
 
 
 def _render_export(cfg: SportConfig, view: dict) -> None:
-    """Dossier para la IA: Markdown (≤ 60 KB) + datos_completos.json. Cada exportación guarda cuota y predicción."""
+    """Dossier para la IA: Markdown (≤ 66 KB) + datos_completos.json. Cada exportación guarda cuota y predicción."""
     import io
     import zipfile
 
@@ -163,7 +163,7 @@ def _render_export(cfg: SportConfig, view: dict) -> None:
         return
     from analysis.sample_guard import blocked_text, started_reason
 
-    components.section("Dossier para la IA", help="Resumen en Markdown (máximo 60 KB) y detalle en datos_completos.json. "
+    components.section("Dossier para la IA", help="Resumen en Markdown (máximo 66 KB) y detalle en datos_completos.json. "
                        "Cada exportación consulta y guarda la cuota con su hora y registra la predicción (prueba B).")
     key = f"sp_dossier_{cfg.key}_{view['game_id']}"
     started = started_reason(view["start_utc"])

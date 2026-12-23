@@ -1,5 +1,5 @@
 """Paso 3: dossier NBA/NHL. Reglas: ninguna métrica sin su n, atípicos marcados pero dentro de los promedios,
-dato faltante = «sin dato» (nunca 0), mercados con y sin prórroga nunca mezclados, ≤ 60 KB, prompt del deporte."""
+dato faltante = «sin dato» (nunca 0), mercados con y sin prórroga nunca mezclados, ≤ 66 KB, prompt del deporte."""
 from datetime import datetime, timezone
 
 import numpy as np
@@ -138,7 +138,7 @@ def test_overtime_and_regulation_markets_never_mixed(sport_json):
 
 def test_size_prompt_and_files(sport_json):
     for sport, (_, d) in (("nhl", _nhl(sport_json)), ("nba", _nba(sport_json))):
-        assert len(d["md"].encode("utf-8")) <= 60000
+        assert len(d["md"].encode("utf-8")) <= 66000
         assert d["filenames"]["json"] == "datos_completos.json" and d["filenames"]["md"].endswith(".md")
         assert "Doubtful" in d["md"] and "no cuenta como ausencia" in d["md"]
 

@@ -1,4 +1,4 @@
-"""Dossier NBA/NHL para la IA: resumen en Markdown (≤ 60 KB) y detalle en `datos_completos.json`.
+"""Dossier NBA/NHL para la IA: resumen en Markdown (≤ 66 KB) y detalle en `datos_completos.json`.
 
 Reglas: toda métrica lleva su n; un dato faltante se escribe «sin dato» (nunca 0); los atípicos se marcan y siguen en
 los promedios; cada mercado dice si incluye prórroga; sin IA dentro de la app (mismos datos, mismo resultado).
@@ -1217,7 +1217,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
         L.append(f"- Atípicos marcados: {len(outs)} partido(s) con margen extremo (sección 8). Cada atípico sigue "
                  "dentro de los promedios.")
     if not include_all:
-        L.append("- Recortado para no pasar de 60 KB: el detalle completo está en datos_completos.json.")
+        L.append("- Recortado para no pasar de 66 KB: el detalle completo está en datos_completos.json.")
     L += ["", *template.names_lines((matched or {}).values())]
     # 4. bajas
     L += ["", "## 4. Bajas (API, con hora de consulta)", "",

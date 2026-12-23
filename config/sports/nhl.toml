@@ -114,7 +114,7 @@ player_k_minutes = { goals = 960.0, assists = 480.0, points = 480.0, sog = 480.0
 player_minutes_window = 3.0
 trend_z = 2.0
 outlier_sd = 2.5
-max_bytes = 60000
+max_bytes = 66000
 min_games_for_rate = 3
 min_games_publish = 15        # con menos partidos no se publica probabilidad (equipo ni jugador)
 goalie_k_shots = 2500.0       # portero confirmado: % de paradas contraído con estos tiros, relativo a los porteros del
