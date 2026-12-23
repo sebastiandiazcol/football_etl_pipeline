@@ -47,7 +47,7 @@ remuestreando partidos: si no cruza el cero, la diferencia no se explica por aza
 | Córners, 2T, quién tiene más | 0.2059 | 0.1957 | −0.0101 [−0.0173, −0.0033] | mejora |
 | Córners, 2T, total de los dos | 0.2346 | 0.2295 | −0.0050 [−0.0105, +0.0003] | empate |
 
-«Quién tiene más» deja fuera los partidos donde falta el dato de uno de los dos equipos (10 de los 241): no se sabe quién tuvo
+«Quién tiene más» deja fuera los partidos donde falta el dato de uno de los dos equipos (9 de los 241): no se sabe quién tuvo
 más. La primera versión de este informe los contaba como empate; al corregirlo, córners del 1T pasó de mejora a empate y lo
 demás se movió en el tercer decimal.
 
