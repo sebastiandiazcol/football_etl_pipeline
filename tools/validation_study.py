@@ -123,7 +123,7 @@ def p_values(sums: np.ndarray, counts: np.ndarray, n_boot: int, seed: int) -> Di
 
 def size_study(replications: int = 20_000, n_boot: int = 2000, matches: Sequence[int] = (30, 60, 150, 300),
                patterns: Sequence[str] = PATTERNS, nulls: Sequence[str] = NULLS, seed: int = V.SEED) -> pd.DataFrame:
-    """Parte de las veces que cada variante da por bueno, al 5 %, 1 % y 0,5 %, un modelo que no es mejor que el mercado.
+    """Parte de las veces que cada variante da por bueno, al 5 %, 1 % y 0.5 %, un modelo que no es mejor que el mercado.
     Una prueba honrada se queda en el nivel nominal o por debajo."""
     out = []
     for null in nulls:
@@ -218,11 +218,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         t = size_study(n_boot=args.boot, **extra)
         print("## Tamaño de la prueba: veces que da por bueno un modelo que no es mejor que el mercado\n")
         wide = t.pivot_table(index=["null", "pattern", "matches"], columns="variant", values=["at_5", "at_05"], sort=False)
-        print(_md(["Situación", "Filas por partido", "Partidos"] + [f"{v}, al {a}" for a in ("5 %", "0,5 %") for v in VARIANTS],
+        print(_md(["Situación", "Filas por partido", "Partidos"] + [f"{v}, al {a}" for a in ("5 %", "0.5 %") for v in VARIANTS],
                   [list(k) + [_pct(r[(c, v)], 2) for c in ("at_5", "at_05") for v in VARIANTS] for k, r in wide.iterrows()]))
         worst = t.groupby(["matches", "variant"], sort=False)[["at_5", "at_1", "at_05"]].max().reset_index()
         print("Peor caso por número de partidos:\n")
-        print(_md(["Partidos", "Variante", "Al 5 %", "Al 1 %", "Al 0,5 %"],
+        print(_md(["Partidos", "Variante", "Al 5 %", "Al 1 %", "Al 0.5 %"],
                   [[r["matches"], r["variant"], _pct(r["at_5"], 2), _pct(r["at_1"], 2), _pct(r["at_05"], 2)] for _, r in worst.iterrows()]))
     if "corrections" in args.studies:
         t = corrections_study(**extra)

@@ -326,7 +326,7 @@ def last_matches(rows: pd.DataFrame, share: float = LAST_SHARE) -> pd.DataFrame:
 
 def best_weight(rows: pd.DataFrame, n_boot: int = V.N_BOOT, seed: int = V.SEED) -> pd.DataFrame:
     """Por familia, la parte del modelo (w) que habría dado el menor Brier a la mezcla w × modelo + (1 − w) × mercado, con
-    intervalo del 90 % por partidos. 0: el modelo no añade nada a la cuota; 0,5 o más: el modelo solo ya iguala o gana al
+    intervalo del 90 % por partidos. 0: el modelo no añade nada a la cuota; 0.5 o más: el modelo solo ya iguala o gana al
     mercado, que es lo que exige la regla. Sin tope en [0, 1] ni freno, al contrario que el w que usa la app."""
     d = rows.assign(sxy=(rows["model"] - rows["fair"]) * (rows["y"] - rows["fair"]), sxx=(rows["model"] - rows["fair"]) ** 2)
     out = []
@@ -525,8 +525,8 @@ def report(data: Path, rows_dir: Optional[Path] = None, record: Optional[Path] =
           "ni (2) de una línea cuya apertura da por favorito al lado contrario que su última cuota. Partidos a los que se les quitó alguna, por "
           "mercado (nombre interno): "
           + ("; ".join(dropped) if dropped else "no hay filas") + ". Coste: (2) también quita movimientos reales que cruzan el 50 %; en las "
-          "familias sin el defecto «apertura contra el cierre» se mueve unas décimas. Aun así, la apertura de un total de NHL sigue siendo el "
-          "dato menos fiable de este informe.", ""]
+          "familias sin el defecto «apertura contra el cierre» se mueve unas décimas, y más donde hay pocas apuestas. Aun así, la "
+          "apertura de un total de NHL sigue siendo el dato menos fiable de este informe.", ""]
     history = []
     for s, d in sides.items():
         t = money_table(hist[s], value_bets(d, "odds"), value_bets(d, "opening"), n_boot)
