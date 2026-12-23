@@ -433,6 +433,28 @@ def test_missing_play_by_play_leaves_attempts_empty_and_says_so(data, cfg, param
     assert r.period_shots == {}
 
 
+def test_period_shots_need_enough_league_rows_with_play_by_play_and_say_why_when_missing(data, cfg, params, result):
+    """El reparto por periodo es el de la liga: con la jugada a jugada de unos pocos partidos (la nube acaba de bajar
+    dos o tres y nada más) no hay reparto del que fiarse, y el resultado dice por qué no lo da."""
+    from sports.hockey.team_engine import MIN_LEVEL_ROWS, predict
+
+    tg, pg = data
+    periods = ["sog_p1", "sog_p2", "sog_p3", "opp_sog_p1", "opp_sog_p2", "opp_sog_p3"]
+
+    def keeping_last(rows):
+        t = tg.copy()
+        t.loc[~t.index.isin(t.sort_values("start_utc").index[-rows:]), periods] = np.nan
+        return predict(cfg, params, t, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+
+    few, enough = keeping_last(MIN_LEVEL_ROWS - 2), keeping_last(MIN_LEVEL_ROWS)
+    assert few.shots["home"].mean is not None and few.period_shots == {}
+    assert f"solo {MIN_LEVEL_ROWS - 2} " in few.period_shots_note and str(MIN_LEVEL_ROWS) in few.period_shots_note
+    assert enough.period_shots[1]["home"].mean > 0 and enough.period_shots_note == "" and result.period_shots_note == ""
+    bare = predict(cfg, params, tg.drop(columns=periods), pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    assert bare.period_shots == {} and bare.period_shots_note == "sin jugada a jugada: falta este dato"
+    assert few.period_goals == result.period_goals                 # los goles por periodo vienen de la planilla: no cambian
+
+
 @dataclasses.dataclass(frozen=True)
 class GameContextStub:
     """Copia del contrato que consume el motor de patinadores (`sports/hockey/skater_engine.py::GameContext`, rama

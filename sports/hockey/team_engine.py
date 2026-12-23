@@ -109,6 +109,7 @@ class TeamEngineResult:
     pp_chances: Dict[str, CountDist] = field(default_factory=dict)
     period_goals: Dict[int, Tuple[float, float]] = field(default_factory=dict)       # periodo -> (local, visitante)
     period_shots: Dict[int, Dict[str, CountDist]] = field(default_factory=dict)
+    period_shots_note: str = ""                 # por qué no hay tiros por periodo, cuando no los hay
     margins: Optional[MarginDist] = None        # por cuántos goles se gana (hándicap, «gana por uno exacto»)
     rest: Dict[str, Optional[bool]] = field(default_factory=dict)        # ¿jugó ayer? None = sin partidos previos
     rest_days: Dict[str, Optional[float]] = field(default_factory=dict)  # días desde su partido anterior
@@ -248,13 +249,19 @@ def _recent_level(pair: Dict[str, CountDist], played: pd.DataFrame, col: str, as
     return {s: dataclasses.replace(d, mean=d.mean * factor, mean_se=d.mean_se * factor, note=note) for s, d in pair.items()}
 
 
-def _shares(before: pd.DataFrame, parts: List[str], whole: str) -> Optional[List[float]]:
-    """Qué parte del total de la liga cae en cada columna (p. ej. goles de cada periodo sobre los goles del partido)."""
-    if any(c not in before.columns for c in [*parts, whole]):
+def _rows_with(before: pd.DataFrame, columns: List[str]) -> int:
+    """Filas equipo-partido que traen todas esas columnas."""
+    return 0 if any(c not in before.columns for c in columns) else int(len(before.dropna(subset=columns)))
+
+
+def _shares(before: pd.DataFrame, parts: List[str], whole: str, min_rows: int = 1) -> Optional[List[float]]:
+    """Qué parte del total de la liga cae en cada columna (p. ej. goles de cada periodo sobre los goles del partido).
+    None si no hay al menos `min_rows` filas equipo-partido con todas las columnas."""
+    if _rows_with(before, [*parts, whole]) < max(int(min_rows), 1):
         return None
     d = before.dropna(subset=[*parts, whole])
     total = float(d[whole].sum())
-    return [float(d[c].sum()) / total for c in parts] if len(d) and total > 0 else None
+    return [float(d[c].sum()) / total for c in parts] if total > 0 else None
 
 
 # ----------------------------------------------------------------------------- el motor
@@ -339,8 +346,15 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
 
     goal_share = _shares(played, [f"p{p}" for p in PERIODS], "goals_reg")
     period_goals = {p: (goals.mu_h * goal_share[i], goals.mu_a * goal_share[i]) for i, p in enumerate(PERIODS)} if goal_share else {}
-    shot_share = _shares(played, [f"sog_p{p}" for p in PERIODS], "sog")
-    period_shots = {}
+    by_period = [f"sog_p{p}" for p in PERIODS]
+    shot_share = _shares(played, by_period, "sog", MIN_LEVEL_ROWS)      # de la jugada a jugada: pocas filas no dan un reparto
+    period_shots, period_note = {}, ""
+    if shots["home"].mean is None:
+        period_note = shots["home"].note
+    elif not shot_share:
+        have = _rows_with(played, [*by_period, "sog"])
+        period_note = no_pbp if have == 0 else (f"jugada a jugada de solo {have} filas equipo-partido de la liga (hacen falta "
+                                                f"{MIN_LEVEL_ROWS}): no hay reparto por periodo del que fiarse")
     if shot_share and shots["home"].mean is not None:
         old = gap("sog_p1")
         note = f"{old}: el reparto por periodo es el de la liga en los partidos que sí los tienen" if old else ""
@@ -362,7 +376,7 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
     margins = (margin_dist(goals, walk, params["margins"], name)
                if cfg.raw["compare"].get("evaluate_totals_on") == "regulation" else None)
     return TeamEngineResult(status="ok", reason="", shots=shots, attempts=attempts, pp_chances=pp, period_goals=period_goals,
-                            period_shots=period_shots, margins=margins, usual=usual, **base)
+                            period_shots=period_shots, period_shots_note=period_note, margins=margins, usual=usual, **base)
 
 
 def goal_prob(res: TeamEngineResult, family: str, scope: str, side: str, line: Optional[float] = None) -> Optional[float]:
