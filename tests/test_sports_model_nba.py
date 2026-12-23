@@ -11,8 +11,9 @@ TRUE_DEF = {t: (5.5 - t) * 0.6 for t in TEAMS}      # positivo = permite más
 HCA = 3.0                                           # ventaja local por 100 posesiones (local +1.5, visitante -1.5)
 
 
-def synthetic(days=80, seed=1, noise=8.0, b2b_effect=0.0):
-    """Liga sintética con fuerzas conocidas: dos filas por partido, como Gold."""
+def synthetic(days=80, seed=1, noise=8.0, b2b_effect=0.0, tired_from=None):
+    """Liga sintética con fuerzas conocidas: dos filas por partido, como Gold. `tired_from`: desde ese día todos juegan
+    en back-to-back y el dato de descanso llega vacío (como en las filas que publicaba la actualización automática)."""
     rng = np.random.default_rng(seed)
     rows, gid = [], 1000
     start = datetime(2026, 10, 20, 0, 0)
@@ -22,6 +23,9 @@ def synthetic(days=80, seed=1, noise=8.0, b2b_effect=0.0):
             h, a = int(order[k]), int(order[k + 1])
             poss = 98 + rng.normal(0, 3)
             hb2b, ab2b = bool(rng.random() < 0.15), bool(rng.random() < 0.15)
+            hidden = tired_from is not None and d >= tired_from
+            if hidden:
+                hb2b = ab2b = True
             eff_h = 112 + TRUE_OFF[h] + TRUE_DEF[a] + HCA / 2 + b2b_effect * hb2b + rng.normal(0, noise)
             eff_a = 112 + TRUE_OFF[a] + TRUE_DEF[h] - HCA / 2 + b2b_effect * ab2b + rng.normal(0, noise)
             ph, pa = round(poss * eff_h / 100), round(poss * eff_a / 100)
@@ -30,7 +34,7 @@ def synthetic(days=80, seed=1, noise=8.0, b2b_effect=0.0):
                 rows.append(dict(game_id=gid, team_id=team, opp_id=opp, is_home=home, start_utc=when, in_model=1,
                                  pts_reg=me, opp_pts_reg=them, pts=me + (1 if me == them and home else 0),
                                  opp_pts=them + (1 if me == them and not home else 0), went_ot=int(me == them),
-                                 poss=poss, opp_poss=poss, minutes=240.0, b2b=b2b))
+                                 poss=poss, opp_poss=poss, minutes=240.0, b2b=None if hidden else b2b))
             gid += 1
     return pd.DataFrame(rows)
 
@@ -82,6 +86,35 @@ def test_unknown_team_and_null_b2b_use_league_mean():
     mh, ma, poss = expected_points(r, 999, 998, float("nan"), None)
     assert np.isfinite([mh, ma, poss]).all()
     assert mh > ma                                  # solo la ventaja local los separa
+
+
+def test_rest_without_data_is_not_read_as_rested():
+    """El último cuarto de la temporada llega sin el dato de descanso y todos esos partidos eran back-to-back (6 puntos
+    menos por 100 posesiones). Leídos como «descansado» achican el efecto a unos 4; leídos como lo que son, sin dato,
+    no lo tocan. El ajuste dice además cuántas filas no traían el dato y qué valor neutro usó."""
+    from sports.basketball.model import fit_ratings
+
+    tg = synthetic(days=300, b2b_effect=-6.0, tired_from=225)
+    r = fit_ratings(tg, as_of=datetime(2028, 6, 1), half_life=1000.0, ridge=1.0)
+    assert r.b2b == pytest.approx(-6.0, abs=1.0)
+    assert r.b2b_unknown == int(tg["b2b"].isna().sum()) == 75 * 10
+    known = tg["b2b"].dropna().astype(bool)
+    assert r.b2b_rate == pytest.approx(known.mean(), abs=0.005) and 0.1 < r.b2b_rate < 0.2      # pesa más lo reciente
+
+
+def test_unknown_rest_predicts_between_rested_and_tired():
+    """Para el partido que se proyecta: sin dato de descanso no se supone «descansado»; se usa lo que pasa en promedio
+    (la parte de partidos en back-to-back de la muestra)."""
+    from sports.basketball.model import expected_points, fit_ratings
+
+    r = fit_ratings(synthetic(days=160, b2b_effect=-4.0), as_of=datetime(2027, 6, 1), half_life=1000.0, ridge=1.0)
+    rested, _, _ = expected_points(r, 1, 10, False, False)
+    tired, _, _ = expected_points(r, 1, 10, True, False)
+    for missing in (None, float("nan"), pd.NA):
+        unknown, _, _ = expected_points(r, 1, 10, missing, False)
+        assert tired < unknown < rested
+        assert unknown == pytest.approx(rested + r.b2b_rate * (tired - rested))
+    assert r.b2b_unknown == 0
 
 
 def test_simulation_resolves_ties_in_overtime():

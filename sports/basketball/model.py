@@ -8,6 +8,9 @@ Ajuste (solo partidos que empezaron antes de `as_of`, con `in_model`):
 - Regresión ridge ponderada: peso 0,5^(días de antigüedad / vida media); el ridge contrae ataque, defensa y ritmo de
   cada equipo hacia la media de liga (sin temporada previa descargada, la media de liga es el único ancla). Ventaja
   local y back-to-back se estiman desde los datos (penalización mínima).
+- Descanso sin dato (`b2b` nulo en Gold: no se conoce el partido anterior del equipo) no es «descansado»: esa fila
+  entra con el valor neutro, la parte de partidos en back-to-back entre los que sí traen el dato (`Ratings.b2b_rate`),
+  así no mueve el efecto del descanso; `Ratings.b2b_unknown` dice cuántas filas llegaron así. Al proyectar, igual.
 - Dispersión: covarianza 2×2 de los residuos (dentro de la muestra) de los marcadores de tiempo reglamentario, con la
   misma ponderación, corregida por grados de libertad efectivos (traza del ridge, n de Kish; tope ×1,5) y mezclada con
   una dispersión NBA típica que pesa como 30 partidos, para que pocos datos no den intervalos absurdos.
@@ -47,14 +50,17 @@ class Ratings:
     n_games: int
     games_by_team: Dict[int, int] = field(default_factory=dict)
     as_of: Optional[datetime] = None
+    b2b_rate: float = 0.0           # parte de las filas con dato que son back-to-back: lo que vale «descanso sin dato»
+    b2b_unknown: int = 0            # filas de entrenamiento sin dato de descanso
 
 
-def _flag(value) -> float:
+def _flag(value, unknown: float = 0.0) -> float:
+    """1 si es back-to-back, 0 si no, y `unknown` si el dato falta."""
     try:
         if value is None or pd.isna(value):
-            return 0.0
+            return unknown
     except (TypeError, ValueError):
-        return 0.0
+        return unknown
     return 1.0 if bool(value) else 0.0
 
 
@@ -103,8 +109,11 @@ def fit_ratings(team_game: pd.DataFrame, as_of, half_life: float, ridge: float) 
     X[rows, tg["team_id"].map(idx).to_numpy()] = 1.0
     X[rows, k + tg["opp_id"].map(idx).to_numpy()] = 1.0
     X[:, 2 * k] = np.where(tg["is_home"].astype(float) == 1, 0.5, -0.5)
-    X[:, 2 * k + 1] = [_flag(v) for v in tg["b2b"]]
-    X[:, 2 * k + 2] = [_flag(v) for v in tg["opp_b2b"]]
+    own = np.array([_flag(v, np.nan) for v in tg["b2b"]])
+    known = ~np.isnan(own)
+    rate = float(np.average(own[known], weights=w[known])) if known.any() and w[known].sum() > 0 else 0.0
+    X[:, 2 * k + 1] = np.where(known, own, rate)                 # sin dato de descanso: ni descansado ni cansado
+    X[:, 2 * k + 2] = [_flag(v, rate) for v in tg["opp_b2b"]]
     y = tg["eff"].to_numpy(float)
     mu = float(np.average(y, weights=w))
     pen = np.r_[np.full(2 * k, float(ridge)), np.full(3, FIXED_PENALTY)]
@@ -128,7 +137,8 @@ def fit_ratings(team_game: pd.DataFrame, as_of, half_life: float, ridge: float) 
                 opp_b2b=float(beta[2 * k + 2]), off={t: float(beta[i]) for t, i in idx.items()},
                 deff={t: float(beta[k + i]) for t, i in idx.items()}, pace={t: float(gamma[i]) for t, i in idx.items()},
                 cov=np.eye(2), n_games=int(len(home)),
-                games_by_team=tg.groupby("team_id").size().astype(int).to_dict(), as_of=pd.Timestamp(as_of))
+                games_by_team=tg.groupby("team_id").size().astype(int).to_dict(), as_of=pd.Timestamp(as_of),
+                b2b_rate=rate, b2b_unknown=int((~known).sum()))
 
     # residuos de marcador frente a lo esperado antes del partido
     if len(home):
@@ -150,8 +160,9 @@ def fit_ratings(team_game: pd.DataFrame, as_of, half_life: float, ridge: float) 
 
 
 def expected_points(r: Ratings, home_id: int, away_id: int, home_b2b=None, away_b2b=None):
-    """(puntos local, puntos visitante, posesiones) de tiempo reglamentario. Equipo sin datos = media de liga."""
-    hb, ab = _flag(home_b2b), _flag(away_b2b)
+    """(puntos local, puntos visitante, posesiones) de tiempo reglamentario. Equipo sin datos = media de liga;
+    descanso sin dato (None o nulo) = el valor neutro del ajuste, no «descansado»."""
+    hb, ab = _flag(home_b2b, r.b2b_rate), _flag(away_b2b, r.b2b_rate)
     h, a = int(home_id), int(away_id)
     poss = r.pace_mu + r.pace.get(h, 0.0) + r.pace.get(a, 0.0)
     eff_h = r.mu + r.off.get(h, 0.0) + r.deff.get(a, 0.0) + r.hca / 2 + r.b2b * hb + r.opp_b2b * ab
@@ -163,8 +174,8 @@ def expected_points_vec(r: Ratings, home_ids, away_ids, home_b2b, away_b2b):
     """Versión vectorizada de `expected_points` (mismas reglas)."""
     h = np.asarray([int(x) for x in home_ids])
     a = np.asarray([int(x) for x in away_ids])
-    hb = np.array([_flag(v) for v in home_b2b])
-    ab = np.array([_flag(v) for v in away_b2b])
+    hb = np.array([_flag(v, r.b2b_rate) for v in home_b2b])
+    ab = np.array([_flag(v, r.b2b_rate) for v in away_b2b])
     get = lambda d, ids: np.array([d.get(int(i), 0.0) for i in ids])  # noqa: E731
     poss = r.pace_mu + get(r.pace, h) + get(r.pace, a)
     eff_h = r.mu + get(r.off, h) + get(r.deff, a) + r.hca / 2 + r.b2b * hb + r.opp_b2b * ab
