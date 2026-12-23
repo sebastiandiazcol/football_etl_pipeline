@@ -80,6 +80,17 @@ def copy_db(pc, tmp_path, monkeypatch):
     engine.dispose()
 
 
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """La carpeta del proyecto con su base de verdad configurada (otra que la copia), y ninguna en el entorno."""
+    for name in check.REAL_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    root = tmp_path / "proyecto"
+    root.mkdir()
+    (root / ".env.local").write_text('DATABASE_URL="postgres://a:b@servidor-de-verdad/historial"\n', encoding="utf-8")
+    return root
+
+
 def _rows(engine, table="nhl_team_game"):
     return pd.read_sql(f"select * from {table} order by game_id, team_id", engine)
 
@@ -237,31 +248,58 @@ def test_kept_values_must_match_null_cells(pc, tmp_path):
 
 # ----------------------------------------------------------------------------- ensayo
 
-def test_rehearsal_refuses_the_real_address(copy_db, pc, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("DATABASE_URL", _address(tmp_path / "sub" / ".." / "copia.db"))
+def test_rehearsal_refuses_the_real_address(copy_db, pc, project, tmp_path, monkeypatch, capsys):
     before = _rows(copy_db)
-    assert check.main(["--rehearse", "--data", str(pc), "--sport", "nhl", "--work", str(tmp_path / "w")]) == 2
+    args = ["--rehearse", "--data", str(pc), "--sport", "nhl", "--work", str(tmp_path / "w"), "--real-root", str(project)]
+    monkeypatch.setenv("DATABASE_URL", _address(tmp_path / "sub" / ".." / "copia.db"))          # la de verdad, en el entorno
+    assert check.main(args) == 2
     out = capsys.readouterr().out
     assert "copia desechable" in out and _clean(out, tmp_path / "copia.db")
+    monkeypatch.delenv("DATABASE_URL")
+    (project / ".env.local").write_text(f"DATABASE_URL={_address(tmp_path / 'copia.db')}\n", encoding="utf-8")   # o en el proyecto
+    assert check.main(args) == 2
+    out = capsys.readouterr().out
+    assert "copia desechable" in out and _clean(out, tmp_path / "copia.db")
+    assert check.main(args + ["--no-real-check"]) == 2                     # ni diciendo que no hay base de verdad
     pd.testing.assert_frame_equal(_rows(copy_db), before)
 
 
-def test_rehearsal_needs_every_game_of_the_base_in_the_data_folder(copy_db, pc, tmp_path, capsys):
+def test_rehearsal_refuses_when_it_cannot_tell_a_copy_from_the_real_base(copy_db, pc, project, tmp_path, capsys):
+    """La herramienta puede correr en otra carpeta que el proyecto (un worktree de la rama), donde no están los archivos
+    con la dirección de verdad. Si no conoce ninguna, no puede comprobar que lo que le dieron sea una copia: no ensaya
+    hasta que le digan dónde está el proyecto (--real-root) o que en este equipo no hay base de verdad (--no-real-check)."""
+    (project / ".env.local").unlink()
+    before = _rows(copy_db)
+    args = ["--rehearse", "--data", str(pc), "--sport", "nhl", "--work", str(tmp_path / "w"), "--real-root", str(project)]
+    assert check.main(args) == 2
+    out = capsys.readouterr().out
+    assert "--real-root" in out and "--no-real-check" in out and _clean(out, tmp_path / "copia.db")
+    pd.testing.assert_frame_equal(_rows(copy_db), before)
+    with copy_db.begin() as c:                                             # con el permiso explícito sí pasa de ahí
+        c.execute(text("insert into nhl_team_game (game_id, team_id, start_utc, start_local) values "
+                       "(99, 6420, '2026-12-14 00:35:00.000000', '2026-12-13T19:35:00-05:00')"))
+    assert check.main(args + ["--no-real-check"]) == 1
+    assert "sport_backfill" in capsys.readouterr().out
+
+
+def test_rehearsal_needs_every_game_of_the_base_in_the_data_folder(copy_db, pc, project, tmp_path, capsys):
     with copy_db.begin() as c:                                             # un partido que publicó otro y el PC no tiene
         c.execute(text("insert into nhl_team_game (game_id, team_id, start_utc, start_local) values "
                        "(99, 6420, '2026-12-14 00:35:00.000000', '2026-12-13T19:35:00-05:00'), "
                        "(99, 6393, '2026-12-14 00:35:00.000000', '2026-12-13T19:35:00-05:00')"))
     before = _rows(copy_db)
-    assert check.main(["--rehearse", "--data", str(pc), "--sport", "nhl", "--work", str(tmp_path / "w")]) == 1
+    assert check.main(["--rehearse", "--data", str(pc), "--sport", "nhl", "--work", str(tmp_path / "w"),
+                       "--real-root", str(project)]) == 1
     out = capsys.readouterr().out
     assert "FALLA" in out and "99" in out and "sport_backfill" in out
     pd.testing.assert_frame_equal(_rows(copy_db), before)                  # no se tocó nada
 
 
-def test_rehearsal_runs_the_scheduled_update_and_a_full_publish_on_the_copy(copy_db, pc, tmp_path, capsys):
+def test_rehearsal_runs_the_scheduled_update_and_a_full_publish_on_the_copy(copy_db, pc, project, tmp_path, capsys):
     old_attempts = _rows(copy_db).set_index(["game_id", "team_id"]).attempts
     folder = {name: (pc / "nhl" / name).read_bytes() for name in ("bronze.db", "silver.db", "gold.db")}
-    code = check.main(["--rehearse", "--data", str(pc), "--sport", "nhl", "--days", "1", "--work", str(tmp_path / "w")])
+    code = check.main(["--rehearse", "--data", str(pc), "--sport", "nhl", "--days", "1", "--work", str(tmp_path / "w"),
+                       "--real-root", str(project)])
     out = capsys.readouterr().out
     assert code == 0, out
     assert "FALLA" not in out and _clean(out, tmp_path / "copia.db")

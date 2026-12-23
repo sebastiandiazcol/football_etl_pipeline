@@ -8,6 +8,7 @@ sale por pantalla pasa por `scrub` (quita la dirección, el usuario, la clave y 
   python -m tools.sport_migration_check --save-counts antes.json   # ... y guarda cuántas filas hay ahora
   python -m tools.sport_migration_check --counts antes.json        # ... y exige que no haya menos filas que entonces
   python -m tools.sport_migration_check --rehearse --data data     # ENSAYO: escribe en la base. Solo en una copia
+  python -m tools.sport_migration_check --rehearse --data <proyecto>/data --real-root <proyecto>   # ... desde un worktree
 
 Qué comprueba (cada línea dice OK o FALLA; termina en 0 solo si todo está bien):
   - filas no menos que antes (contra `--counts`, o contra el inicio del ensayo);
@@ -23,7 +24,10 @@ El ensayo (`--rehearse`) hace en la copia lo mismo que pasará al publicar este 
      datos vacía, y cada respuesta de 365Scores sale de lo guardado en Bronze (ninguna petición sale a la red);
   3. copia la carpeta de datos, rehace Silver y Gold con este código y lo publica todo (como `tools/sport_publish.py`);
   4. comprueba lo de arriba, y que la columna vieja `attempts` no cambió de valor en ninguna fila.
-Se niega a ensayar si la dirección es la de la base de verdad configurada en este proyecto.
+Se niega a ensayar si la dirección es la de la base de verdad configurada en el proyecto (variables de entorno,
+`.env.local`, `.env`, `.streamlit/secrets.toml`), y también si no encuentra ninguna con la que comparar: entonces hay
+que decirle dónde está el proyecto (`--real-root <carpeta>`, cuando la herramienta corre en un worktree de la rama) o
+que en este equipo no hay base de verdad (`--no-real-check`).
 """
 from __future__ import annotations
 
@@ -660,9 +664,17 @@ def _run(args, url: str) -> int:
     work: Optional[Path] = None
     try:
         if args.rehearse:
-            if any(same_database(url, real) for real in configured_addresses()):
+            known = configured_addresses(Path(args.real_root) if args.real_root else ROOT)
+            if any(same_database(url, real) for real in known):
                 say(f"NO se ensaya: {ENV_NAME} apunta a la base de verdad de este proyecto. El ensayo quita partidos y los "
                     "vuelve a subir: solo se corre sobre una copia desechable.")
+                return 2
+            if not known and not args.no_real_check:
+                say("NO se ensaya: no encuentro la dirección de la base de verdad (ni en las variables de entorno ni en "
+                    ".env.local, .env o .streamlit/secrets.toml de la carpeta del proyecto), así que no puedo comprobar que "
+                    "esta sea una copia. Si la herramienta corre en otra carpeta que el proyecto (un worktree de la rama), "
+                    "indica la del proyecto con --real-root <carpeta>. Si en este equipo no hay ninguna base de verdad "
+                    "configurada, añade --no-real-check.")
                 return 2
             if not args.data or not Path(args.data).is_dir():
                 say("Para ensayar hace falta --data con la carpeta de datos del PC (la que tiene nba/ y nhl/).")
@@ -708,6 +720,10 @@ def main(argv=None) -> int:
     ap.add_argument("--days", type=int, choices=range(1, 6), default=2, help="días que repite la actualización diaria del ensayo")
     ap.add_argument("--work", help="dónde poner los archivos temporales del ensayo (por defecto, la carpeta temporal del sistema)")
     ap.add_argument("--keep", action="store_true", help="no borrar los archivos temporales al terminar")
+    ap.add_argument("--real-root", help="carpeta del proyecto donde están .env.local, .env o .streamlit/secrets.toml con la "
+                                        "base de verdad (por defecto, la de esta herramienta); solo se usa para negarse a ensayar sobre ella")
+    ap.add_argument("--no-real-check", action="store_true", help="ensayar aunque no se encuentre ninguna base de verdad "
+                                                                 "configurada con la que comparar (equipo sin base de verdad)")
     ap.add_argument("--counts", help="sin --rehearse: archivo de --save-counts; exige que ninguna tabla tenga menos filas que "
                                      "entonces y que ninguna fila haya perdido sus días de descanso")
     ap.add_argument("--save-counts", help="sin --rehearse: guarda en este archivo cuántas filas tiene cada tabla ahora y "
