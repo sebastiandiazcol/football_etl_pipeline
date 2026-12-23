@@ -157,7 +157,8 @@ Todos los valores están en `config/sports/football_discipline.toml`, cada uno c
    con pocos partidos guardados), modelo «jugador» y un aviso en el análisis; si el modelo nuevo falla entero, la fórmula
    anterior y otro aviso. Un contexto que no trae ninguno de los dos equipos de hoy es un error, no un silencio.
 4. `analysis/dossier.py` y `ui/page_players.py`: dos columnas de faltas recibidas, la columna del modelo y la leyenda. El
-   bloque de selección (`sports/dossier.py`) no se tocó: recibe la tarjeta nueva por las filas de mercado de siempre.
+   bloque de selección (`sports/dossier.py`) no se tocó: recibe la tarjeta nueva por las filas de mercado de siempre, con
+   su banda, que ahora es más estrecha (informe, decisión 5).
 5. Faltas recibidas no tiene filas de mercado ni emparejamiento de cuotas: en las respuestas guardadas de la casa no hay
    ningún mercado de faltas recibidas por jugador (sí de faltas cometidas, remates, tiros a puerta y tarjeta).
 6. `config/sports/football.toml`: versión `futbol-v9`; la familia de jugadores empieza su evidencia de cero.

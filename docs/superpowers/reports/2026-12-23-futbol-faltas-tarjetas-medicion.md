@@ -42,6 +42,8 @@ Cómo leerlo:
 - Lo demás no cambia. En el partido de abajo, de 1.371 filas de mercado cambian 35, todas de tarjeta por jugador, y el
   resto de la tabla de jugadores queda idéntico.
 - Los porteros ya no salen con 0.0 %. Los suplentes suben: su número pasa a ser «si entra al partido».
+- El intervalo de la tarjeta se estrecha. En titulares pasa, de media, de «4 % a 34 %» a «9 % a 17 %» (12 partidos de
+  liga, 215 filas). Ver la decisión 5.
 - La leyenda de la tabla explica los modelos, dice que las faltas recibidas no se venden y lleva la nota sobre la zona
   alta de las faltas cometidas. También aclara que en un suplente conviven dos formas de contar: la tarjeta y las faltas
   recibidas son «si entra»; las demás columnas usan los minutos esperados, que ya cuentan que puede no entrar. Por eso
@@ -170,6 +172,11 @@ primera versión comparaba con el promedio de la posición, que es más fácil d
 | 2 o más | Mirada posterior | titulares | 1.575 | 21.9 % | 23.1 % | 22.0 % | 0.1495 | 0.1474 | −0.0021 [−0.0045; +0.0002] | empate |
 
 Las dos líneas salen de un solo modelo, así que no pueden contradecirse entre sí.
+
+**La casa no vende faltas recibidas por jugador**, hasta donde llegan los registros guardados: las respuestas de Rushbet
+y BetPlay de un partido (19 de diciembre) y las de las pruebas. Mercados de jugador que sí aparecen: faltas cometidas,
+remates, tiros a puerta, tarjeta, roja, «marca o recibe tarjeta» y asistencias. Por eso no se añadió emparejamiento de
+cuotas ni filas de mercado: las dos columnas son informativas.
 
 ### ¿Se cumplen los porcentajes?
 
@@ -467,9 +474,15 @@ De esta ronda:
    aquí es con 20.
 4. **El árbitro entra en ese cálculo solo si «Ajustar por árbitro» está encendido.** Si está mal: con el control apagado
    la tarjeta por jugador no ve al árbitro, y la mejora se midió con él.
-5. **Las bandas de tarjeta y faltas recibidas** son el intervalo del 90 % de la tasa propia del jugador. No se
-   comprobaron contra lo ocurrido (las de producción tampoco). Si están mal: bandas estrechas, sobre todo en la tarjeta,
-   que no incluye la duda sobre el equipo.
+5. **Las bandas de tarjeta y faltas recibidas** son el intervalo del 90 % de la tasa propia del jugador, con los
+   partidos que la sostienen. La de la tarjeta queda mucho más estrecha que la de antes: en 12 partidos de liga (365
+   filas), de 21 puntos de ancho a 7; en titulares, de 30 a 8, y el borde de abajo sube de 4 % a 9 %. Es lo que
+   corresponde a un número que se acerca más a la posición, pero no incluye la duda sobre el equipo. Comprobación
+   indirecta, con filas ya leídas: en los 438 jugadores con 3 o más filas no se ve que se aparten del número del modelo
+   más de lo que da el azar. En tarjeta, como mucho ±55 % del número, y la banda usa ±33 %; en 1 o más faltas recibidas,
+   como mucho ±18 %, y la banda usa ±40 %. Esa banda es la que mira el filtro de CON VALOR («mínimo del intervalo mayor
+   que el mercado»). Hoy no mueve ninguna selección: CON VALOR pide cuota de 2.35 o menos, y la tarjeta más alta que dio
+   el modelo en las 2.460 filas es 34 %. Si está mal: una banda estrecha dejaría pasar ese filtro antes de tiempo.
 6. **Toda la familia de jugadores empieza su evidencia de cero en `futbol-v9`**, no solo la tarjeta: todos los mercados
    de jugador comparten familia. Había empezado en `futbol-v7`, un día antes. Si está mal: se deja de contar un día de
    remates y faltas por jugador.
@@ -479,9 +492,10 @@ De esta ronda:
 9. **Producción se corrió con el árbitro limitado a sus partidos anteriores.** Tal como está publicada, al analizar un
    partido pasado usa también ese partido y los siguientes. Si está mal: el «antes» saldría algo mejor de lo medido.
 10. **Los suplentes llevan la probabilidad «si entra»** en tarjeta y faltas recibidas; las demás columnas siguen con
-    los minutos esperados de producción. No se convirtió una forma en la otra: cuál sirve para apostar depende de si la
-    casa anula la apuesta cuando el jugador no entra, y eso no se pudo comprobar. Si la casa la da por perdida, esos
-    números están inflados para apostar. En titulares no cambia nada.
+    los minutos esperados de producción. No se convirtió una forma en la otra. La app ya liquida así sus propios
+    registros: una apuesta de jugador es nula si no jugó (`analysis/tracking.py`, `player_outcome`). Que la casa haga lo
+    mismo no se pudo comprobar aquí. Si la da por perdida, esos números están inflados para apostar. En titulares no
+    cambia nada.
 11. **Equipos (primera ronda):** el veredicto se leyó con 8 o más partidos antes por equipo, no 15; el árbitro se
     comparó con el promedio general, y eso contó dos veces el nivel de la liga; las tarjetas de torneos europeos van al
     nivel de la liga.
@@ -493,7 +507,7 @@ De esta ronda:
   publican son 347 de 31 partidos: ahí todo empata en error. La prueba que falta es la de los partidos que se jueguen
   desde ahora, que la app registra y liquida sola.
 - Los habituales que hoy están en el banquillo, como grupo aparte.
-- Las bandas.
+- Las bandas: solo la comprobación indirecta de la decisión 5.
 - La alineación probable. Se midió con la oficial y sin ninguna.
 - El efecto del árbitro: ni el de este motor ni el de producción.
 - Partidos con un rival de poca historia: van con el modelo «jugador», medido en 27 partidos.
