@@ -23,7 +23,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-from scipy.stats import nbinom, poisson
+from scipy.stats import binom, nbinom, poisson
 
 from sports.config import CONFIG_DIR
 from sports.hockey import goalies as G
@@ -33,6 +33,7 @@ PARAMS_FILE = CONFIG_DIR / "nhl_team.toml"
 PERIODS = (1, 2, 3)
 PERIOD_SCOPES = {f"p{p}": p for p in PERIODS}
 MAX_PERIOD_GOALS = 10
+MIN_LEVEL_ROWS = 60                             # filas equipo-partido recientes para fiarse del nivel reciente de la liga
 _NO_WALK = pd.DataFrame()                       # los conteos no usan la corrección de empates de los goles
 
 
@@ -45,11 +46,15 @@ def load_params(path: Optional[str] = None) -> dict:
 # ----------------------------------------------------------------------------- curvas de conteo
 
 def count_over(mean: float, dispersion: float, line: float) -> float:
-    """P(conteo > línea). Poisson si la dispersión es 0; si no, binomial negativa con varianza = media + d × media²."""
+    """P(conteo > línea) con varianza = media + d × media². d = 0: Poisson. d > 0: binomial negativa (resultados más
+    abiertos). d < 0: binomial con 1/|d| ocasiones (resultados más cerrados que Poisson, como las superioridades)."""
     k = math.floor(line)
-    if dispersion < 1e-9:
-        return float(poisson.sf(k, mean))
-    return float(nbinom.sf(k, 1.0 / dispersion, 1.0 / (1.0 + dispersion * mean)))
+    if dispersion > 1e-9:
+        return float(nbinom.sf(k, 1.0 / dispersion, 1.0 / (1.0 + dispersion * mean)))
+    if dispersion < -1e-9:
+        n = max(int(round(-1.0 / dispersion)), 1)
+        return float(binom.sf(k, n, min(mean / n, 1.0)))
+    return float(poisson.sf(k, mean))
 
 
 @dataclass(frozen=True)
@@ -63,7 +68,7 @@ class CountDist:
 
     @property
     def sd(self) -> Optional[float]:
-        return None if self.mean is None else math.sqrt(self.mean + self.dispersion * self.mean ** 2)
+        return None if self.mean is None else math.sqrt(max(self.mean + self.dispersion * self.mean ** 2, 0.0))
 
     def over(self, line: float) -> Optional[float]:
         return None if self.mean is None else count_over(self.mean, self.dispersion, line)
@@ -164,6 +169,21 @@ def _count_pair(cfg, params: dict, before: pd.DataFrame, home_id: int, away_id: 
         return {"home": CountDist(None, dispersion, p.n_h, name, note), "away": CountDist(None, dispersion, p.n_a, name, note)}
     return {"home": CountDist(max(float(p.mu_h), 0.05), dispersion, p.n_h, name),
             "away": CountDist(max(float(p.mu_a), 0.05), dispersion, p.n_a, name)}
+
+
+def _recent_level(pair: Dict[str, CountDist], played: pd.DataFrame, col: str, as_of, days: int) -> Dict[str, CountDist]:
+    """Lleva lo esperado al nivel de la liga en los últimos `days` días (la liga cambia a lo largo de la temporada: se
+    pitan menos faltas según avanza). 0 días = sin ajuste."""
+    if days <= 0 or col not in played.columns or pair["home"].mean is None:
+        return pair
+    values = pd.to_numeric(played[col], errors="coerce")
+    recent = values[played["start_utc"] >= as_of - pd.Timedelta(days=days)].dropna()
+    whole = float(values.mean())
+    if len(recent) < MIN_LEVEL_ROWS or not whole > 0:
+        return pair
+    factor = float(recent.mean()) / whole
+    note = f"nivel de la liga de los últimos {days} días (×{factor:.3f})"
+    return {s: dataclasses.replace(d, mean=d.mean * factor, note=note) for s, d in pair.items()}
 
 
 def _shares(before: pd.DataFrame, parts: List[str], whole: str) -> Optional[List[float]]:
@@ -274,7 +294,8 @@ def predict(cfg, params: dict, tg: pd.DataFrame, pg: Optional[pd.DataFrame], hom
     count = lambda own, rival, dsp, why: _count_pair(cfg, params, before, home_id, away_id, as_of, own, rival, float(dsp), rest, why)  # noqa: E731
     shots = count("sog", rival_sog, disp["sog"], "faltan los tiros a puerta en los datos")
     attempts = count("att", "opp_att", disp["attempts"], no_pbp)
-    pp = count("pp_opps", "opp_pp_opps", disp["pp_chances"], "faltan las superioridades en los datos")
+    pp = _recent_level(count("pp_opps", "opp_pp_opps", disp["pp_chances"], "faltan las superioridades en los datos"), played,
+                       "pp_opps", as_of, int(params.get("pp_chances", {}).get("level_window_days", 0)))
 
     goal_share = _shares(played, [f"p{p}" for p in PERIODS], "goals_reg")
     period_goals = {p: (goals.mu_h * goal_share[i], goals.mu_a * goal_share[i]) for i, p in enumerate(PERIODS)} if goal_share else {}

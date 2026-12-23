@@ -86,6 +86,18 @@ def test_count_over_is_poisson_without_dispersion_and_negative_binomial_with_it(
     assert count_over(27.3, d, 24.5) > count_over(27.3, d, 26.5) > count_over(27.3, d, 28.5)
 
 
+def test_negative_dispersion_is_a_binomial_for_counts_tighter_than_poisson():
+    from scipy.stats import binom
+
+    from sports.hockey.team_engine import CountDist, count_over
+
+    d = -1.0 / 12.0                                                # 12 «ocasiones»: varianza = media × (1 − media / 12)
+    assert count_over(3.0, d, 4.5) == pytest.approx(binom.sf(4, 12, 3.0 / 12))
+    assert count_over(3.0, d, 4.5) < count_over(3.0, 0.0, 4.5)             # menos cola que Poisson
+    assert count_over(30.0, d, 4.5) == pytest.approx(1.0)                  # media mayor que las ocasiones: no revienta
+    assert CountDist(3.0, d, 20, "x").sd == pytest.approx(np.sqrt(3.0 * (1 - 3.0 / 12)))
+
+
 def test_count_dist_without_mean_gives_no_probability():
     from sports.hockey.team_engine import CountDist
 
@@ -98,8 +110,9 @@ def test_count_dist_without_mean_gives_no_probability():
 def test_params_come_from_the_toml_with_every_block(params):
     assert params["model"]["name"] == "nhl-equipos-v1" and params["model"]["min_games"] == 15
     assert set(params["dispersion"]) >= {"sog", "attempts", "pp_chances", "sog_p1", "sog_p2", "sog_p3"}
-    assert all(v >= 0 for v in params["dispersion"].values())
+    assert all(v >= 0 for k, v in params["dispersion"].items() if k != "pp_chances") and params["dispersion"]["pp_chances"] < 0
     assert params["saves"]["k_shots"] > 0 and 0 < params["saves"]["replaced_rate_prior"] < 0.5
+    assert params["pp_chances"]["level_window_days"] == 30
 
 
 # ----------------------------------------------------------------------------- goles: los de producción, sin cambios
@@ -137,6 +150,25 @@ def test_shots_follow_team_strength_and_carry_model_and_sample(result, params):
     assert home.n >= 15 and away.n >= 15 and home.dispersion == params["dispersion"]["sog"]
     assert home.model == "nhl-equipos-v1" and 0 < home.over(27.5) < 1
     assert result.attempts["home"].mean > home.mean and result.pp_chances["home"].mean == pytest.approx(3.0, abs=0.5)
+
+
+def test_power_play_chances_follow_the_recent_level_of_the_league(data, cfg, params):
+    """Las superioridades bajan a lo largo de la temporada: el nivel sale de los últimos días, no de toda la temporada."""
+    from sports.hockey.team_engine import predict
+
+    tg, pg = data
+    last = pd.Timestamp(tg["start_utc"].max())
+    recent = pd.to_datetime(tg["start_utc"]) >= _as_of(tg) - pd.Timedelta(days=int(params["pp_chances"]["level_window_days"]))
+    lower = tg.copy()
+    lower.loc[recent, ["pp_opps", "opp_pp_opps"]] = lower.loc[recent, ["pp_opps", "opp_pp_opps"]] * 0.5
+    r = predict(cfg, params, lower, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    off = {**params, "pp_chances": {"level_window_days": 0}}
+    plain = predict(cfg, off, lower, pg, 10, 1, _as_of(tg), walk=pd.DataFrame())
+    level_recent, level_all = lower.loc[recent, "pp_opps"].mean(), lower["pp_opps"].mean()
+    assert level_recent < level_all
+    for side in ("home", "away"):
+        assert r.pp_chances[side].mean == pytest.approx(plain.pp_chances[side].mean * level_recent / level_all)
+        assert "nivel" in r.pp_chances[side].note and plain.pp_chances[side].note == ""
 
 
 def test_only_games_before_as_of_are_used(data, cfg, params):
