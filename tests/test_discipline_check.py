@@ -1,0 +1,160 @@
+"""Piezas de la herramienta que mide faltas y tarjetas (`tools/discipline_check.py`): líneas, comparación, valores típicos."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from analysis.discipline_engine import count_pmf
+from tools import discipline_check as DC
+
+
+def test_over_and_lines():
+    pmf = np.array([0.2, 0.3, 0.5])
+    assert DC.over(pmf) == pytest.approx([0.8, 0.5, 0.0])
+    assert DC.lines_for([8, 9, 10, 11, 12, 13, 14, 15, 16, 30]) == [10, 12, 14]     # cuantiles 30, 50 y 70 %; el 30 suelto no mueve nada
+    assert DC.lines_for([2, 2, 2, 2]) == [2]
+
+
+def test_losses():
+    assert DC.brier([0.8, 0.2], [1, 1]) == pytest.approx([0.04, 0.64])
+    assert DC.log_loss([0.5, 1.0], [1, 1]) == pytest.approx([np.log(2), 1e-6], abs=1e-6)       # nunca infinito
+
+
+def test_compare_resamples_whole_matches():
+    rng = np.random.default_rng(3)
+    matches = np.repeat(np.arange(60), 4)
+    before = rng.uniform(0.2, 0.3, len(matches))
+    better = DC.compare(matches, before, before - 0.02)
+    assert better["matches"] == 60 and better["rows"] == 240
+    assert better["diff"] == pytest.approx(-0.02) and better["high"] < 0 and better["low"] == pytest.approx(-0.02)
+    same = DC.compare(matches, before, before)
+    assert same["diff"] == same["low"] == same["high"] == 0.0
+    # una mejora que solo está en un partido no es una mejora segura: el intervalo incluye el cero
+    lucky = np.where(matches == 0, before - 0.5, before + 0.005)
+    one = DC.compare(matches, before, lucky)
+    assert one["low"] < 0 < one["high"]
+
+
+def test_prior_counts_only_earlier_days():
+    rows = pd.DataFrame({"team_id": [1, 1, 1, 1, 2], "date_key": [20260801, 20260808, 20260808, 20260815, 20260815]})
+    usable = pd.Series([True, False, True, True, True])
+    assert DC.prior_counts(rows, usable, "team_id").tolist() == [0, 1, 1, 2, 0]           # el mismo día no cuenta; el no usable tampoco
+
+
+def test_split_date_leaves_sixty_percent_before():
+    days = np.arange(20260801, 20260811)
+    cut = DC.split_date(days)
+    assert cut == 20260807 and (days < cut).mean() == pytest.approx(0.6)
+
+
+def test_overrides():
+    over = DC.parse_overrides(["teams.fouls.ridge=50", "players.min_matches=10", "teams.fouls.level={\"cup\": 0.9}"])
+    assert over == {"teams": {"fouls": {"ridge": 50, "level": {"cup": 0.9}}}, "players": {"min_matches": 10}}
+    base = {"fouls": {"ridge": 35.0, "level": {"cup": 1.0, "friendly": 1.0}}, "half_life": 12}
+    merged = DC.deep_merge(base, over["teams"])
+    assert merged == {"fouls": {"ridge": 50, "level": {"cup": 0.9, "friendly": 1.0}}, "half_life": 12}
+    assert base["fouls"]["ridge"] == 35.0                                                # no toca el original
+
+
+def test_level_within_teams_compares_the_same_teams():
+    """Dos equipos, uno de muchas tarjetas y otro de pocas; en copa cada uno saca el 80 % de lo suyo."""
+    rows = []
+    for team, level in ((1, 6.0), (2, 2.0)):
+        rows += [{"team_id": team, "competition_tier": 1, "yellow_cards_for": level / 2, "yellow_cards_against": level / 2}] * 6
+        rows += [{"team_id": team, "competition_tier": 2, "yellow_cards_for": 0.8 * level / 2, "yellow_cards_against": 0.8 * level / 2}] * 3
+    rows += [{"team_id": 3, "competition_tier": 2, "yellow_cards_for": 9.0, "yellow_cards_against": 9.0}] * 5      # sin liga: no entra
+    ratio, teams, matches = DC.level_within_teams(pd.DataFrame(rows), "yellow_cards", 2)
+    assert ratio == pytest.approx(0.8) and teams == 2 and matches == 6
+    assert DC.level_within_teams(pd.DataFrame(rows), "yellow_cards", 4)[1] == 0
+
+
+def test_fit_card_recovers_the_risk():
+    rng = np.random.default_rng(11)
+    n = 6000
+    pos = rng.choice(["DEF", "MED"], n)
+    X = rng.normal(0.0, 0.5, (n, 3))
+    base, powers = {"DEF": np.log(0.20), "MED": np.log(0.12)}, np.array([0.5, 0.3, 0.9])
+    weights = [np.array([0.5, 0.5])] * n
+    exposure = [np.array([1.0, 0.6])] * n
+    risk = np.exp(np.array([base[p] for p in pos]) + X @ powers)
+    p = 0.5 * (1 - np.exp(-risk)) + 0.5 * (1 - np.exp(-0.6 * risk))
+    fit = DC.fit_card(pos, X, weights, exposure, (rng.uniform(size=n) < p).astype(float))
+    assert fit["base"]["DEF"] == pytest.approx(base["DEF"], abs=0.12) and fit["base"]["MED"] == pytest.approx(base["MED"], abs=0.15)
+    assert fit["powers"] == pytest.approx(powers, abs=0.15)
+
+
+def test_reference_players_only_know_the_position():
+    from analysis import player_discipline as PD
+
+    c = DC.reference_players(PD.config())
+    assert c["card"]["foul_power"] == c["card"]["card_power"] == c["card"]["team_power"] == 0.0
+    assert c["card"]["base"]["DEF"] == pytest.approx(np.log(PD.config()["card"]["rate"]["DEF"]))
+    assert c["fouls"]["prior_strength"] > 1e9 and PD.config()["fouls"]["prior_strength"] < 100      # copia: no cambia la configuración
+
+
+def bwin_line(value, over_odds, under_odds, won, kind=141, opening=(None, None)):
+    option = lambda name, odd, first, hit: {"name": name, "rate": {"decimal": odd}, "isWon": hit,  # noqa: E731
+                                            **({"originalRate": {"decimal": first}} if first else {})}
+    return {"lineTypeId": kind, "internalOptionValue": str(value),
+            "options": [option("Menos de", under_odds, opening[1], won == "under"), option("Más de", over_odds, opening[0], won == "over")]}
+
+
+def test_bwin_card_lines_remove_the_margin():
+    payload = {"lines": [bwin_line(4.5, 1.80, 1.80, "over", opening=(2.0, 1.6)), bwin_line(3.5, 1.5, 2.5, "under"),
+                         bwin_line(5.5, 2.0, 1.7, None), bwin_line(2.5, 1.9, 1.9, "over", kind=3)]}
+    lines = DC.bwin_card_lines(payload)
+    assert [x["line"] for x in lines] == [4.5, 3.5] and [x["hit"] for x in lines] == [True, False]      # sin liquidar y goles: fuera
+    assert lines[0]["close"] == pytest.approx(0.5) and lines[0]["open"] == pytest.approx((1 / 2.0) / (1 / 2.0 + 1 / 1.6))
+    assert lines[1]["close"] == pytest.approx((1 / 1.5) / (1 / 1.5 + 1 / 2.5)) and np.isnan(lines[1]["open"])
+    assert DC.bwin_card_lines({}) == []
+
+
+def frame(n=40, seed=5):
+    """Partidos con faltas de verdad Poisson(12) y dos modelos: el «nuevo» sabe la media, el «viejo» cree que es 9."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for match in range(n):
+        y = rng.poisson(12.0, 2)
+        for scope, value in (("home", y[0]), ("away", y[1]), ("total", y.sum())):
+            mean = 24.0 if scope == "total" else 12.0
+            wrong = 18.0 if scope == "total" else 9.0
+            most = {"home": 0.44, "draw": 0.12, "away": 0.44}
+            rows.append({"match_id": match, "date_key": 20260801 + match, "tier": 1 + match % 2, "family": "fouls", "period": "ft", "prior": 10,
+                         "home_id": 1, "away_id": 2, "scope": scope, "y": float(value),
+                         "mean_new": mean, "over_new": DC.over(count_pmf(mean)), "mean_old": wrong, "over_old": DC.over(count_pmf(wrong)),
+                         "mean_ref": mean, "over_ref": DC.over(count_pmf(mean)), "most_new": most, "most_old": {"home": 0.8, "draw": 0.1, "away": 0.1}})
+    return pd.DataFrame(rows)
+
+
+def test_line_rows_and_report_show_the_better_model():
+    f = frame()
+    lines = DC.line_rows(f)
+    assert set(lines["kind"]) == {"team", "total"} and lines["line"].apply(lambda v: v % 1 == 0.5).all()
+    team = lines[lines["kind"] == "team"]
+    assert len(team) == 40 * 2 * team["line"].nunique()
+    one = team.iloc[0]
+    assert one["hit"] == float(one["y"] > one["line"]) and one["p_new"] == pytest.approx(DC.over(count_pmf(12.0))[int(one["line"])])
+    c = DC.compare(team["match_id"], DC.brier(team["p_old"], team["hit"]), DC.brier(team["p_new"], team["hit"]))
+    assert c["after"] < c["before"] and c["high"] < 0
+    most = DC.most_rows(f)
+    assert len(most) == 40 and most["brier_new"].mean() < most["brier_old"].mean()
+    text = "\n".join(DC.team_report(lines, most, "prueba"))
+    assert "fouls ft por equipo" in text and "fouls ft total del partido" in text and "quién tiene más" in text and "40" in text
+    assert DC.line_rows(f.assign(over_old=None)).empty                         # sin producción no hay comparación
+
+
+def test_player_report_groups_by_role():
+    rng = np.random.default_rng(2)
+    n = 400
+    p = rng.uniform(0.2, 0.8, n)
+    d = pd.DataFrame({"match_id": np.arange(n) // 10, "role": np.where(np.arange(n) % 4 == 0, "suplente", "titular"),
+                      "fouls_committed": (rng.uniform(size=n) < p).astype(float), "fouls_received": 0.0, "carded": 0.0,
+                      "p_foul_1": p, "p_foul_1_ref": 0.5})
+    text = "\n".join(DC.player_report(d, "prueba", "ref"))
+    assert "| foul_1 | todos | 40 | 400 |" in text and "| foul_1 | suplentes | 40 | 100 |" in text
+    assert "foul_2" not in text and "card" not in text                         # sin columnas de ese mercado no hay fila
+
+
+def test_calibration_bins():
+    p = np.r_[np.full(30, 0.72), np.full(30, 0.25), np.full(5, 0.95)]
+    hit = np.r_[np.ones(21), np.zeros(9), np.ones(6), np.zeros(24), np.ones(5)]
+    assert DC.calibration(p, hit) == "0.25/0.20 (30)  0.72/0.70 (30)"          # el tramo con 5 casos no se muestra

@@ -19,15 +19,16 @@ narrow = { ht_total = 1.5 }   # el total de faltas del 1T es más estrecho que P
 [teams.cards]
 # «Tarjetas» = amarilla 1 + roja 2, como en producción y como liquida bwin.
 ridge = 80.0                  # freno fuerte: en tarjetas casi todo lo que distingue a un equipo es azar; de 40 a 160 da lo mismo
-home_edge = -0.09             # el local recibe 9 % menos tarjetas que el visitante
+home_edge = -0.06             # el local recibe 6 % menos tarjetas que el visitante (log de local / visitante)
 first_half = 0.329            # parte de los puntos de tarjeta que cae en el 1T
 referee_matches = 8.0         # el árbitro pesa como si ya tuviera 8 partidos «promedio» (de 4 a 16 da parecido)
-level = { cup = 0.77, international = 1.0, friendly = 0.36 }   # mismos equipos: en copa 23 % menos (19 equipos, 42 partidos); amistosos 64 % menos
+level = { cup = 0.77, international = 1.0, friendly = 0.36 }   # mismos equipos: en copa 23 % menos (19 equipos, 42 partidos); amistosos 64 % menos;
+                                                               # torneos europeos 0,94 (24 equipos, 113 partidos): no se distingue de 1
 narrow = {}                   # Poisson en todo: ni más estrecha ni binomial negativa ganan
 
 [teams.yellow]
 ridge = 80.0
-home_edge = -0.09
+home_edge = -0.06
 first_half = 0.342
 referee_matches = 8.0
 level = { cup = 0.80, international = 1.0, friendly = 0.37 }
@@ -42,7 +43,7 @@ min_matches = 15              # partidos jugados que necesita el jugador en la m
 half_life = 12                # de 6 a infinito da lo mismo
 minutes_prior = 5.0           # cuántos partidos pesan los minutos típicos de su posición y papel frente a los suyos (de 2 a 20, igual)
 typical_team_fouls = 11.55    # faltas de un equipo en un partido oficial
-typical_team_yellow = 1.95    # amarillas de un equipo en un partido de liga
+typical_team_yellow = 1.96    # amarillas de un equipo en un partido de liga
 context_clip = [0.6, 1.6]     # tope de «lo que su equipo espera hoy / lo que viene haciendo»
 
 [players.fouls]
@@ -63,10 +64,12 @@ substitute = 1.88             # un suplente es amonestado 1,88 veces por minuto 
 rate = { POR = 0.027, DEF = 0.185, MED = 0.181, DEL = 0.146, other = 0.156 }     # partidos con tarjeta por 90 minutos de un titular
 # Riesgo por 90 minutos = exp(base de la posición) x (sus faltas / las de su posición)^foul_power
 #                         x (sus tarjetas / las de su posición)^card_power x (amarillas que se esperan de su equipo hoy / típicas)^team_power
-base = { POR = -3.349, DEF = -1.435, MED = -1.551, DEL = -1.768, other = -1.714 }
-foul_power = 0.40
-card_power = 0.48
-team_power = 0.74
+# Ajustado por máxima verosimilitud con 6.413 filas de jugador de 307 partidos del periodo de elección («--typical»):
+# pérdida logarítmica 0,3801 contra 0,3857 del promedio de la posición.
+base = { POR = -3.297, DEF = -1.461, MED = -1.569, DEL = -1.783, other = -1.60 }     # other: sin filas para ajustarlo; promedio de las otras
+foul_power = 0.46             # quien comete el doble de faltas que su posición tiene 38 % más riesgo
+card_power = 0.45             # sus propias tarjetas, ya frenadas hacia la posición
+team_power = 0.91             # casi proporcional a las amarillas que se esperan de su equipo hoy
 
 [players.minutes]
 # Minutos de quien juega, por posición y papel: deciles (5 %, 15 %, … 95 %) de 16.865 filas de jugador.
