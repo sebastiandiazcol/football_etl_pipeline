@@ -11,6 +11,7 @@ análisis sigue con el promedio ponderado de `models.count_markets`.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field, replace
 from typing import Dict, Optional, Tuple
 
@@ -20,6 +21,8 @@ import scipy.sparse as sp
 
 from analysis.context import recency_weights, tier_weights
 from core.count_regression import CountFitError, fit_counts
+
+logger = logging.getLogger(__name__)
 
 FAMILIES = {"shots": "total_shots", "sot": "shots_on_target", "corners": "corners"}
 FAMILY_NAMES = {"shots": "remates", "sot": "tiros a puerta", "corners": "córners"}      # como los llaman las tablas de la app
@@ -132,8 +135,9 @@ def build(home_sample: pd.DataFrame, away_sample: pd.DataFrame, tier: int) -> Co
         ok = np.isfinite(y)
         try:
             fit = fit_counts(X[ok], y[ok], weight[ok], ridge, venue[ok], rows["match"][ok])
-        except CountFitError as exc:
-            out.skipped[family] = f"la regresión no es fiable: {exc}"
+        except CountFitError as exc:                                       # el motivo técnico, al registro; al usuario, en llano
+            logger.warning("Motor de conteos, %s: la regresión no es fiable (%s)", family, exc)
+            out.skipped[family] = "el cálculo nuevo no dio un resultado estable con estos partidos"
             continue
         out.log_means[family] = fit.log_mean(X_today, venue_today)
         out.covariance[family] = fit.covariance(X_today)

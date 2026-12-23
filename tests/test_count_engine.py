@@ -101,11 +101,34 @@ def test_when_it_does_not_apply_it_says_why(pair, monkeypatch):
     assert set(CE.build(home, away, LEAGUE).skipped) == set(CE.FAMILIES)
 
 
-def test_unreliable_fit_is_skipped_not_raised(pair, monkeypatch):
+def test_unreliable_fit_is_skipped_not_raised(pair, monkeypatch, caplog):
+    """El aviso al usuario va en palabras llanas; el motivo técnico queda en el registro."""
     def broken(*a, **k):
-        raise CE.CountFitError("sin converger")
+        raise CE.CountFitError("matriz mal condicionada (3e+14)")
     monkeypatch.setattr(CE, "fit_counts", broken)
-    assert "sin converger" in CE.build(*pair, LEAGUE).skipped["shots"]
+    with caplog.at_level("WARNING"):
+        why = CE.build(*pair, LEAGUE).skipped["shots"]
+    assert why == "el cálculo nuevo no dio un resultado estable con estos partidos"
+    assert "mal condicionada" in caplog.text and "shots" in caplog.text
+
+
+def test_recent_matches_count_more():
+    """Los mismos 20 partidos del local, 8 con 20 remates y 12 con 8: si los de 20 son los últimos, se espera más."""
+    away = sample(2, range(40, 60), 10, 10, first_match=100)
+    counts = [8] * 12 + [20] * 8                                    # del más viejo al más nuevo
+    lately_high = CE.build(sample(1, range(10, 30), counts, 10), away, LEAGUE)
+    lately_low = CE.build(sample(1, range(10, 30), counts[::-1], 10), away, LEAGUE)
+    assert mean(lately_high, "home") > mean(lately_low, "home") + 1.0
+
+
+def test_minor_tournament_matches_count_less():
+    """La mitad de los partidos del local, repartidos en el tiempo, son de torneo menor y ahí remató 20 en vez de 10."""
+    away = sample(2, range(40, 60), 10, 10, first_match=100)
+    minor = np.array([0, 0, 1, 1] * 5, bool)
+    home = sample(1, range(10, 30), np.where(minor, 20, 10), 10)
+    all_league = CE.build(home, away, LEAGUE)
+    with_minor = CE.build(home.assign(competition_tier=np.where(minor, 4, LEAGUE)), away, LEAGUE)
+    assert mean(with_minor, "home") < mean(all_league, "home") - 0.5
 
 
 @pytest.mark.parametrize("family", list(CE.FAMILIES))
