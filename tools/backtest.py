@@ -5,8 +5,9 @@ Uso:  python tools/backtest.py [--n 15] [--min-prior 8] [--limit 0] [--variant n
 
 Para cada partido con historial suficiente de ambos equipos se corre el análisis "como se veía antes" (solo partidos
 anteriores) y se compara con el resultado real. La fuerza del rival se calcula con la propia base, también solo con
-partidos anteriores. Métricas: Brier y log loss de 1X2, goles y ambos marcan; goles esperados contra goles reales
-(total, favorito, por mitad); y cuánto acierta el favorito frente a lo que el modelo le da.
+partidos anteriores y solo para los rivales con al menos `MIN_STORED_MATCHES` partidos guardados. Métricas: Brier y log
+loss de 1X2, goles y ambos marcan; goles esperados contra goles reales (total, favorito, por mitad); y cuánto acierta el
+favorito frente a lo que el modelo le da.
 """
 from __future__ import annotations
 
@@ -25,6 +26,13 @@ warnings.filterwarnings("ignore")
 BINARY_KEYS = ["ft.ou.1.5.over", "ft.ou.2.5.over", "ft.ou.3.5.over", "ft.btts.yes", "ht.ou.0.5.over", "ht.ou.1.5.over",
                "2h.ou.0.5.over", "2h.ou.1.5.over", "ft.home_totals.1.5.over", "ft.away_totals.0.5.over"]
 BLOWOUT = 4
+# Partidos guardados que necesita un rival para tener fuerza en la prueba. En vivo la API da los últimos 15 resultados de
+# cualquier rival. La base, en cambio, solo guarda a un rival de copa, de Europa o de otra división cuando jugó contra un
+# equipo seguido: 2 o 3 partidos, casi todos derrotas (reciben 2.0 goles por partido; los rivales de liga, 1.5). Con esos
+# dentro, el promedio con el que se compara a cada rival subía de 1.49 a 1.68 y la prueba inflaba los goles del modelo (el
+# factor medio era 1.17; en vivo, 1.06). Medido en 223 partidos de liga contra los dos lotes de rivales traídos de la API
+# que guarda la base: con 5 el factor queda en 1.06 y el promedio en 1.49; con más de 8 se pierden partidos sin acercarse más.
+MIN_STORED_MATCHES = 5
 
 
 def eligible_matches(min_prior: int) -> pd.DataFrame:
@@ -43,9 +51,10 @@ def eligible_matches(min_prior: int) -> pd.DataFrame:
     return both.reset_index().sort_values(["date_key", "match_id"])
 
 
-def db_strength_fetcher(before: pd.Timestamp):
+def db_strength_fetcher(before: pd.Timestamp, min_matches: int = MIN_STORED_MATCHES):
     """Sustituto de la API de resultados: partidos del equipo anteriores a `before`, en el formato que espera
-    `strength.summarize_strength`."""
+    `strength.summarize_strength`. Un equipo con menos de `min_matches` partidos guardados con marcador antes de ese día
+    queda sin fuerza (lista vacía, como cuando la API no responde): lo poco que se sabe de él no dice cómo es."""
     from db.database import engine_gold
 
     cutoff = int(before.strftime("%Y%m%d"))
@@ -54,6 +63,8 @@ def db_strength_fetcher(before: pd.Timestamp):
         df = pd.read_sql(text("SELECT match_id, opponent_id, is_home, date_key, goals_for, goals_against FROM fact_team_match "
                               "WHERE team_id = :t AND date_key < :d AND goals_for IS NOT NULL"), engine_gold,
                          params={"t": int(team_id), "d": cutoff})
+        if len(df) < int(min_matches):
+            return []
         games = []
         for r in df.itertuples(index=False):
             me = {"id": int(team_id), "score": float(r.goals_for)}
