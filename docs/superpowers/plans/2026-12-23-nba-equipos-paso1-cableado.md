@@ -1,5 +1,14 @@
 # NBA, paso 1: receta para conectarlo al dossier y a la tarjeta
 
+> **Estado al 23/12/2026 (rama `nba-equipos-conexion`): aplicado en parte, con lo que decidió el coordinador.**
+> Se publica solo hándicap, total y total de cada equipo de la 1.ª mitad y del 1.er cuarto, y como filas que solo informan
+> (`[selection] period_selection_enabled = false` en `config/sports/nba.toml`): ni CON VALOR ni CANDIDATA, en un bloque
+> propio de la sección 7 del resumen. No se aplicó: el total de cada equipo del partido (se queda la cuenta publicada, que
+> empata en log loss), el ganador con empate y el «empate no apuesta» por periodo (falta leer cómo los rotula y liquida la
+> casa), la tarjeta en pantalla y el registro de estas filas (el registro pone una sola versión de modelo por llamada y solo
+> liquida el partido entero). Donde este documento diga otra cosa, manda el código: `sports/basketball/team_markets.py` y,
+> en `sports/dossier.py`, `period_step`, `period_info` y `_period_block`. Los textos del dossier van con punto decimal.
+
 No está aplicado. La rama `nba-equipos` solo añade archivos nuevos; esta receta dice qué habría que tocar en los que ya
 existen, en qué orden y con qué pruebas. Los números que lo justifican están en
 `docs/superpowers/reports/2026-12-23-nba-equipos-medicion.md`.
