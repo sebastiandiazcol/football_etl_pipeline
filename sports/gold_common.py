@@ -109,7 +109,8 @@ def _joined(stretches: List[Tuple]) -> List[Tuple]:
 def _known_stretches(coverage: Optional[pd.DataFrame], stored: Optional[pd.DataFrame]) -> Dict[int, List[Tuple]]:
     """Por equipo, los tramos de tiempo en que su calendario se conoce completo: los de `schedule_coverage` (un listado
     seguido) y, si hay base externa, desde su primer partido guardado allí hasta el INICIO del último día guardado
-    (esa base se llena con todos los partidos de la competición; su último día puede estar a medias)."""
+    (esa base se llena con todos los partidos de la competición; su último día puede estar a medias). Del equipo que
+    sí tiene partido guardado ese último día se sabe hasta ese partido: nadie juega dos veces el mismo día."""
     known: Dict[int, List[Tuple]] = defaultdict(list)
     if coverage is not None and len(coverage):
         c = coverage.assign(start_utc=pd.to_datetime(coverage["start_utc"]), end_utc=pd.to_datetime(coverage["end_utc"]))
@@ -122,9 +123,9 @@ def _known_stretches(coverage: Optional[pd.DataFrame], stored: Optional[pd.DataF
         s = s.dropna(subset=["team_id", "start_utc", "day"])
         if len(s):
             limit = s.loc[s["day"] == s["day"].max(), "start_utc"].min()
-            for team, first in s.groupby("team_id")["start_utc"].min().items():
-                if first <= limit:
-                    known[int(team)].append((first, limit))
+            span = s.groupby("team_id")["start_utc"].agg(["min", "max"])
+            for team, first, last in zip(span.index, span["min"], span["max"]):
+                known[int(team)].append((first, max(limit, last)))
     return {team: _joined(stretches) for team, stretches in known.items()}
 
 

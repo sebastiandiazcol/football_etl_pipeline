@@ -112,6 +112,26 @@ def test_the_external_base_answers_only_up_to_its_last_stored_day():
     assert _rest(add_rest(new, listed, whole, stored))[50] == (3, False, False)
 
 
+def test_a_game_already_in_the_external_base_gets_rest_on_its_last_stored_day_too():
+    """Reconstruir Gold en el PC sin haber listado nada: los partidos del último día guardado en la base ya están en
+    ella. De un equipo que jugó ese día se sabe todo hasta ese partido (un equipo no juega dos veces el mismo día), así
+    que su descanso no puede quedar en blanco al volver a publicar; del que no jugó ese día solo se sabe hasta que
+    empezó el día."""
+    from sports.gold_common import add_rest
+
+    stored = _games((90, 10, 10), (90, 20, 10), (91, 30, 10), (91, 40, 10), (92, 50, 10), (92, 60, 10),
+                    (1, 10, 19), (1, 30, 19), (2, 20, 19, 21), (2, 50, 19, 21),
+                    (3, 10, 20), (3, 40, 20), (4, 30, 20, 22), (4, 20, 20, 22))          # último día guardado: el 20
+    gold = stored.copy()                                                        # el PC tiene los mismos partidos
+    got = add_rest(gold, None, None, stored)
+    last = _rest(got[got.game_id.isin([3, 4])])
+    assert last == {10: (0, True, False), 40: (9, False, False),              # el primero del día
+                    30: (0, True, False), 20: (0, True, False)}               # y el de las 22:00, que empezó después
+    # el 50 y el 60 no jugaron el 20: un partido suyo del 21 sin listar ese tramo queda sin descanso
+    new = _games((5, 50, 21), (5, 60, 21))
+    assert _rest(add_rest(new, None, None, stored)) == {50: (None, None, None), 60: (None, None, None)}
+
+
 def test_the_external_base_does_not_answer_before_a_teams_first_stored_game():
     """De un equipo sin partidos guardados (o cuyo primer partido guardado es reciente) la base no dice qué hizo antes:
     su descanso es nulo y «tres en cuatro noches» también."""
