@@ -28,10 +28,10 @@ BINARY_KEYS = ["ft.ou.1.5.over", "ft.ou.2.5.over", "ft.ou.3.5.over", "ft.btts.ye
 BLOWOUT = 4
 # Partidos guardados que necesita un rival para tener fuerza en la prueba. En vivo la API da los últimos 15 resultados de
 # cualquier rival. La base, en cambio, solo guarda a un rival de copa, de Europa o de otra división cuando jugó contra un
-# equipo seguido: 2 o 3 partidos, casi todos derrotas (reciben 2.0 goles por partido; los rivales de liga, 1.5). Con esos
-# dentro, el promedio con el que se compara a cada rival subía de 1.49 a 1.68 y la prueba inflaba los goles del modelo (el
-# factor medio era 1.17; en vivo, 1.06). Medido en 223 partidos de liga contra los dos lotes de rivales traídos de la API
-# que guarda la base: con 5 el factor queda en 1.06 y el promedio en 1.49; con más de 8 se pierden partidos sin acercarse más.
+# equipo seguido: 2 o 3 partidos en los que recibe 2.0 goles por partido (los rivales de liga, 1.5). Con esos dentro, el
+# promedio con el que se compara a cada rival subía de 1.49 a 1.68 y la prueba inflaba los goles del modelo (el factor
+# medio era 1.17; en vivo, 1.06). Medido en 223 partidos de liga contra los dos lotes de rivales traídos de la API que
+# guarda la base: con 5 el factor queda en 1.06 y el promedio en 1.49; con más de 8 se pierden partidos sin acercarse más.
 MIN_STORED_MATCHES = 5
 
 
