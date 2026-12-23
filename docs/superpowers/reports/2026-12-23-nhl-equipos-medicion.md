@@ -305,11 +305,13 @@ python tools/nhl_team_check.py --data <datos> --part selection --jobs 4 --cache 
 python tools/nhl_team_check.py --data <datos> --part all --jobs 4 --cache <carpeta> --bwin <datos>/bwin_history.db --out predicciones.csv
 ```
 
-Tarda un minuto la primera vez y unos segundos con la caché. Imprime las tablas de este informe (por mercado, por
-periodo, sin líneas, contra la casa, por tramos y la banda de 62 % a 77 %) y, con `--out`, guarda una fila por partido,
-mercado y línea con lo que dijo el motor, lo que dijo el promedio de la liga y lo que pasó.
+Tarda un minuto la primera vez con `--jobs 4` (minuto y medio con 2) y unos segundos con la caché, que se descarta
+sola si cambian los datos, el motor, el modelo de producción o los parámetros. Imprime las tablas de este informe
+(por mercado, por periodo, sin líneas, contra la casa, por tramos y la banda de 62 % a 77 %) y, con `--out`, guarda
+una fila por partido, mercado y línea con lo que dijo el motor, lo que dijo el promedio de la liga y lo que pasó.
 
 Las comparaciones con las ideas descartadas, las atajadas contra el método directo, el total de la casa como entorno y
 los dos partidos de Kambi salen de guiones de trabajo que no están en el repositorio (carpeta de trabajo del agente,
 `scripts/`): `test_alt.py`, `eval_goals_mean.py`, `exp_goals_shape.py`, `exp_saves_simple.py`, `why_saves.py`,
-`exp_periods.py`, `exp_pp.py`, `extra_numbers.py`, `refit_disp.py`, `env_house.py`, `kambi_two.py`.
+`exp_periods.py`, `pp_window.py` y `pp_shape.py` (superioridades con y sin el ajuste de nivel, y la forma de su curva),
+`stretch.py` (error por tramo de la temporada), `extra_numbers.py`, `refit_disp.py`, `env_house.py`, `kambi_two.py`.
