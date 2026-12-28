@@ -462,6 +462,10 @@ def test_presets_built_on_ten_match_sample(fixture_json, fresh_dbs, monkeypatch)
         assert len(ticket["legs"]) == n_legs
         assert all(leg["prob"] <= PRESET_MAX_LEG_PROB for leg in ticket["legs"])
         assert len({leg["family"] for leg in ticket["legs"]}) == n_legs
+        assert ticket["how"] == ("exacta" if ticket["exact"] else "vueltas")
+    legs = [f"count.shots_home.{next(iter(res.aux['counts']['ft']['shots']['ou_home'])):g}.over", "ft.1x2.1"]
+    mez = res.markets[res.markets["variant"] == "mezcla"]
+    assert res.aux["same_match"].joint(legs, dict(zip(mez["market_key"], mez["prob"]))).how == "vueltas"
     assert res.signals["prob"].between(0.55, 0.85).all()
     assert res.signals["family"].value_counts().max() <= 3
 

@@ -1,6 +1,7 @@
 """Humo de páginas Streamlit con AppTest: las nueve pestañas corren sin excepciones con y sin cuotas."""
 from datetime import datetime, timezone
 
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -216,3 +217,25 @@ def test_history_shows_hidden_rows_apart(fresh_dbs):
         [c.value for c in at.caption]
     tabs = [t.label for t in at.tabs]
     assert "Ocultas (aparte)" in tabs
+
+
+def test_parlay_builder_mixes_a_player_with_his_team(fixture_json, fresh_dbs):
+    """El constructor ofrece patas de jugador y lee la combinada de las vueltas, no de multiplicar."""
+    from analysis import same_match
+    from analysis.odds import normalize_player
+
+    result = _result(fixture_json, fresh_dbs)
+    home = result.home.team_id
+    row = {"player_name": "Jugador Prueba", "team_id": home, "available": True, "p_shot_1": 0.9, "p_shot_2": 0.7, "p_shot_3": 0.45}
+    result.aux["same_match"] = same_match.from_analysis(result.aux, pd.DataFrame([row]), home, result.away.team_id)
+    leg = {"market_key": f"player.shots.{normalize_player(row['player_name'])}.3", "label": "Jugador Prueba: 3+ remates", "family": "jugadores",
+           "period": "FT", "prob": 0.45, "variant": "mezcla", "ranked": False, "tier": "Media"}
+    result.markets = pd.concat([result.markets, pd.DataFrame([leg])], ignore_index=True)
+    STATE["result"], STATE["page"] = result, ("ui.page_parlays", "render_parlays")
+    at = AppTest.from_function(_script, default_timeout=90).run()
+    options = at.multiselect(key="parlay_legs").options
+    player = next(o for o in options if o.startswith("Jugador Prueba"))
+    team = next(o for o in options if "remates" in o.lower() and "Real Sociedad" in o and "más de" in o.lower())
+    at.multiselect(key="parlay_legs").set_value([player, team]).run()
+    assert not at.exception
+    assert any("leída de 20.000 partidos simulados" in m.value and "multiplicando a secas" in m.value for m in at.markdown)

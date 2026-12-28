@@ -5,8 +5,9 @@ Claves de mercado: "<periodo>.<familia>.<selección>", p. ej. "ft.1x2.1", "ft.ou
 "ft.home_totals.1.5.under", "ht.btts.yes", "count.corners_total.9.5.over",
 "ft.ah.-1.5.home" (hándicap asiático, línea desde el local, puede ser negativa), "ft.h3w.-1.X".
 
-Patas de goles del mismo período se resuelven exactamente con máscaras sobre la matriz de
-marcadores. Patas de períodos distintos o de conteo se multiplican (independencia asumida).
+Patas de goles del mismo período se resuelven exactamente con máscaras sobre la matriz de marcadores. Las demás (otro
+período, conteos, jugadores) se leen juntas de las vueltas de la simulación (`analysis.same_match`); solo si no hay
+vueltas se multiplican.
 """
 from __future__ import annotations
 
@@ -107,17 +108,28 @@ def joint_probability(legs: List[str], mats: Dict[str, np.ndarray], count_probs:
     return prob, exact
 
 
+def joint(legs: List[str], mats: Dict[str, np.ndarray], probs: Dict[str, float], same_match=None) -> Tuple[float, str]:
+    """(probabilidad conjunta, cómo salió): «exacta» de la tabla de marcadores, «vueltas» de la simulación (`same_match`) o
+    «multiplicada» si faltan las vueltas o alguna pata no está en ellas. `probs`: la probabilidad publicada de cada pata."""
+    prob, exact = joint_probability(legs, mats, probs)
+    if exact:
+        return prob, "exacta"
+    if same_match is None or any(leg not in probs for leg in legs):
+        return prob, "multiplicada"
+    return tuple(same_match.joint(legs, probs))
+
+
 def _worst_tier(tiers: List[str]) -> str:
     if not tiers:
         return "Baja"
     return min(tiers, key=lambda t: TIER_RANK.get(t, 0))
 
 
-def _ticket(rows: pd.DataFrame, mats, count_probs) -> Optional[dict]:
+def _ticket(rows: pd.DataFrame, mats, probs, same_match=None) -> Optional[dict]:
     if rows.empty:
         return None
     keys = rows["market_key"].tolist()
-    prob, exact = joint_probability(keys, mats, count_probs)
+    prob, how = joint(keys, mats, probs, same_match)
     legs = [
         {
             "market_key": r.market_key,
@@ -135,7 +147,8 @@ def _ticket(rows: pd.DataFrame, mats, count_probs) -> Optional[dict]:
         "legs": legs,
         "prob": prob,
         "fair_odd": (1.0 / prob) if prob > 0 else None,
-        "exact": exact,
+        "exact": how == "exacta",
+        "how": how,
         "tier": _worst_tier([l["tier"] for l in legs]),
     }
 
@@ -152,7 +165,7 @@ def _pick_distinct_families(cands: pd.DataFrame, n_legs: int) -> pd.DataFrame:
     return cands.loc[chosen] if len(chosen) == n_legs else cands.iloc[0:0]
 
 
-def build_presets(signals: pd.DataFrame, mats: Dict[str, np.ndarray], count_probs: Dict[str, float]) -> Dict[str, Optional[dict]]:
+def build_presets(signals: pd.DataFrame, mats: Dict[str, np.ndarray], probs: Dict[str, float], same_match=None) -> Dict[str, Optional[dict]]:
     """'conservadora' (2 patas) y 'equilibrada' (3 patas), familias distintas, pata ≤ 85%, orden por P05."""
     if signals is None or signals.empty:
         return {"conservadora": None, "equilibrada": None}
@@ -160,6 +173,6 @@ def build_presets(signals: pd.DataFrame, mats: Dict[str, np.ndarray], count_prob
     sort_col = "p05" if "p05" in cands.columns else "prob"
     cands = cands.sort_values(sort_col, ascending=False)
     return {
-        "conservadora": _ticket(_pick_distinct_families(cands, 2), mats, count_probs),
-        "equilibrada": _ticket(_pick_distinct_families(cands, 3), mats, count_probs),
+        "conservadora": _ticket(_pick_distinct_families(cands, 2), mats, probs, same_match),
+        "equilibrada": _ticket(_pick_distinct_families(cands, 3), mats, probs, same_match),
     }

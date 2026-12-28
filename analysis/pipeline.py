@@ -33,6 +33,7 @@ from analysis import player_shots as pshots
 from analysis import players as plr
 from analysis import referee as rf
 from analysis import robust
+from analysis import same_match
 from analysis import selection_football as sfb
 from analysis import strength as st
 from analysis import tracking as tr
@@ -338,10 +339,7 @@ def run_analysis(
         markets = pd.concat([markets, others], ignore_index=True, sort=False)
     signals = conf.rank_signals(markets)
 
-    step(6, "Armando combinadas")
-    parlays = build_parlays(markets, aux)
-
-    step(7, "Jugadores, tiros y bajas")
+    step(6, "Jugadores, tiros y bajas")
     unavailable = mi.unavailable_player_ids(match_info) if match_info else set()
     probable = mi.probable_starter_ids(match_info) if match_info else set()
     doubtful = mi.doubtful_player_ids(match_info) if match_info else set()
@@ -374,6 +372,10 @@ def run_analysis(
     shots = loaders.load_shots([home_id, away_id])
     if not shots.empty:
         shots = plr.shots_for_map(shots[shots["match_id"].isin(match_ids)])
+
+    step(7, "Armando combinadas")
+    aux["same_match"] = _guard("combinadas del mismo partido", lambda: same_match.from_analysis(aux, players, home_id, away_id), lambda: None)
+    parlays = build_parlays(markets, aux)
 
     step(8, "Cuotas, valor y advertencias")
     warnings: List[str] = []
@@ -629,9 +631,7 @@ def build_parlays(markets: pd.DataFrame, aux: dict) -> dict:
     pool = conf.rank_signals(markets, lower=conf.SIGNAL_WINDOW[0], upper=pl.PRESET_MAX_LEG_PROB, top=PRESET_POOL_TOP,
                              max_per_group=1, max_per_family=None)
     mez = markets[markets["variant"] == "mezcla"]
-    non_goal = mez[~mez["market_key"].str.split(".").str[0].isin(pl.GOAL_PERIODS)]
-    count_probs = dict(zip(non_goal["market_key"], non_goal["prob"]))
-    return pl.build_presets(pool, aux["mats"], count_probs)
+    return pl.build_presets(pool, aux["mats"], dict(zip(mez["market_key"], mez["prob"])), aux.get("same_match"))
 
 
 # ----------------------------------------------------------------------------
