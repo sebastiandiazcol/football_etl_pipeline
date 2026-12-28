@@ -621,9 +621,34 @@ Mismas predicciones guardadas del motor, jugadores de 20 minutos o más; «prome
 | 62 % a 77 % | Puntos y sus combinadas | 66,1 → 67,1 (2.539) | −1,0 [−4,5; +2,7] | 66,3 → 62,9 (1.889) | +3,5 [−0,8; +7,9] |
 | 62 % a 77 % | Triples | 69,9 → 71,1 (640) | −1,2 [−4,0; +1,4] | 69,7 → 64,1 (440) | +5,6 [+2,0; +9,6] |
 
-La app evalúa el «menos de» solo en asistencias, rebotes y rebotes + asistencias (`both_sides` en `config/sports/nba.toml`).
-Los tres se eligieron mirando también los no vistos, así que esas cifras pueden salir algo optimistas para ellos.
+Con esa tabla la app empezó por asistencias, rebotes y rebotes + asistencias. El mismo día se midieron 41 partidos más
+nuevos (del 22 al 27 de diciembre, que no se habían usado para nada) y el fallo de los otros no se repitió: puntos y
+combinadas 65,5 → 65,7 (1.220 filas), triples 69,6 → 71,4 (231). Las tres ventanas juntas, 232 partidos, 20 minutos o más:
+
+| Mercados | 50 % a 62 %: dice → pasa | Promete de más | 62 % a 77 %: dice → pasa | Promete de más |
+|---|---|---|---|---|
+| Asistencias, rebotes y su suma | 56,1 → 56,3 (4.759) | −0,1 [−1,7; +1,4] | 68,5 → 69,5 (5.271) | −1,0 [−2,4; +0,4] |
+| Puntos y sus combinadas | 55,7 → 54,3 (12.568) | +1,4 [−0,3; +3,1] | 66,1 → 65,4 (5.648) | +0,7 [−1,6; +3,0] |
+| Triples | 56,2 → 58,0 (774) | −1,8 [−4,3; +0,8] | 69,8 → 68,8 (1.311) | +1,0 [−1,1; +3,1] |
+
+Por eso ahora se evalúan los ocho (`both_sides` en `config/sports/nba.toml`). La primera tanda de 113 partidos es la misma con
+la que se eligió el motor; las otras dos, no.
 
 Margen de la casa en los dos partidos con cuotas guardadas: 6,8 % a 6,9 %, por debajo del tope de CANDIDATA (8 %). En el partido
 de referencia (4812569) entran 29 filas nuevas, 28 de ellas con cuota entre 1,65 y 2,35 y ninguna entre 1,30 y 1,60; las 104
 anteriores conservan sus números. Es una medida de calibración, no de ganancia contra la casa.
+
+## Añadido del 2026-12-28: titular o suplente inesperado (probado, sin conectar)
+
+Regla probada: cuando el jugador sale en un papel distinto al de sus últimos 5 partidos (diferencia de 0,6 o más), sumar o
+quitar minutos según lo que pasó antes del 11 de diciembre (8,0 minutos al subir a titular, 3,5 al bajar a suplente).
+
+| Cambio | Ventana | Casos | Log loss contra hoy | Hoy dice | Con la regla | Pasa |
+|---|---|---|---|---|---|---|
+| Sube a titular | selección | 81 | −0,1381 [−0,1923; −0,0839] | 42,9 | 63,2 | 65,6 |
+| Sube a titular | posteriores | 93 | +0,0040 [−0,0545; +0,0641] | 43,2 | 62,9 | 53,2 |
+| Baja a suplente | selección | 44 | −0,0217 [−0,0478; +0,0044] | 43,6 | 36,0 | 32,8 |
+| Baja a suplente | posteriores | 34 | −0,0304 [−0,0609; +0,0014] | 43,3 | 35,6 | 31,7 |
+
+La mejora al subir a titular no se repitió: la dirección es buena (hoy la app se queda corta), pero el tamaño salió la mitad.
+No se eligió otro tamaño mirando los posteriores. Queda para repetir con partidos nuevos; hoy la app no muestra este escenario.

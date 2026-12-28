@@ -362,8 +362,8 @@ def test_player_selection_names_the_player_his_team_and_the_calculation():
     assert row["w_brier_model"] is None and row["label"] == "Ana Ruiz (Local FC) · puntos más de 17.5"
 
 
-def test_nba_evaluates_the_under_only_in_the_markets_measured_on_that_side(sport_json):
-    """Asistencias, rebotes y su suma cumplen por el lado «menos de»; puntos, sus combinadas y triples prometen de más."""
+def test_nba_evaluates_the_under_of_its_eight_player_markets(sport_json):
+    """Los ocho están medidos por el lado «menos de»: cada uno da sus dos filas, con la misma cuenta al revés."""
     from sports import odds as so
     from sports.config import load_sport
     from sports.dossier import player_props, players, selections
@@ -384,8 +384,8 @@ def test_nba_evaluates_the_under_only_in_the_markets_measured_on_that_side(sport
     assert len(props) == 8
     rows = selections(cfg, pd.DataFrame(), Projection("sin_datos"), [], props, 10, 1, priced_at=NOW)
     sides = {fam: {s["side"]: s for s in rows if s["family"] == fam} for fam in cfg.raw["dossier"]["prop_stats"]}
-    assert {fam for fam, both in sides.items() if "under" in both} == {"player_assists", "player_rebounds", "player_ra"}
-    for fam in ("player_assists", "player_rebounds", "player_ra"):
+    assert len(sides) == 8 and all(set(both) == {"over", "under"} for both in sides.values())
+    for fam in sides:
         o, u = sides[fam]["over"], sides[fam]["under"]
         assert u["model"] == pytest.approx(1 - o["model"]) and u["fair"] == pytest.approx(1 - o["fair"])
         assert (o["odds"], u["odds"]) == (2.10, 1.70) and u["label"] == o["label"].replace(" más de ", " menos de ")
