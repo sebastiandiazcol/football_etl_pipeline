@@ -256,7 +256,7 @@ MODEL_LEGEND = ("P(tarjeta) y faltas recibidas salen del modelo de jugadores, me
 MD_COLUMNS = ("Recibe ≥1/≥2 faltas (%)", "Modelo tarjeta/recibidas")
 MD_LEGEND = ("P(tarjeta) y «Recibe faltas» salen del modelo de jugadores (su tasa, acercada a la de su posición). Modelo: J+P = movida "
              "además por lo que se espera de su equipo hoy; J = sin eso; s/p = sin posición conocida; ant. = fórmula anterior; el "
-             "número = sus partidos con minutos. En suplentes, estas, remates y tiros a puerta son «si entra»; gol y falta ya cuentan que puede no entrar. "
+             "número = sus partidos con minutos. En suplentes, ellas, remates y tiros a puerta son «si entra»; gol y falta cuentan que puede no entrar. "
              "Faltas recibidas: sin mercado en la casa. P(≥1 falta) de 70 % o más ha salido unos 5 puntos alta (dijo 77 %, pasó "
              "72 %, 419 casos).")
 

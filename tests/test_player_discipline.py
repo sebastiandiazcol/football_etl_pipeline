@@ -477,7 +477,7 @@ def test_player_tables_show_fouls_received_and_the_model_of_each_row():
     screen = _format_players(after).set_index("player_id")
     assert screen.loc[7, new[2]] == "jugador + partido (16)" and screen.loc[8, new[2]] == "—"
     assert "«si entra»" in HELP and "jugador + partido" in HELP                          # la pantalla lleva la leyenda larga
-    assert "las demás probabilidades de la fila usan los minutos esperados" in HELP      # dos formas de contar al suplente
+    assert "gol y faltas cometidas usan los minutos esperados" in HELP      # dos formas de contar al suplente
     assert "P(≥1 falta) de 70 % o más ha salido unos 5 puntos alta" in HELP              # medido: la fórmula de faltas cometidas no cambia
 
 
