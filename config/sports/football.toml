@@ -73,7 +73,7 @@ first_half_share_sd = 0.037
 # v10 cambió de dónde salen las mitades: vuelven a empezar las tres familias hechas solo de mitades; los goles de 1T y 2T siguen
 # compartiendo familia con los del partido, que no se movieron. También vuelven a empezar córners, remates y tiros a puerta: su total,
 # «quién tiene más» y sus mitades pasan a leerse de la simulación conjunta (habían empezado en v7, un día antes)
-evidence_since = { corners = "futbol-v10", shots = "futbol-v10", sot = "futbol-v10", jugadores = "futbol-v9", ht_ft = "futbol-v10", both_halves = "futbol-v10", goal_both_halves = "futbol-v10" }
+evidence_since = { corners = "futbol-v10", shots = "futbol-v10", sot = "futbol-v10", jugadores = "futbol-v11", ht_ft = "futbol-v10", both_halves = "futbol-v10", goal_both_halves = "futbol-v10" }
 # v8 (23/12/2026): goles de 1T y 2T = goles esperados del partido por la parte típica de cada mitad (44 % y 56 %), igual para todos los
 # equipos; antes cada mitad se estimaba con sus propios goles. La banda de 1T y 2T mueve esa parte por equipo
 # v9 (23/12/2026): tarjeta por jugador con su propio modelo (tasa del jugador acercada a la de su posición y a lo que se espera de su equipo
@@ -86,7 +86,9 @@ evidence_since = { corners = "futbol-v10", shots = "futbol-v10", sot = "futbol-v
 # completo, que salió peor) y todo lo de las mitades se leen de 20.000 partidos simulados con los dos equipos ligados como se midió
 # (config/sports/football_sim.toml). En los 96 partidos no vistos empata con la cuenta anterior (total de remates +0,0024
 # [−0,0019, +0,0069]); se adopta porque el total deja de contradecir a los dos equipos. La línea de un equipo en el partido no cambia
-model_version = "futbol-v10"   # v7 (22/12/2026): tiros, tiros a puerta y córners por equipo con regresión en partidos de liga; tiros a puerta por jugador con vida media 12, y remates por jugador. v6 (22/12/2026): datos con controles (lo que no cuadra se excluye), hasta 40 partidos y promedio de goles de la liga completa antes del partido; la matemática no cambia. v5 (21/12/2026): árbitro con menos de 10 partidos = 1.00; copa contra división inferior pesa 0,5. v4 (21/12/2026): lo que la API no trae es nulo, no 0; jugadores con 15+ partidos. v3 (19/12/2026): prórroga fuera (goles y estadísticas a 90 min), minutos esperados ≤ 90. v2 = B1 + B3
+# v11 (28/12/2026): remates y tiros a puerta por jugador con los minutos como rango (analysis/player_shots.py); en un suplente, «si entra».
+# La familia de jugadores vuelve a empezar entera, como en v9. Lo demás no cambia
+model_version = "futbol-v11"   # v7 (22/12/2026): tiros, tiros a puerta y córners por equipo con regresión en partidos de liga; tiros a puerta por jugador con vida media 12, y remates por jugador. v6 (22/12/2026): datos con controles (lo que no cuadra se excluye), hasta 40 partidos y promedio de goles de la liga completa antes del partido; la matemática no cambia. v5 (21/12/2026): árbitro con menos de 10 partidos = 1.00; copa contra división inferior pesa 0,5. v4 (21/12/2026): lo que la API no trae es nulo, no 0; jugadores con 15+ partidos. v3 (19/12/2026): prórroga fuera (goles y estadísticas a 90 min), minutos esperados ≤ 90. v2 = B1 + B3
 
 [registry]
 # Prueba del registro de selecciones: partidos por versión del modelo, solo los guardados antes del inicio

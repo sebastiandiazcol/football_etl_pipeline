@@ -246,8 +246,8 @@ MODEL_LEGEND = ("P(tarjeta) y faltas recibidas salen del modelo de jugadores, me
                 "paréntesis de la columna Modelo), y movida por lo que se espera de su equipo hoy, rival y árbitro incluidos: "
                 "«jugador + partido». Sin el cálculo del equipo queda «jugador» (el siguiente más simple, sin el ajuste de hoy); "
                 "«(sin posición)» = se acerca al promedio de todos los jugadores; «fórmula anterior» = este modelo no se aplicó. "
-                "Para un suplente la probabilidad es «si entra» al partido; las demás probabilidades de la fila usan los minutos "
-                "esperados, que en un suplente ya cuentan que puede no entrar. Las faltas recibidas no tienen mercado en la casa: "
+                "Para un suplente la tarjeta, las faltas recibidas, los remates y los tiros a puerta son «si entra» al partido; gol y "
+                "faltas cometidas usan los minutos esperados, que en un suplente ya cuentan que puede no entrar. Las faltas recibidas no tienen mercado en la casa: "
                 "son informativas. Las faltas cometidas siguen con la fórmula de siempre: en partidos ya jugados, P(≥1 falta) de "
                 "70 % o más ha salido unos 5 puntos alta (dijo 77 %, pasó 72 %, 419 casos).")
 
@@ -256,7 +256,7 @@ MODEL_LEGEND = ("P(tarjeta) y faltas recibidas salen del modelo de jugadores, me
 MD_COLUMNS = ("Recibe ≥1/≥2 faltas (%)", "Modelo tarjeta/recibidas")
 MD_LEGEND = ("P(tarjeta) y «Recibe faltas» salen del modelo de jugadores (su tasa, acercada a la de su posición). Modelo: J+P = movida "
              "además por lo que se espera de su equipo hoy; J = sin eso; s/p = sin posición conocida; ant. = fórmula anterior; el "
-             "número = sus partidos con minutos. En suplentes son «si entra»; las demás columnas ya cuentan que puede no entrar. "
+             "número = sus partidos con minutos. En suplentes, estas, remates y tiros a puerta son «si entra»; gol y falta ya cuentan que puede no entrar. "
              "Faltas recibidas: sin mercado en la casa. P(≥1 falta) de 70 % o más ha salido unos 5 puntos alta (dijo 77 %, pasó "
              "72 %, 419 casos).")
 

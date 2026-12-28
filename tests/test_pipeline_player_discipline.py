@@ -174,3 +174,26 @@ def test_the_referee_switch_also_rules_what_reaches_the_players(match, monkeypat
     for flag in (True, False):
         _run(match, _settings(manual_referee="Juez", adjust_referee=flag), competition_name=LEAGUE_NAME)
     assert seen == ["Juez", None]
+
+
+def test_shots_come_from_their_model_and_can_be_turned_off(match):
+    on, off = (_run(match, _settings(player_shots=flag), competition_name=LEAGUE_NAME) for flag in (True, False))
+    a, b = on.players.set_index("player_id"), off.players.set_index("player_id")
+    assert "shot_model" not in b.columns and a["shot_model"].notna().sum() >= 10
+    assert (a["p_shot_1"].notna() == b["p_shot_1"].notna()).all() and (a["p_shot_1"].dropna() != b["p_shot_1"].dropna()).any()
+    same = [c for c in b.columns if not c.startswith(("p_shot_", "p_sot_"))]
+    pd.testing.assert_frame_equal(a[same], b[same])
+    prices = on.markets[on.markets["market_key"].str.startswith("player.shots.")]["prob"]
+    assert len(prices) and set(np.round(prices, 9)) <= set(np.round(a[["p_shot_1", "p_shot_2", "p_shot_3"]].stack(), 9))
+
+
+def test_broken_shots_model_keeps_the_old_formula_and_says_it(match, monkeypatch):
+    from analysis import player_shots as PS
+
+    def boom(*a, **k):
+        raise RuntimeError("roto")
+
+    monkeypatch.setattr(PS, "for_match", boom)
+    res, off = (_run(match, _settings(player_shots=flag), competition_name=LEAGUE_NAME) for flag in (True, False))
+    pd.testing.assert_frame_equal(res.players, off.players)
+    assert [w for w in res.warnings if w.startswith("Remates y tiros a puerta por jugador con la fórmula anterior")]

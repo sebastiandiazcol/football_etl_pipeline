@@ -592,9 +592,9 @@ def _players_section(result, size: str = "completo", cap: Optional[int] = None) 
             _factor_text(r), estado,
         ])
     return (notes + f"Con menos de {MIN_RATE_MINUTES} minutos en la muestra no se da tasa. "
-            "Tasas cada 90 minutos ponderadas por recencia; props con Poisson y los minutos esperados de cada jugador "
+            "Tasas cada 90 minutos ponderadas por recencia; gol y falta con Poisson y los minutos esperados de cada jugador "
             f"(mínimo {plr.MIN_APPS_FOR_PROPS} partidos en la muestra). Remates y tiros a puerta: recencia fija de {plr.SHOT_HALF_LIFE:g} partidos "
-            "(no la mueve el control de vida media) y tasa acercada a la de su posición cuando hay pocos minutos. "
+            "(no la mueve el control de vida media), tasa acercada a la de su posición y todos los casos de minutos de su papel. "
             "Minutos esperados: con alineación oficial o probable, el titular usa sus minutos como titular y el "
             "que no figura sus minutos como suplente; si no es la oficial, los minutos dicen «estimado». Bajas, sancionados y no "
             "convocados (deducidos solo con alineación oficial) quedan en 0 minutos y sin probabilidades. P(gol) mezcla goles y xG y se acerca a la tasa típica de la posición cuando hay pocos minutos "

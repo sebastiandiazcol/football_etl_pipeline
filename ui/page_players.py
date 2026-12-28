@@ -20,8 +20,8 @@ PROP_COLUMNS = {
     pdis.MODEL_COLUMN: pdis.MODEL_COLUMN, "Estado": "Estado",
 }
 HELP = (
-    "Tasas cada 90 minutos ponderadas por recencia. Props con Poisson usando los minutos esperados del jugador en sus "
-    f"últimas apariciones. Con menos de {MIN_APPS_FOR_PROPS} partidos en la muestra no se da probabilidad. Las bajas "
+    "Tasas cada 90 minutos ponderadas por recencia. Gol y faltas cometidas: Poisson con los minutos esperados del jugador en "
+    f"sus últimas apariciones. Remates y tiros a puerta: promedio sobre los minutos que suele jugar en su papel de hoy. Con menos de {MIN_APPS_FOR_PROPS} partidos en la muestra no se da probabilidad. Las bajas "
     "reportadas por la API quedan como 'No disponible'. " + pdis.MODEL_LEGEND
 )
 

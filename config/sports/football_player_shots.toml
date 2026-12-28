@@ -1,0 +1,23 @@
+# Remates y tiros a puerta por jugador (analysis/player_shots.py). Todo elegido o medido con partidos anteriores al 2026-12-06;
+# el veredicto se miró una sola vez en 61 partidos posteriores: docs/superpowers/reports/2026-12-28-futbol-tiros-por-jugador.md
+half_life = 12                # de 12 a infinito da casi lo mismo
+prior_strength = 4.0          # el promedio de la posición pesa como 4 partidos completos (de 2 a 4, igual; con 8 predice peor)
+accuracy_shots = 30.0         # la parte de sus remates que va a puerta se acerca a la de su posición como si pesara 30 remates
+# Una entrada de suplente cuenta sus minutos MÁS estos: juega el final del partido, descuento incluido, que el reloj no cuenta.
+# Medido comparando a cada jugador consigo mismo, titular contra suplente (en tiros a puerta da 6,8)
+substitute_minutes = 6.2
+
+# Por 90 minutos, de quien jugó
+[shots]
+POR = 0.002
+DEF = 0.669
+MED = 1.398
+DEL = 2.461
+other = 1.257
+
+[on_target]
+POR = 0.001
+DEF = 0.194
+MED = 0.451
+DEL = 0.929
+other = 0.429

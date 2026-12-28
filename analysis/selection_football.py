@@ -19,6 +19,7 @@ from scipy.stats import poisson
 
 from analysis import count_engine as ce
 from analysis import player_discipline as pdis
+from analysis import player_shots as pshots
 from analysis import value as V
 from analysis.odds import normalize_player
 from core import confirm, mixing, quality
@@ -188,7 +189,8 @@ def calculation(key: str, aux: dict, player: Optional[dict] = None) -> dict:
     parts = str(key).split(".")
     if parts[0] == "player":
         basis = str((player or {}).get("minutes_basis") or "").strip()
-        own = pdis.calculation(parts[1] if len(parts) > 1 else "", player or {})     # la tarjeta tiene su propio modelo
+        kind = parts[1] if len(parts) > 1 else ""
+        own = pdis.calculation(kind, player or {}) or pshots.calculation(kind, player or {})      # tarjeta y remates: modelo propio
         if own is not None:
             return _calc(*own)
         return _calc("jugador", "tasa del jugador por 90 minutos × sus minutos esperados hoy",

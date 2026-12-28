@@ -29,6 +29,7 @@ from analysis import observed as obs
 from analysis import odds as od
 from analysis import parlays as pl
 from analysis import player_discipline as pdis
+from analysis import player_shots as pshots
 from analysis import players as plr
 from analysis import referee as rf
 from analysis import robust
@@ -47,6 +48,7 @@ RED_CARD_CLIP = (0.02, 0.6)
 MOVEMENT_COLUMNS = ["market_key", "house", "first_odd", "last_odd", "change_pct"]
 NON_LEAGUE_STRENGTH_WARNING = "Rivales de copa o de otra división no se ajustan por fuerza"
 PLAYER_DISCIPLINE_FALLBACK = "Tarjeta por jugador con la fórmula anterior y sin faltas recibidas: falló el modelo nuevo (ver el registro)"
+PLAYER_SHOTS_FALLBACK = "Remates y tiros a puerta por jugador con la fórmula anterior: falló el modelo nuevo (ver el registro)"
 PLAYER_DISCIPLINE_NO_MATCH = ("{what} por jugador sin el ajuste del partido de hoy (modelo «jugador», el siguiente más simple): "
                               "no salió el cálculo de faltas y amarillas de los equipos")
 
@@ -77,6 +79,7 @@ class AnalysisSettings:
     adjust_absences: bool = False        # descuenta de los goles esperados la producción de los jugadores de baja
     log_prediction: bool = True          # registro de predicciones (programado + match_id)
     count_engine: bool = True            # tiros, tiros a puerta y córners por regresión; False = promedio ponderado
+    player_shots: bool = True            # remates y tiros a puerta por jugador con los minutos como rango; False = fórmula anterior
     player_discipline: bool = True       # tarjeta y faltas recibidas por jugador con su modelo; False = fórmula anterior
     # Perfil del apostador (prompt del paquete, tope de monto y, más adelante, la sección de candidatas)
     target_min_prob: float = val.TARGET_MIN_PROB
@@ -361,6 +364,10 @@ def run_analysis(
             "tarjeta y faltas recibidas por jugador",
             lambda: _player_discipline(settings, players, players_raw, home_sample, away_sample, tier, referee),
             lambda: (players, [PLAYER_DISCIPLINE_FALLBACK]))
+    if settings.player_shots and not players.empty:
+        players, shot_notes = _guard("remates y tiros a puerta por jugador", lambda: (pshots.for_match(players, players_raw), []),
+                                     lambda: (players, [PLAYER_SHOTS_FALLBACK]))
+        discipline_notes = discipline_notes + shot_notes
     prop_rows = plr.player_market_rows(players)
     if not prop_rows.empty:
         markets = pd.concat([markets, prop_rows], ignore_index=True, sort=False)
