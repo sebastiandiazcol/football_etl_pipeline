@@ -1,6 +1,6 @@
 # ui/page_sport.py
-"""NBA / NHL en la app: cartelera del día y vista del partido con bajas, descarga de datos y últimos partidos.
-Modelo, cuotas y dossier llegan en las fases 2 a 5."""
+"""NBA / NHL en la app: cartelera del día y vista del partido con proyección, cuotas, dossier para la IA, bajas, descarga de
+datos y últimos partidos."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -14,7 +14,7 @@ from sports.http import ApiClient, StopRun
 from ui import browser_odds, components
 from ui.page_fixtures import render_fixtures
 
-PHASE_NOTE = "Pendiente: aproximaciones (portero, sin un compañero), viajes y ajuste por bajas."
+PHASE_NOTE = "No entra en el cálculo: los viajes ni un ajuste automático por bajas. Revisa las bajas antes de apostar."
 INJURY_COLUMNS = {"team": "Equipo", "player": "Jugador", "status": "Estado", "reason": "Motivo",
                   "expected_return": "Regreso estimado", "checked_at": "Consultado"}
 
@@ -319,7 +319,7 @@ def _render_match(cfg: SportConfig, m: dict) -> None:
             st.caption("Sin datos todavía: usa «Descargar datos de ambos equipos».")
         else:
             st.dataframe(recent, hide_index=True, width="stretch")
-    st.info(PHASE_NOTE, icon=":material/construction:")
+    st.info(PHASE_NOTE, icon=":material/info:")
 
 
 TESTING_NOTE = ("{label} EN PRUEBA: modelo sin ventaja demostrada contra la casa. Úsalo solo para diversión; "
