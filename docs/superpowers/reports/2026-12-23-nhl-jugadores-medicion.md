@@ -563,3 +563,21 @@ sobre ganarle a la casa: todavía no hay resultados con cuota.
 En esos tres partidos la casa no vendía atajadas, bloqueos ni golpes, así que siguen sin conectarse. Sí vendía tiros a
 puerta por equipo y del partido (una línea cada uno); su porcentaje sigue oculto por lo que se midió en diciembre
 (`2026-12-23-nhl-equipos-medicion.md`).
+
+### El lado «no» de las asistencias
+
+La casa vende también el «no», y desde este cambio es una selección más (`both_sides` en `config/sports/nhl.toml`): la misma
+probabilidad al revés, con la cuota propia de ese lado. Los demás mercados de jugador siguen solo con «más de».
+
+Medido con las predicciones guardadas del motor, línea 0,5; «promete de más» en puntos, intervalo del 90 % por partidos:
+
+| El motor da al «no» | Ventana | Filas | Dice | Pasa | Promete de más |
+|---|---|---|---|---|---|
+| 62 % a 77 % | validación | 2.096 | 70,4 | 70,8 | −0,4 [−2,4; +1,4] |
+| 62 % a 77 % | prueba | 1.559 | 70,3 | 72,2 | −1,9 [−4,1; +0,3] |
+| 70 % a 85 % | validación | 2.707 | 77,8 | 78,8 | −1,0 [−2,5; +0,6] |
+| 70 % a 85 % | prueba | 2.099 | 78,0 | 79,1 | −1,1 [−2,8; +0,5] |
+
+El margen de la casa en estas líneas fue de 7,9 % a 8,7 % en los tres partidos del 28 de diciembre, junto al tope de costo de
+CANDIDATA (8 %). De 30 «no» con probabilidad, 4 pasarían los demás filtros con los porteros confirmados, con valor esperado de
+−7,5 % a −8,4 %. Es una medida de calibración, no de ganancia contra la casa.
