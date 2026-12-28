@@ -143,6 +143,7 @@ def test_only_the_last_export_before_the_start_counts(store):
     (77, 8, "player_sog", 3.0, "over", 3, None),                  # igual a la línea: sin resultado
     (77, 8, "player_points_1plus", 0.5, "over", 1, 1),            # puntos = goles + asistencias
     (77, 9, "player_points_1plus", 0.5, "over", 0, 0),
+    (77, 9, "player_assists_1plus", 0.5, "over", 0, 0),
     (77, 9, "player_sog", 0.5, "over", 0, 0),                     # cero deducido: la suma cuadra con el total del equipo
     (78, 9, "player_sog", 0.5, "over", None, None),               # no cuadra: sin dato, nunca 0
     (77, 10, "player_sog", 1.5, "over", None, None),              # no jugó: la casa anula

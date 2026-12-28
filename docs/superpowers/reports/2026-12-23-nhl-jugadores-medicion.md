@@ -549,3 +549,17 @@ python -m tools.nhl_league_reference --show        # enseña lo guardado
 Son 166 pruebas (29, 20, 17, 28 y 72). El antes y después de los tres partidos se hizo con un guion de trabajo que no
 está en el repositorio: llama a `build_dossier` con Gold cortado antes del día del partido, la última captura
 guardada y la referencia de ese día, una vez con las cuatro claves de `nhl.toml` y otra sin ellas.
+
+## Añadido del 2026-12-28: asistencias con cuota
+
+Los días de partido Rushbet sí vende «Player to record at least 1 assists - Including Overtime», con «sí» y «no» (12, 12 y 13
+jugadores en los tres partidos mirados ese día). Desde hoy la app lo lee, le pone la probabilidad del motor ya medida
+arriba (−0,0086 [−0,0131; −0,0043] en la prueba contra la fórmula simple), lo registra y lo liquida. El modelo no cambió.
+
+Con esas cuotas y los datos guardados hasta el 23 de diciembre: los 37 jugadores se reconocen por su nombre, 30 llevan
+probabilidad y el modelo queda a 3,8–4,0 puntos de la casa sin margen (dice 36–38 %; la casa, 39–42 %). No dice nada
+sobre ganarle a la casa: todavía no hay resultados con cuota.
+
+En esos tres partidos la casa no vendía atajadas, bloqueos ni golpes, así que siguen sin conectarse. Sí vendía tiros a
+puerta por equipo y del partido (una línea cada uno); su porcentaje sigue oculto por lo que se midió en diciembre
+(`2026-12-23-nhl-equipos-medicion.md`).

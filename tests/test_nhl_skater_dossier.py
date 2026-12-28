@@ -18,7 +18,7 @@ CFG = load_sport("nhl")
 P = SE.load_params()
 JOINT = f"{P.name}/conjunto-caja"
 SIMPLE = "nhl-simple-v4"
-STAT = {"player_sog": "sog", "player_points_1plus": "points"}
+STAT = {"player_sog": "sog", "player_points_1plus": "points", "player_assists_1plus": "assists"}
 BRIDGE_KEYS = ("player_bridge", "player_extras", "player_table", "player_notes")
 NO_REFERENCE = {"reference": None, "problem": "no hay referencia de la liga guardada"}
 
@@ -80,9 +80,9 @@ def test_the_dossier_shows_the_engines_probability_interval_sample_and_model_nam
 
     game = engine_game(world)
     rows, table = world["wired"]["json"]["props"], lines_table(world["wired"]["md"])
-    assert len(rows) == len(table) == 38 and {r["family"] for r in rows} == set(STAT)
+    assert len(rows) == len(table) == 57 and {r["family"] for r in rows} == set(STAT)
     published = [(r, t) for r, t in zip(rows, table) if r["model"] is not None]
-    assert len(published) == 34
+    assert len(published) == 51
     for row, cells in published:
         x = game[row["player_id"]][STAT[row["family"]]]
         assert row["model"] == pytest.approx(x.prob_over(row["line"]), abs=1e-12)
@@ -98,11 +98,14 @@ def test_the_dossier_shows_the_engines_probability_interval_sample_and_model_nam
     assert max(moved) > 0.03 and sum(m > 0.005 for m in moved) > 20            # no es el número de antes con otro nombre
 
 
-def test_assists_have_no_house_line_so_the_dossier_prices_no_assists_row(world):
-    """Kambi no ha mostrado un mercado de asistencias en ninguna captura guardada: sin línea de la casa no hay fila."""
-    assert "assists" in P.display
-    assert not any("assist" in str(v) for v in CFG.raw["dossier"]["prop_stats"])
-    assert not any("asistencia" in t["Mercado"] and "gol o asistencia" not in t["Mercado"] for t in lines_table(world["wired"]["md"]))
+def test_assists_have_a_house_line_and_the_dossier_prices_them(world):
+    """Rushbet las vende el día de partido (visto el 28/12/2026): fila propia, con el motor y sin confundirse con puntos."""
+    assert "assists" in P.display and CFG.raw["dossier"]["prop_stats"]["player_assists_1plus"] == ["assists"]
+    shown = [t for t in lines_table(world["wired"]["md"]) if t["Mercado"] == "asistencias"]
+    priced = [r for r in world["wired"]["json"]["props"] if r["family"] == "player_assists_1plus" and r["model"] is not None]
+    assert len(shown) >= 15 and len(priced) >= 15 and {r["line"] for r in priced} == {0.5}
+    points = {r["player_id"]: r["model"] for r in world["wired"]["json"]["props"] if r["family"] == "player_points_1plus"}
+    assert all(r["model"] < points[r["player_id"]] for r in priced)           # una asistencia ya es un punto
 
 
 def test_a_held_back_market_never_appears(world):
@@ -122,7 +125,7 @@ def test_without_the_league_reference_the_simple_model_is_used_and_the_dossier_s
     """«Si falta un dato, usa el siguiente modelo más simple y dilo en el dossier»."""
     game = engine_game(world, reference=False)
     rows, table = world["bare"]["json"]["props"], lines_table(world["bare"]["md"])
-    assert len(rows) == 38
+    assert len(rows) == 57
     for row, cells in zip(rows, table):
         x = game[row["player_id"]][STAT[row["family"]]]
         assert row["model_name"] == cells["Modelo usado"] == f"{P.name}/simple"
@@ -150,7 +153,7 @@ def test_two_team_rows_give_the_same_dossier_as_the_whole_league_except_who_chan
         for key in ("model", "proj"):
             assert (a[key] is None and b[key] is None) or a[key] == pytest.approx(b[key], abs=1e-9)
         assert (a["ci90"] is None and b["ci90"] is None) or tuple(a["ci90"]) == pytest.approx(tuple(b["ci90"]), abs=1e-9)
-    assert traded == 2
+    assert traded == 3
 
 
 def test_who_gets_a_probability_is_exactly_who_gets_one_today(world):
@@ -165,7 +168,7 @@ def test_who_gets_a_probability_is_exactly_who_gets_one_today(world):
         assert len(same) >= 36 and [{k: rows[i][k] for k in kept} for i in same] == [{k: today[i][k] for k in kept} for i in same]
         assert [r["model"] is None for r in rows] == [r["model"] is None for r in today]
         held = [(r, t, b, tb) for r, t, b, tb in zip(rows, table, today, table_today) if r["model"] is None]
-        assert {r["player_id"] for r, *_ in held} == {L.RETURNED, L.ROLE} and len(held) == 4
+        assert {r["player_id"] for r, *_ in held} == {L.RETURNED, L.ROLE} and len(held) == 6
         for row, cells, before, cells_before in held:
             assert row["ci90"] is None and row["n"] == before["n"] < 15
             assert cells["Modelo más de (IC 90 %)"] == cells_before["Modelo más de (IC 90 %)"] == "muestra menor de 15 partidos"
@@ -185,7 +188,7 @@ def test_no_engine_row_trips_the_common_checks(world):
             if r["model"] is not None:
                 assert 0 < r["model"] < 1 and r["ci90"][0] - 0.02 <= r["model"] <= r["ci90"][1] + 0.02
         players = [s for s in d["selections"] if s["kind"] == "player"]
-        assert len(players) == 34 and not any(row_problem(s) for s in players)
+        assert len(players) == 51 and not any(row_problem(s) for s in players)
         assert not [e for e in d["quality"].excluded if "intervalo" in str(e) or "imposible" in str(e)]
 
 
@@ -198,20 +201,20 @@ def test_each_player_selection_says_which_calculation_made_it(world):
     why = "el motor tiene validado este mercado y partidos de este jugador"
     for key in ("wired", "whole"):
         rows = [s for s in world[key]["json"]["selections"] if s["kind"] == "player"]
-        assert len(rows) == 34 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in rows} == {("jugador (motor)", engine, why)}
+        assert len(rows) == 51 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in rows} == {("jugador (motor)", engine, why)}
         md = world[key]["md"]
         assert f"**jugador (motor)** = {engine} ({why})" in md and "único cálculo de jugadores" not in md
         printed = [ln for ln in md.split("## 6.")[1].split("## 7.")[0].splitlines() if ln.startswith("| F") and "Jugador" in ln]
         assert len(printed) >= 10 and all("| jugador (motor) |" in ln for ln in printed)
     # sin referencia de la liga: el modelo simple DEL MOTOR, con su nombre y con el motivo
     bare = [s for s in world["bare"]["json"]["selections"] if s["kind"] == "player"]
-    assert len(bare) == 34 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in bare} == {
+    assert len(bare) == 51 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in bare} == {
         ("jugador (motor)", f"motor de patinadores {P.name}/simple: {rates}, cada una acercada sola a la media de su posición, {game}",
          "modelo simple porque falta la referencia de la liga y la tabla solo trae 2 equipos (la media de cada posición sale "
          "solo de ellos)")}
     # sin motor declarado: el único cálculo de jugadores, como hasta ahora
     today = [s for s in world["today"]["json"]["selections"] if s["kind"] == "player"]
-    assert len(today) == 34 and {s["calc"] for s in today} == {"jugador"}
+    assert len(today) == 51 and {s["calc"] for s in today} == {"jugador"}
     assert "**jugador** = producción por minuto de sus últimos partidos" in world["today"]["md"]
 
 
@@ -220,7 +223,7 @@ def test_rows_without_the_columns_the_engine_needs_leave_todays_dossier_and_say_
     pg = world["two"].drop(columns=["position"])
     d, today = _dossier(CFG, world, pg, world["extras"]), _dossier(world["plain"], world, pg, None)
     strip = lambda rows: [{k: v for k, v in r.items() if k != "why"} for r in rows]  # noqa: E731
-    assert len(today["json"]["props"]) == 38 and strip(d["json"]["props"]) == strip(today["json"]["props"])
+    assert len(today["json"]["props"]) == 57 and strip(d["json"]["props"]) == strip(today["json"]["props"])
     assert strip(d["json"]["players"]) == strip(today["json"]["players"])
     for r in d["json"]["props"] + d["json"]["players"]:
         assert r["model_name"] == SIMPLE and "faltan columnas en las filas de jugadores: position" in r["why"]
@@ -233,11 +236,11 @@ def test_rows_without_the_columns_the_engine_needs_leave_todays_dossier_and_say_
     assert ("**jugador (respaldo)** = producción por minuto de sus últimos partidos, acercada a su temporada y a su posición, "
             f"× minutos esperados ({backup})") in d["md"]
     players = [s for s in d["json"]["selections"] if s["kind"] == "player"]
-    assert len(players) == 34 and {(s["calc"], s["calc_why"]) for s in players} == {("jugador (respaldo)", backup)}
+    assert len(players) == 51 and {(s["calc"], s["calc_why"]) for s in players} == {("jugador (respaldo)", backup)}
     assert {s["calc"] for s in today["json"]["selections"] if s["kind"] == "player"} == {"jugador"}
     assert "**Motor de patinadores.** No se usó en este archivo: todas las proyecciones de jugador salen del modelo simple" in d["md"]
     assert "| Referencia de la liga (motor de patinadores) | cálculo propio con los partidos de toda la liga |" in d["md"]
-    assert d["json"]["meta"]["player_models"] == {SIMPLE: 38 + 21}
+    assert d["json"]["meta"]["player_models"] == {SIMPLE: 57 + 21}
 
 
 # ----------------------------------------------------------------------------- tabla de jugadores y notas del motor
@@ -306,7 +309,7 @@ def test_a_player_never_shows_two_numbers_for_the_same_statistic(world):
     for key in ("today", "wired", "bare", "whole", "old"):
         table = {p["player_id"]: p for p in world[key]["json"]["players"]}
         rows = world[key]["json"]["props"]
-        assert len(rows) == 38
+        assert len(rows) == 57
         for r in rows:
             s = table[r["player_id"]]["stats"][STAT[r["family"]]]
             assert (r["proj"] is None and s["proj"] is None) or s["proj"] == pytest.approx(r["proj"], abs=1e-12), (key, r["name"])
@@ -323,7 +326,7 @@ def test_the_dossier_names_both_models_and_says_how_old_the_league_reference_is(
     assert alerts(md) == []                                                    # menos de 7 días: sin aviso
     head = next(ln for ln in md.splitlines() if ln.startswith("Versión del modelo:"))
     assert head.startswith(f"Versión del modelo: {SIMPLE}; jugadores: {JOINT}.")
-    assert meta["model_version"] == SIMPLE and meta["player_models"] == {JOINT: 38 + 19, SIMPLE: 2}
+    assert meta["model_version"] == SIMPLE and meta["player_models"] == {JOINT: 57 + 19, SIMPLE: 2}
     method = next(ln for ln in md.split("## 9. Jugadores")[1].splitlines() if ln.startswith("**Motor de patinadores.**"))
     assert f"Asistencias, Puntos y Tiros a puerta salen del motor de patinadores ({JOINT}) en 19 de 21 jugadores" in method
     assert f"Goles sale siempre del modelo simple ({SIMPLE})" in method
@@ -394,7 +397,7 @@ def test_the_export_reads_the_stored_reference_and_says_so_when_there_is_none(wo
     monkeypatch.setattr(skater_bridge, "_now", lambda: pd.Timestamp(world["now"]))
 
     first = _export(world, monkeypatch)["json"]["props"]
-    assert len(first) == 38 and all(r["model_name"] == f"{P.name}/simple" for r in first)
+    assert len(first) == 57 and all(r["model_name"] == f"{P.name}/simple" for r in first)
     assert all("no hay referencia de la liga guardada" in r["why"] for r in first)
 
     assert league_store.refresh(CFG)["status"] == "guardada"
@@ -424,7 +427,7 @@ def test_the_export_survives_a_store_that_cannot_give_the_reference(world, sport
     monkeypatch.setattr(league_store, "load", broken)
     d = _export(world, monkeypatch)
     rows = d["json"]["props"]
-    assert len(rows) == 38 and all(r["model_name"] == f"{P.name}/simple" for r in rows)
+    assert len(rows) == 57 and all(r["model_name"] == f"{P.name}/simple" for r in rows)
     assert all("no se pudo leer la referencia de la liga guardada (RuntimeError)" in r["why"] for r in rows)
     text = d["md"] + json.dumps(d["json"], default=str)
     assert not any(leak in text for leak in ("ep-abc-123", "neon.tech", "user_x"))

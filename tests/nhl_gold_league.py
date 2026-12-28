@@ -115,7 +115,7 @@ def market(family: str, participant: str, side: str, line: float, fair: float = 
 
 def house_lines(plist: list, goal: bool = False) -> SimpleNamespace:
     """Cuotas como las de la casa: por jugador, tiros a puerta (más de la línea más cercana a su proyección de hoy) y
-    «al menos 1 punto»; con `goal`, también «anotará»."""
+    «al menos 1 punto» y «al menos 1 asistencia»; con `goal`, también «anotará»."""
     rows = []
     for p in plist:
         sog = (p["stats"].get("sog") or {}).get("proj")
@@ -123,6 +123,8 @@ def house_lines(plist: list, goal: bool = False) -> SimpleNamespace:
             rows.append(market("player_sog", p["name"], "over", float(np.floor(sog)) + 0.5))
         if (p["stats"].get("points") or {}).get("proj") is not None:
             rows.append(market("player_points_1plus", p["name"], "yes", 1.0))
+        if sog is not None and (p["stats"].get("assists") or {}).get("proj") is not None:     # a un portero no se le ofrece
+            rows.append(market("player_assists_1plus", p["name"], "yes", 1.0))
         if goal and (p["stats"].get("goals") or {}).get("proj") is not None:
             rows.append(market("player_goal", p["name"], "yes", 1.0))
     return SimpleNamespace(status="ok", markets=pd.DataFrame(rows), fetched_at=None, by_house=pd.DataFrame(),

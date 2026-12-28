@@ -183,6 +183,21 @@ def test_markets_already_read_are_not_read_twice():
     assert rungs.empty and summary == {"offers": 0, "stored": 0, "skipped": {}, "by_family": {}}
 
 
+def test_nhl_assists_are_read_with_both_sides():
+    """Etiqueta y campos copiados de una respuesta de Rushbet del 28/12/2026: «sí» y «no», línea 1000 (al menos 1)."""
+    from sports.config import load_sport
+    from sports.odds import devig, parse_event
+
+    outcomes = [dict(type="OT_YES", line=1000, odds=2300, participant="Seth Jarvis", status="OPEN"),
+                dict(type="OT_NO", line=1000, odds=1530, participant="Seth Jarvis", status="OPEN")]
+    payload = {"events": [dict(id=1, homeName="CAR Hurricanes", awayName="TB Lightning")], "betOffers": [
+        dict(id=5, criterion=dict(englishLabel="Player to record at least 1 assists - Including Overtime"), outcomes=outcomes),
+        dict(id=6, criterion=dict(englishLabel="Player to record at least 2 assists - Including Overtime"), outcomes=outcomes)]}
+    df = devig(parse_event(load_sport("nhl"), payload, "rsico"))
+    assert list(df["family"]) == ["player_assists_1plus"] * 2 and list(df["side"]) == ["yes", "no"]        # 2 o más: no se lee
+    assert set(df["line"]) == {1.0} and set(df["participant"]) == {"Seth Jarvis"} and df["fair"].sum() == pytest.approx(1)
+
+
 def test_nba_table_covers_the_eight_modelled_statistics():
     from sports.config import load_sport
 

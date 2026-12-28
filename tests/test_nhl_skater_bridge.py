@@ -18,7 +18,7 @@ P = SE.load_params()
 JOINT = f"{P.name}/conjunto-caja"
 SIMPLE = "nhl-simple-v4"                                   # el modelo simple del deporte: el cálculo que ya hacía el dossier
 USED = f"Se usó el modelo simple ({SIMPLE}): "             # así empieza el porqué de una fila que se queda como hoy
-STAT = {"player_sog": "sog", "player_points_1plus": "points", "player_goal": "goals"}
+STAT = {"player_sog": "sog", "player_points_1plus": "points", "player_assists_1plus": "assists", "player_goal": "goals"}
 UNTOUCHED = ("team", "name", "family", "line", "kambi_line", "fair", "best_odds", "best_house", "p_simple", "starter",
              "exp_minutes", "has_history", "discarded", "sd", "hits15", "n15", "hits_season", "n_season_lines",
              "hits_similar", "n_similar", "hits_venue", "n_venue", "player_id")
@@ -53,7 +53,7 @@ def test_published_rows_take_probability_interval_projection_sample_and_model_na
     game = engine_game(league)
     out = bridged(league)
     published = [(r, o) for r, o in zip(league["rows"], out) if r["model"] is not None]
-    assert len(published) >= 30 and {r["family"] for r, _ in published} == {"player_sog", "player_points_1plus"}
+    assert len(published) >= 30 and {r["family"] for r, _ in published} == {"player_sog", "player_points_1plus", "player_assists_1plus"}
     for before, row in published:
         x = game[row["player_id"]][STAT[row["family"]]]
         assert row["model"] == pytest.approx(x.prob_over(row["line"]), abs=1e-12)
@@ -82,7 +82,7 @@ def test_who_gets_a_probability_is_exactly_who_gets_one_today(league):
     out = bridged(league)
     assert [o["model"] is None for o in out] == [r["model"] is None for r in league["rows"]]
     held = [(r, o) for r, o in zip(league["rows"], out) if r["model"] is None]
-    assert {o["player_id"] for _, o in held} == {L.RETURNED, L.ROLE} and len(held) == 4
+    assert {o["player_id"] for _, o in held} == {L.RETURNED, L.ROLE} and len(held) == 6
     for before, row in held:
         x = game[row["player_id"]][STAT[row["family"]]]
         assert x.publishable and x.prob_over(row["line"]) is not None          # el motor solo sí la daría
@@ -213,7 +213,7 @@ def test_two_team_rows_say_the_same_as_the_whole_league_except_for_who_changed_t
     cloud = bridged(league, extras=extras)
     whole = bridged(league, pg=league["pg"], extras=extras)
     changed = [(a, b) for a, b in zip(cloud, whole) if not close(a, b)]
-    assert len(changed) == 2 and {a["player_id"] for a, _ in changed} == {L.TRADED}
+    assert len(changed) == 3 and {a["player_id"] for a, _ in changed} == {L.TRADED}
     for a, b in changed:
         assert a["n"] == 18 and b["n"] == 24 and a["model"] is not None and b["model"] is not None
         assert "cambió de equipo: sus 6 partidos con el anterior no cuentan, solo los de su equipo de ahora" in a["why"]
