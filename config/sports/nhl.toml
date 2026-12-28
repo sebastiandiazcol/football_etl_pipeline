@@ -144,6 +144,9 @@ minutes_col = "toi_s"
 prop_stats = { player_sog = ["sog"], player_goal = ["goals"], player_points_1plus = ["points"], player_assists_1plus = ["assists"] }
 prop_labels = { player_sog = "tiros a puerta", player_goal = "anotará", player_points_1plus = "puntos (gol o asistencia)", player_assists_1plus = "asistencias" }   # textos del resumen
 normal_props = []
+# Mercados de jugador en los que también se evalúa el «no» / «menos de» de la casa. Solo los medidos por ese lado: asistencias, entre
+# 62 % y 77 %, dice 70,4 % y pasa 70,8 % (elección, 2.096) y dice 70,3 % y pasa 72,2 % (prueba, 1.559)
+both_sides = ["player_assists_1plus"]
 # Motor de patinadores (`sports/hockey/skater_engine.py`) por el puente común `sports/player_bridge.py`: pone su probabilidad,
 # intervalo, proyección y muestra en las líneas de tiros a puerta, puntos y asistencias, y su proyección de tiros, puntos y asistencias en
 # la tabla de jugadores (goles sigue con el modelo simple). Sin estas líneas, el modelo simple de siempre en todo.

@@ -337,7 +337,8 @@ def player_props(cfg, odds, plist: List[dict], pg: pd.DataFrame, tg: pd.DataFram
         else:
             proj, n = sum(s["proj"] for s in stats), min(s["n"] for s in stats)
         main = g[g["is_main"]] if g["is_main"].any() else g
-        main = main.assign(thr=[_threshold(ln, sd) for ln, sd in zip(main["line"], main["side"])])
+        main = main.assign(thr=[_threshold(ln, sd) for ln, sd in zip(main["line"], main["side"])],
+                           thr_yes=[_threshold(ln, "yes" if sd == "no" else sd) for ln, sd in zip(main["line"], main["side"])])
         sel = main[main["side"].isin(["over", "yes"])]
         if sel.empty:
             continue
@@ -361,6 +362,12 @@ def player_props(cfg, odds, plist: List[dict], pg: pd.DataFrame, tg: pd.DataFram
                 sf = lambda mu: float(poisson.sf(math.floor(line), mu))
                 prob, ci = sf(proj), (sf(lo), sf(hi))
         hits = _hits(cfg, pg, p, cols, line, tg)
+        other = {}
+        if fam in d.get("both_sides", ()):                          # la casa vende también el «no» y su lado está medido
+            against = main[main["side"].isin(["under", "no"]) & (main["thr_yes"] == line)]
+            if len(against) and not _missing(against["fair"].iloc[0]):
+                other = dict(other_fair=float(against["fair"].iloc[0]), other_odds=float(against["best_odds"].iloc[0]),
+                             other_house=against["best_house"].iloc[0])
         p_simple = None
         if discarded is None and all(s is not None and s.get("season") is not None for s in stats):
             mu_s = sum(s["season"] for s in stats)
@@ -374,7 +381,7 @@ def player_props(cfg, odds, plist: List[dict], pg: pd.DataFrame, tg: pd.DataFram
                         kambi_line=None if _missing(kambi_line) else float(kambi_line), proj=proj, n=n, model=prob, ci90=ci,
                         fair=float(over["fair"].iloc[0]) if len(over) and not _missing(over["fair"].iloc[0]) else None,
                         best_odds=float(over["best_odds"].iloc[0]) if len(over) else None,
-                        best_house=over["best_house"].iloc[0] if len(over) else None, **hits))
+                        best_house=over["best_house"].iloc[0] if len(over) else None, **other, **hits))
     return out
 
 
@@ -616,14 +623,21 @@ def selections(cfg, tg: pd.DataFrame, proj, mkts: List[dict], props: List[dict],
             continue
         tot = r["hits_season"] / r["n_season_lines"] if r.get("n_season_lines") else None
         ven = r["hits_venue"] / r["n_venue"] if r.get("n_venue") else None
-        sel = dict(kind="player", family=r["family"], side="over", scope="game",
-                   label=f"{r['name']} ({r['team']}) · {prop_label(cfg, r['family'])} más de {f(r['line'])}", model=r["model"],
+        who = f"{r['name']} ({r['team']}) · {prop_label(cfg, r['family'])}"
+        sel = dict(kind="player", family=r["family"], side="over", scope="game", label=f"{who} más de {f(r['line'])}", model=r["model"],
                    fair=r["fair"], odds=r["best_odds"], house=r["best_house"], obs_total=tot,
                    n_total=r.get("n_season_lines", 0), obs_venue=ven, n_venue=r.get("n_venue", 0), ci90=r.get("ci90"),
                    sample=r["n"], **_weight_fields(cfg, weights, r["family"]), p_simple=r.get("p_simple"), same_bias=False, starter=r.get("starter"),
                    has_history=r.get("has_history"), exp_minutes=r.get("exp_minutes"),
                    **{**about, **player_bridge.calculation(cfg, r, PLAYER_CALC), "player": r["name"], "team": r["team"]})
         out.append({**sel, **classify(cfg, sel)})
+        if r.get("other_odds") is not None:                          # el otro lado: la misma cuenta al revés, con su cuota
+            no = lambda x: None if x is None else 1 - x  # noqa: E731
+            ci = r.get("ci90")
+            sel = {**sel, "side": "under", "label": f"{who} menos de {f(r['line'])}", "model": no(r["model"]), "fair": r["other_fair"],
+                   "odds": r["other_odds"], "house": r["other_house"], "p_simple": no(r.get("p_simple")), "obs_total": no(tot),
+                   "obs_venue": no(ven), "ci90": None if ci is None else (no(ci[1]), no(ci[0]))}
+            out.append({**sel, **classify(cfg, sel)})
     out = period_info(cfg, out, mkts)
     out = limit_candidates(out, cfg)
     return sorted(out, key=lambda x: (RANK[x["column"]], not x["shown"], -(x["value"] if x["value"] is not None else -9)))

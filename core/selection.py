@@ -178,7 +178,7 @@ def _opinion(s: dict) -> str:
     if s.get("opinion"):
         return str(s["opinion"])
     if s.get("kind") == "player":
-        return str(s.get("label", "")).rsplit(" más de ", 1)[0]
+        return re.split(r" (?:más|menos) de (?=\S+$)", str(s.get("label", "")))[0]
     return f"{s.get('family')}:{s.get('side')}"
 
 

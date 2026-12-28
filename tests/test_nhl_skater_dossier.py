@@ -108,6 +108,22 @@ def test_assists_have_a_house_line_and_the_dossier_prices_them(world):
     assert all(r["model"] < points[r["player_id"]] for r in priced)           # una asistencia ya es un punto
 
 
+def test_the_no_side_of_assists_is_the_mirror_of_the_yes_side(world):
+    """La casa vende «sí» y «no»: las dos son selecciones, con su propia cuota y sin inventar otra probabilidad."""
+    mine = [x for x in world["wired"]["selections"] if x["family"] == "player_assists_1plus"]
+    yes, no = ({x["player"]: x for x in mine if x["side"] == side} for side in ("over", "under"))
+    assert len(yes) >= 15 and set(yes) == set(no)
+    for name, y in yes.items():
+        n = no[name]
+        assert n["model"] == pytest.approx(1 - y["model"]) and n["p_simple"] == pytest.approx(1 - y["p_simple"])
+        assert n["ci90"] == pytest.approx((1 - y["ci90"][1], 1 - y["ci90"][0])) and n["ci90"][0] <= n["model"] <= n["ci90"][1]
+        assert (y["odds"], n["odds"]) == (2.3, 1.53) and (y["fair"], n["fair"]) == (0.4, 0.6)
+        assert n["obs_total"] == pytest.approx(1 - y["obs_total"]) and n["n_total"] == y["n_total"]
+        assert " asistencias más de 0.5" in y["label"] and " asistencias menos de 0.5" in n["label"]
+    others = {x["side"] for x in world["wired"]["selections"] if x["kind"] == "player" and x["family"] != "player_assists_1plus"}
+    assert others == {"over"}                                                  # los demás mercados siguen como estaban
+
+
 def test_a_held_back_market_never_appears(world):
     """La casa ofrece «anotará» y el motor calcula goles, bloqueos y golpes, pero ninguno está validado para mostrarse:
     ni fila, ni número del motor en ninguna parte del archivo."""
@@ -188,7 +204,7 @@ def test_no_engine_row_trips_the_common_checks(world):
             if r["model"] is not None:
                 assert 0 < r["model"] < 1 and r["ci90"][0] - 0.02 <= r["model"] <= r["ci90"][1] + 0.02
         players = [s for s in d["selections"] if s["kind"] == "player"]
-        assert len(players) == 51 and not any(row_problem(s) for s in players)
+        assert len(players) == 68 and not any(row_problem(s) for s in players)
         assert not [e for e in d["quality"].excluded if "intervalo" in str(e) or "imposible" in str(e)]
 
 
@@ -201,7 +217,7 @@ def test_each_player_selection_says_which_calculation_made_it(world):
     why = "el motor tiene validado este mercado y partidos de este jugador"
     for key in ("wired", "whole"):
         rows = [s for s in world[key]["json"]["selections"] if s["kind"] == "player"]
-        assert len(rows) == 51 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in rows} == {("jugador (motor)", engine, why)}
+        assert len(rows) == 68 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in rows} == {("jugador (motor)", engine, why)}
         md = world[key]["md"]
         assert f"**jugador (motor)** = {engine} ({why})" in md and "único cálculo de jugadores" not in md
         printed = [ln for ln in md.split("## 6.")[1].split("## 7.")[0].splitlines() if ln.startswith("| F") and "Jugador" in ln]
@@ -236,7 +252,7 @@ def test_rows_without_the_columns_the_engine_needs_leave_todays_dossier_and_say_
     assert ("**jugador (respaldo)** = producción por minuto de sus últimos partidos, acercada a su temporada y a su posición, "
             f"× minutos esperados ({backup})") in d["md"]
     players = [s for s in d["json"]["selections"] if s["kind"] == "player"]
-    assert len(players) == 51 and {(s["calc"], s["calc_why"]) for s in players} == {("jugador (respaldo)", backup)}
+    assert len(players) == 68 and {(s["calc"], s["calc_why"]) for s in players} == {("jugador (respaldo)", backup)}
     assert {s["calc"] for s in today["json"]["selections"] if s["kind"] == "player"} == {"jugador"}
     assert "**Motor de patinadores.** No se usó en este archivo: todas las proyecciones de jugador salen del modelo simple" in d["md"]
     assert "| Referencia de la liga (motor de patinadores) | cálculo propio con los partidos de toda la liga |" in d["md"]

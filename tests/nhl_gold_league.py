@@ -124,7 +124,7 @@ def house_lines(plist: list, goal: bool = False) -> SimpleNamespace:
         if (p["stats"].get("points") or {}).get("proj") is not None:
             rows.append(market("player_points_1plus", p["name"], "yes", 1.0))
         if sog is not None and (p["stats"].get("assists") or {}).get("proj") is not None:     # a un portero no se le ofrece
-            rows.append(market("player_assists_1plus", p["name"], "yes", 1.0))
+            rows += [market("player_assists_1plus", p["name"], "yes", 1.0, 0.4, 2.3), market("player_assists_1plus", p["name"], "no", 1.0, 0.6, 1.53)]
         if goal and (p["stats"].get("goals") or {}).get("proj") is not None:
             rows.append(market("player_goal", p["name"], "yes", 1.0))
     return SimpleNamespace(status="ok", markets=pd.DataFrame(rows), fetched_at=None, by_house=pd.DataFrame(),
