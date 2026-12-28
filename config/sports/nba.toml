@@ -165,6 +165,10 @@ minutes_col = "seconds"
 prop_stats = { player_points = ["pts"], player_rebounds = ["reb"], player_assists = ["ast"], player_threes = ["fg3m"], player_pra = ["pts", "reb", "ast"], player_pr = ["pts", "reb"], player_pa = ["pts", "ast"], player_ra = ["reb", "ast"] }
 prop_labels = { player_points = "puntos", player_rebounds = "rebotes", player_assists = "asistencias", player_threes = "triples", player_pra = "puntos + rebotes + asistencias", player_pr = "puntos + rebotes", player_pa = "puntos + asistencias", player_ra = "rebotes + asistencias" }   # textos del resumen
 normal_props = ["player_points", "player_pra", "player_pr", "player_pa", "player_ra"]
+# Mercados de jugador en los que también se evalúa el «menos de» de la casa: solo los que cumplen por ese lado (20+ minutos, el
+# motor dice 62-77 %: 68,5 y pasa 69,3 en la elección; 68,3 y pasa 68,6 en los no vistos). Puntos, sus combinadas y triples
+# prometieron de más (+3,5 y +5,6 puntos en los no vistos) y siguen solo con «más de»
+both_sides = ["player_assists", "player_rebounds", "player_ra"]
 
 # Selecciones (B3). Umbrales por deporte. mezcla = (modelo + mercado sin margen) / 2; valor = mezcla × cuota − 1;
 # costo = 1 − mercado × cuota. MISMO SESGO: modelo a más de `same_bias` del mercado en ganador o total.

@@ -362,6 +362,35 @@ def test_player_selection_names_the_player_his_team_and_the_calculation():
     assert row["w_brier_model"] is None and row["label"] == "Ana Ruiz (Local FC) · puntos más de 17.5"
 
 
+def test_nba_evaluates_the_under_only_in_the_markets_measured_on_that_side(sport_json):
+    """Asistencias, rebotes y su suma cumplen por el lado «menos de»; puntos, sus combinadas y triples prometen de más."""
+    from sports import odds as so
+    from sports.config import load_sport
+    from sports.dossier import player_props, players, selections
+    from sports.simple_model import Projection
+
+    cfg = load_sport("nba")
+    tg = nba_synthetic(days=60).assign(season_num=87)
+    pg = _players(tg, ["pts", "reb", "ast", "fg3m"], "seconds", 60)
+    base = _odds(sport_json, "nba")
+    row = base.by_house.iloc[0].to_dict()
+    lines = [{**row, "family": fam, "scope": "game", "side": side, "line": 6.0 * len(cols) - 0.5, "odds": odds, "participant": "Jugador 1000",
+              "offer_id": n, "house": "rsico"}
+             for n, (fam, cols) in enumerate(cfg.raw["dossier"]["prop_stats"].items()) for side, odds in (("over", 2.10), ("under", 1.70))]
+    by_house = so.devig(pd.DataFrame(lines).drop(columns=["fair", "overround"]))
+    odds = so.SportOdds("ok", 1, "x", NOW, so.main_lines(so.combine(by_house)), by_house)
+    plist = [p for p in players(cfg, pg, tg, 10, "Local FC") if p["player_id"] == 1000]
+    props = player_props(cfg, odds, plist, pg, tg)
+    assert len(props) == 8
+    rows = selections(cfg, pd.DataFrame(), Projection("sin_datos"), [], props, 10, 1, priced_at=NOW)
+    sides = {fam: {s["side"]: s for s in rows if s["family"] == fam} for fam in cfg.raw["dossier"]["prop_stats"]}
+    assert {fam for fam, both in sides.items() if "under" in both} == {"player_assists", "player_rebounds", "player_ra"}
+    for fam in ("player_assists", "player_rebounds", "player_ra"):
+        o, u = sides[fam]["over"], sides[fam]["under"]
+        assert u["model"] == pytest.approx(1 - o["model"]) and u["fair"] == pytest.approx(1 - o["fair"])
+        assert (o["odds"], u["odds"]) == (2.10, 1.70) and u["label"] == o["label"].replace(" más de ", " menos de ")
+
+
 # ----------------------------------------------------------------------------- sección 10: «Qué confirmar»
 
 def test_what_to_confirm_names_printed_rows_and_goes_to_the_json(sport_json):

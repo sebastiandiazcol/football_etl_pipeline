@@ -608,3 +608,22 @@ mismos escalones, con lo que dice menos lo que pasa y con el log loss, e interva
 enteros; entra solo si mejora con un intervalo que excluye el cero, y si empata se queda el motor de hoy, que es más
 simple. Con 78 partidos el intervalo de esos escalones fue de unos ±3 puntos: conviene no mirar con menos de 80 partidos
 nuevos.
+
+## Añadido del 2026-12-28: el «menos de», mercado por mercado
+
+Mismas predicciones guardadas del motor, jugadores de 20 minutos o más; «promete de más» en puntos, intervalo del 90 % por partidos.
+
+| El motor da al «menos de» | Mercados | Selección: dice → pasa | Promete de más | 78 no vistos: dice → pasa | Promete de más |
+|---|---|---|---|---|---|
+| 50 % a 62 % | Asistencias, rebotes y su suma | 56,1 → 54,1 (2.262) | +2,0 [−0,2; +4,4] | 56,1 → 58,1 (1.659) | −2,1 [−4,4; +0,5] |
+| 62 % a 77 % | Asistencias, rebotes y su suma | 68,5 → 69,3 (2.542) | −0,7 [−2,6; +1,4] | 68,3 → 68,6 (1.706) | −0,3 [−2,6; +2,2] |
+| 50 % a 62 % | Puntos y sus combinadas | 55,9 → 54,3 (6.428) | +1,7 [−0,7; +4,0] | 55,9 → 54,7 (4.464) | +1,2 [−1,6; +4,2] |
+| 62 % a 77 % | Puntos y sus combinadas | 66,1 → 67,1 (2.539) | −1,0 [−4,5; +2,7] | 66,3 → 62,9 (1.889) | +3,5 [−0,8; +7,9] |
+| 62 % a 77 % | Triples | 69,9 → 71,1 (640) | −1,2 [−4,0; +1,4] | 69,7 → 64,1 (440) | +5,6 [+2,0; +9,6] |
+
+La app evalúa el «menos de» solo en asistencias, rebotes y rebotes + asistencias (`both_sides` en `config/sports/nba.toml`).
+Los tres se eligieron mirando también los no vistos, así que esas cifras pueden salir algo optimistas para ellos.
+
+Margen de la casa en los dos partidos con cuotas guardadas: 6,8 % a 6,9 %, por debajo del tope de CANDIDATA (8 %). En el partido
+de referencia (4812569) entran 29 filas nuevas, 28 de ellas con cuota entre 1,65 y 2,35 y ninguna entre 1,30 y 1,60; las 104
+anteriores conservan sus números. Es una medida de calibración, no de ganancia contra la casa.
