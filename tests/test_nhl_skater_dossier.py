@@ -224,13 +224,13 @@ def test_each_player_selection_says_which_calculation_made_it(world):
         assert len(printed) >= 10 and all("| jugador (motor) |" in ln for ln in printed)
     # sin referencia de la liga: el modelo simple DEL MOTOR, con su nombre y con el motivo
     bare = [s for s in world["bare"]["json"]["selections"] if s["kind"] == "player"]
-    assert len(bare) == 51 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in bare} == {
+    assert len(bare) == 68 and {(s["calc"], s["calc_name"], s["calc_why"]) for s in bare} == {
         ("jugador (motor)", f"motor de patinadores {P.name}/simple: {rates}, cada una acercada sola a la media de su posición, {game}",
          "modelo simple porque falta la referencia de la liga y la tabla solo trae 2 equipos (la media de cada posición sale "
          "solo de ellos)")}
     # sin motor declarado: el único cálculo de jugadores, como hasta ahora
     today = [s for s in world["today"]["json"]["selections"] if s["kind"] == "player"]
-    assert len(today) == 51 and {s["calc"] for s in today} == {"jugador"}
+    assert len(today) == 68 and {s["calc"] for s in today} == {"jugador"}
     assert "**jugador** = producción por minuto de sus últimos partidos" in world["today"]["md"]
 
 
