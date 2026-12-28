@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
 
-VERSION = "plantilla-8"
+VERSION = "plantilla-9"
 NO_ODDS_LINE = "INFORMATIVO, SIN CUOTAS"
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "sports"
 
@@ -61,8 +61,10 @@ _SPORT = {
         facts="baja, titular, descanso, aplazamiento",
         opinions="ánimo, motivación, pronósticos de prensa",
         scenarios="""
-- Este archivo no trae escenarios (qué pasa si un jugador no sale o falta un
-  compañero): un hecho así descarta la selección."""),
+- "Escenarios: falta un compañero" (sección 5, si sale): el modelo de cada
+  fila de jugador si hoy falta una figura de su equipo que jugó el último
+  partido. Si la fila baja, descártala; si sube, no le subas la confianza.
+  Una ausencia que no está ahí descarta las filas de jugadores de su equipo."""),
     "nhl": dict(
         outside="noticias y contexto",
         model=_US_MODEL + """

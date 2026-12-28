@@ -77,6 +77,10 @@ class PlayerParams:
     role_games: int = 10                # con menos partidos no se mira el cambio de rol
     role_recent: int = 5                # partidos recientes que se comparan con los anteriores
     role_shift: float = 0.6             # cambio en la parte de titularidades que cuenta como cambio de rol
+    new_absence_share: float = 0.0      # parte de los minutos de una baja nueva que toman sus compañeros
+    new_absence_same_position: float = 1.0      # peso de quien comparte la posición de la baja al repartirlos
+    new_absence_minutes: float = 24.0   # minutos esperados desde los que un jugador es figura en ese escenario
+    new_absence_games: int = 10         # partidos con minutos que hacen falta para serlo
     ladder: Mapping[str, tuple] = field(default_factory=dict)   # mercado -> escalones «N o más» que vende la casa
     typical_cut: Optional[str] = None   # día (UTC) del último partido con que se midieron los valores típicos
 
@@ -86,6 +90,7 @@ def load_params(path: Optional[Path] = None) -> PlayerParams:
     with open(path or PARAMS_PATH, "rb") as fh:
         raw = tomllib.load(fh)
     minutes, rival, change = raw["minutes"], raw.get("rival", {}), raw.get("abstention", {})
+    fresh = raw.get("new_absence", {})
     return PlayerParams(
         model=raw["model"], max_games=int(raw["max_games"]), min_games=int(raw["min_games"]),
         candidate_games=int(raw["candidate_games"]), half_life=float(minutes["half_life"]),
@@ -98,6 +103,8 @@ def load_params(path: Optional[Path] = None) -> PlayerParams:
         position_column=raw.get("position_column"), absence_games=int(change.get("absence_games", 3)),
         role_games=int(change.get("role_games", 10)), role_recent=int(change.get("role_recent", 5)),
         role_shift=float(change.get("role_shift", 0.6)),
+        new_absence_share=float(fresh.get("share", 0.0)), new_absence_same_position=float(fresh.get("same_position", 1.0)),
+        new_absence_minutes=float(fresh.get("min_minutes", 24.0)), new_absence_games=int(fresh.get("min_games", 10)),
         ladder={stat: tuple(int(n) for n in levels) for stat, levels in raw.get("ladder", {}).items()},
         typical_cut=str(raw["typical_cut"]) if raw.get("typical_cut") else None)
 
@@ -119,6 +126,7 @@ class GameContext:
     rest_days: Mapping[int, Optional[int]] = field(default_factory=dict)   # días desde su último partido (1 = jugó ayer)
     b2b: Mapping[int, Optional[bool]] = field(default_factory=dict)
     absent: frozenset = frozenset()                     # bajas confirmadas (player_id); el resto, como de costumbre
+    out_today: frozenset = frozenset()                  # bajas NUEVAS (jugaron el último partido): escenario «falta un compañero»
     playing: Optional[Mapping[int, frozenset]] = None   # por equipo: lista COMPLETA de quién juega (manda sobre `absent`)
     team_factors: Mapping[Tuple[int, str], float] = field(default_factory=dict)   # (equipo, pieza) -> multiplicador
     source: str = "datos guardados"
@@ -371,18 +379,27 @@ def _project_team(pg, tg, ctx: GameContext, par: PlayerParams, positions: Mappin
         return []
     roster = _roster(pg, window, team_id, par)
     listed = ctx.playing.get(team_id) if ctx.playing else None
+    weights = None
     if listed is not None:
         # lista completa de quién juega: sus minutos tienen que llenar el partido entero
         available = [p for p in roster if p in listed]
         expected = np.array([roster[p]["expected"] for p in available])
         spare, told = REGULATION - float(expected.sum()), "lista confirmada de quién juega"
+    elif set(ctx.out_today) & set(roster):
+        gone = set(ctx.out_today) & set(roster)
+        available = [p for p in roster if p not in gone and roster[p]["last"] >= len(window) - par.candidate_games]
+        expected = np.array([roster[p]["expected"] for p in available])
+        spots = {positions.get(p) for p in gone} - {None}
+        weights = np.array([par.new_absence_same_position if positions.get(p) in spots else 1.0 for p in available])
+        spare = par.new_absence_share * float(sum(roster[p]["expected"] for p in gone))
+        told = "si falta " + ", ".join(roster[p]["name"] for p in sorted(gone))
     else:
         # solo bajas: se reparte lo que los ausentes venían jugando (contando como 0 los partidos que ya se perdieron)
         absent = set(ctx.absent) & set(roster)
         available = [p for p in roster if p not in absent and roster[p]["last"] >= len(window) - par.candidate_games]
         expected = np.array([roster[p]["expected"] for p in available])
         spare, told = float(sum(roster[p]["usual"] for p in absent)), "ausencias confirmadas del equipo"
-    minutes = pm.share_spare(expected, spare, par.ceiling) if len(available) else expected
+    minutes = pm.share_spare(expected, spare, par.ceiling, weights) if len(available) else expected
     factors: Dict[str, Tuple[float, str]] = {}
     for piece in PIECES:
         if (team_id, piece) in ctx.team_factors:

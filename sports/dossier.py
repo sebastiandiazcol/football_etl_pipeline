@@ -685,6 +685,12 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     scen = goalie_scenarios(cfg, view, pg, h, a, goalies, sels, team_rows)
     if scen:
         facts.goalie_scenarios = tuple(r["ref"] for r in scen["rows"])
+    absent = None
+    if cfg.key == "nba":                                  # escenario «falta un compañero»: no toca ninguna selección
+        from sports.basketball import missing_teammate
+
+        absent = missing_teammate.build(cfg, view, pg, tg, props, sels)
+        facts.teammate_scenarios = missing_teammate.refs(absent)
     ref = _consensus_rows(odds, home, away)
     from sports.odds_store import price_label
 
@@ -698,16 +704,16 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
     last = {"home": last_games(cfg, tg, h, names, outs), "away": last_games(cfg, tg, a, names, outs)}
     md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
                    include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                   quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes, periods=step)
+                   quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes, periods=step, absent=absent)
     if len(md.encode("utf-8")) > int(d["max_bytes"]) and hasattr(step, "shortened"):       # NHL: antes que jugadores, se quitan los periodos
         step = step.shortened()
         md = _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, now, last_data, names,
                        include_all=True, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes, periods=step)
+                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes, periods=step, absent=absent)
     if len(md.encode("utf-8")) > int(d["max_bytes"]):
         md = _markdown(cfg, view, proj, ctx, outs, plist[:16], props[:30], mkts, cal, price, odds, now, last_data, names,
                        include_all=False, sels=sels, last=last, freshness=freshness, goalies=goalies, ref=ref,
-                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes, periods=step)
+                       quality=quality, matched=matched, weights=weights, facts=facts, scenarios=scen, pnotes=pnotes, periods=step, absent=absent)
     payload = {
         "meta": {"sport": cfg.key, "game_id": view.get("game_id"), "home": home, "away": away,
                  "start_utc": _clean(view["start_utc"]), "generated_utc": _clean(now), "price_label": price,
@@ -726,7 +732,7 @@ def build_dossier(cfg, view: dict, tg: pd.DataFrame, pg: pd.DataFrame, odds, now
         "props": [{k2: _clean(v) for k2, v in r.items()} for r in props],
         "selections": [{k2: (v if isinstance(v, list) else _clean(v)) for k2, v in r.items()} for r in sels],
         "confirm": confirm_items(cfg, sels, facts),
-        "scenarios": {"goalies": scen} if cfg.key == "nhl" else {},
+        "scenarios": {"goalies": scen} if cfg.key == "nhl" else {"missing_teammate": absent} if absent else {},
         "calibration": {k2: ([{k3: _clean(v3) for k3, v3 in b.items()} for b in v] if k2 == "bins" else _clean(v))
                         for k2, v in cal.items() if k2 != "walk"},
         "odds_by_house": ([] if odds is None or odds.status != "ok" else       # sin escalones: aún no se muestran
@@ -863,6 +869,14 @@ def _goalie_scenario_lines(scen: Optional[dict], home: str, away: str) -> List[s
                 [[r["ref"], str(r["label"]).replace("|", "/"), f(r["odds"], 2), *[_scenario_cell(r["by_pair"].get(p["id"])) for p in scen["pairs"]]]
                  for r in scen["rows"]])]
     return L
+
+
+def _missing_lines(absent: Optional[dict]) -> List[str]:
+    if not absent:
+        return []
+    from sports.basketball import missing_teammate
+
+    return missing_teammate.markdown(absent, _table, pct)
 
 
 def _goalie_source(g: dict) -> str:
@@ -1175,7 +1189,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
               include_all: bool, sels: Optional[List[dict]] = None, last: Optional[dict] = None, freshness=None,
               goalies: Optional[dict] = None, ref: Optional[List[dict]] = None, quality: Optional[Q.Quality] = None,
               matched: Optional[dict] = None, weights: Optional[dict] = None, facts: Optional[confirm.Facts] = None,
-              scenarios: Optional[dict] = None, pnotes: Optional[dict] = None, periods=None) -> str:
+              scenarios: Optional[dict] = None, pnotes: Optional[dict] = None, periods=None, absent: Optional[dict] = None) -> str:
     d = cfg.raw["dossier"]
     pn = pnotes or {}                                   # lo que el archivo dice de los modelos de jugador (`player_bridge.notes`)
     home, away = view["home"]["name"], view["away"]["name"]
@@ -1235,7 +1249,7 @@ def _markdown(cfg, view, proj, ctx, outs, plist, props, mkts, cal, price, odds, 
         L += ["", *_consensus_block(ref)]
     # 5-6. selecciones
     L += ["", *selection_block(cfg, sels, "## 5. Selecciones que PASAN", "## 6. Fallan un solo filtro", weights, facts,
-                               after_confirm=_goalie_scenario_lines(scenarios, home, away))]
+                               after_confirm=_goalie_scenario_lines(scenarios, home, away) + _missing_lines(absent))]
     # 7. comparación
     L += ["", "## 7. Comparación de equipos", ""]
     if proj.status == "ok":

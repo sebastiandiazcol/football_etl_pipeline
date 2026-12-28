@@ -160,3 +160,13 @@ def test_lines_are_a_table_that_names_the_rows():
     assert "| Una cosa | en la casa | C1 (Total más de 2.5) y C2 (Gana A) | se descarta |" in text       # pocas: con su nombre
     assert "| Otra | prensa | C1–C4 | baja |" in text
     assert confirm.as_dicts(items)[0] == {"what": "Una cosa", "where": "en la casa", "affects": ["C1", "C2"], "otherwise": "se descarta"}
+
+
+def test_a_missing_teammate_goes_to_his_table_when_the_file_has_it():
+    player = _row("C2", "Ana Ruiz (Norte) · puntos más de 17.5", kind="player", player="Ana Ruiz", team="Norte", exp_minutes=33.2)
+    facts = confirm.Facts(lineup="probable", doubts=[dict(team="Norte", player="Eva Gil")], teammate_scenarios=("C2",))
+    found = confirm.items(CFG, _tables(C=[_row("C1"), player]), facts)
+    for start in ("Que la alineación oficial", "Que jueguen los que están en duda"):
+        text = _by_start(found, start).otherwise
+        assert "C2: busca a quien falta en «Escenarios: falta un compañero»" in text and "sin más confianza" in text
+        assert "si quien falta no está en esa tabla, se descarta" in text

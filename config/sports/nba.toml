@@ -142,6 +142,7 @@ player_table = "sports.basketball.player_bridge:table_with_engine"
 player_notes = "sports.basketball.player_bridge:notes"
 # Simulación conjunta (`sports/basketball/game_sim.py`, parámetros en `nba_simulation.toml`): las líneas de jugador que lleva
 # el motor se leen en 20.000 partidos sorteados enteros. false = el motor por separado, como antes.
+missing_teammate = true         # escenario «falta un compañero» (`sports/basketball/missing_teammate.py`); con false no sale
 player_simulation = true
 features = []             # hockey: "tie" corrección de empate a 60 min, "b2b" descanso (elegidos en la 1.ª mitad)
 hidden_props = ["player_goal"]

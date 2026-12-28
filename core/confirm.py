@@ -7,8 +7,8 @@ de lo que cada fila ya trae y de lo que el deporte sabe del partido (`Facts`); a
 Un punto que no toca ninguna fila impresa no se escribe.
 
 Un hecho descarta la fila cuando va contra ella o cambia lo que supone (el jugador no sale, cambia el portero, la casa
-liquida de otra forma). El archivo no trae el escenario «falta un compañero»: por eso una ausencia descarta las filas
-de jugadores de ese equipo y las de equipo a las que perjudica; a las que favorece no les sube la probabilidad (el
+liquida de otra forma). Solo NBA trae el escenario «falta un compañero», y solo con algunas figuras: por lo demás, una
+ausencia descarta las filas de jugadores de ese equipo y las de equipo a las que perjudica; a las que favorece no les sube la probabilidad (el
 modelo no descuenta bajas: `core.absences`).
 """
 from __future__ import annotations
@@ -28,6 +28,7 @@ APPROX = "liquidación aproximada"     # marca de `analysis.selection_football` 
 GOALIE = "portero sin confirmar"      # motivo de `sports.hockey.goalies`
 CONFIRMED = "confirmado"
 GOALIE_TABLE = "«Escenarios por portero»"   # tabla de `sports.dossier` con cada pareja que puede salir
+MISSING_TABLE = "«Escenarios: falta un compañero»"   # tabla de `sports.basketball.missing_teammate`
 PLAYER_TABLE = "«Escenarios por jugador»"   # tabla de `analysis.player_scenarios`: titular / suplente / sin alineación
 
 
@@ -50,6 +51,7 @@ class Facts:
     saved_odds: bool = False                                # la consulta de ahora falló: son las últimas guardadas
     goalie_scenarios: Tuple[str, ...] = ()                  # filas impresas con su cálculo por pareja de porteros (NHL)
     minutes_scenarios: Tuple[str, ...] = ()                 # jugadores con su fila titular / suplente impresa (fútbol)
+    teammate_scenarios: Tuple[str, ...] = ()                # filas de jugador con su cálculo si falta una figura (NBA)
     extra: List[Item] = field(default_factory=list)         # puntos propios del deporte
 
 
@@ -79,8 +81,11 @@ def _people(doubts: List[dict]) -> str:
     return "; ".join(f"{_and(names)} ({team})" for team, names in teams.items())
 
 
-def _without(player_rows: bool) -> str:
-    """Qué pasa con las filas si al final falta un jugador: el archivo no trae el escenario «falta un compañero»."""
+def _without(player_rows: bool, known: Tuple[str, ...] = ()) -> str:
+    """Qué pasa con las filas si al final falta un jugador. `known`: filas de jugador que tienen ese caso calculado."""
+    if known:
+        return (f"{refs_text(known)}: busca a quien falta en {MISSING_TABLE}; si ahí la fila baja, se descarta; si sube, sigue igual, "
+                "sin más confianza; si quien falta no está en esa tabla, se descarta. Las de equipo a las que perjudica se descartan")
     if player_rows:
         return ("se descartan las selecciones de jugadores de su equipo (el archivo no trae el escenario «falta un compañero») "
                 "y las de equipo a las que la ausencia perjudica; a las demás no les sube la probabilidad")
@@ -93,6 +98,7 @@ def items(cfg, tables: Dict[str, List[dict]], facts: Facts) -> List[Item]:
     bet = [*tables.get("V", []), *tables.get("C", [])]            # lo que se puede elegir
     near = tables.get("F", [])                                     # lo que quedó a un filtro
     players = [r for r in bet if r.get("kind") == "player" and r.get("player")]
+    teammates = tuple(r["ref"] for r in players if r.get("ref") in facts.teammate_scenarios)
     out: List[Item] = []
     if bet:
         when = _hours(bet, tz)
@@ -130,7 +136,7 @@ def items(cfg, tables: Dict[str, List[dict]], facts: Facts) -> List[Item]:
         out.append(Item(f"Que la alineación oficial no deje fuera a un titular habitual (hoy: {facts.lineup or 'sin publicar'}"
                         + (f"; bajas ya informadas: {known}, sección 4" if known else "") + ")",
                         "365Scores o las cuentas oficiales de los equipos, poco antes del inicio; después vuelve a exportar",
-                        _refs(bet), "si falta uno que no estaba de baja: " + _without(bool(players))))
+                        _refs(bet), "si falta uno que no estaba de baja: " + _without(bool(players), teammates)))
     if players:
         who = ", ".join(dict.fromkeys(f"{r['player']} ({r.get('team') or 'sin equipo'}, {float(r.get('exp_minutes') or 0):.0f} min)"
                                       for r in players))
@@ -146,7 +152,7 @@ def items(cfg, tables: Dict[str, List[dict]], facts: Facts) -> List[Item]:
     people = _people(facts.doubts)
     if people and bet:
         out.append(Item(f"Que jueguen los que están en duda: {people}", "parte médico del equipo o prensa del día", _refs(bet),
-                        "si uno no juega: " + _without(bool(players))))
+                        "si uno no juega: " + _without(bool(players), teammates)))
     cards = [r for r in bet if APPROX in (r.get("failed_value") or [])]
     if cards:
         out.append(Item("Que el mercado de tarjetas de la casa cuente como el modelo (el modelo cuenta amarillas; la casa suele "

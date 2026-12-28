@@ -538,14 +538,16 @@ def test_stored_absences_are_not_passed_to_the_engine(monkeypatch):
     assert "absent" not in seen and "playing" not in seen and seen["game_id"] == 999 and seen["max_games"] == 40
 
 
-def test_the_engine_runs_once_per_dossier(sport_json, monkeypatch):
+def test_the_engine_projects_the_game_once_per_dossier(sport_json, monkeypatch):
     from sports.basketball import player_bridge as nb, player_engine as pe
 
     calls = []
     real = pe.project_game
-    monkeypatch.setattr(pe, "project_game", lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr(pe, "project_game", lambda *a, **k: calls.append(a[2]) or real(*a, **k))
     dossier(sport_json)
-    assert len(calls) == 1
+    assert len([c for c in calls if not c.out_today]) == 1
+    assert len(calls) <= 4                                  # y como mucho tres más: «falta un compañero», los dos equipos a la vez
+    del calls[1:]
     tg, pg = world()
     nb.projection(pg.assign(pts=pg.pts + 1), tg, view())    # otros datos: se vuelve a calcular
     assert len(calls) == 2

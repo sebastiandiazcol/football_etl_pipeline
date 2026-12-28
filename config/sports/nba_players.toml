@@ -55,6 +55,15 @@ role_games = 10         # con menos de 10 partidos no se mira el cambio de rol
 role_recent = 5         # titularidades de sus últimos 5 partidos contra las de todos los anteriores
 role_shift = 0.6        # diferencia que cuenta como cambio de rol (por ejemplo, de 0 de 12 a 3 de 5)
 
+[new_absence]
+# Escenario «falta un compañero»: una figura que jugó el último partido de su equipo hoy no sale. Elegido con partidos
+# anteriores al 2026-12-11 (46 partidos) y juzgado con los 56 posteriores: log loss -0.0121 (de -0.0227 a -0.0017) con lo
+# que la app sabe antes del partido. Subir también la tasa por minuto se probó y no mejoró: no se usa.
+share = 0.7             # parte de sus minutos que toman los compañeros (probados 0, 0.5, 0.7, 0.8, 0.9, 1 y 1.1)
+same_position = 2.0     # peso de quien juega en su posición (probados 1, 1.5, 2 y 3)
+min_minutes = 24.0      # minutos esperados desde los que cuenta como figura
+min_games = 10
+
 [minutes]
 # Media reciente con vida media de 2 partidos (peso 0.7) más media de la ventana (peso 0.3), en escala de 48 minutos.
 # Error medio 4.14 minutos contra 4.30 de la media de los últimos 5 (113 partidos de selección, 1.571 filas);

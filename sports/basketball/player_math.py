@@ -47,11 +47,12 @@ def shrunk_share(made: float, tried: float, prior: float, k: float) -> tuple:
     return a / (a + b), a, b
 
 
-def share_spare(expected, spare: float, ceiling: float) -> np.ndarray:
+def share_spare(expected, spare: float, ceiling: float, weights=None) -> np.ndarray:
     """Reparte `spare` minutos (los de los ausentes) entre los presentes según su margen: minutos × (techo − minutos).
-    El que ya juega casi todo el partido recibe poco; el suplente con minutos, más. El total se conserva."""
+    El que ya juega casi todo el partido recibe poco; el suplente con minutos, más. El total se conserva.
+    `weights`: peso extra de cada uno (vacío: todos igual)."""
     e = np.asarray(expected, float)
-    room = e * np.clip(float(ceiling) - e, 1.0, None)
+    room = e * np.clip(float(ceiling) - e, 1.0, None) * (1.0 if weights is None else np.asarray(weights, float))
     if not spare or room.sum() <= 0:
         return e.copy()
     return np.clip(e + float(spare) * room / room.sum(), 0.0, None)        # `spare` negativo: sobran jugadores, se recorta

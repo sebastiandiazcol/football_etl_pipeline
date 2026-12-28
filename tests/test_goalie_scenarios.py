@@ -88,7 +88,7 @@ def test_no_goalie_history_or_other_sport_no_scenarios(sport_json):
     assert plain["json"]["scenarios"] == {"goalies": None} and "### Escenarios por portero" not in plain["md"]
     nba = sport_dossier(sport_json, "nba")
     assert nba["json"]["scenarios"] == {} and "Escenarios por portero" not in nba["md"]
-    assert "no trae escenarios" in nba["md"]                                 # y el prompt de NBA lo dice
+    assert '"Escenarios: falta un compañero"' in nba["md"]                    # el prompt de NBA nombra el suyo
 
 
 def test_what_to_confirm_points_at_the_scenarios(sport_json):
