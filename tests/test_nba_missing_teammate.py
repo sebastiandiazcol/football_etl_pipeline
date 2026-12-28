@@ -103,3 +103,10 @@ def test_probabilities_are_moved_by_the_engines_own_change():
     assert mt.moved(0.60, 0.55, 0.65) == pytest.approx(0.70)
     assert mt.moved(0.98, 0.50, 0.70) == 1.0 and mt.moved(None, 0.5, 0.6) is None
     assert np.isfinite(mt.moved(0.02, 0.9, 0.1))
+
+
+def test_without_rows_from_the_engine_nothing_is_computed(sport_json, monkeypatch):
+    calls = []
+    monkeypatch.setattr(nb, "projection", lambda *a, **k: calls.append(1))
+    d = B.dossier(sport_json, wired=False)
+    assert calls == [] and d["json"]["scenarios"] == {}

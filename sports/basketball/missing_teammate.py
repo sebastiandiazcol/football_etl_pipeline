@@ -72,13 +72,6 @@ def _build(cfg, view, pg, tg, props, sels) -> Optional[dict]:
     from sports.dossier import f
     from sports.player_bridge import ENGINE_TAG
 
-    par, today = nb.projection(pg, tg, view)                # la misma que ya usaron las filas: no se repite
-    pg, tg = nb._clean(pg), nb._clean(tg)
-    ctx = pe.default_context(tg, int(view["home"]["id"]), int(view["away"]["id"]), nb._when(view["start_utc"]),
-                             game_id=view.get("game_id"), max_games=par.max_games)
-    _, candidates = stars(pg, tg, ctx, par, today)
-    teams = {int(view[s]["id"]): view[s]["name"] for s in ("home", "away")}
-    status = {(_plain(i.get("team")), _plain(i.get("player"))): i.get("status") for i in view.get("injuries") or []}
     # la fila de la selección no trae ni la línea ni el id del jugador: están en la línea de jugador de la que sale
     source = {(p["team"], p["name"], p["family"], f(p["line"])): p for p in props if p.get("line") is not None}
     lines = []
@@ -87,8 +80,15 @@ def _build(cfg, view, pg, tg, props, sels) -> Optional[dict]:
             p = source.get((r["team"], r["player"], r["family"], str(r["label"]).rsplit(" ", 1)[-1]))
             if p is not None:
                 lines.append((r, p, nb._stat(cfg, r["family"])))
-    if not lines:
+    if not lines:                                           # sin filas del motor no se calcula nada
         return None
+    par, today = nb.projection(pg, tg, view)                # la misma que ya usaron las filas: no se repite
+    pg, tg = nb._clean(pg), nb._clean(tg)
+    ctx = pe.default_context(tg, int(view["home"]["id"]), int(view["away"]["id"]), nb._when(view["start_utc"]),
+                             game_id=view.get("game_id"), max_games=par.max_games)
+    _, candidates = stars(pg, tg, ctx, par, today)
+    teams = {int(view[s]["id"]): view[s]["name"] for s in ("home", "away")}
+    status = {(_plain(i.get("team")), _plain(i.get("player"))): i.get("status") for i in view.get("injuries") or []}
     chosen: Dict[int, List[dict]] = {}
     for team, name in teams.items():
         found = [dict(player_id=p.player_id, player=p.name, team=name, minutes=float(p.minutes),
